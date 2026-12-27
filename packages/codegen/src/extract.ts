@@ -15,9 +15,11 @@ import type {
 	ProviderReference,
 } from "@afora/core/adapters";
 import { genericUseCase, stdProperty } from "./catalog";
+import { isEmailLink } from "./email-link";
 import { idempotencySpecOf, ownIdempotencyOf } from "./idempotency";
 import { describedJobs, jobDependencyOf } from "./jobs";
 import type { Field, VariantTarget } from "./model";
+import { withLists } from "./nested-steps";
 import { canonicalField, compactSpec } from "./normalize";
 import { describedSchedules } from "./schedules";
 import {
@@ -307,6 +309,14 @@ class Extraction {
 						...(max === undefined ? {} : { max }),
 						...(nonNegative === true ? { nonNegative: true } : {}),
 						...(name === undefined ? {} : { name }),
+					};
+				}
+				if (lineage.factory === "sequenceOf") {
+					const { per } = lineage.args as { per?: string };
+					return {
+						kind: "sequence",
+						optional: false,
+						...(per === undefined ? {} : { per }),
 					};
 				}
 				if (lineage.factory !== "enumOf") return this.opaqueFor(property);
@@ -806,30 +816,41 @@ export function extractSpec(
 					: { description: value.description }),
 				...(value.tags.length > 0 ? { tags: [...value.tags] } : {}),
 				...(value.deprecated ? { deprecated: true } : {}),
-				...routing(value),
+				// The class of an email link has the cookie of the browser in its route
+				// too, which no declaration writes: the route is the one it was given.
+				...routing(
+					isEmailLink(value.generic.name)
+						? { ...value, route: value.generic.options.route }
+						: value,
+				),
 			};
 		}
+		type Described = (typeof value.implementation & {
+			kind: "steps";
+		})["steps"][number];
+		const written = (step: Described): Json => {
+			const own: Json = withLists({ ...step }, (steps) =>
+				(steps as Described[]).map(written),
+			);
+			if (!("run" in step && "fn" in step)) return own;
+			const key = `useCases.${name}.run.${step.run}`;
+			return {
+				...own,
+				fn: {
+					import: importFor(
+						options.imports,
+						key,
+						`The function of the step run "${step.run}" of the use case "${name}"`,
+					),
+				},
+				...(step.params === undefined
+					? {}
+					: { params: { fields: extraction.json(step.params) } }),
+			};
+		};
 		const steps =
 			value.implementation.kind === "steps"
-				? value.implementation.steps.map((step) => {
-						if ("run" in step && "fn" in step) {
-							const key = `useCases.${name}.run.${step.run}`;
-							return {
-								...step,
-								fn: {
-									import: importFor(
-										options.imports,
-										key,
-										`The function of the step run "${step.run}" of the use case "${name}"`,
-									),
-								},
-								...(step.params === undefined
-									? {}
-									: { params: { fields: extraction.json(step.params) } }),
-							};
-						}
-						return { ...step };
-					})
+				? value.implementation.steps.map(written)
 				: undefined;
 		return {
 			...(value.description === undefined

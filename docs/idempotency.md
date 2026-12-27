@@ -134,7 +134,7 @@ Old rows are free for a new call but stay in the table. Delete those whose `kept
 The answer and a digest of the input are stored, so some operations are refused when they are declared (`InvalidUseCaseDeclaration`, or `UseCaseUnavailable` for a standard use case):
 
 - one whose input or context has a sensitive value, at any depth;
-- one that gives tokens: the standard `register`, `login`, `changePassword`, `refresh` and `logout`, and any route with `setCookie`;
+- one that gives tokens: the standard `register`, `login`, `changePassword`, `refresh` and `logout`, those of the [link sent by email](auth.md#a-link-sent-by-email), and any route with `setCookie`;
 - one whose route is a `get`, which can be repeated as it is (a sink whose `route` option serves it as a `get` is refused too, with `InvalidOutputStage`);
 - one whose route reads the header `Idempotency-Key` for itself.
 

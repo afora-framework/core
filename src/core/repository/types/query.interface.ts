@@ -272,6 +272,12 @@ export interface ProviderCapabilities {
 	 * with `TenantMismatch`. A repository with `scope` needs it.
 	 */
 	readonly scopes?: boolean;
+	/**
+	 * Whether `insert` assigns the numbers of the sequences of an entity
+	 * (`context.sequences`), atomically: two inserts never get the same one.
+	 * A repository whose entity holds a `sequenceOf` needs it to `create`.
+	 */
+	readonly sequences?: boolean;
 }
 
 /** Declaration input for a named provider, implemented by providerOf in T10. */

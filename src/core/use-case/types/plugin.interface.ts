@@ -106,6 +106,11 @@ export interface UseCaseCompilation
 	 * an HTTP sink reads it from `If-Match` too. It is no setting of `useCaseOf`.
 	 */
 	readonly versioned?: boolean;
+	/**
+	 * It is served over HTTP only by a `post`, with its input in the body: the
+	 * route of an output cannot say otherwise. It is no setting of `useCaseOf`.
+	 */
+	readonly postOnly?: boolean;
 }
 
 /**
@@ -182,6 +187,8 @@ export interface UseCaseOriginInfo {
 	readonly index?: string;
 	/** Present when its optional input `version` is the one the stored entity must have. */
 	readonly versioned?: true;
+	/** Present when only a `post`, with the input in the body, may serve it. */
+	readonly postOnly?: true;
 }
 
 /** @internal */

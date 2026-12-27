@@ -136,7 +136,64 @@ export interface Subscription {
 	readonly id: string;
 	readonly plan: string;
 	readonly customer: string;
-	readonly status: "active" | "incomplete" | "cancelled";
+	/**
+	 * `"past_due"` was active and a renewal of it was not paid;
+	 * `"incomplete"` is not in force: its first payment has not gone through,
+	 * or the gateway holds it paused; `"cancelled"` is over for good, also when
+	 * that first payment never came.
+	 */
+	readonly status: "active" | "past_due" | "incomplete" | "cancelled";
+	/** When the current period ends, which is when it renews. */
+	readonly currentPeriodEnd?: Date;
+	/** Whether it is to be cancelled when the current period ends. */
+	readonly cancelAtPeriodEnd?: boolean;
+	/** The application's own reference (an account id), when the gateway holds one. */
+	readonly reference?: string;
+}
+
+/** What `subscriptionCheckout` takes. */
+export interface SubscriptionCheckoutRequest {
+	/** The id of the plan at the gateway. */
+	readonly plan: string;
+	/**
+	 * The id of the customer at the gateway, when the application has one; the
+	 * gateway makes one otherwise. Read it from the caller's own record, never
+	 * from the input: the page may show what that customer saved.
+	 */
+	readonly customer?: string;
+	/** The application's own reference (an account id), given back in the events of the subscription. */
+	readonly reference: string;
+	/** Where the payer returns, as in the input of `card`. The return proves nothing: the webhook does. */
+	readonly returnUrl: string;
+	readonly cancelUrl?: string;
+	/** How many of the plan, a positive integer; one by default. */
+	readonly quantity?: number;
+}
+
+/** What `subscriptionCheckout` gives: the page to send the payer to. */
+export interface SubscriptionCheckout {
+	/** The id of the checkout at the gateway, not of the subscription it may start. */
+	readonly id: string;
+	readonly redirectUrl: string;
+}
+
+/** What `customerPortal` takes. */
+export interface CustomerPortalRequest {
+	/**
+	 * The id of the customer at the gateway. It decides whose billing opens:
+	 * read it from the caller's own record, never from the input.
+	 */
+	readonly customer: string;
+	/** Where the page leads back to: an absolute `https:` URL (`http:` too for `localhost`, `127.0.0.1` and `[::1]`). */
+	readonly returnUrl: string;
+}
+
+/** What `customerPortal` gives: a link to someone's billing, which asks for no other sign-in. */
+export interface CustomerPortal {
+	/** Send the customer there at once; never store it nor log it. */
+	readonly redirectUrl: string;
+	/** When the link stops working, when the gateway says it. */
+	readonly expiresAt?: Date;
 }
 
 /** A webhook request, as `verifyWebhook` reads it: the shape of `@afora/core/adapters`. */
@@ -165,6 +222,12 @@ export type PaymentEvent =
 			readonly amount: MoneyValue;
 			readonly reference?: string;
 			readonly endToEndId?: string;
+			/**
+			 * The connected account the event is of, at a gateway that has them;
+			 * absent for one of the application's own account. What such an event
+			 * holds, `reference` included, was chosen by that account.
+			 */
+			readonly account?: string;
 	  }
 	| {
 			readonly type: "failed";
@@ -173,6 +236,7 @@ export type PaymentEvent =
 			readonly paymentId: string;
 			readonly amount?: MoneyValue;
 			readonly reference?: string;
+			readonly account?: string;
 	  }
 	| {
 			readonly type: "refunded";
@@ -183,12 +247,35 @@ export type PaymentEvent =
 			readonly amount: MoneyValue;
 			readonly refundId?: string;
 			readonly reference?: string;
+			readonly account?: string;
+	  }
+	| {
+			/**
+			 * `subscription.started`: it is active for the first time.
+			 * `subscription.updated`: a renewal, a change of plan or of status,
+			 * a cancellation scheduled or withdrawn.
+			 * `subscription.payment_failed`: a payment of it failed, the first
+			 * (its status is `"incomplete"`) or a renewal (`"past_due"`).
+			 */
+			readonly type:
+				| "subscription.started"
+				| "subscription.updated"
+				| "subscription.payment_failed";
+			readonly id: string;
+			readonly method: string;
+			/**
+			 * The subscription as the event tells it. Events may arrive twice and
+			 * out of order: `findSubscription` gives the current state.
+			 */
+			readonly subscription: Subscription;
+			readonly account?: string;
 	  }
 	| {
 			readonly type: "subscription.cancelled";
 			readonly id: string;
 			readonly method: string;
 			readonly subscriptionId: string;
+			readonly account?: string;
 	  };
 
 /** The type of a {@link PaymentEvent}. */
@@ -200,6 +287,9 @@ export type PaymentCapability =
 	| "refund"
 	| "subscribe"
 	| "cancel"
+	| "findSubscription"
+	| "subscriptionCheckout"
+	| "customerPortal"
 	| "verifyWebhook";
 
 /** The optional capabilities a gateway implements, given to `paymentGatewayOf`. */
@@ -213,6 +303,14 @@ export interface PaymentCapabilities {
 	): Promise<Refund>;
 	subscribe?(plan: string, customer: string): Promise<Subscription>;
 	cancel?(subscriptionId: string): Promise<Subscription>;
+	/** The subscription with this id as it is now, cancelled or not; throws `PaymentNotFound` when there is none. */
+	findSubscription?(subscriptionId: string): Promise<Subscription>;
+	/** Receives a checked request; keeps its `reference` where later events of the subscription find it. */
+	subscriptionCheckout?(
+		request: SubscriptionCheckoutRequest,
+	): Promise<SubscriptionCheckout>;
+	/** Receives a checked request; throws `PaymentCustomerNotFound` for a customer it does not know. */
+	customerPortal?(request: CustomerPortalRequest): Promise<CustomerPortal>;
 	/** Throws `InvalidWebhookSignature` of `@afora/core` for a request it does not trust. */
 	verifyWebhook?(
 		request: PaymentWebhookRequest,
@@ -285,6 +383,30 @@ export interface PaymentGateway<
 	refund(payment: Payment, request?: RefundRequest): Promise<Refund>;
 	subscribe(plan: string, customer: string): Promise<Subscription>;
 	cancel(subscriptionId: string): Promise<Subscription>;
+	/**
+	 * The subscription with this id as the gateway holds it now, cancelled or
+	 * not; throws `PaymentNotFound` when there is none. On any event of a
+	 * subscription, read it and store what it says: the order of the events
+	 * no longer matters.
+	 */
+	findSubscription(subscriptionId: string): Promise<Subscription>;
+	/**
+	 * Opens a page of the gateway where someone subscribes to a plan and gives
+	 * a way to pay. Nothing is subscribed yet, and the return to `returnUrl`
+	 * proves nothing: the subscription counts when `subscription.started`
+	 * arrives, with the `reference` given here.
+	 */
+	subscriptionCheckout(
+		request: SubscriptionCheckoutRequest,
+	): Promise<SubscriptionCheckout>;
+	/**
+	 * Makes a link to the page of the gateway where a customer changes the
+	 * card or the plan, reads invoices and cancels. The link opens that
+	 * billing with no other sign-in: take `customer` from the caller's own
+	 * record, make the link when it is asked for, and do not store or log it.
+	 * Throws `PaymentCustomerNotFound` for a customer the gateway does not know.
+	 */
+	customerPortal(request: CustomerPortalRequest): Promise<CustomerPortal>;
 	/**
 	 * Checks the signature of a webhook and gives its events, normalized; an
 	 * event the gateway sends that the contract has no type for gives none.

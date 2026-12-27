@@ -32,7 +32,15 @@ if (key.startsWith("sk_test_")) {
 					}),
 			},
 			// Settling needs a payer and a subscription a price: not here.
-			unexercised: ["capture", "refund", "subscribe", "cancel"],
+			unexercised: [
+				"capture",
+				"refund",
+				"subscribe",
+				"cancel",
+				"findSubscription",
+				"subscriptionCheckout",
+				"customerPortal",
+			],
 			unknownId: "cs_test_afora_unknown",
 		},
 	);

@@ -1,5 +1,5 @@
 /**
- * `afora dev [afora.json] [--out dir] [--run "<command>"]`: watches the spec,
+ * `afora dev [afora.json] [--out dir] [--run "<command>" [--trace]]`: watches the spec,
  * the specs it extends and the files that give its catalogs, and on each
  * change loads, validates and generates with `loadSpec`, `checkSpec`,
  * `generate` and `writeGenerated` of `@afora/codegen` (no generation logic
@@ -240,6 +240,7 @@ class Child {
 		private readonly cwd: string,
 		private readonly graceMs: number,
 		private readonly onExit: (code: string) => void,
+		private readonly trace: boolean,
 	) {}
 
 	get running(): boolean {
@@ -251,6 +252,8 @@ class Child {
 			cwd: this.cwd,
 			shell: true,
 			stdio: "inherit",
+			// Read by an application of `@afora/core` that has no `trace`.
+			...(this.trace ? { env: { ...process.env, AFORA_DEV_TRACE: "1" } } : {}),
 			detached: process.platform !== "win32",
 		});
 		this.process = child;
@@ -361,6 +364,7 @@ export async function dev(
 		options: {
 			out: { type: "string" },
 			run: { type: "string" },
+			trace: { type: "boolean" },
 			providers: { type: "string" },
 			stages: { type: "string" },
 			policies: { type: "string" },
@@ -372,6 +376,8 @@ export async function dev(
 	});
 	if (values.run !== undefined && values.run.trim() === "")
 		return fail("--run takes a command line.", 2);
+	if (values.trace && values.run === undefined)
+		return fail("--trace prints the requests of the command of --run.", 2);
 
 	const cwd = s.io.cwd;
 	const specFile = resolve(cwd, positionals[0] ?? "afora.json");
@@ -614,8 +620,12 @@ export async function dev(
 	const child =
 		values.run === undefined
 			? undefined
-			: new Child(values.run, cwd, options.graceMs ?? 5000, (code) =>
-					show({ event: "exited", code }),
+			: new Child(
+					values.run,
+					cwd,
+					options.graceMs ?? 5000,
+					(code) => show({ event: "exited", code }),
+					values.trace === true,
 				);
 
 	const sync = () => {

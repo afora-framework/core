@@ -10,6 +10,7 @@ export {
 export {
 	type MemoryGateway,
 	type MemoryGatewayOptions,
+	type MemorySubscriptionChange,
 	type MemoryWebhookOptions,
 	memoryGateway,
 } from "./memory-gateway";

@@ -191,6 +191,14 @@ const UploadMedia = blueprintOf((ctx) => ({
 }));
 ```
 
+### Sequences
+
+| `ctx` | Class | What it holds |
+| --- | --- | --- |
+| `ctx.sequence` | `sequenceOf` | a number `create` assigns, counted from 1 for each value of the key `per` |
+
+`ctx.sequence({ per: "projectId" })` is only for a key of an entity, and its value is `undefined` until the repository creates it. See [Sequences](repositories.md#sequences).
+
 ### Money
 
 | Context     | Factory   | Holds                                                                                                  |

@@ -325,7 +325,7 @@ interface RunOptions {
 
 /** What the options `before`, `after`, `dependencies` and `throws` add to a use case. */
 export interface Hooks {
-	/** The root of the input the steps read: `$input`, or `$prepared` after `before`. */
+	/** The root of the input the steps read: the one given to `hooksOf`, or `$prepared` after `before`. */
 	readonly input: string;
 	/** The dependencies the options give, joined to those the use case makes. */
 	readonly dependencies: Readonly<Record<string, UseCaseDependency>>;
@@ -340,9 +340,13 @@ export interface Hooks {
  * The options `before`, `after`, `dependencies` and `throws`, checked: each
  * hook becomes a `run` step, whose function gets `{ input, entity?,
  * dependencies, context }` (the bound dependencies of the call, overrides
- * included).
+ * included). `root` is the input they get, for a use case that fills it first.
  */
-export function hooksOf(target: UseCaseTargetInfo, options: Options): Hooks {
+export function hooksOf(
+	target: UseCaseTargetInfo,
+	options: Options,
+	root = "$input",
+): Hooks {
 	const { before, after, dependencies = {}, throws = [] } = options;
 	for (const [key, hook] of [
 		["before", before],
@@ -368,7 +372,7 @@ export function hooksOf(target: UseCaseTargetInfo, options: Options): Hooks {
 			"the option throws must be a list of classes made by exceptionOf",
 		);
 	}
-	const input = before === undefined ? "$input" : "$prepared";
+	const input = before === undefined ? root : "$prepared";
 	return {
 		input,
 		dependencies: dependencies as Readonly<Record<string, UseCaseDependency>>,
@@ -389,7 +393,7 @@ export function hooksOf(target: UseCaseTargetInfo, options: Options): Hooks {
 								});
 								return replaced === undefined ? given : replaced;
 							},
-							args: entity === undefined ? ["$input"] : ["$input", entity],
+							args: entity === undefined ? [root] : [root, entity],
 							as: "prepared",
 						},
 					],

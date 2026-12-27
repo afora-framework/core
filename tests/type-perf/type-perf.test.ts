@@ -22,57 +22,30 @@ if (!existsSync(join(import.meta.dir, "../../dist/index.d.ts")))
 	throw new Error("dist/ is missing: run `bun run test:type-perf`.");
 
 /**
- * Instantiations per edit, the most of both modes (source mode). Raised on
- * 2026-11-11 with `variantOf` (#80): a new kind of field costs about 3% in
- * every case, most of it one more branch in the schema of a field, after the
- * branch it added to the optional fields of the context was moved last (it
- * cost 8% more where it was). Measured plus 1%.
+ * Instantiations per edit, the most of both modes (source mode). Lowered on
+ * 2026-12-22: the modifiers of the keys of a blueprint are read from the bare
+ * marks of TypeBox, which took 6% to 9% off every case (standard use cases went
+ * from 100_412 to 91_653). Measured plus 3%, the room for what 27.2 still
+ * adds. Raise one only for the cost of a real feature, with a note of what it
+ * is; a member of the Std context costs every case.
  */
 const CEILING: Record<string, number> = {
-	// Raised from 35_900 with `ctx.money` (#196): one more factory of the Std
-	// context costs about 30 instantiations (it was 6 under). Measured plus 1%.
-	"bare blueprint": 36_400,
-	// Raised from 46_700 and 55_200 with `ctx.file` and `ctx.fileOf` (#118):
-	// two more members of the Std context cost about 300 instantiations
-	// (0.6%) in every case; these two had less room. Measured plus 1%.
-	// Raised from 47_200 and 55_800 with the `session` record plugin (#215):
-	// one more plugin of the Std context costs 100 to 550 instantiations
-	// (0.2% to 1%) in every case. Measured plus 1%, as are the six below.
-	"quick start": 47_900,
-	entity: 56_500,
-	// Raised from 56_100 and 40_200 with `ctx.money` (#196): one more factory
-	// of the Std context costs about 30 instantiations in every case (it takes
-	// no `optional` option, which cost 500 more); these two had less room.
-	// Measured plus 1%.
-	repository: 56_700,
-	"use case": 56_600,
-	"use case with a service": 40_700,
-	queries: 54_800, // from 53_700 (#215)
-	"steps use case": 56_900, // from 55_800 (#215)
-	// Raised from 64_900 with the check of `return` against the response
-	// (about 1,900 instantiations, 3%, only with `strictSteps`). Measured plus 1%.
-	"strict steps use case": 68_000, // from 66_900 (#215)
-	"command and output": 66_700,
-	// Raised from 52_700: already over on dev (52720 measured); `ctx.money` (#196)
-	// adds about 30 more. Measured plus 1%.
-	"named providers": 53_900, // from 53_300 (#215)
-	// Raised from 99_000 with the `session` record plugin (#215), 99_087
-	// measured: 0.5% under the target, so the next member of the Std context
-	// has to be paid for elsewhere. Raised from 99_500 with the optional
-	// `version` of `update`, `delete` and `restore` (#371 If-Match): 99_893
-	// measured, 0.1% under the target.
-	"standard use cases": 99_900,
-	// The overrides that reach nested dependencies (#175) and `app.with` (#176),
-	// measured on 2026-12-09, plus 1%.
-	// Raised from 47_900 with jobs as dependencies (#486): the job branch of
-	// `DependencyOf` costs about 2,100 (no cheaper form found). 49_525
-	// measured, plus 1%.
-	"use case replace": 50_000,
-	"application with": 60_100,
-	// `clientOf` (#306), measured on 2026-12-09, plus 1%.
-	"client of contracts": 47_400,
-	// `remoteServiceOf` (#314), measured on 2026-12-10, plus 1%.
-	"remote service": 48_800,
+	"bare blueprint": 35_500,
+	"quick start": 46_000,
+	entity: 53_900,
+	repository: 54_500,
+	"named providers": 51_800,
+	"use case": 53_500,
+	"use case with a service": 39_500,
+	"use case replace": 47_500,
+	"application with": 56_900,
+	queries: 52_100,
+	"steps use case": 54_500,
+	"strict steps use case": 65_100,
+	"command and output": 61_700,
+	"standard use cases": 94_500,
+	"client of contracts": 45_900,
+	"remote service": 47_000,
 };
 
 /** About 100 ms per edit: what IntelliSense should cost. */

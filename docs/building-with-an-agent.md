@@ -24,7 +24,7 @@ The block says what to call, not what to read:
 ```text
 - afora.json describes the application; never edit its generated code.
 - New application: afora_from_contract if the brief has HTTP routes; else afora_catalog, then afora_spec_write with `generate: true`.
-- Change: afora_spec_read, then afora_spec_upsert with `generate: true`, one declaration per call.
+- Change: afora_spec_read with `about`, then afora_spec_upsert with `ops` and `generate: true`.
 - `written: false`: fix the `issues` and call again.
 - A project in code, without afora.json, stays in code.
 - Rules: afora://spec/guide. Unsure of a part: afora_docs with `need` first.
@@ -69,20 +69,28 @@ Ask in domain terms: "a blog with users who sign up with an email and a password
 
 | Step | Tool | What the agent gets |
 | ---- | ---- | ------------------- |
-| 1 | `afora_spec_read` | The spec as it is, with its issues, or how to create it. `afora_project` gives the project as a map: entities, operations, their routes and who may call them. |
+| 1 | `afora_spec_read` | The spec as it is, with its issues, or how to create it; with `about`, one declaration and what it refers to. `afora_project` gives the project as a map: entities, operations, their routes and who may call them. |
 | 2 | `afora_from_contract`, when you give a route table | A draft of the spec, what was inferred and what it has to ask: see [From a route table](#from-a-route-table). With it, the next two steps are one call. |
-| 3 | `afora_catalog` | The names a spec can use, by section, and what each is with `name` or `section`: the std properties and record plugins, reserved keys, repository rules, the providers and stages. |
-| 4 | `afora_spec_write` for a new application, `afora_spec_upsert` for a change | The whole spec at once, or one declaration at a time. The whole spec is validated on each write, and an invalid one is not written. `afora_schema` gives the shape of a kind of declaration when the agent needs it. |
+| 3 | `afora_catalog` | The names a spec can use, by section; with `about`, what one of them is and the cards that use it; with `section`, its entries and rules: the std properties and record plugins, reserved keys, repository rules, the providers and stages. |
+| 4 | `afora_spec_write` for a new application, `afora_spec_upsert` for a change | The whole spec at once; for a change, a patch of what changes (`ops`) or one declaration at a time. The whole spec is validated on each write, and an invalid one is not written. `afora_schema` gives the shape of a kind of declaration when the agent needs it. |
 | 5 | `generate: true` on the write, or `afora_generate` | The TypeScript, written into `output.dir`, and the type errors of the generated files, which the agent fixes in the spec. |
 | 6 | `afora_diagram` | The entities, the operations or the events as a Mermaid or PlantUML diagram, to show what the change did. |
 
 A refused write answers every issue, each with a path and a stable `code`; `afora_spec_validate` gives them for a draft, without writing. A write repairs what has one safe fix, such as a repository with the name of another declaration, and says what it changed under `repaired` ([Fixes](reference/spec-issue-codes.md#fixes)). When a whole write changed one declaration only, the answer says in one line (`hint`) that `afora_spec_upsert` does it without sending the rest.
+
+Each write also answers `guarantees`, which compares the spec before and after: `lost` lists an owner, an access, a transaction, a 409 or a masked field the change drops, or a token or a link that now lives longer, and `added` what it brings. A patch (`ops`) that loses one is not written until the agent sends those lines back in `accept`, so a guarantee goes on purpose and not as a side effect. The other writes only report it, so read `lost` in a review.
 
 Steps 4 and 5 fit in one call: with `generate: true`, a write that is valid also generates and type-checks, and answers a `receipt` of what the spec declares (the routes with their access and owner, the commands in a transaction, the unique keys, the masked fields, the warnings that remain) and `next`, which is `"done"` or the one step left. It lists declarations; your tests still say how the application behaves.
 
 When the agent needs to know how something works (`access`, routes, events), `afora_docs` answers from the documentation packaged with the version it runs, rather than what it remembers of another one: with `need`, a rule and a fragment of `afora.json` for one thing to do; with `name`, a page or a section.
 
 The server never writes an invalid `afora.json`, so the agent cannot leave it half broken between two calls. A rule that does not fit a declaration goes in a function the spec imports (`{ "import": "./rules.ts#canPublish" }`): see [When steps are not enough](afora-json.md#when-steps-are-not-enough).
+
+### Calling what was built
+
+Start the server with `--probe` and it has one more tool, `afora_probe`. It generates the application of `afora.json` on repositories in memory, runs it in a subprocess and calls each HTTP operation as its declaration allows, then as it refuses: with no token, as another caller, with a key that is not declared, with a unique key twice, past a limit with several calls at once. The answer is `ok` and how many checks ran, with `failed` for what did not hold and `skipped` for what it could not check. When nothing failed and something was skipped, it says `partial` and not `ok`.
+
+It checks what the spec declares, so an owner nobody declared is not reported, and it does not replace the tests of your rules. It needs Bun on the `PATH`, and it runs only code generated from the spec: a spec that imports a module of the project, or uses a package other than `@afora/core`, `@afora/hono`, `@afora/elysia` and `typebox`, is refused. The packages are those the project resolves, the `paths` of its `tsconfig.json` included.
 
 ### From a route table
 
@@ -122,7 +130,7 @@ Three checks keep the spec, the code and the database in step. With Bun (`npx` i
 ```bash
 bunx afora check                                       # the spec is valid
 bunx afora generate && test -z "$(git status --porcelain)"  # the committed code is what the spec gives
-bunx afora schema check src/domain/application.ts#App  # a change to an entity declares what its stored rows need
+bunx --bun afora schema check src/domain/application.ts#App  # a change to an entity declares what its stored rows need
 ```
 
 The second line fails when someone edited a generated file or the spec without generating again, including when `generate` writes a file that was never committed. The third compares the entities with the committed `afora.lock.json` ([Schema evolution](schema-evolution.md#from-commit-to-production)).

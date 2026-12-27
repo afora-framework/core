@@ -1,4 +1,5 @@
-import type { Step, StepFrame } from "./actions";
+import type { Step } from "./actions";
+import type { StepsCall } from "./list";
 
 /**
  * Where a list made by `stepsOf` carries what runs it, and the class declared
@@ -12,16 +13,11 @@ import type { Step, StepFrame } from "./actions";
  */
 export const StepsEngineKey = Symbol("steps-engine");
 
-/** What the step that binds a name gave; `undefined` until that step ran. */
-export type Bound = (name: string) => { readonly result: unknown } | undefined;
-
 /**
- * Runs a list once and gives the value of its `return`. `frameOf` makes what
- * a step reads, from what gives the value bound to a name.
+ * Runs a list once, in `call`, which then holds what its `return` gave. Each
+ * step goes through `enterStep`, as in the interpreter.
  */
-export type StepsRun = (
-	frameOf: (bound: Bound) => StepFrame,
-) => Promise<unknown>;
+export type StepsRun = (call: StepsCall) => Promise<void>;
 
 /** A list and what runs it: a subclass may declare other `steps`, which `run` does not know. */
 export interface CompiledSteps {

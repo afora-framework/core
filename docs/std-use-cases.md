@@ -135,7 +135,7 @@ useCases: (ctx) => ({
 | ---------------------- | -------------------------------------------------------------- | ----------------- | ------------------------------------------------------------ | --------------------------------- |
 | `create`               | `create`                                                       |                   | the keys of the entity, see below                            | `{ <as>: entity }`                |
 | `get`                  | `findById`                                                     |                   | `{ id }`                                                     | `{ <as>: entity }`                |
-| `list`                 | `findPage`                                                     |                   | `{ limit?, offset? }`, `limit` from 0 to `maxLimit` (100), `offset` from 0 | `{ items, total, limit, offset }` |
+| `list`                 | `findPage`                                                     |                   | `{ limit?, offset? }`, `limit` from 0 to `maxLimit` (100), `offset` from 0                  | `{ items, total, limit, offset }` |
 | `update`               | `findById`, `update`                                           |                   | `{ id }` and each change key that is not sensitive, optional | `{ <as>: entity }`                |
 | `delete`               | `findById`, `delete`                                           |                   | `{ id }`                                                     | `{ <as>: entity }`, deleted       |
 | `restore`              | `restore` (so `deletion: "soft"`); `exists` too with `owner`   |                   | `{ id }`                                                     | `{ <as>: entity }`, alive         |
@@ -147,6 +147,11 @@ useCases: (ctx) => ({
 | `changePassword`       | `findById`, `update`; `increment` too with `token.versionFrom` | `authenticatable` | `{ id, currentPassword, password }`                          | `{ <as>: entity }`                |
 | `refresh`              | `findById`; `increment` too with `token.rotate`                |                   | `{ refreshToken }`                                           | `{ token, refreshToken }`         |
 | `logout`               | `increment` with `token.versionFrom`                           |                   | `{}`                                                         | `{ token, refreshToken }`, empty  |
+| `emailLinkStart`       | `findByEmail`                                                  |                   | `{ email }`                                                  | `{ browser }`, sent as a cookie   |
+| `emailLinkSend`        | `findByEmail`; `links` too                                     |                   | the input of its job                                         | `{ done }`                        |
+| `emailLinkFinish`      | `findByEmail`; `create` too with `create`; `links` too         |                   | `{ token }`, and the cookie                                  | `{ <as>: entity }` and its tokens |
+
+The three of the link sent by email are experimental, and have options of their own: `job`, `links`, `mail`, `url`, `verified` and others, in [A link sent by email](auth.md#a-link-sent-by-email). `emailLinkStart` takes `before`, `dependencies` and `throws`, and neither of the other two takes hooks. A `create` or a `register` of the same entity cannot take the key of `verified` from its input.
 
 A use case whose repository lacks an action, or whose entity lacks a record plugin, is a type error at the call (`MissingRepositoryAction<"update">`, `MissingRecordPlugin<"publishable">`) and throws `UseCaseUnavailable` when the command is declared, with `details.missing`. So does an option the entity cannot satisfy: an unknown key or option, a required key in `omit`, a `set` on a key that is not a change key.
 
@@ -161,6 +166,7 @@ A use case whose repository lacks an action, or whose entity lacks a record plug
 - The identity keys (`id`, `createdAt`, `updatedAt`, `deletedAt`) are never taken.
 - A key that holds an entity is taken as `<key>Id`, with the `id` field of that entity: the use case loads it through the repository of the `relations` of the target, which must have `findById`, and throws `notFound` when there is none. A key that holds an entity that may be absent, or a list of entities, is left out of the input (give it in `values`, or change it in a use case written by hand); `update` leaves out every key that holds an entity.
 - A property that declares a `PropertyInput` takes what it accepts and stores what it converts to: a `Password` key takes a plain password, validated by the password rules at the input (`InvalidUseCaseInput` with issues, a 400), and stores its hash (see [Properties](properties.md)).
+- An enum declared with a `default` (`ctx.enumOf(["draft", "published"], { default: "draft" })`) is optional in the input of `create` and `register`, and the entity gets the default when the input leaves it out; `before` and `after` see the input with the default in it. The same holds for an optional enum. An enum inside a nested blueprint or a list is not filled, and a key that the `path` of the use case's `route` takes as a parameter stays required. An enum with no `default` stays required, and the `default` of any other property is only its demo value. To keep the key out of the input, use `values`.
 - Every other key takes its own field. `update` takes the keys of `options.change`, each optional, and changes only those the input gives.
 - `update` never takes a sensitive key, such as the `password` of `authenticatable`, though it is a change key: whoever could call `update` could set another user's password. The password is changed by `changePassword`, which asks for the current one, and `change.password` stays on the entity for code written by hand. An `update` whose change keys are all sensitive throws `UseCaseUnavailable`, and so does `resourceOf` with its `update`: leave it out of `actions`.
 - Sensitive keys are masked in the response by `toJSON`, as in any record: a response never shows a password hash.
@@ -433,7 +439,7 @@ Each key is a required key of the input, so it can be a path parameter, and goes
 A key the entity lacks, one named twice, one that is optional (the input could leave it out), one that is sensitive or does not hold a scalar value (a list, a blueprint, an entity), and `limit` or `offset` throw `UseCaseUnavailable` when the use case is declared. When a declared index of the repository serves the `where` keys (and the owner key) with the first `orderBy` as its order, `describe()` names it as `generic.index` of the use case (`"byModule"` above), and `afora.json` leaves it out, since it follows from the declaration.
 
 <!-- card: list-by-key | keywords: list, pagination, page, limit, offset, maxLimit, where, filter, children of, path parameter, orderBy, total | names: Posts=repository, ListAuthorPosts=useCase -->
-`list` answers `{ items, total, limit, offset }`, and a `limit` above `maxLimit` (100 by default) is a 400. Each `where` key is a required input key, so it can be a path parameter.
+`list` answers `{ items, total, limit, offset }`. A `limit` under 0 or above `maxLimit` (100 by default) is a 400, and so is an `offset` under 0 or above 9007199254740991 (`Number.MAX_SAFE_INTEGER`). Each `where` key is a required input key, so it can be a path parameter.
 
 ```json afora:partial
 {

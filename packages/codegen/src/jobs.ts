@@ -1,15 +1,17 @@
 import {
 	canonicalDuration,
-	cappedDurationProblem,
 	canonicalQueues,
+	cappedDurationProblem,
 	checkQueues,
 	checkSameProvider,
 	declaresDelivery,
 	durationProblem,
 	isDateTime,
 } from "./delivery";
+import { enqueuesLink } from "./email-link";
 import { fieldsOfDecl, flagOf } from "./graph";
 import { type Field, parseFields } from "./model";
+import { everyStepOf } from "./nested-steps";
 import { isOptional, unhandedContextKeys } from "./repository-scope";
 import { type Decl, issue, type Scope } from "./scope";
 import { isIdentifier, isObject } from "./spec/field";
@@ -169,13 +171,12 @@ export function enqueuesJobs(
 				? Object.values(options.dependencies)
 				: []),
 		].filter((value): value is string => typeof value === "string");
-		const steps = isObject(implementation) ? implementation.steps : undefined;
 		return (
+			enqueuesLink(decl.spec) ||
 			called.some((value) => jobNameOf(value) !== undefined) ||
-			(Array.isArray(steps) &&
-				steps.some(
-					(step) => isObject(step) && Object.hasOwn(step, "enqueue"),
-				)) ||
+			everyStepOf(implementation).some(({ step }) =>
+				Object.hasOwn(step, "enqueue"),
+			) ||
 			enqueuesJobs(called, scope, seen)
 		);
 	});
@@ -235,14 +236,14 @@ function sensitivePathIn(
 	return undefined;
 }
 
-/** Whether a value must be given for `field`. */
+/**
+ * Whether a value must be given for `field`, a key of a context or of the
+ * input of a use case written in the spec. A `default` does not fill it:
+ * only the input of the standard `create` and `register`, which is checked
+ * with the application, takes the one of an enum.
+ */
 export const isRequired = (field: Field, scope: Scope): boolean =>
-	!isOptional(field, scope) &&
-	!(field.kind === "enum" && field.default !== undefined) &&
-	!(
-		field.kind === "type" &&
-		(field.with as Json | undefined)?.default !== undefined
-	);
+	!isOptional(field, scope);
 
 /**
  * Checks the top-level `queues` and `jobs`, and that every command that

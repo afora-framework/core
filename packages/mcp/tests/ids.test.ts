@@ -213,3 +213,71 @@ describe("afora_project: the wire type of ids per operation", () => {
 		expect(differences.join("\n")).toMatch(/\bid\b/);
 	});
 });
+
+describe("afora_project: ids of blueprints that name each other many times", () => {
+	/** 40 levels, each naming the one below twice. */
+	const doubling = () => {
+		const blueprints: Record<string, { fields: Record<string, string> }> = {
+			B0: { fields: { key: "id" } },
+		};
+		for (let n = 1; n < 40; n++) {
+			blueprints[`B${n}`] = {
+				fields: { a: `B${n - 1}`, b: `B${n - 1}` },
+			};
+		}
+		return {
+			version: 1,
+			name: "deep",
+			blueprints,
+			useCases: {
+				Deep: {
+					input: "B39",
+					response: "B39",
+					implementation: "class",
+				},
+			},
+			commands: { Blog: { useCases: { deep: "Deep" } } },
+		};
+	};
+
+	test("the tool answers 40 levels and says the ids were cut (#525)", async () => {
+		const dir = await makeProject({
+			"afora.json": JSON.stringify(doubling()),
+		});
+		projects.push(dir);
+		const client = await connect({ project: dir });
+		try {
+			const { isError, data } = await client.call("afora_project", {
+				source: "file",
+			});
+			expect(isError, JSON.stringify(data)).toBe(false);
+			const ids = idsOf(data, "Blog.deep");
+			expect(ids.truncated).toBe(true);
+			expect(Object.keys(ids.input)).toHaveLength(1_000);
+		} finally {
+			await client.close();
+		}
+	}, 30_000);
+
+	test("the view of an application's description is bounded too (#525)", () => {
+		const blueprints: Record<string, unknown> = {
+			B0: {
+				fields: { key: { kind: "property", name: "id", schema: {} } },
+			},
+		};
+		for (let n = 1; n < 40; n++) {
+			const ref = { kind: "blueprint", ref: `B${n - 1}` };
+			blueprints[`B${n}`] = { fields: { a: ref, b: ref } };
+		}
+		const top = { top: { kind: "blueprint", ref: "B39" } };
+		const view = projectViewOfDescription({
+			blueprints,
+			useCases: { Deep: { input: top, response: top } },
+			commands: { Blog: { operations: { deep: { ref: "Deep" } } } },
+			outputs: { Http: { commands: ["Blog"] } },
+		});
+		const ids = idsOf(view, "Blog.deep") as Loose;
+		expect(ids.truncated).toBe(true);
+		expect(Object.keys(ids.input)).toHaveLength(1_000);
+	});
+});

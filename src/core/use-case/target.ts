@@ -5,7 +5,7 @@ import { optionalOf } from "../blueprint/optional";
 import { recordFieldOf } from "../blueprint/record-field";
 import type { BlueprintField } from "../blueprint/types/blueprint.interface";
 import { isBlueprintVariant } from "../blueprint/variant";
-import { identityKeysOf } from "../entity/abstract-entity";
+import { assignedKeysOf } from "../entity/abstract-entity";
 import { isEntityClass } from "../entity/entity";
 import { propertyInputOf } from "../property/input";
 import { isProperty } from "../property/is-property";
@@ -74,7 +74,7 @@ function planOf(
 	return Object.freeze({
 		key,
 		field,
-		identity: identityKeysOf(entity).includes(key),
+		identity: assignedKeysOf(entity).includes(key),
 		plugin: owners.get(key),
 		sensitive: entity.options.sensitive.includes(key),
 		unique: entity.options.unique.includes(key),

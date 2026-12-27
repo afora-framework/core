@@ -8,7 +8,7 @@ import type {
 	IBlueprintCollection,
 } from "../blueprint/types/blueprint.interface";
 import { isBlueprintVariant } from "../blueprint/variant";
-import { identityKeysOf } from "../entity/abstract-entity";
+import { assignedKeysOf } from "../entity/abstract-entity";
 import { isEntityClass } from "../entity/entity";
 import { isProperty } from "../property/is-property";
 import { sensitiveKeysOf } from "../record/mask";
@@ -157,7 +157,7 @@ export function recordSchemaOf(record: AnyRecordClass, scope: Scope): Schema {
 	const own = scope.masked ? { ...scope, masked: false } : scope;
 	return objectOf(record.blueprint.properties, own, {
 		writeOnly: sensitive,
-		readOnly: isEntityClass(record) ? identityKeysOf(record) : [],
+		readOnly: isEntityClass(record) ? assignedKeysOf(record) : [],
 	});
 }
 

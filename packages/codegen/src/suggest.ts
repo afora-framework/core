@@ -75,3 +75,18 @@ export function suggestionOf(
 	}
 	return ties === 1 ? best : undefined;
 }
+
+/** The names of `among` within two edits of `name` (one for three characters or fewer), at most three, the closest first. */
+export function closestTo(name: string, among: Iterable<string>): string[] {
+	const limit = name.length <= SHORT_NAME ? 1 : 2;
+	const lower = name.toLowerCase();
+	return [...new Set(among)]
+		.map((candidate) => ({
+			candidate,
+			distance: editDistance(lower, candidate.toLowerCase(), limit),
+		}))
+		.filter(({ distance }) => distance <= limit)
+		.sort((a, b) => a.distance - b.distance)
+		.slice(0, 3)
+		.map(({ candidate }) => candidate);
+}

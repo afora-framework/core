@@ -19,11 +19,35 @@ export interface IPropertyType<
 	readonly sensitive?: boolean;
 	/** Whether a record lists a key holding it in `options.unique`, for repositories to enforce. */
 	readonly unique?: boolean;
+	/** The `default` an `enumOf` declares, which the input of the standard `create` and `register` may leave out. */
+	readonly inputDefault?: Value;
 	/** `fill` of `.with()`: the value given to the key when a stored row lacks it. */
 	readonly fill?: Value;
 	/** `renamedFrom` of `.with()`: the key that held the value in older rows. */
 	readonly renamedFrom?: string;
+	/** For a property made by `sequenceOf`, how `repository.create` counts it. */
+	readonly sequence?: SequenceSettings;
 }
+
+/** How a sequence is counted: by the value of the key `per`, when it has one. */
+export interface SequenceSettings {
+	readonly per?: string;
+}
+
+/** A sequence as a provider counts it (`context.sequences`). */
+export interface CountedSequence extends SequenceSettings {
+	/**
+	 * The key that held it, or a key it is counted by, in older rows, by its
+	 * current one, when any was renamed (`renamedFrom`): a row that lacks the
+	 * current key is counted by the old one.
+	 */
+	readonly renamedFrom?: Readonly<Record<string, string>>;
+}
+
+/** The type of a property made by `sequenceOf`, whose keys no input takes. */
+export type SequenceMark = {
+	readonly type: { readonly sequence: SequenceSettings };
+};
 
 /**
  * The type of a property declared `unique`, as `Slug`, so that the keys
@@ -40,6 +64,14 @@ export type UniqueMark<Unique extends boolean> = Unique extends true
 export type SensitiveMark<Sensitive extends boolean> = Sensitive extends true
 	? { readonly type: { readonly sensitive: true } }
 	: unknown;
+
+/**
+ * The type of an enum declared with `default`, so that the input of the
+ * standard `create` and `register` tells it apart: its key is optional there.
+ */
+export type InputDefaultMark<Default> = undefined extends Default
+	? unknown
+	: { readonly type: { readonly inputDefault: Default } };
 
 /** `{ sensitive: true }` when `Property` is declared `sensitive`, for its optional version. */
 export type SensitiveTypeOf<Property> = Property extends {

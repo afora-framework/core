@@ -15,7 +15,7 @@ import {
 import { type Context, isContext } from "./build-with-agent.ts";
 import { DEFAULT_EFFORT, DEFAULT_MODEL, type ModelOptions } from "./claude.ts";
 import type { Db } from "./storage.ts";
-import { isDb } from "./storage.ts";
+import { isDb, storageProblem } from "./storage.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 
@@ -110,6 +110,12 @@ export function planOf(
 	const dbs = list(values.db);
 	for (const db of dbs) {
 		if (!isDb(db)) throw new Error(`--db takes memory or sqlite, not "${db}".`);
+	}
+	for (const brief of briefs as BriefVersion[]) {
+		for (const db of dbs as Db[]) {
+			const refused = storageProblem(brief, db);
+			if (refused !== undefined) throw new Error(refused);
+		}
 	}
 	const sides = list(values.sides);
 	for (const side of sides) {

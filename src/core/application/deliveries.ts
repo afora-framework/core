@@ -13,6 +13,7 @@ import { eventPolicyDescriptionOf } from "../event-policy/event-policy";
 import type { Publishers } from "../event-policy/publishers";
 import { silentLogger } from "../logger/logger";
 import { type RuntimeServices, withApplicationRuntime } from "../runtime-scope";
+import { developmentTracer } from "../tracing/recent";
 
 /** Finds what handles a target, by the kind of its deliveries. */
 type DeliveryTargets = {
@@ -89,7 +90,7 @@ export function applicationDeliveriesOf(
 			return publisher === undefined ? undefined : publishTargetOf(publisher);
 		},
 		logger: settings.logger ?? silentLogger,
-		tracer: settings.tracer,
+		tracer: settings.tracer ?? developmentTracer(),
 		...(settings.beforeDrain === undefined
 			? {}
 			: { beforeDrain: settings.beforeDrain }),

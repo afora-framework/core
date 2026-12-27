@@ -1,6 +1,6 @@
 {
 	"name": "@afora/mcp",
-	"version": "27.2.0-beta.2",
+	"version": "27.2.0-beta.3",
 	"description": "An MCP server that lets an agent discover the afora catalog, edit afora.json, validate it, generate the code and check the result.",
 	"keywords": [
 		"afora",
@@ -74,7 +74,7 @@
 	},
 	"scripts": {
 		"typecheck": "bun check",
-		"build": "rm -rf dist && bun scripts/docs.ts && bun build ./src/index.ts ./src/cli.ts ./src/bin.ts ./src/extract-child.ts ./src/experimental.ts ./src/testing.ts --outdir ./dist --target node --format esm --splitting --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
+		"build": "rm -rf dist && bun scripts/docs.ts && bun build ./src/index.ts ./src/cli.ts ./src/bin.ts ./src/extract-child.ts ./src/probe-child.ts ./src/experimental.ts ./src/testing.ts --outdir ./dist --target node --format esm --splitting --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
 		"test": "bun test --path-ignore-patterns=tests/workerd/**",
 		"test:workerd": "bun test tests/workerd"
 	},
@@ -88,7 +88,7 @@
 		"workerd": "1.20261211.1"
 	},
 	"peerDependencies": {
-		"@afora/core": ">=27.2.0-beta.2",
+		"@afora/core": ">=27.2.0-beta.3",
 		"typebox": "^1"
 	}
 }

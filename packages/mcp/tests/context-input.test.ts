@@ -147,7 +147,13 @@ describe("afora_schema", () => {
 		).contents[0] as { text: string };
 		expect(data).toEqual(JSON.parse(resource.text));
 		expect(data.title).toBe("afora.json");
-		expect(Object.keys(data.$defs)).toEqual(["Field"]);
+		expect(Object.keys(data.$defs)).toEqual([
+			"Field",
+			"Step",
+			"StepExpression",
+			"StepCatch",
+			"StepRetry",
+		]);
 	});
 
 	test("full with kind, the schema of one declaration, with each $defs it references once", async () => {

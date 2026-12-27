@@ -356,6 +356,10 @@ class ClientWriter {
 						}),
 					),
 				);
+			case "sequence":
+				// What a response holds: the number, absent in a row from before it.
+				used.ctx = true;
+				return "ctx.optional.integer";
 			case "inline":
 				return this.blueprint(field.fields);
 			case "variant":

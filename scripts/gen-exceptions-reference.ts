@@ -81,6 +81,7 @@ const HANDLING: Record<string, string> = {
 	InvalidContractDeclaration: DECLARATION,
 	InvalidEntityExpiry: DECLARATION,
 	InvalidIdStrategy: DECLARATION,
+	InvalidSequence: DECLARATION,
 	IdempotencyKeyInUse:
 		"The first call with the key still runs: send the same request again in a moment.",
 	IdempotencyKeyReused:
@@ -175,6 +176,7 @@ const HANDLING: Record<string, string> = {
 	TenantMismatch: `${BUG} Read the entity with the repository of the call (\`findById\` does not find another tenant's) before writing it, and leave the key of the scope as it is.`,
 	UnstoredEntity: `${BUG} Create the entity first: \`create\` gives it the id the database assigns.`,
 	UnsupportedIdentity: `${DECLARATION} Give the repository a provider with \`capabilities.generatedIds\` (in memory, Drizzle), or another id strategy than \`Serial\`.`,
+	UnsupportedSequence: `${DECLARATION} Give the repository a provider with \`capabilities.sequences\` (in memory, Drizzle, DynamoDB), and leave the number out of what \`create\` gets.`,
 	UnknownCommandOperation:
 		"An output answers 404. In your own code, call an operation the command declares.",
 	UnknownRecordPlugin: DECLARATION,
@@ -188,6 +190,8 @@ const HANDLING: Record<string, string> = {
 	UseCaseAlreadyExecuted: `${BUG} Create a new instance for each call (\`app.run\` and commands do).`,
 	UseCaseEntityConflict:
 		"An output answers 409. Pass your own error in the use case's options to name it in your domain.",
+	EmailLinkNotSent:
+		"The job tries again until the link would have expired. `details.failure` has the name and the code of the error of the mail service, and not its message, which may quote the email.",
 	UseCaseEntityNotFound:
 		"An output answers 404. Pass your own error in the use case's options to name it in your domain.",
 	UseCaseInvalidCredentials:

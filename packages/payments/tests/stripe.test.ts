@@ -8,6 +8,7 @@ import {
 	stripeEventOf,
 	stripeServer,
 	stripeWebhookOf,
+	subscribeStripe,
 } from "./fixtures/stripe-server";
 
 // The Stripe adapter over a server in memory that answers in the shape of
@@ -30,6 +31,7 @@ paymentGatewayContract(
 					...(valid ? {} : { secret: "whsec_not_the_secret" }),
 				}),
 		},
+		completeCheckout: (_gateway, { id }) => subscribeStripe(id),
 		subscription: { plan: "price_Fixture", customer: "cus_Fixture" },
 		unknownId: "cs_test_missing",
 	},

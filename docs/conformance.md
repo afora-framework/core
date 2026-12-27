@@ -19,6 +19,7 @@ CI runs it too.
 | `std-properties`  | `std-properties.json` | Covered: every Std property a spec can name, but `file`, with a valid and an invalid value.         |
 | `blueprints`      | `blueprints.json`   | Covered: nested blueprints, optional keys, lists of blueprints and of properties, variants, record fields. |
 | `records`         | `records.json`      | A first set: `toJSON` masking of sensitive keys, at any depth, and keys a record does not declare.    |
+| `expressions`     | `expressions/expressions.json` | Covered: every operator of the [expressions of steps](use-cases.md#expressions), and what is refused. In a format of its own; see below. |
 | steps             |                     | Not yet.                                                                                              |
 | standard use cases |                    | Not yet.                                                                                              |
 | routes and access |                     | Not yet.                                                                                              |
@@ -35,6 +36,8 @@ Every `code` of an issue that a property or a blueprint can give is covered at l
 ```text
 tests/conformance/
   case.schema.json     the JSON Schema of a case file
+  expressions.schema.json  the JSON Schema of the vectors of expressions
+  expressions/*.json   the vectors of expressions
   specs/*.afora.json   specs shared by many cases
   cases/*.json         the case files, one per group
   runner.ts            the TypeScript runner
@@ -100,6 +103,31 @@ The data is JSON, and nothing in it depends on a language.
 - **Issues.** An expected issue is its `code` and its `path`: the keys and indexes from the input, `[]` for the input itself. The `message` and the `source` of an issue are not compared, since they are words. The issues of an outcome are compared as a set of `(code, path)`: their order does not count, and an issue that is repeated counts once. Every expected issue must be in the outcome and the outcome has no other.
 - **At most 100 issues.** A parse gives the first 100 issues it finds, in order, and stops ([Standard Schema](standard-schema.md)). A case with more problems than that lists the first 100, and the runner compares them as any others, so a runner that does not stop at 100 must cut its issues in the order the core finds them before it compares. `blueprint/limit/stops-at-100-issues` is the case.
 - **Text.** The length of a string, for `min` and `max`, is counted in code points: not UTF-16 units (one emoji is 1) and not graphemes (`e` and a combining accent are 2). A slug folds accents (`Olá Mundo!` is `ola-mundo`). A runner in a language whose strings are UTF-8 or UTF-16 counts as the cases say.
+
+## Expressions of steps
+
+An expression has no spec around it, so its vectors have their own file, `expressions/expressions.json`, and their own schema, `expressions.schema.json`. Each says what an expression gives over some names, or what is wrong with it:
+
+```json
+{
+	"format": 1,
+	"cases": [
+		{
+			"id": "eq/number-and-text",
+			"expression": { "eq": ["$entry.version", "3"] },
+			"names": { "entry": { "version": 3 } },
+			"expect": { "value": false }
+		},
+		{
+			"id": "shape/eq-with-one",
+			"expression": { "eq": [1] },
+			"expect": { "issues": [{ "code": "invalid_expression", "pointer": "/eq" }] }
+		}
+	]
+}
+```
+
+`names` holds what each name is bound to: `$entry.version` is the key `version` of `entry`, and what is not there is undefined. `expect` is the `value` it gives, `{ "absent": true }` when that is undefined, or the `issues` it is refused with, in the order of the tree, each with its JSON Pointer from the root of the expression. Whether a name is in scope is not in the vectors: it depends on the steps around. The runner checks `@afora/core` and `@afora/codegen` against the same file. Expressions are experimental, so a vector may change until they are not.
 
 ## Another runner
 

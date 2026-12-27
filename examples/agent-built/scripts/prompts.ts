@@ -8,6 +8,7 @@
  * neither side's instructions say which guarantees hold: they describe the
  * tools and how to work, nothing else.
  */
+import { briefEntry } from "../eval/briefs.ts";
 import type { BriefVersion } from "../eval/invariants.ts";
 import type { Db } from "./storage.ts";
 
@@ -36,6 +37,13 @@ const MEMORY_PROVIDER =
 	'- Use the provider "inMemory" (set it with afora_spec_write; it is the only tool that sets "provider").';
 const SQLITE_PROVIDER =
 	'- Use the provider "drizzle" of the catalog, over the database the project already has: set it with afora_spec_write as { "use": "drizzle", "options": { "db": { "import": "../db.ts#db" }, "tables": { "import": "../db.ts#tables" } } }. src/db.ts exists and is not yours to write: it opens the SQLite database of the brief and creates a table for each entity of the application when the app starts.';
+
+/** What a run whose brief changes a finished application is told of it, on both sides. */
+const KEEP = "Change it, and keep what the brief does not mention.";
+const AFORA_STARTED = `- The project has the finished application the brief changes: afora.json and the code generated from it. ${KEEP}`;
+const EMPTY_PROJECT =
+	"The project directory has a tsconfig.json and nothing else; the files you write there are the whole deliverable.";
+const BASELINE_STARTED = `The project directory has a tsconfig.json and app.ts, the finished application the brief changes. ${KEEP} The files there are the whole deliverable.`;
 
 /** How an afora run reaches the tools, as AGENT_INSTRUCTIONS says it. */
 const TOOLS_LEAD = "only through the afora MCP tools you are given (";
@@ -67,6 +75,9 @@ export function agentInstructions(
 	if (db === "sqlite") text = text.replace(MEMORY_PROVIDER, SQLITE_PROVIDER);
 	if (brief >= 3) text = text.replace(SINK_GUARANTEES, SINK_NEUTRAL);
 	if (code) text = text.replace(TOOLS_LEAD, CODE_TOOLS_LEAD);
+	if (briefEntry(brief).start) {
+		text = text.replace(CONTRACT_LINE, `${AFORA_STARTED}\n${CONTRACT_LINE}`);
+	}
 	return text;
 }
 
@@ -98,7 +109,7 @@ export const BASELINE_TOOLS = [
 /** The instructions of a baseline run of `brief` on `db`: the same loop, plain Hono + Zod. */
 export function baselineInstructions(
 	db: Db = "memory",
-	_brief: BriefVersion = 2,
+	brief: BriefVersion = 2,
 ): string {
 	const storage =
 		db === "memory"
@@ -108,7 +119,7 @@ export function baselineInstructions(
 		db === "memory"
 			? "Hono and Zod (v4) and no other dependency"
 			: "Hono, Zod (v4), bun:sqlite and drizzle-orm, and no other dependency";
-	return `You build the backend of the brief below as TypeScript for Bun, with ${dependencies}, only through the tools you are given (${BASELINE_TOOLS.join(", ")}). The project directory has a tsconfig.json and nothing else; the files you write there are the whole deliverable.
+	return `You build the backend of the brief below as TypeScript for Bun, with ${dependencies}, only through the tools you are given (${BASELINE_TOOLS.join(", ")}). ${briefEntry(brief).start ? BASELINE_STARTED : EMPTY_PROJECT}
 
 ${storage}
 - The entry is app.ts: it exports the Hono app as its default export (export default app) and does not call Bun.serve nor listen on a port. It may import other files you write.

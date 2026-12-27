@@ -29,14 +29,25 @@ export class ToolError extends Error {
 	override readonly name = "ToolError";
 }
 
-function childPath(): string {
+/** The path of a script the server runs in a Bun subprocess. */
+export function childPath(name: string): string {
 	for (const extension of ["js", "ts"]) {
-		const url = new URL(`./extract-child.${extension}`, import.meta.url);
+		const url = new URL(`./${name}.${extension}`, import.meta.url);
 		const path = fileURLToPath(url);
 		if (existsSync(path)) return path;
 	}
-	throw new ToolError("The extract helper is missing from the installation.");
+	throw new ToolError(`${name} is missing from the installation.`);
 }
+
+/** The Bun that runs a subprocess: the one the server runs on, or that of the PATH. */
+export const bunCommand = (): string =>
+	process.versions.bun ? process.execPath : "bun";
+
+/**
+ * What Bun is started with: without it, Bun downloads and runs a package
+ * that is not installed when the project has no node_modules.
+ */
+export const NO_INSTALL = "--no-install";
 
 /** `src/app.ts#App` taken apart. */
 function parseAppReference(reference: string): {
@@ -121,11 +132,11 @@ async function importApp(
 		throw new ToolError(`The application file ${file} does not exist.`);
 	}
 	const real = await realpath(confined.absolute);
-	const bun = process.versions.bun ? process.execPath : "bun";
 	const result = await run(
-		bun,
+		bunCommand(),
 		[
-			childPath(),
+			NO_INSTALL,
+			childPath("extract-child"),
 			real,
 			name,
 			outputDir ?? "",

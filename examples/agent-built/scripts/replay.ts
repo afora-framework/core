@@ -8,12 +8,14 @@
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
+import { type BriefVersion, isBriefVersion } from "../eval/invariants.ts";
 import {
 	connectMcp,
 	type McpSession,
 	type RecordedCall,
 	type ToolResult,
 } from "./mcp.ts";
+import { copyStart } from "./start.ts";
 import { type Db, writeDbModule } from "./storage.ts";
 
 export interface ReplayOptions {
@@ -21,6 +23,8 @@ export interface ReplayOptions {
 	readonly typecheck?: boolean;
 	/** The database of the run: `sqlite` writes the harness's src/db.ts and offers the drizzle provider. */
 	readonly db?: Db;
+	/** The brief of the run: the replay starts from the application it started from, if any. */
+	readonly brief?: BriefVersion;
 	/**
 	 * Whether the server of the run repaired a spec as it wrote it (27.2 and
 	 * later). Off by default: a whole spec that does not validate as sent was
@@ -83,6 +87,7 @@ export async function replay(
 	await mkdir(dir, { recursive: true });
 	const db = options.db ?? "memory";
 	if (db === "sqlite") await writeDbModule(dir);
+	if (options.brief !== undefined) await copyStart(options.brief, "afora", dir);
 	const mcp = await connectMcp(dir, db);
 	try {
 		for (const [index, call] of calls.entries()) {
@@ -124,6 +129,7 @@ if (import.meta.main) {
 	await replay(await readCalls(resolve(file)), resolve(out), {
 		db: run.db === "sqlite" ? "sqlite" : "memory",
 		repairs: repairsOf(run),
+		...(isBriefVersion(run.brief) ? { brief: run.brief } : {}),
 	});
 	console.log(`Replayed ${file} into ${out}.`);
 }

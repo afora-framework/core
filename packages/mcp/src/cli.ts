@@ -14,7 +14,7 @@ import { createServer, type ServerOptions } from "./server";
 export const USAGE = `afora-mcp: an MCP server (stdio) to build a domain from an afora.json
 (the same server is \`afora mcp\` with @afora/cli)
 
-Usage: afora-mcp [--project <dir>] [--app <file.ts#Export>] [--providers <module>] [--stages <module>] [--policies <module>] [--services <module>] [--no-discover]
+Usage: afora-mcp [--project <dir>] [--app <file.ts#Export>] [--providers <module>] [--stages <module>] [--policies <module>] [--services <module>] [--no-discover] [--probe]
 
   --project  the project directory; all writes stay inside it (default: the current directory)
   --app      an application to extract the spec from when the project has no afora.json, e.g. src/app.ts#App
@@ -29,7 +29,9 @@ Usage: afora-mcp [--project <dir>] [--app <file.ts#Export>] [--providers <module
               of the builder's options (none is built in)
   --no-discover read the catalogs only from the flags: by default, the "afora" field of the package.json of
               each package the project lists in dependencies or devDependencies (and of its own) is read
-              again on each call, and the flags add to it, an entry given by flag replacing a discovered one`;
+              again on each call, and the flags add to it, an entry given by flag replacing a discovered one
+  --probe    adds the tool afora_probe, which runs the application of afora.json in memory (in a Bun subprocess)
+              and calls it, to say what does not hold; off by default`;
 
 /** The flags of `afora-mcp`, parsed. */
 interface Flags {
@@ -40,6 +42,7 @@ interface Flags {
 	readonly policies?: string;
 	readonly services?: string;
 	readonly "no-discover"?: boolean;
+	readonly probe?: boolean;
 }
 
 /**
@@ -72,6 +75,7 @@ export async function serverOptionsOf(flags: Flags): Promise<ServerOptions> {
 		...(policies ? { policies } : {}),
 		...(services ? { services } : {}),
 		...(flags["no-discover"] ? { discover: false } : {}),
+		...(flags.probe ? { probe: true } : {}),
 		...(flags.project ? { project: flags.project } : {}),
 		...(flags.app ? { app: flags.app } : {}),
 	};
@@ -87,6 +91,7 @@ export async function main(argv: string[]): Promise<number> {
 		policies?: string;
 		services?: string;
 		"no-discover"?: boolean;
+		probe?: boolean;
 		help?: boolean;
 	};
 	try {
@@ -100,6 +105,7 @@ export async function main(argv: string[]): Promise<number> {
 				policies: { type: "string" },
 				services: { type: "string" },
 				"no-discover": { type: "boolean" },
+				probe: { type: "boolean" },
 				help: { type: "boolean", short: "h" },
 			},
 		}));

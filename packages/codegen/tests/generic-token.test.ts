@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { type Spec, validateSpec } from "../src";
+import { type Spec, specWarnings, validateSpec } from "../src";
 
 const secret = { env: "JWT_SECRET" };
 const short = { secret, issuer: "clinic" };
@@ -45,18 +45,36 @@ describe("the refresh token of the standard use cases", () => {
 		expect(issues[0]?.message).toContain("token.refresh");
 	});
 
-	test("a login and a refresh whose tokens have refresh are valid (#553)", () => {
+	test("a login and a refresh whose tokens have refresh are valid, with no warning (#553)", () => {
 		const spec = specOf(
 			useCase("login", { token: long }),
 			useCase("refresh", { token: long }),
 		);
 		expect(validateSpec(spec)).toEqual([]);
+		expect(specWarnings(spec)).toEqual([]);
 	});
 
-	test("a login needs no refresh in its token (#553)", () => {
-		for (const options of [{ token: short }, undefined]) {
-			const spec = specOf(useCase("login", options), useCase("get"));
-			expect(validateSpec(spec)).toEqual([]);
+	test("a login whose token has no refresh, beside a refresh of its entity, is a warning (#553)", () => {
+		const spec = specOf(
+			useCase("login", { token: short }),
+			useCase("refresh", { token: long }),
+		);
+		expect(validateSpec(spec)).toEqual([]);
+		expect(at(specWarnings(spec))).toEqual([
+			"login_without_refresh_token@useCases.Login.options.token",
+		]);
+	});
+
+	test("a login has no warning without a refresh of its entity, or without a token (#553)", () => {
+		for (const spec of [
+			specOf(
+				useCase("login", { token: short }),
+				useCase("refresh", { token: long }, "Admins"),
+			),
+			specOf(useCase("login", { token: short }), useCase("get")),
+			specOf(useCase("login"), useCase("refresh", { token: long })),
+		]) {
+			expect(specWarnings(spec)).toEqual([]);
 		}
 	});
 });

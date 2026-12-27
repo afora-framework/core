@@ -9,6 +9,7 @@ import {
 } from "./exceptions";
 import { providerOf } from "./provider";
 import { matchesQuery, nowOf, sameValue, selectRows } from "./query";
+import { sequenceCounterOf, sequenceNumberOf } from "./sequence";
 import { ExpectedRow, expectedRowOf, sameStored } from "./stored-row";
 import type {
 	AnyRepositoryEntity,
@@ -24,12 +25,13 @@ import type {
 /**
  * The provider of `inMemoryProvider`: it runs transactions, reads by cursor,
  * honors expected versions, increments atomically, leaves expired records
- * out, assigns `Serial` ids and keeps the tenants of scoped repositories apart.
+ * out, assigns `Serial` ids and the numbers of sequences, and keeps the
+ * tenants of scoped repositories apart.
  */
 export type InMemoryProvider = IRepositoryProvider & {
 	/**
 	 * Empties the provider once no transaction is running: every table, and
-	 * the `Serial` sequences start again at 1. With `entity` (the name an
+	 * the `Serial` ids and the sequences start again at 1. With `entity` (the name an
 	 * entity declares, its class name without one, or the class itself),
 	 * only the table of that entity and its sequence. It also empties its
 	 * `journal`, or only the entries of that entity.
@@ -45,12 +47,23 @@ export type InMemoryProvider = IRepositoryProvider & {
 		readonly expiry: true;
 		readonly generatedIds: true;
 		readonly scopes: true;
+		readonly sequences: true;
 	};
 };
 
 type Table = Map<IdValue, RepositoryData>;
 /** By declared name (a string), or by entity class for an entity without one. */
 type Tables = Map<string | object, Table>;
+
+/**
+ * What a scope holds: the tables, and in each one the last number of each
+ * counter of its sequences. A transaction works on a copy of both, so one
+ * rolled back leaves no gap.
+ */
+interface Store {
+	readonly tables: Tables;
+	readonly sequences: Map<string | object, Map<string, number>>;
+}
 
 const tableKeys = new WeakMap<object, string | object>();
 
@@ -76,8 +89,13 @@ function idOf(data: RepositoryData): IdValue {
 }
 
 /** Stored rows are private and replaced, never mutated, so copying the maps isolates a snapshot. */
-function snapshotOf(tables: Tables): Tables {
-	return new Map([...tables].map(([key, table]) => [key, new Map(table)]));
+function snapshotOf({ tables, sequences }: Store): Store {
+	return {
+		tables: new Map([...tables].map(([key, table]) => [key, new Map(table)])),
+		sequences: new Map(
+			[...sequences].map(([key, counters]) => [key, new Map(counters)]),
+		),
+	};
 }
 
 const copy = (data: RepositoryData): RepositoryData => structuredClone(data);
@@ -91,12 +109,12 @@ type Counters = Map<string | object, number>;
 
 /** A scope over `initial`: the provider, and how to end it. `outerEnded` is of the scope a transaction is nested in. */
 function scopeOf(
-	initial: Tables,
+	initial: Store,
 	root: boolean,
 	counters: Counters,
 	outerEnded: () => boolean = () => false,
 ) {
-	let tables = initial;
+	let store = initial;
 	let held: Promise<void> | undefined;
 	let closed = false;
 	const ended = () => closed || outerEnded();
@@ -112,12 +130,54 @@ function scopeOf(
 
 	const tableOf = (context: RepositoryContext): Table => {
 		const key = tableKeyOf(context.entity);
-		let table = tables.get(key);
+		let table = store.tables.get(key);
 		if (!table) {
 			table = new Map();
-			tables.set(key, table);
+			store.tables.set(key, table);
 		}
 		return table;
+	};
+
+	/**
+	 * `data` with the next number of each sequence of `context`, and `keep`,
+	 * which stores the counters once the row is accepted: a rejected insert
+	 * leaves no gap. A row that comes with a number keeps it.
+	 */
+	const numbered = (context: RepositoryContext, data: RepositoryData) => {
+		const key = tableKeyOf(context.entity);
+		const row: Record<string, unknown> = { ...data };
+		const numbers: Record<string, number> = {};
+		const last = new Map<string, number>();
+		for (const name of Object.keys(context.sequences ?? {})) {
+			const { id } = sequenceCounterOf(context, name, data);
+			let current = store.sequences.get(key)?.get(id);
+			if (current === undefined) {
+				// The first number of a counter follows the highest one stored.
+				current = 0;
+				const older = context.sequences?.[name]?.renamedFrom?.[name] ?? name;
+				for (const stored of tableOf(context).values()) {
+					const number = sequenceNumberOf(stored[name] ?? stored[older]);
+					if (number === undefined || number <= current) continue;
+					if (sequenceCounterOf(context, name, stored).id === id) {
+						current = number;
+					}
+				}
+			}
+			const given = sequenceNumberOf(data[name]);
+			const number = given ?? current + 1;
+			row[name] = number;
+			numbers[name] = number;
+			last.set(id, Math.max(current, number));
+		}
+		return {
+			row,
+			numbers,
+			keep() {
+				const held = store.sequences.get(key) ?? new Map<string, number>();
+				for (const [id, number] of last) held.set(id, number);
+				store.sequences.set(key, held);
+			},
+		};
 	};
 
 	/** Runs `work` once no transaction of this scope is active, with no gap in between. */
@@ -171,6 +231,7 @@ function scopeOf(
 			expiry: true,
 			generatedIds: true,
 			scopes: true,
+			sequences: true,
 			[ExpectedRow]: true,
 		}),
 		findOne: (context, query = {}) =>
@@ -188,9 +249,14 @@ function scopeOf(
 					copy,
 				),
 			),
-		insert: (context, data) =>
+		insert: (context, given) =>
 			whenIdle(() => {
 				const table = tableOf(context);
+				const sequence =
+					context.sequences === undefined
+						? undefined
+						: numbered(context, given);
+				const data = sequence?.row ?? given;
 				// No id: the next one of the table's sequence. As in a database,
 				// a row inserted with an id of its own does not move it.
 				if (data.id === undefined) {
@@ -207,7 +273,11 @@ function scopeOf(
 					}
 					assertUnique(context, row);
 					table.set(next, copy(row));
-					return { id: next };
+					sequence?.keep();
+					return {
+						id: next,
+						...(sequence && { sequences: sequence.numbers }),
+					};
 				}
 				if (table.has(idOf(data))) {
 					throw new RepositoryUniqueViolation({
@@ -217,7 +287,9 @@ function scopeOf(
 				}
 				assertUnique(context, data);
 				table.set(idOf(data), copy(data));
-				return undefined;
+				if (sequence === undefined) return undefined;
+				sequence.keep();
+				return { id: idOf(data), sequences: sequence.numbers };
 			}),
 		update: (context, data, options = {}) =>
 			whenIdle(() => {
@@ -337,13 +409,13 @@ function scopeOf(
 				held = new Promise<void>((resolve) => {
 					release = resolve;
 				});
-				return scopeOf(snapshotOf(tables), false, counters, ended);
+				return scopeOf(snapshotOf(store), false, counters, ended);
 			});
 			try {
 				const result = await run(child.provider);
 				// The transaction around it did not wait: it ended without this one.
 				assertOpen();
-				tables = child.close();
+				store = child.close();
 				return result;
 			} finally {
 				child.close();
@@ -387,7 +459,8 @@ function scopeOf(
 			value: (entity?: string | AnyRepositoryEntity) =>
 				whenIdle(() => {
 					if (entity === undefined) {
-						tables.clear();
+						store.tables.clear();
+						store.sequences.clear();
 						counters.clear();
 						journal.clear();
 						return;
@@ -404,8 +477,10 @@ function scopeOf(
 							},
 						});
 					}
-					for (const key of [...tables.keys()]) {
-						if (matches(key, entity)) tables.delete(key);
+					for (const held of [store.tables, store.sequences]) {
+						for (const key of [...held.keys()]) {
+							if (matches(key, entity)) held.delete(key);
+						}
 					}
 					for (const key of [...counters.keys()]) {
 						if (matches(key, entity)) counters.delete(key);
@@ -422,7 +497,7 @@ function scopeOf(
 		/** Ends the scope, giving back what it holds. */
 		close() {
 			if (!root) closed = true;
-			return tables;
+			return store;
 		},
 	};
 }
@@ -441,6 +516,7 @@ export function inMemoryProvider(): InMemoryProvider {
 		name: "inMemory",
 		options: {},
 		create: () =>
-			scopeOf(new Map(), true, new Map()).provider as InMemoryProvider,
+			scopeOf({ tables: new Map(), sequences: new Map() }, true, new Map())
+				.provider as InMemoryProvider,
 	});
 }

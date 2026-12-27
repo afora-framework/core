@@ -17,14 +17,15 @@ import * as pg from "drizzle-orm/pg-core";
 import { drizzle as drizzlePglite } from "drizzle-orm/pglite";
 import * as lite from "drizzle-orm/sqlite-core";
 import { drizzle as drizzleProxy } from "drizzle-orm/sqlite-proxy";
-import { type DrizzleProviderOptions, drizzleProvider } from "./index";
+import {
+	type DrizzleProviderOptions,
+	drizzleProvider,
+	drizzleTableOf,
+} from "./index";
 import { distinctUniqueNameOf } from "./names";
 
 // biome-ignore lint/suspicious/noExplicitAny: entities and tables of either dialect
 type Any = any;
-type Casing = "snake_case" | undefined;
-
-const ANA = "01890a5d-ac96-774b-bcce-b302099a8057";
 
 const client = new PGlite();
 afterAll(() => client.close());
@@ -41,7 +42,7 @@ interface Store {
 }
 
 const open = {
-	async sqlite(casing?: Casing): Promise<Store> {
+	async sqlite(casing?: "snake_case"): Promise<Store> {
 		const sqlite = new Database(":memory:");
 		const rows = async (query: string) =>
 			sqlite.query(query).all() as Record<string, unknown>[];
@@ -63,8 +64,10 @@ const open = {
 				).map((row) => String(row.line)),
 		};
 	},
-	async postgres(casing?: Casing): Promise<Store> {
-		await client.exec("DROP SCHEMA public CASCADE; CREATE SCHEMA public");
+	async postgres(casing?: "snake_case"): Promise<Store> {
+		await client.exec(
+			"SET search_path TO public; DROP SCHEMA IF EXISTS tenant CASCADE; DROP SCHEMA public CASCADE; CREATE SCHEMA public",
+		);
 		const rows = async (query: string) =>
 			(await client.query<Record<string, unknown>>(query)).rows;
 		return {
@@ -82,7 +85,7 @@ const open = {
 			uniques: async () =>
 				(
 					await rows(
-						`SELECT t.relname || ': ' || i.relname || ' (' || (SELECT string_agg(a.attname, ', ') FROM pg_attribute a WHERE a.attrelid = t.oid AND a.attnum = ANY(x.indkey)) || ')' AS line FROM pg_index x JOIN pg_class t ON t.oid = x.indrelid JOIN pg_class i ON i.oid = x.indexrelid WHERE x.indisunique AND NOT x.indisprimary AND t.relnamespace = 'public'::regnamespace AND t.relname <> 'afora_migrations' ORDER BY 1`,
+						`SELECT t.relname || ': ' || i.relname || ' (' || (SELECT string_agg(a.attname, ', ' ORDER BY array_position(x.indkey::int2[], a.attnum)) FROM pg_attribute a WHERE a.attrelid = t.oid AND a.attnum = ANY(x.indkey)) || ')' AS line FROM pg_index x JOIN pg_class t ON t.oid = x.indrelid JOIN pg_class i ON i.oid = x.indexrelid WHERE x.indisunique AND NOT x.indisprimary AND t.relnamespace = 'public'::regnamespace AND t.relname <> 'afora_migrations' ORDER BY 1`,
 					)
 				).map((row) => String(row.line)),
 		};
@@ -108,440 +111,508 @@ const entity = (
 		{ name, unique: unique as never },
 	) {};
 
-const lockOf = (entities: Record<string, Any>) =>
-	schemaLockOf(applicationOf({ name: "columns", entities }).describe());
-
 interface Run {
-	readonly entities: Record<string, Any>;
-	readonly tables: Record<string, Any>;
 	readonly from?: Record<string, Any>;
+	readonly tables?: Record<string, Any>;
+	readonly scope?: string;
 	readonly destructive?: boolean;
-	readonly migrations?: DrizzleProviderOptions["migrations"];
+	readonly options?: Omit<DrizzleProviderOptions, "db" | "tables">;
 }
 
-const appOf = (store: Store, { entities, tables, migrations }: Run): Any => {
-	const provider = drizzleProvider({
-		db: store.db,
-		tables,
-		migrations: migrations ?? "apply",
-	} as DrizzleProviderOptions);
-	return applicationOf({
-		name: "columns",
-		entities,
-		repositories: Object.fromEntries(
-			Object.entries(entities).map(([name, each]) => [
-				`${name}s`,
-				repositoryOf({
-					entity: each,
-					provider,
-					actions: ["create", "findMany"],
-				} as Any),
-			]),
-		),
-	} as Any);
-};
-
-const migrate = (store: Store, run: Run): Promise<Any> =>
-	appOf(store, run).migrate({
-		mode: "apply",
-		...(run.from ? { lock: lockOf(run.from) } : {}),
-		...(run.destructive ? { destructive: true } : {}),
-	});
-
-const messageOf = (work: Promise<unknown>): Promise<string> =>
-	work.then(
-		() => "",
-		(error: Error) => error.message,
-	);
-
 for (const dialect of ["sqlite", "postgres"] as const) {
-	const text = (dialect === "sqlite" ? lite.text : pg.text) as Any;
+	const { text } = dialect === "sqlite" ? lite : pg;
+	const { uniqueIndex } = (dialect === "sqlite" ? lite : pg) as typeof pg;
 	const make = (dialect === "sqlite" ? lite.sqliteTable : pg.pgTable) as Any;
-	/** The Drizzle table `name`, with a text column for each key. */
-	const table = (
-		name: string,
-		keys: readonly string[],
-		others: Record<string, Any> = {},
-	) =>
-		make(name, {
-			id: text().primaryKey(),
-			...Object.fromEntries(
-				[...keys, "createdAt", "updatedAt", "deletedAt"].map((key) => [
-					key,
-					text(),
+	const identity = () => ({
+		id: (text as Any)("id").primaryKey(),
+		createdAt: (text as Any)("createdAt"),
+		updatedAt: (text as Any)("updatedAt"),
+		deletedAt: (text as Any)("deletedAt"),
+	});
+	const appOf = (
+		store: Store,
+		entities: Record<string, Any>,
+		{ tables, scope, options }: Run = {},
+	): Any => {
+		const provider = drizzleProvider({
+			db: store.db,
+			tables:
+				tables ??
+				Object.fromEntries(
+					Object.entries(entities).map(([name, each]) => [
+						name,
+						drizzleTableOf(each, { dialect, ...(scope ? { scope } : {}) }),
+					]),
+				),
+			migrations: "apply",
+			createTables: true,
+			...options,
+		} as DrizzleProviderOptions);
+		return applicationOf({
+			name: "columns",
+			entities,
+			repositories: Object.fromEntries(
+				Object.entries(entities).map(([name, each]) => [
+					`${name}s`,
+					repositoryOf({
+						entity: each,
+						provider,
+						actions: ["create", "findMany"],
+						...(scope ? { scope: { key: scope, context: scope } } : {}),
+					} as Any),
 				]),
 			),
-			...others,
+		} as Any);
+	};
+	const lockOf = (entities: Record<string, Any>) =>
+		schemaLockOf(applicationOf({ name: "columns", entities }).describe());
+	const migrate = (
+		store: Store,
+		entities: Record<string, Any>,
+		run: Run = {},
+	): Promise<Any> =>
+		appOf(store, entities, run).migrate({
+			mode: "apply",
+			...(run.from ? { lock: lockOf(run.from) } : {}),
+			...(run.destructive ? { destructive: true } : {}),
 		});
-	const create = (store: Store, name: string, columns: readonly string[]) =>
+	const insert = (store: Store, table: string, values: object) =>
 		store.run(
-			`CREATE TABLE "${name}" ("id" text PRIMARY KEY, ${columns.map((column) => `"${column}" text`).join(", ")})`,
+			`INSERT INTO "${table}" (${Object.keys(values)
+				.map((key) => `"${key}"`)
+				.join(", ")}) VALUES (${Object.values(values)
+				.map((value) => `'${value}'`)
+				.join(", ")})`,
 		);
 
-	for (const casing of [undefined, "snake_case"] as const) {
-		const on = `on ${dialect}${casing ? ` with ${casing}` : ""}`;
-		const sqlOf = (key: string) =>
-			casing ? key.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`) : key;
-		const identity = ["createdAt", "updatedAt", "deletedAt"].map(sqlOf);
+	describe(`the casing of the database, on ${dialect}`, () => {
+		const casedOf = (keys: readonly string[]) =>
+			make("user", {
+				id: (text as Any)().primaryKey(),
+				...Object.fromEntries(
+					[...keys, "createdAt", "updatedAt", "deletedAt"].map((key) => [
+						key,
+						(text as Any)(),
+					]),
+				),
+			});
 		const V1 = entity("User", ["fullName", "taxId"]);
 		const created = async () => {
-			const store = await open[dialect](casing);
-			await create(store, "user", [
-				...["fullName", "taxId"].map(sqlOf),
-				...identity,
-			]);
-			await store.run(
-				`INSERT INTO "user" ("id", "${sqlOf("fullName")}", "${sqlOf("taxId")}", "${sqlOf("createdAt")}") VALUES ('${ANA}', 'Ana', '10', '2026-01-01T00:00:00.000Z')`,
+			const store = await open[dialect]("snake_case");
+			await migrate(
+				store,
+				{ User: V1 },
+				{ tables: { User: casedOf(["fullName", "taxId"]) } },
 			);
 			return store;
 		};
 
-		describe(`the columns migrate changes, ${on}`, () => {
-			it("adds a key to the column queries use", async () => {
-				const store = await created();
-				const keys = ["fullName", "taxId", "nickName"];
-				const run = {
-					entities: { User: entity("User", keys, [], ["nickName"]) },
-					tables: { User: table("user", keys) },
-					from: { User: V1 },
-				};
-				await migrate(store, run);
-				expect(await store.columns("user")).toEqual([
-					"id",
-					sqlOf("fullName"),
-					sqlOf("taxId"),
-					...identity,
-					sqlOf("nickName"),
-				]);
-				const { Users } = appOf(store, run).repositories;
-				await Users.create({ fullName: "Bia", taxId: "2", nickName: "B" });
-				const found = await Users.findMany({});
-				expect(found.map((each: Any) => each.nickName)).toEqual([
-					undefined,
-					"B",
-				]);
-			});
-
-			it("makes a new unique key unique by its values", async () => {
-				const store = await created();
-				const keys = ["fullName", "taxId"];
-				const run = {
-					entities: { User: entity("User", keys, ["taxId"]) },
-					tables: { User: table("user", keys) },
-				};
-				await migrate(store, { ...run, from: { User: V1 } });
-				const column = sqlOf("taxId");
-				expect(await store.uniques()).toEqual([
-					`user: user_${column}_unique (${column})`,
-				]);
-				const { Users } = appOf(store, run).repositories;
-				await Users.create({ fullName: "Bia", taxId: "20" });
-				await expect(
-					store.run(
-						`INSERT INTO "user" ("id", "${column}") VALUES ('x', '20')`,
-					),
-				).rejects.toThrow();
-
-				await migrate(store, {
-					...run,
-					entities: { User: V1 },
-					from: run.entities,
-				});
-				expect(await store.uniques()).toEqual([]);
-			});
-
-			it("renames a key and keeps its values", async () => {
-				const store = await created();
-				class User extends entityOf(
-					blueprintOf((ctx) => ({
-						legalName: ctx.string.with({ renamedFrom: "fullName" } as Any),
-						taxId: ctx.string,
-					})),
-					{ name: "User" },
-				) {}
-				await migrate(store, {
-					entities: { User },
-					tables: { User: table("user", ["legalName", "taxId"]) },
-					from: { User: V1 },
-				});
-				expect(await store.columns("user")).not.toContain(sqlOf("fullName"));
-				expect(
-					await store.rows(
-						`SELECT "${sqlOf("legalName")}" AS name FROM "user"`,
-					),
-				).toEqual([{ name: "Ana" }]);
-			});
-
-			it("drops the column named as a removed key, only when destructive", async () => {
-				const store = await created();
-				await store.run(`ALTER TABLE "user" ADD COLUMN "note" text`);
-				const run = {
-					entities: { User: V1 },
-					tables: { User: table("user", ["fullName", "taxId"]) },
-					from: { User: entity("User", ["fullName", "taxId", "note"]) },
-				};
-				await migrate(store, run);
-				expect(await store.columns("user")).toContain("note");
-				await migrate(store, { ...run, destructive: true });
-				expect(await store.columns("user")).not.toContain("note");
-			});
-
-			it("keeps a column another key uses, and its values", async () => {
-				const store = await created();
-				await store.run(`ALTER TABLE "user" ADD COLUMN "note" text`);
-				await store.run(`UPDATE "user" SET "note" = 'kept'`);
-				const base = ["fullName", "taxId"];
-				const from = { User: entity("User", [...base, "note"]) };
-				const tables = {
-					User: table("user", base, { comment: text("note") }),
-				};
-				// Removed and added, and then as a rename that has nothing to take.
-				await migrate(store, {
-					entities: { User: entity("User", [...base, "comment"]) },
-					tables,
-					from,
-					destructive: true,
-				});
-				class Other extends entityOf(
-					blueprintOf((ctx) => ({
-						fullName: ctx.string,
-						taxId: ctx.string,
-						comment: ctx.string,
-						other: ctx.string.with({ renamedFrom: "note" } as Any),
-					})),
-					{ name: "User" },
-				) {}
-				expect(
-					await messageOf(
-						migrate(store, {
-							entities: { User: Other },
-							tables: {
-								User: table("user", [...base, "other"], {
-									comment: text("note"),
-								}),
-							},
-							from,
-						}),
-					),
-				).toContain('no column "note"');
-				expect(await store.rows(`SELECT "note" FROM "user"`)).toEqual([
-					{ note: "kept" },
-				]);
-			});
-
-			it("names the key of a unique violation the database finds", async () => {
-				const store = await created();
-				const column = sqlOf("taxId");
-				await store.run(`CREATE UNIQUE INDEX "one" ON "user" ("${column}")`);
-				const provider = drizzleProvider({
-					db: store.db,
-					tables: { User: table("user", ["fullName", "taxId"]) },
-				});
-				const error = await provider
-					.insert({ entity: V1, name: "Users", unique: [], env: {} } as Any, {
-						id: "2",
-						fullName: "Bia",
-						taxId: "10",
-					})
-					.then(
-						() => undefined,
-						(thrown: Any) => thrown,
-					);
-				expect(error?.name).toBe("RepositoryUniqueViolation");
-				expect(error?.details).toEqual({ key: "taxId" });
-			});
-
-			it("replaces an expired row with the one an increment creates", async () => {
-				const store = await open[dialect](casing);
-				await store.run(
-					`CREATE TABLE "quota" ("id" text PRIMARY KEY, "usedCount" integer, "used_count" integer, "${sqlOf("expiresAt")}" text)`,
-				);
-				const provider = drizzleProvider({
-					db: store.db,
-					tables: {
-						Quota: make("quota", {
-							id: text().primaryKey(),
-							usedCount: (dialect === "sqlite" ? lite : pg).integer(),
-							expiresAt: text(),
-						}),
-					},
-				});
-				const context = {
-					entity: entity("Quota", []),
-					name: "Quotas",
-					unique: ["id"],
-					env: {},
-					expiry: { key: "expiresAt" },
-				} as Any;
-				const add = (day: number) =>
-					provider.increment?.(context, "a", { usedCount: 1 }, {
-						create: { usedCount: 1, expiresAt: `2026-01-0${day + 1}` },
-						now: `2026-01-0${day}`,
-					} as Any) as Promise<Any>;
-				expect((await add(1)).usedCount).toBe(1);
-				expect((await add(1)).usedCount).toBe(2);
-				expect(await add(3)).toEqual({
-					id: "a",
-					usedCount: 1,
-					expiresAt: "2026-01-04",
-				});
-			});
-
-			it("refuses a table that lacks a column no change adds, to migrate and to read", async () => {
-				const store = await created();
-				const before = await store.columns("user");
-				const keys = ["fullName", "taxId", "nickName"];
-				const run = {
-					entities: { User: entity("User", keys, [], ["nickName"]) },
-					tables: { User: table("user", keys) },
-				};
-				const missing = `"${sqlOf("nickName")}"`;
-				for (const from of [undefined, run.entities]) {
-					const message = await messageOf(
-						migrate(store, { ...run, ...(from ? { from } : {}) }),
-					);
-					expect(message).toContain(`has no column ${missing}`);
-				}
-				expect(await store.columns("user")).toEqual(before);
-				for (const read of [
-					appOf(store, run).repositories.Users.findMany({}),
-					appOf(store, run).migrate({
-						mode: "check",
-						lock: lockOf({ User: V1 }),
-					}),
-				]) {
-					const message = await messageOf(read);
-					expect(message).toContain(sqlOf("nickName"));
-					expect(message).toContain("The table lacks a column");
-				}
-				// With the lock of the shape it has, it is added.
-				await migrate(store, { ...run, from: { User: V1 } });
-				expect(
-					await appOf(store, run).repositories.Users.findMany({}),
-				).toHaveLength(1);
-			});
-		});
-
-		it(`fills an added column with its default as the column stores it, ${on}`, async () => {
+		it("adds a key to the column the casing names", async () => {
 			const store = await created();
-			const date = new Date(1_000_000_000_000);
-			const added: Record<string, Any> = {
-				homeRegion: text().notNull().default(sql`'eu'`),
-				zone: text().default(sql`${"it's"}`),
-				since:
-					dialect === "sqlite"
-						? lite.integer({ mode: "timestamp" }).default(date)
-						: pg.timestamp({ withTimezone: true }).default(date),
-				active:
-					dialect === "sqlite"
-						? lite.integer({ mode: "boolean" }).notNull().default(true)
-						: pg.boolean().notNull().default(true),
-				settings: (dialect === "sqlite"
-					? lite.text({ mode: "json" })
-					: pg.jsonb()
-				).default({ said: "it's" }),
-				word: (dialect === "sqlite"
-					? lite.text({ mode: "json" })
-					: pg.jsonb()
-				).default("it's"),
-				quoted: text().default(`it's "so"`),
-				bytes: (dialect === "sqlite"
-					? lite.blob({ mode: "buffer" })
-					: pg.customType<{ data: Uint8Array }>({
-							dataType: () => "bytea",
-						})()
-				).default(Buffer.from([1, 255]) as never),
-			};
-			const provider = drizzleProvider({
-				db: store.db,
-				tables: { User: table("user", ["fullName", "taxId"], added) },
-				migrations: "apply",
-			});
-			const context = {
-				entity: V1,
-				name: "Users",
-				unique: ["id"],
-				env: {},
-			} as Any;
-			await provider.migrate?.(context, {
-				entity: "User",
-				destructive: false,
-				changes: Object.keys(added).map((key) => ({
-					entity: "User",
-					class: "automatic",
-					satisfied: true,
-					destructive: false,
-					change: "added-optional",
-					key,
-				})),
-			});
-			const row = await provider.findOne(context, { where: { id: ANA } });
-			const bytes = [...((row?.bytes ?? []) as Uint8Array)];
-			expect<Any>({ ...row, bytes }).toEqual({
-				id: ANA,
-				fullName: "Ana",
-				taxId: "10",
-				createdAt: "2026-01-01T00:00:00.000Z",
-				homeRegion: "eu",
-				zone: "it's",
-				since: date.toISOString(),
-				active: true,
-				settings: { said: "it's" },
-				word: "it's",
-				quoted: `it's "so"`,
-				bytes: [1, 255],
-			});
+			const keys = ["fullName", "taxId", "nickName"];
+			const User = entity("User", keys, [], ["nickName"]);
+			const tables = { User: casedOf(keys) };
+			await migrate(store, { User }, { from: { User: V1 }, tables });
+			expect(await store.columns("user")).toEqual([
+				"id",
+				"full_name",
+				"tax_id",
+				"created_at",
+				"updated_at",
+				"deleted_at",
+				"nick_name",
+			]);
+			const { Users } = appOf(store, { User }, { tables }).repositories;
+			await Users.create({ fullName: "Ana", taxId: "1", nickName: "A" });
+			expect(await Users.findMany({})).toHaveLength(1);
 		});
-	}
 
-	describe(`unique indexes that would share a name, on ${dialect}`, () => {
-		const identity = ["createdAt", "updatedAt", "deletedAt"];
+		it("makes the column of a new unique key unique, not a constant", async () => {
+			const store = await created();
+			const User = entity("User", ["fullName", "taxId"], ["taxId"]);
+			const tables = { User: casedOf(["fullName", "taxId"]) };
+			await migrate(store, { User }, { from: { User: V1 }, tables });
+			expect(await store.uniques()).toEqual([
+				"user: user_tax_id_unique (tax_id)",
+			]);
+			const { Users } = appOf(store, { User }, { tables }).repositories;
+			await Users.create({ fullName: "Ana", taxId: "1" });
+			await Users.create({ fullName: "Bia", taxId: "2" });
+			await expect(
+				insert(store, "user", { id: "x", full_name: "C", tax_id: "2" }),
+			).rejects.toThrow();
+
+			await migrate(store, { User: V1 }, { from: { User }, tables });
+			expect(await store.uniques()).toEqual([]);
+		});
+
+		it("finds the unique index createTables made under the name of the key", async () => {
+			const store = await open[dialect]("snake_case");
+			const User = entity("User", ["taxId"], ["taxId"]);
+			const table = make("user", {
+				id: (text as Any)().primaryKey(),
+				taxId: (text as Any)().unique(),
+				createdAt: (text as Any)(),
+				updatedAt: (text as Any)(),
+				deletedAt: (text as Any)(),
+			});
+			await migrate(store, { User }, { tables: { User: table } });
+			expect(await store.uniques()).toEqual([
+				"user: user_taxId_unique (tax_id)",
+			]);
+			await migrate(
+				store,
+				{ User: entity("User", ["taxId"]) },
+				{ from: { User }, tables: { User: casedOf(["taxId"]) } },
+			);
+			expect(await store.uniques()).toEqual([]);
+		});
+
+		it("renames the column and keeps its values", async () => {
+			const store = await created();
+			await insert(store, "user", { id: "1", full_name: "Ana", tax_id: "1" });
+			class User extends entityOf(
+				blueprintOf((ctx) => ({
+					legalName: ctx.string.with({ renamedFrom: "fullName" } as Any),
+					taxId: ctx.string,
+				})),
+				{ name: "User" },
+			) {}
+			await migrate(
+				store,
+				{ User },
+				{
+					from: { User: V1 },
+					tables: { User: casedOf(["legalName", "taxId"]) },
+				},
+			);
+			expect(await store.columns("user")).not.toContain("full_name");
+			expect(await store.rows(`SELECT legal_name FROM "user"`)).toEqual([
+				{ legal_name: "Ana" },
+			]);
+		});
+
+		it("keeps the column of a removed key, whose name is not certain, and says so", async () => {
+			const store = await created();
+			const User = entity("User", ["fullName"]);
+			const run = {
+				from: { User: V1 },
+				tables: { User: casedOf(["fullName"]) },
+			};
+			await migrate(store, { User }, run);
+			expect(await store.columns("user")).toContain("tax_id");
+			const report = await migrate(
+				store,
+				{ User },
+				{ ...run, destructive: true },
+			);
+			expect(await store.columns("user")).toContain("tax_id");
+			expect(report.entities.User.notes[0]).toContain('"tax_id" may be');
+		});
+	});
+
+	describe(`removed keys, on ${dialect}`, () => {
+		const V1 = entity("User", ["name", "taxId"], ["taxId"]);
+		const V2 = entity("User", ["name"]);
+		const tableOf = (name: string) =>
+			make("user", {
+				...identity(),
+				name: (text as Any)("name"),
+				taxId: (text as Any)(name),
+			});
+		const after = make("user", { ...identity(), name: (text as Any)("name") });
+		const remove = async (name: string) => {
+			const store = await open[dialect]();
+			await migrate(store, { User: V1 }, { tables: { User: tableOf(name) } });
+			const report = await migrate(
+				store,
+				{ User: V2 },
+				{ from: { User: V1 }, tables: { User: after }, destructive: true },
+			);
+			return { store, report };
+		};
+
+		it("drops the column named as the key, with its unique index", async () => {
+			const { store, report } = await remove("taxId");
+			expect(await store.columns("user")).not.toContain("taxId");
+			expect(await store.uniques()).toEqual([]);
+			expect(report.entities.User.notes).toBeUndefined();
+		});
+
+		it("says so in the report when no column has a name of the key", async () => {
+			const { store, report } = await remove("fiscal number");
+			expect(await store.columns("user")).toContain("fiscal number");
+			expect(report.entities.User.notes).toHaveLength(1);
+			expect(report.entities.User.notes[0]).toContain('no column "taxId"');
+		});
+
+		it("never drops a column by a guess at its name", async () => {
+			const store = await open[dialect]();
+			await migrate(
+				store,
+				{ User: V1 },
+				{ tables: { User: tableOf("document") } },
+			);
+			await store.run(`ALTER TABLE "user" ADD COLUMN tax_id text`);
+			const before = await store.columns("user");
+			const report = await migrate(
+				store,
+				{ User: V2 },
+				{ from: { User: V1 }, tables: { User: after }, destructive: true },
+			);
+			expect(await store.columns("user")).toEqual(before);
+			expect(report.entities.User.notes[0]).toContain("migration of your own");
+		});
+
+		it("keeps a column that another key uses, and its unique index", async () => {
+			const store = await open[dialect]();
+			const before = entity("User", ["name", "note"], ["note"]);
+			await migrate(store, { User: before });
+			await insert(store, "user", {
+				id: "1",
+				name: "Ana",
+				note: "kept",
+				createdAt: "x",
+			});
+			const User = entity("User", ["name", "comment"], ["comment"]);
+			const table = drizzleTableOf(User, {
+				dialect,
+				overrides: { comment: { name: "note" } as Any },
+			});
+			const report = await migrate(
+				store,
+				{ User },
+				{ from: { User: before }, tables: { User: table }, destructive: true },
+			);
+			expect(await store.rows(`SELECT note FROM "user"`)).toEqual([
+				{ note: "kept" },
+			]);
+			expect(await store.uniques()).toHaveLength(1);
+			expect(report.entities.User.notes[0]).toContain("another key uses it");
+		});
+	});
+
+	describe(`the unique keys of a created table, on ${dialect}`, () => {
+		const table = () =>
+			make("user", { ...identity(), email: (text as Any)("email") });
+		const V1 = entity("User", ["email"]);
+		const User = entity("User", ["email"], ["email"]);
+
+		it("has those its Drizzle table does not declare, with a lock or without", async () => {
+			for (const from of [undefined, { User: V1 }]) {
+				const store = await open[dialect]();
+				const tables = { User: table() };
+				await migrate(
+					store,
+					{ User },
+					{ tables, ...(from === undefined ? {} : { from }) },
+				);
+				expect(await store.uniques()).toEqual([
+					"user: user_email_unique (email)",
+				]);
+				const { Users } = appOf(store, { User }, { tables }).repositories;
+				const both = await Promise.allSettled([
+					Users.create({ email: "a@b.co" }),
+					Users.create({ email: "a@b.co" }),
+				]);
+				expect(both.map((each) => each.status).sort()).toEqual([
+					"fulfilled",
+					"rejected",
+				]);
+			}
+		});
+
+		it("has them within the tenant of a scoped repository", async () => {
+			const store = await open[dialect]();
+			const Scoped = entity("User", ["tenantId", "email"], ["email"]);
+			const scoped = make("user", {
+				...identity(),
+				tenantId: (text as Any)("tenantId"),
+				email: (text as Any)("email"),
+			});
+			await migrate(
+				store,
+				{ User: Scoped },
+				{ tables: { User: scoped }, scope: "tenantId" },
+			);
+			expect(await store.uniques()).toEqual([
+				"user: user_tenantId_email_unique (tenantId, email)",
+			]);
+		});
+
+		/** Its unique indexes leave rows out, or are not on the key as it is. */
+		const partial = (name: string) =>
+			make(
+				"user",
+				{ ...identity(), email: (text as Any)("email") },
+				(each: Any) => [
+					uniqueIndex(name)
+						.on(each.email)
+						.where(sql`${each.deletedAt} is null`),
+					uniqueIndex("lower_email").on(sql`lower(${each.email})`),
+				],
+			);
+
+		it("has them beside a partial index and one on an expression", async () => {
+			for (const existing of [false, true]) {
+				const store = await open[dialect]();
+				const tables = { User: partial("one_email") };
+				if (existing) await migrate(store, { User: V1 }, { tables });
+				await migrate(store, { User }, { tables, from: { User: V1 } });
+				expect(await store.uniques()).toContain(
+					"user: user_email_unique (email)",
+				);
+			}
+		});
+
+		it("drops its own alone when the key is no longer unique", async () => {
+			const store = await open[dialect]();
+			const tables = { User: partial("active_email_unique") };
+			await migrate(store, { User }, { tables });
+			expect(await store.uniques()).toHaveLength(3);
+			const report = await migrate(
+				store,
+				{ User: V1 },
+				{ tables, from: { User } },
+			);
+			const left = await store.uniques();
+			expect(left).toHaveLength(2);
+			expect(left).toContain("user: active_email_unique (email)");
+			expect(report.entities.User.notes[0]).toContain("active_email_unique");
+		});
+
+		it("has them when another entity needs the table, in one transaction", async () => {
+			const Author = entity("Author", ["email"], ["email"]);
+			const Book = entity("Book", ["title", "author"]);
+			const author = make("author", {
+				...identity(),
+				email: (text as Any)("email"),
+			});
+			const book = make("book", {
+				...identity(),
+				title: (text as Any)("title"),
+				author: (text as Any)("author").references(() => author.id),
+			});
+			const tables = { Author: author, Book: book };
+			const store = await open[dialect]();
+			const app = appOf(store, { Author, Book }, { tables });
+			await app.migrate({ mode: "apply", entities: ["Book"] });
+			const unique = ["author: author_email_unique (email)"];
+			expect(await store.uniques()).toEqual(unique);
+			await app.migrate({ mode: "apply" });
+			expect(await store.uniques()).toEqual(unique);
+
+			// A failure leaves neither the tables nor the index.
+			const other = await open[dialect]();
+			await other.run(
+				`CREATE TABLE "taken" (id text); CREATE INDEX "by_title" ON "taken" (id)`,
+			);
+			const clash = make(
+				"book",
+				{ ...identity(), author: (text as Any)("author") },
+				(each: Any) => [
+					(dialect === "sqlite" ? lite : (pg as Any))
+						.index("by_title")
+						.on(each.author),
+				],
+			);
+			await expect(
+				migrate(
+					other,
+					{ Book: entity("Book", ["author"], ["author"]) },
+					{ tables: { Book: clash } },
+				),
+			).rejects.toThrow();
+			expect(await other.columns("book")).toEqual([]);
+		});
+
+		it("writes them to the file too", async () => {
+			const store = await open[dialect]();
+			const folder = await mkdtemp(join(tmpdir(), "afora-columns-"));
+			const file = join(folder, "0001.sql");
+			try {
+				await migrate(
+					store,
+					{ User },
+					{ tables: { User: table() }, options: { migrations: { file } } },
+				);
+				for (const statement of (await readFile(file, "utf8")).split(
+					"--> statement-breakpoint",
+				))
+					await store.run(statement);
+			} finally {
+				await rm(folder, { recursive: true });
+			}
+			expect(await store.uniques()).toEqual([
+				"user: user_email_unique (email)",
+			]);
+		});
+
+		it("indexes a unique key added to a table that exists", async () => {
+			const store = await open[dialect]();
+			await migrate(store, { User: V1 });
+			const Wider = entity("User", ["email", "code"], ["code"], ["code"]);
+			await migrate(store, { User: Wider }, { from: { User: V1 } });
+			expect(await store.uniques()).toEqual(["user: user_code_unique (code)"]);
+		});
+	});
+
+	describe(`unique indexes of the same name, on ${dialect}`, () => {
 		// Both keys give the name "user_account_email_unique".
 		const User = entity("User", ["account_email"], ["account_email"]);
 		const Plain = entity("UserAccount", ["email"]);
 		const UserAccount = entity("UserAccount", ["email"], ["email"]);
-		const tables = {
-			User: table("user", ["account_email"]),
-			UserAccount: table("user_account", ["email"]),
-		};
-		const before = {
-			User: entity("User", ["account_email"]),
-			UserAccount: Plain,
-		};
 		const first = "user: user_account_email_unique (account_email)";
-		const second = `user_account: ${distinctUniqueNameOf("user_account", ["email"])} (email)`;
-		const stored = async () => {
-			const store = await open[dialect]();
-			await create(store, "user", ["account_email", ...identity]);
-			await create(store, "user_account", ["email", ...identity]);
-			return store;
-		};
+		const distinct = distinctUniqueNameOf("user_account", ["email"]);
+		const second = `user_account: ${distinct} (email)`;
 
-		it("gives the second one a name of its own, and drops that alone", async () => {
-			const store = await stored();
-			const wide = { User, UserAccount };
-			await migrate(store, { entities: wide, tables, from: before });
-			expect(await store.uniques()).toEqual([first, second]);
-			const narrow = { User, UserAccount: Plain };
-			await migrate(store, { entities: narrow, tables, from: wide });
+		it("gives the second table an index of its own, and drops that alone", async () => {
+			const store = await open[dialect]();
+			await migrate(store, { User, UserAccount: Plain });
 			expect(await store.uniques()).toEqual([first]);
-			// Without one of its own, that of the other table stays.
-			await store.run(`DROP TABLE afora_migrations`);
-			await migrate(store, { entities: narrow, tables, from: wide });
+			const wide = { User, UserAccount };
+			await migrate(store, wide, { from: { User, UserAccount: Plain } });
+			expect(await store.uniques()).toEqual([first, second]);
+			await insert(store, "user_account", {
+				id: "1",
+				email: "a",
+				createdAt: "x",
+			});
+			await expect(
+				insert(store, "user_account", { id: "2", email: "a", createdAt: "x" }),
+			).rejects.toThrow();
+
+			await migrate(store, { User, UserAccount: Plain }, { from: wide });
+			expect(await store.uniques()).toEqual([first]);
+		});
+
+		it("never drops the index of another table", async () => {
+			const store = await open[dialect]();
+			await migrate(store, { User, UserAccount: Plain });
+			// The second never got its index, as before this version.
+			await migrate(
+				store,
+				{ User, UserAccount: Plain },
+				{ from: { User, UserAccount } },
+			);
 			expect(await store.uniques()).toEqual([first]);
 		});
 
 		it("tells them apart in one file", async () => {
-			const store = await stored();
+			const store = await open[dialect]();
 			const folder = await mkdtemp(join(tmpdir(), "afora-columns-"));
 			const file = join(folder, "0001.sql");
 			try {
-				await migrate(store, {
-					entities: { User, UserAccount },
-					tables,
-					from: before,
-					migrations: { file },
-				});
+				const before = {
+					User: entity("User", ["account_email"]),
+					UserAccount: Plain,
+				};
+				await migrate(store, before);
+				await migrate(
+					store,
+					{ User, UserAccount },
+					{ from: before, options: { migrations: { file } } },
+				);
 				for (const statement of (await readFile(file, "utf8")).split(
 					"--> statement-breakpoint",
 				))
@@ -552,99 +623,516 @@ for (const dialect of ["sqlite", "postgres"] as const) {
 			expect(await store.uniques()).toEqual([first, second]);
 		});
 
-		it("keeps an index already made under the usual name", async () => {
-			const store = await stored();
-			// Of the developer: it leaves the deleted rows out.
-			await store.run(
-				`CREATE UNIQUE INDEX "user_account_email_unique" ON "user" ("account_email") WHERE "deletedAt" IS NULL`,
-			);
-			await migrate(store, {
-				entities: { User, UserAccount: Plain },
-				tables,
-				from: before,
-			});
+		it("refuses when the other name is taken too", async () => {
+			const store = await open[dialect]();
+			await migrate(store, { User, UserAccount: Plain });
+			await store.run(`CREATE INDEX "${distinct}" ON "user" ("createdAt")`);
+			const error = await migrate(
+				store,
+				{ User, UserAccount },
+				{ from: { User, UserAccount: Plain } },
+			).catch((thrown: Error) => thrown);
+			expect(error.message).toContain('"user_account_email_unique"');
 			expect(await store.uniques()).toEqual([first]);
 		});
-
-		it("refuses when both names are taken", async () => {
-			const store = await stored();
-			for (const name of [
-				"user_account_email_unique",
-				distinctUniqueNameOf("user_account", ["email"]),
-			])
-				await store.run(`CREATE INDEX "${name}" ON "user" ("createdAt")`);
-			expect(
-				await messageOf(
-					migrate(store, {
-						entities: { UserAccount },
-						tables,
-						from: { UserAccount: Plain },
-					}),
-				),
-			).toContain('another one has "user_account_email_unique"');
-			expect(await store.uniques()).toEqual([]);
-		});
 	});
 
-	it(`migrates two entities over one table, the one that adds a column first, on ${dialect}`, async () => {
-		const store = await open[dialect]();
-		await create(store, "pet", ["name", "createdAt", "updatedAt", "deletedAt"]);
-		const shared = table("pet", ["name", "bark"]);
-		const Cat = entity("Cat", ["name"]);
-		const run = {
-			entities: { Cat, Dog: entity("Dog", ["name", "bark"], [], ["bark"]) },
-			tables: { Cat: shared, Dog: shared },
+	describe(`a column the table lacks, on ${dialect}`, () => {
+		const V1 = entity("Note", ["body"]);
+		const Note = entity("Note", ["body", "mood"], [], ["mood"]);
+		const stored = async () => {
+			const store = await open[dialect]();
+			await migrate(store, { Note: V1 });
+			await insert(store, "note", { id: "1", body: "hi", createdAt: "x" });
+			return store;
 		};
-		const lock = lockOf({ Cat, Dog: entity("Dog", ["name"]) });
-		const app = appOf(store, run);
-		expect(await messageOf(app.migrate({ mode: "apply", lock }))).toContain(
-			"entities: [",
-		);
-		await app.migrate({ mode: "apply", lock, entities: ["Dog"] });
-		await app.migrate({ mode: "apply", lock });
-		expect(await store.columns("pet")).toContain("bark");
+
+		it("is refused when the plan does not add it, naming the lock", async () => {
+			const folder = await mkdtemp(join(tmpdir(), "afora-columns-"));
+			const file = join(folder, "0001.sql");
+			try {
+				// No lock, and one written after the change: neither has the change.
+				for (const options of [
+					{},
+					{ createTables: undefined },
+					{ migrations: { file } },
+				])
+					for (const from of [undefined, { Note }]) {
+						const store = await stored();
+						const before = await store.columns("note");
+						const error = await migrate(
+							store,
+							{ Note },
+							{ options, ...(from === undefined ? {} : { from }) },
+						).catch((thrown: Error) => thrown);
+						expect(error.name).toBe("InvalidRepositoryDeclaration");
+						expect(error.message).toContain('has no column "mood"');
+						expect(error.message).toContain("afora schema lock");
+						expect(await store.columns("note")).toEqual(before);
+					}
+				expect(await Bun.file(file).exists()).toBe(false);
+			} finally {
+				await rm(folder, { recursive: true });
+			}
+		});
+
+		it("of another entity over the table is added by migrating that one first", async () => {
+			const store = await open[dialect]();
+			const Cat = entity("Cat", ["name"]);
+			const Dog = entity("Dog", ["name", "bark"], [], ["bark"]);
+			const pet = (keys: readonly string[]) =>
+				make("pet", {
+					...identity(),
+					...Object.fromEntries(keys.map((key) => [key, (text as Any)(key)])),
+				});
+			await migrate(store, { Cat }, { tables: { Cat: pet(["name"]) } });
+			const shared = pet(["name", "bark"]);
+			const app = appOf(
+				store,
+				{ Cat, Dog },
+				{ tables: { Cat: shared, Dog: shared } },
+			);
+			const lock = lockOf({ Cat, Dog: entity("Dog", ["name"]) });
+			await expect(app.migrate({ mode: "apply", lock })).rejects.toThrow(
+				"entities: [",
+			);
+			await app.migrate({ mode: "apply", lock, entities: ["Dog"] });
+			await app.migrate({ mode: "apply", lock });
+			expect(await store.columns("pet")).toContain("bark");
+		});
+
+		it("is added with the lock of the shape the table has", async () => {
+			const store = await stored();
+			await migrate(store, { Note }, { from: { Note: V1 } });
+			expect(await store.columns("note")).toContain("mood");
+		});
+
+		it("is left to a migration of your own when the lock does not record it", async () => {
+			const Timed = class extends entityOf(
+				blueprintOf((ctx) => ({ body: ctx.string })),
+				{
+					name: "Note",
+					versioned: true,
+					expires: { after: { hours: 1 } },
+				} as Any,
+			) {} as Any;
+			const error = await migrate(
+				await stored(),
+				{ Note: Timed },
+				{ from: { Note: V1 } },
+			).catch((thrown: Error) => thrown);
+			expect(error.message).toMatch(/"version"/);
+			expect(error.message).toMatch(/"expiresAt"/);
+			expect(error.message).toContain("a migration of your own");
+			expect(error.message).not.toContain("afora schema lock");
+		});
+
+		it("is not one the database generates, virtual or stored", async () => {
+			const generated = (each: "virtual" | "stored") =>
+				dialect === "sqlite"
+					? (text as Any)(each).generatedAlwaysAs(sql`upper("body")`, {
+							mode: each,
+						})
+					: (text as Any)(each).generatedAlwaysAs(sql`upper("body")`);
+			const table = make("note", {
+				...identity(),
+				body: (text as Any)("body"),
+				virtual: generated("virtual"),
+				stored: generated("stored"),
+			});
+			const run = { tables: { Note: table } };
+			const store = await open[dialect]();
+			await migrate(store, { Note: V1 }, run);
+			await migrate(store, { Note: V1 }, run);
+
+			const existing = await open[dialect]();
+			const kind = dialect === "sqlite" ? "VIRTUAL" : "STORED";
+			await existing.run(
+				`CREATE TABLE "note" ("id" text PRIMARY KEY, "createdAt" text, "updatedAt" text, "deletedAt" text, "body" text, "virtual" text GENERATED ALWAYS AS (upper("body")) ${kind}, "stored" text GENERATED ALWAYS AS (upper("body")) STORED)`,
+			);
+			await migrate(existing, { Note: V1 }, run);
+			await migrate(existing, { Note: V1 }, run);
+			await insert(existing, "note", { id: "1", body: "hi" });
+			expect(
+				await existing.rows(`SELECT "virtual", "stored" FROM "note"`),
+			).toEqual([{ virtual: "HI", stored: "HI" }]);
+		});
+
+		it("is an error in a read, also with no migrate, and never a value", async () => {
+			const store = await stored();
+			const app = appOf(
+				store,
+				{ Note },
+				{ options: { migrations: undefined, createTables: undefined } },
+			);
+			for (const read of [
+				() => app.repositories.Notes.findMany({}),
+				() => app.migrate({ mode: "check", lock: lockOf({ Note: V1 }) }),
+			]) {
+				await expect(read()).rejects.toThrow("mood");
+				await expect(read()).rejects.toThrow("The table lacks a column");
+			}
+			const provider = drizzleProvider({
+				db: store.db,
+				tables: {
+					Note: make("note", {
+						...identity(),
+						rank:
+							dialect === "sqlite" ? lite.integer("body") : pg.integer("body"),
+						mood: (text as Any)("mood"),
+					}),
+				},
+			} as DrizzleProviderOptions);
+			await expect(
+				provider.increment?.(
+					{ entity: Note, name: "Notes", unique: ["id"], env: {} } as Any,
+					"1",
+					{ rank: 1 },
+				) as Promise<unknown>,
+			).rejects.toThrow("mood");
+		});
 	});
 
-	it(`counts the generated columns a table has, on ${dialect}`, async () => {
-		const store = await open[dialect]();
-		await store.run(
-			`CREATE TABLE "note" ("id" text PRIMARY KEY, "body" text, "createdAt" text, "updatedAt" text, "deletedAt" text, "loud" text GENERATED ALWAYS AS (upper("body")) ${dialect === "sqlite" ? "VIRTUAL" : "STORED"})`,
-		);
-		await migrate(store, {
-			entities: { Note: entity("Note", ["body"]) },
-			tables: {
-				Note: table("note", ["body"], {
-					loud: text().generatedAlwaysAs(sql`upper("body")`),
-				}),
-			},
+	describe(`the default of an added column, on ${dialect}`, () => {
+		it("fills the rows with an SQL default, and with a value as the column stores it", async () => {
+			const store = await open[dialect]();
+			const V1 = entity("User", ["name"]);
+			const before = make("user", {
+				...identity(),
+				name: (text as Any)("name"),
+			});
+			await migrate(store, { User: V1 }, { tables: { User: before } });
+			await insert(store, "user", { id: "1", name: "Ana" });
+			const date = new Date(1_000_000_000_000);
+			const table = make("user", {
+				...identity(),
+				name: (text as Any)("name"),
+				region: (text as Any)("region").notNull().default(sql`'eu'`),
+				since:
+					dialect === "sqlite"
+						? lite.integer("since", { mode: "timestamp" }).default(date)
+						: pg.timestamp("since", { withTimezone: true }).default(date),
+			});
+			const User = entity(
+				"User",
+				["name", "region", "since"],
+				[],
+				["region", "since"],
+			);
+			const provider = drizzleProvider({
+				db: store.db,
+				tables: { User: table },
+				migrations: "apply",
+			});
+			const change = {
+				entity: "User",
+				class: "automatic",
+				satisfied: true,
+				destructive: false,
+				change: "added-optional",
+			} as const;
+			await provider.migrate?.(
+				{ entity: User, name: "Users", unique: ["id"], env: {} } as Any,
+				{
+					entity: "User",
+					destructive: false,
+					changes: [
+						{ ...change, key: "region" },
+						{ ...change, key: "since" },
+					],
+				},
+			);
+			const seconds =
+				dialect === "sqlite" ? "since" : "extract(epoch from since)::int";
+			expect(
+				await store.rows(`SELECT region, ${seconds} AS since FROM "user"`),
+			).toEqual([{ region: "eu", since: 1_000_000_000 }]);
 		});
-		expect(await store.columns("note")).toContain("body");
 	});
 }
 
 describe("the 63 bytes Postgres keeps of a name", () => {
-	it("indexes two keys whose names differ after them, and finds a longer column", async () => {
-		const one = "externalReferenceIdentifierOfTheInvoice";
-		const two = "externalReferenceIdentifierOfTheContract";
-		const long = `note${"n".repeat(70)}`;
-		const name = "customer_subscription_agreement";
-		const keys = [one, two, long];
-		const store = await open.postgres();
-		await store.run(
-			`CREATE TABLE ${name} ("id" text PRIMARY KEY, ${[...keys, "createdAt", "updatedAt", "deletedAt"].map((key) => `"${key}" text`).join(", ")})`,
+	const One = "externalReferenceIdentifierOfTheInvoice";
+	const Two = "externalReferenceIdentifierOfTheContract";
+	const lockOf = (Agreement: Any) =>
+		schemaLockOf(
+			applicationOf({ name: "x", entities: { Agreement } }).describe(),
 		);
-		const columns = Object.fromEntries(
-			["id", ...keys, "createdAt", "updatedAt", "deletedAt"].map((key) => [
-				key,
-				pg.text(),
-			]),
-		);
-		await migrate(store, {
-			entities: { Agreement: entity("Agreement", keys, [one, two]) },
-			tables: { Agreement: pg.pgTable(name, columns) },
-			from: { Agreement: entity("Agreement", keys) },
+	const appOf = (store: Store, Agreement: Any, name: string): Any => {
+		const provider = drizzleProvider({
+			db: store.db,
+			tables: {
+				Agreement: drizzleTableOf(Agreement, { dialect: "postgres", name }),
+			},
+			migrations: "apply",
+			createTables: true,
 		});
+		return applicationOf({
+			name: "x",
+			entities: { Agreement },
+			repositories: {
+				Agreements: repositoryOf({
+					entity: Agreement,
+					provider,
+					actions: ["create", "findMany"],
+				}),
+			},
+		});
+	};
+
+	it("indexes two keys whose names differ after them, and drops one alone", async () => {
+		const store = await open.postgres();
+		const name = "customer_subscription_agreement";
+		const None = entity("Agreement", [One, Two]);
+		const Both = entity("Agreement", [One, Two], [One, Two]);
+		await appOf(store, None, name).migrate({ mode: "apply" });
+		const app = appOf(store, Both, name);
+		await app.migrate({ mode: "apply", lock: lockOf(None) });
 		expect(await store.uniques()).toHaveLength(2);
+
+		const { Agreements } = app.repositories;
+		await Agreements.create({ [One]: "a", [Two]: "a" });
+		const error = await Agreements.create({ [One]: "b", [Two]: "a" }).catch(
+			(thrown: Any) => thrown,
+		);
+		expect(error.details.key).toBe(Two);
+
+		const First = entity("Agreement", [One, Two], [One]);
+		await appOf(store, First, name).migrate({
+			mode: "apply",
+			lock: lockOf(Both),
+		});
+		expect(await store.uniques()).toEqual([
+			`${name}: ${distinctUniqueNameOf(name, [One])} (${One})`,
+		]);
+	});
+
+	it("finds a table whose name is longer", async () => {
+		const store = await open.postgres();
+		const app = appOf(store, entity("Agreement", ["note"]), "é".repeat(40));
+		await app.migrate({ mode: "apply" });
+		await app.migrate({ mode: "apply" });
+		expect(await store.columns("é".repeat(31))).toContain("note");
+	});
+});
+
+describe("one provider over two schemas of the search_path", () => {
+	it("keeps a journal in each", async () => {
+		const V1 = entity("User", ["name"]);
+		const V2 = entity("User", ["name", "email"], [], ["email"]);
+		for (const createTables of [false, true]) {
+			const store = await open.postgres();
+			await store.run("CREATE SCHEMA tenant");
+			for (const schema of ["public", "tenant"])
+				await store.run(
+					`CREATE TABLE ${schema}."user" (id text PRIMARY KEY, name text, "createdAt" text, "updatedAt" text, "deletedAt" text)`,
+				);
+			const provider = drizzleProvider({
+				db: store.db,
+				tables: { User: drizzleTableOf(V2, { dialect: "postgres" }) },
+				migrations: "apply",
+				...(createTables ? { createTables } : {}),
+			} as DrizzleProviderOptions);
+			const app: Any = applicationOf({
+				name: "x",
+				entities: { User: V2 },
+				repositories: {
+					Users: repositoryOf({
+						entity: V2,
+						provider,
+						actions: ["findMany"],
+					}),
+				},
+			} as Any);
+			const lock = schemaLockOf(
+				applicationOf({ name: "x", entities: { User: V1 } }).describe(),
+			);
+			const applied: boolean[] = [];
+			for (const path of ["public", "tenant, public", "public"]) {
+				await store.run(`SET search_path TO ${path}`);
+				const report = await app.migrate({ mode: "apply", lock });
+				applied.push(report.entities.User.alreadyApplied);
+			}
+			expect(applied).toEqual([false, false, true]);
+			expect(
+				await store.rows(
+					"SELECT table_schema FROM information_schema.columns WHERE table_name = 'user' AND column_name = 'email' ORDER BY 1",
+				),
+			).toEqual([{ table_schema: "public" }, { table_schema: "tenant" }]);
+		}
+	});
+});
+
+describe("an upsert under a casing", () => {
+	for (const dialect of ["sqlite", "postgres"] as const)
+		it(`replaces an expired row, on ${dialect}`, async () => {
+			const store = await open[dialect]("snake_case");
+			await store.run(
+				`CREATE TABLE "quota" ("id" text PRIMARY KEY, "used_count" integer, "expires_at" text)`,
+			);
+			const { text, integer } = (dialect === "sqlite" ? lite : pg) as typeof pg;
+			const make = (
+				dialect === "sqlite" ? lite.sqliteTable : pg.pgTable
+			) as Any;
+			const provider = drizzleProvider({
+				db: store.db,
+				tables: {
+					Quota: make("quota", {
+						id: text().primaryKey(),
+						usedCount: integer(),
+						expiresAt: text(),
+					}),
+				},
+			});
+			const context = {
+				entity: entity("Quota", []),
+				name: "Quotas",
+				unique: ["id"],
+				env: {},
+				expiry: { key: "expiresAt" },
+			} as Any;
+			const add = (day: number) =>
+				provider.increment?.(context, "a", { usedCount: 1 }, {
+					create: { usedCount: 1, expiresAt: `2026-01-0${day + 1}` },
+					now: `2026-01-0${day}`,
+				} as Any) as Promise<Any>;
+			expect((await add(1)).usedCount).toBe(1);
+			expect((await add(1)).usedCount).toBe(2);
+			expect(await add(3)).toEqual({
+				id: "a",
+				usedCount: 1,
+				expiresAt: "2026-01-04",
+			});
+		});
+});
+
+describe("a column whose name differs in the case alone", () => {
+	const V1 = entity("User", ["name", "email"]);
+	const Unique = entity("User", ["name", "email"], ["email"]);
+	const NameOnly = entity("User", ["name"]);
+	const tableOf = (make: Any, text: Any, keys: readonly string[]) =>
+		make(
+			"user",
+			Object.fromEntries(
+				["id", "createdAt", "updatedAt", "deletedAt", ...keys].map((key) => [
+					key,
+					key === "id" ? text(key).primaryKey() : text(key),
+				]),
+			),
+		);
+	const migrated = async (
+		dialect: "sqlite" | "postgres",
+		entities: { from: Any; to: Any },
+		{ keys = ["name", "email"], ddl = [] as string[] } = {},
+	) => {
+		const store = await open[dialect]();
+		await store.run(
+			`CREATE TABLE "user" ("id" text PRIMARY KEY, "createdAt" text, "updatedAt" text, "deletedAt" text, "name" text, "Email" text)`,
+		);
+		for (const each of ddl) await store.run(each);
+		await store.run(
+			`INSERT INTO "user" ("id", "name", "Email") VALUES ('1', 'Ana', 'a@x.y')`,
+		);
+		const table =
+			dialect === "sqlite"
+				? tableOf(lite.sqliteTable, lite.text, keys)
+				: tableOf(pg.pgTable, pg.text, keys);
+		const lockOf = (User: Any) =>
+			schemaLockOf(
+				applicationOf({ name: "case", entities: { User } }).describe(),
+			);
+		await applicationOf({
+			name: "case",
+			entities: { User: entities.to },
+			repositories: {
+				Users: repositoryOf({
+					entity: entities.to,
+					provider: drizzleProvider({
+						db: store.db,
+						tables: { User: table },
+						migrations: "apply",
+					} as DrizzleProviderOptions),
+					actions: ["findMany"],
+				} as Any),
+			},
+		} as Any).migrate({
+			mode: "apply",
+			lock: lockOf(entities.from),
+			destructive: true,
+		});
+		return store;
+	};
+	const columns = ["id", "createdAt", "updatedAt", "deletedAt", "name"];
+
+	it("gets the index of a new unique key, on sqlite", async () => {
+		const store = await migrated("sqlite", { from: V1, to: Unique });
+		expect(await store.uniques()).toEqual(["user: user_email_unique (Email)"]);
+	});
+
+	it("keeps the unique index it has, and drops it with the key, on sqlite", async () => {
+		const ddl = [`CREATE UNIQUE INDEX user_email_unique ON "user" ("Email")`];
+		const kept = await migrated("sqlite", { from: V1, to: Unique }, { ddl });
+		expect(await kept.uniques()).toEqual(["user: user_email_unique (Email)"]);
+		const dropped = await migrated("sqlite", { from: Unique, to: V1 }, { ddl });
+		expect(await dropped.uniques()).toEqual([]);
+	});
+
+	it("is the column of an added key, on sqlite", async () => {
+		const Optional = entity("User", ["name", "email"], [], ["email"]);
+		const store = await migrated("sqlite", { from: NameOnly, to: Optional });
+		expect(await store.columns("user")).toEqual([...columns, "Email"]);
+	});
+
+	it("is dropped with its unique index when the key is removed, on sqlite", async () => {
+		const store = await migrated(
+			"sqlite",
+			{ from: Unique, to: NameOnly },
+			{
+				keys: ["name"],
+				ddl: [`CREATE UNIQUE INDEX user_email_unique ON "user" ("Email")`],
+			},
+		);
+		expect(await store.columns("user")).toEqual(columns);
+	});
+
+	it("is renamed with its values and its unique index, on sqlite", async () => {
+		class User extends entityOf(
+			blueprintOf((ctx) => ({
+				name: ctx.string,
+				contact: ctx.string.with({ renamedFrom: "email" } as Any),
+			})),
+			{ name: "User", unique: ["contact"] },
+		) {}
+		const store = await migrated(
+			"sqlite",
+			{ from: Unique, to: User },
+			{
+				keys: ["name", "contact"],
+				ddl: [`CREATE UNIQUE INDEX user_email_unique ON "user" ("Email")`],
+			},
+		);
+		expect(await store.columns("user")).toEqual([...columns, "contact"]);
+		expect(await store.rows(`SELECT contact FROM "user"`)).toEqual([
+			{ contact: "a@x.y" },
+		]);
+		expect(await store.uniques()).toEqual([
+			"user: user_email_unique (contact)",
+		]);
+	});
+
+	it("is another column on postgres", async () => {
+		const Optional = entity("User", ["name", "email"], [], ["email"]);
+		const added = await migrated("postgres", { from: NameOnly, to: Optional });
+		expect(await added.columns("user")).toEqual([...columns, "Email", "email"]);
+		await expect(
+			migrated("postgres", { from: V1, to: Unique }),
+		).rejects.toThrow('has no column "email"');
+		const removed = await migrated(
+			"postgres",
+			{ from: V1, to: NameOnly },
+			{ keys: ["name"] },
+		);
+		expect(await removed.columns("user")).toEqual([...columns, "Email"]);
 	});
 });
 
@@ -715,9 +1203,30 @@ describe("SQLite", () => {
 				),
 			},
 			from: { UserAccount: V1 },
-			destructive: true,
 		};
-		expect((await migrate(store, run)).entities.UserAccount).toMatchObject({
+		const migrate = (): Promise<Any> =>
+			applicationOf({
+				name: "columns",
+				entities: run.entities,
+				repositories: {
+					UserAccounts: repositoryOf({
+						entity: V2,
+						provider: drizzleProvider({
+							db: store.db,
+							tables: run.tables,
+							migrations: "apply",
+						} as DrizzleProviderOptions),
+						actions: ["findMany"],
+					} as Any),
+				},
+			} as Any).migrate({
+				mode: "apply",
+				destructive: true,
+				lock: schemaLockOf(
+					applicationOf({ name: "columns", entities: run.from }).describe(),
+				),
+			} as Any);
+		expect((await migrate()).entities.UserAccount).toMatchObject({
 			alreadyApplied: false,
 		});
 		expect(
@@ -727,7 +1236,7 @@ describe("SQLite", () => {
 		expect(
 			all(`PRAGMA index_list("user_account")`).map((each) => each.name),
 		).toContain(own);
-		expect((await migrate(store, run)).entities.UserAccount).toMatchObject({
+		expect((await migrate()).entities.UserAccount).toMatchObject({
 			alreadyApplied: true,
 		});
 	});

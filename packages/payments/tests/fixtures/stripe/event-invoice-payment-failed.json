@@ -1,0 +1,39 @@
+{
+	"id": "evt_invoice_failed_fixture",
+	"object": "event",
+	"api_version": "2025-03-31.basil",
+	"created": 1799539205,
+	"type": "invoice.payment_failed",
+	"livemode": false,
+	"data": {
+		"object": {
+			"id": "in_2Fixture",
+			"object": "invoice",
+			"amount_due": 1990,
+			"amount_paid": 0,
+			"amount_remaining": 1990,
+			"attempt_count": 1,
+			"attempted": true,
+			"billing_reason": "subscription_cycle",
+			"collection_method": "charge_automatically",
+			"created": 1799539200,
+			"currency": "brl",
+			"customer": "cus_Fixture",
+			"livemode": false,
+			"metadata": {},
+			"next_payment_attempt": 1799798400,
+			"parent": {
+				"quote_details": null,
+				"subscription_details": {
+					"metadata": {
+						"reference": "account-1"
+					},
+					"subscription": "sub_1Fixture"
+				},
+				"type": "subscription_details"
+			},
+			"status": "open",
+			"total": 1990
+		}
+	}
+}

@@ -1,5 +1,6 @@
 import { repairSpec, type Spec, type SpecIssue } from "@afora/codegen";
 import { ToolError } from "../extract";
+import { guaranteesOf, guaranteesTold } from "../guarantees";
 import { receiptOf } from "../receipt";
 import {
 	dependentIssues,
@@ -117,15 +118,25 @@ function writtenName(extra: Json, repaired: readonly SpecIssue[]): Json {
 	return own ? { name: own.to } : {};
 }
 
+/** What a write is of: the spec as it was, and, for one that may be refused for it, the guarantees it may lose. */
+interface SaveOptions {
+	/** The spec the change was made on; none for a new one, or one that cannot be read. */
+	readonly before?: Spec;
+	/** The lines of `guarantees.lost` the caller means to lose; without it, a loss is only reported. */
+	readonly accept?: readonly string[];
+}
+
 /**
  * Saves `spec` if it validates, once its safe fixes are applied (answered
- * under `repaired`); otherwise reports why and writes nothing.
+ * under `repaired`); otherwise reports why and writes nothing. What the spec
+ * no longer guarantees comes in `guarantees.lost`.
  */
 export async function saveIfValid(
 	project: Project,
 	file: SpecFile,
 	spec: Spec,
 	extra: Json = {},
+	{ before, accept }: SaveOptions = {},
 ) {
 	let checked = await validateInProject(project, spec, file);
 	const given = checked;
@@ -154,6 +165,26 @@ export async function saveIfValid(
 		toWrite = repair.spec;
 		repaired = repair.repaired;
 	}
+	const old =
+		before === undefined
+			? undefined
+			: await validateInProject(project, before, file);
+	const guarantees = guaranteesOf(
+		old && { spec: old.complete, extended: old.extended },
+		{ spec: checked.complete, extended: checked.extended },
+	);
+	const refused =
+		accept !== undefined &&
+		guarantees.lost.some((line) => !accept.includes(line));
+	if (refused) {
+		return {
+			written: false,
+			...checkedResult([], checked),
+			guarantees: guaranteesTold(guarantees),
+			hint: "Nothing was written: the change drops `guarantees.lost`. Keep them, or, if each is meant, send the same `ops` with those lines in `accept`.",
+			...extra,
+		};
+	}
 	await writeSpec(project, toWrite, file);
 	// The change is the extended spec's own valid state: it is written, and
 	// what it breaks in the specs that extend it is reported.
@@ -164,6 +195,7 @@ export async function saveIfValid(
 		...checkedResult(broken, checked),
 		...(broken.length > 0 ? { note: brokenNote(file) } : {}),
 		...(repaired.length > 0 ? { repaired } : {}),
+		guarantees: guaranteesTold(guarantees),
 		...extra,
 		...writtenName(extra, repaired),
 	};
@@ -199,7 +231,10 @@ export async function withGeneration(
 		return {
 			...saved,
 			generation: { skipped: "Nothing was written, so nothing was generated." },
-			receipt: receiptOf({ written: false, valid: false }),
+			// A valid change refused for what it drops has its next step in `hint`.
+			...(saved.valid === true
+				? {}
+				: { receipt: receiptOf({ written: false, valid: false }) }),
 		};
 	}
 	const { result, generated } = await generateSpecFile(project, {

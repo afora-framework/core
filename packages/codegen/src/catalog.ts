@@ -259,7 +259,9 @@ function build(): Catalog {
 							? '{ "file": { "types": ["image/png", "image/*"], "maxBytes": 5000000 } } (a field or a property declaration), read from a multipart/form-data body; "file" for any file'
 							: name === "money"
 								? '{ "money": { "currency": "BRL", "min": 0 } } (a field or a property declaration): an integer of minor units for one currency; with a list of currencies, or none, { amount, currency }'
-								: name,
+								: name === "sequence"
+									? '{ "sequence": { "per": "projectId" } }, only in an entity: a number create assigns, from 1 for each value of "per"'
+									: name,
 		})),
 		recordPlugins: StdRecordPlugins.list.map((plugin) => {
 			const { description, ...rest } = plugin.toJSON();
@@ -423,6 +425,9 @@ const GENERIC_IDS: Readonly<
 	changePassword: BY_ID,
 	refresh: NO_IDS,
 	logout: NO_IDS,
+	emailLinkStart: NO_IDS,
+	emailLinkSend: NO_IDS,
+	emailLinkFinish: MAKES,
 };
 
 /**
@@ -463,6 +468,18 @@ const GENERIC_OPTIONS: Readonly<Record<string, readonly string[]>> = {
 	changePassword: ["as", "owner", "token", ...GENERIC_HOOKS],
 	refresh: ["token", "sessions"],
 	logout: ["owner", "token", "sessions"],
+	emailLinkStart: ["job", "expiresIn", "before", "dependencies", "throws"],
+	emailLinkSend: [
+		"links",
+		"mail",
+		"url",
+		"from",
+		"subject",
+		"text",
+		"signUp",
+		"verified",
+	],
+	emailLinkFinish: ["as", "links", "token", "sessions", "create", "verified"],
 };
 
 let cached: Catalog | undefined;

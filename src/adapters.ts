@@ -113,6 +113,11 @@ export {
 	sameValue,
 	selectRows,
 } from "./core/repository/query";
+export {
+	type SequenceCounter,
+	sequenceCounterOf,
+	sequenceNumberOf,
+} from "./core/repository/sequence";
 export { SCHEMA_VERSION_KEY } from "./core/repository/state";
 export type {
 	ProviderCapabilities,

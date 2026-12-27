@@ -249,6 +249,20 @@ export const UnsupportedIdentity = exceptionOf({
 });
 
 /**
+ * The numbers of a sequence (`sequenceOf`) cannot be assigned: the provider
+ * does not assign them (no `capabilities.sequences`) or gave none for an
+ * entity it inserted, or `create` got an entity that already holds one.
+ * `source` is the repository name, or the application whose provider is made
+ * on start.
+ */
+export const UnsupportedSequence = exceptionOf({
+	layer: ExceptionLayers.Repository,
+	name: "UnsupportedSequence",
+	message: ({ reason }: { readonly entity: string; readonly reason: string }) =>
+		reason,
+});
+
+/**
  * An entity whose id the database assigns (`Serial`) was given to a
  * repository before `create` stored it, so it has no id yet: to `update`,
  * `delete`, `restore` or `increment`, or held by another entity (stored by

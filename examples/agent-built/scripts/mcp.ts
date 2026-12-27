@@ -1,5 +1,6 @@
 import { providers as drizzleProviders } from "@afora/drizzle";
 import { createServer } from "@afora/mcp";
+import { authoringTools, type CodeModeSource } from "@afora/mcp/experimental";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { stages } from "../catalogs.ts";
@@ -26,6 +27,8 @@ export interface McpSession {
 	readonly client: Client;
 	callTool(name: string, args: Record<string, unknown>): Promise<ToolResult>;
 	readResource(uri: string): Promise<string>;
+	/** The same tools on the same project, as `codeModeTool` takes them. */
+	authoringTools(): Promise<CodeModeSource>;
 	close(): Promise<void>;
 }
 
@@ -39,11 +42,12 @@ export async function connectMcp(
 	project: string,
 	db: Db = "memory",
 ): Promise<McpSession> {
-	const server = await createServer({
+	const options = {
 		project,
 		stages,
 		...(db === "sqlite" ? { providers: drizzleProviders } : {}),
-	});
+	};
+	const server = await createServer(options);
 	const [clientTransport, serverTransport] =
 		InMemoryTransport.createLinkedPair();
 	const client = new Client({ name: "agent-built", version: "1.0.0" });
@@ -67,6 +71,7 @@ export async function connectMcp(
 				.map((content) => ("text" in content ? String(content.text) : ""))
 				.join("\n");
 		},
+		authoringTools: () => authoringTools(options),
 		async close() {
 			await client.close();
 			await server.close();

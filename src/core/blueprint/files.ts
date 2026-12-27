@@ -4,7 +4,6 @@ import { isBlueprint } from "./is-blueprint";
 import { isBlueprintList } from "./list";
 import { recordFieldOf } from "./record-field";
 import type {
-	AnyRecordClass,
 	BlueprintField,
 	BlueprintVariants,
 	IBlueprintCollection,
@@ -31,10 +30,15 @@ export function isFileField(field: unknown): boolean {
  */
 export function filePathOf(
 	properties: IBlueprintCollection,
-	seen: Set<AnyRecordClass> = new Set(),
+	seen: Set<unknown> = new Set(),
 ): readonly string[] | undefined {
 	const visit = (field: BlueprintField): readonly string[] | undefined => {
 		if (isFileField(field)) return [];
+		// What is held in several places is read once.
+		if (typeof field === "object" && field !== null) {
+			if (seen.has(field)) return undefined;
+			seen.add(field);
+		}
 		if (isBlueprintList(field)) return visit(field.item);
 		if (isBlueprint(field)) return filePathOf(field.properties, seen);
 		if (isBlueprintVariant(field)) {

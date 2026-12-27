@@ -50,6 +50,11 @@ import {
 	ReservedEntityKey,
 } from "./exceptions";
 import { isIdStrategy, vouchedIdsOf } from "./id";
+import {
+	assertOwnSequences,
+	declaredSequencesOf,
+	EntitySequences,
+} from "./sequence";
 import { type ValidMakers, validMakersOf } from "./trust";
 import type {
 	EntityBuilder,
@@ -133,6 +138,12 @@ export function entityBuilderOf<
 			}
 		}
 
+		const sequences = declaredSequencesOf(
+			options.name ?? "entity",
+			blueprint.properties,
+			options,
+		);
+
 		const DeclaredEntity = declareRecord(
 			AbstractEntity,
 			joinOf([
@@ -155,6 +166,11 @@ export function entityBuilderOf<
 			ENTITY_MEMBERS,
 			context,
 		);
+		assertOwnSequences(
+			options.name ?? "entity",
+			(DeclaredEntity as unknown as AnyRecordClass).blueprint.properties,
+			sequences,
+		);
 		// A value of the blueprint the entity is declared from, outside the
 		// entity, is masked the same way.
 		markSensitiveKeys(blueprint, options.sensitive ?? []);
@@ -164,6 +180,11 @@ export function entityBuilderOf<
 		if (options.id !== undefined) {
 			Object.defineProperty(DeclaredEntity, EntityIdStrategy, {
 				value: options.id,
+			});
+		}
+		if (sequences !== undefined) {
+			Object.defineProperty(DeclaredEntity, EntitySequences, {
+				value: sequences,
 			});
 		}
 		Object.defineProperty(DeclaredEntity, EntityUniqueKeys, {

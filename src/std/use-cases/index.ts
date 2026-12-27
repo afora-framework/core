@@ -2,6 +2,7 @@ import { useCaseCatalogOf } from "../../core/use-case/plugin-catalog";
 import type { IUseCaseCatalog } from "../../core/use-case/types/plugin.interface";
 import { changePassword, login, logout, refresh, register } from "./auth";
 import { create, delete_, get, list, restore, update } from "./crud";
+import { emailLinkFinish, emailLinkSend, emailLinkStart } from "./email-link";
 import {
 	archive,
 	publish,
@@ -18,9 +19,11 @@ import type { StdUseCasePlugins } from "./types";
  * `list`, `update`, `delete` and `restore` for any entity; `publish`,
  * `unpublish`, `archive`, `unarchive`, `tag` and `untag` for the entities
  * with those record plugins; `register`, `login` and `changePassword`
- * for the authenticatable ones, and `refresh` and `logout` for the tokens of `login`. `StdUseCases.context` is that `ctx`.
+ * for the authenticatable ones, and `refresh` and `logout` for the tokens of `login`;
+ * `emailLinkStart`, `emailLinkSend` and `emailLinkFinish` for a link sent by
+ * email. `StdUseCases.context` is that `ctx`.
  */
-// Annotated: inferring the catalog from seventeen plugins is costly to check.
+// Annotated: inferring the catalog from twenty plugins is costly to check.
 export const StdUseCases: IUseCaseCatalog<StdUseCasePlugins> = useCaseCatalogOf(
 	create,
 	get,
@@ -39,4 +42,7 @@ export const StdUseCases: IUseCaseCatalog<StdUseCasePlugins> = useCaseCatalogOf(
 	changePassword,
 	refresh,
 	logout,
+	emailLinkStart,
+	emailLinkSend,
+	emailLinkFinish,
 ) as unknown as IUseCaseCatalog<StdUseCasePlugins>;

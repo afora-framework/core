@@ -208,6 +208,8 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `EntityOptions`                    | type  | stable       | `@afora/core`              | Type on the reader path: [Entities](entities.md).                                                                      |
 | `EntityProperties`                 | type  | stable       | `@afora/core`              | Type on the reader path: [Entities](entities.md).                                                                      |
 | `EntityStorageOptions`             | type  | stable       | `@afora/core`              | Type on the reader path: [Entities](entities.md).                                                                      |
+| `EmailLinkMailer` | type | What `emailLinkSend` sends with: any service with this `send`, as that of `@afora/mail`. | The use cases of the email link are promoted, once an application has run on them with limits on attempts (#272, #276). |
+| `EmailLinkNotSent` | value | What the job of `emailLinkSend` fails with. | With `EmailLinkMailer`. |
 | `EntityStorageSettings`            | type  | experimental | `@afora/core/experimental` | Moved before 27.0: type plumbing nothing names ([why](#moved-before-270)).                                             |
 | `EntityUniqueKey`                  | type  | stable       | `@afora/core`              | Type on the reader path: [Entities](entities.md).                                                                      |
 | `ExpiresAtField`                   | type  | stable       | `@afora/core`              | Type on the reader path: [Entities](entities.md).                                                                      |

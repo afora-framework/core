@@ -5,6 +5,8 @@
  */
 
 // promote when: with `codeModeTool`, above.
+export { authoringTools } from "./authoring";
+// promote when: with `codeModeTool`, above.
 export {
 	type CloudflareExecutorOptions,
 	type CloudflareWorkerCode,
@@ -23,6 +25,8 @@ export {
 	type CodeModeBinding,
 	type CodeModeLimits,
 	type CodeModeOptions,
+	type CodeModeSource,
+	type CodeModeSourceTool,
 	type CodeModeTool,
 	type CodeModeToolDefinition,
 	codeModeTool,

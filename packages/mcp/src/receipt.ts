@@ -13,13 +13,13 @@ import type { TypecheckResult } from "./typecheck";
 
 type Json = Record<string, unknown>;
 
-const isObject = (value: unknown): value is Json =>
+export const isObject = (value: unknown): value is Json =>
 	typeof value === "object" && value !== null && !Array.isArray(value);
-const strings = (value: unknown): string[] =>
+export const strings = (value: unknown): string[] =>
 	Array.isArray(value)
 		? value.filter((item): item is string => typeof item === "string")
 		: [];
-const objects = (value: unknown): [string, Json][] =>
+export const objects = (value: unknown): [string, Json][] =>
 	isObject(value)
 		? Object.entries(value).filter((entry): entry is [string, Json] =>
 				isObject(entry[1]),
@@ -93,10 +93,11 @@ const INHERITED = [
 	"repositories",
 	"useCases",
 	"commands",
+	"exceptions",
 ] as const;
 
 /** `spec` with the declarations it inherits beside its own, its own first. */
-function withInherited(
+export function withInherited(
 	spec: Spec,
 	extended: Readonly<Record<string, ResolvedSpec>>,
 ): Json {
@@ -156,7 +157,7 @@ const PLUGINS = new Map(
 );
 
 /** The keys of a declaration with the flag: listed, by their property or by a plugin. */
-function keysWith(
+export function keysWith(
 	declaration: Json,
 	flag: "unique" | "sensitive",
 	properties: Json,
@@ -240,7 +241,14 @@ function useCaseOf(spec: Json, id: string): Json {
 }
 
 /** The standard use cases that take no `owner`, or not always. */
-const OWNERLESS = new Set(["login", "refresh", "logout"]);
+const OWNERLESS = new Set([
+	"login",
+	"refresh",
+	"logout",
+	"emailLinkStart",
+	"emailLinkSend",
+	"emailLinkFinish",
+]);
 
 /**
  * A note per entity some of whose standard operations declare an `owner`

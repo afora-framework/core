@@ -1,4 +1,5 @@
 import { type Decl, issue, type Scope } from "./scope";
+import { checkSequence } from "./sequence";
 import {
 	boundsOf,
 	isDeclarationName,
@@ -10,6 +11,7 @@ import type {
 	FileOptionsSpec,
 	ListBounds,
 	MoneyOptionsSpec,
+	SequenceOptionsSpec,
 	SpecIssue,
 	WithOptions,
 } from "./spec/types";
@@ -38,6 +40,7 @@ export type Field = {
 			readonly name?: string;
 	  }
 	| ({ readonly kind: "money" } & MoneyOptionsSpec)
+	| ({ readonly kind: "sequence" } & SequenceOptionsSpec)
 	| {
 			readonly kind: "inline";
 			readonly fields: Readonly<Record<string, Field>>;
@@ -466,7 +469,7 @@ export function parseField(
 			issue(
 				path,
 				"invalid_field",
-				'A field is a string ("email", "Age?", "User[]") or an object ({ "type": ... }, { "enum": [...] }, { "file": {...} }, { "money": {...} }, { "fields": {...} } or { "variant": {...} }).',
+				'A field is a string ("email", "Age?", "User[]") or an object ({ "type": ... }, { "enum": [...] }, { "file": {...} }, { "money": {...} }, { "sequence": {...} }, { "fields": {...} } or { "variant": {...} }).',
 			),
 		);
 		return undefined;
@@ -481,15 +484,21 @@ export function parseField(
 		);
 		return undefined;
 	}
-	const forms = ["type", "enum", "file", "money", "fields", "variant"].filter(
-		(key) => key in value,
-	);
+	const forms = [
+		"type",
+		"enum",
+		"file",
+		"money",
+		"sequence",
+		"fields",
+		"variant",
+	].filter((key) => key in value);
 	if (forms.length !== 1) {
 		issues.push(
 			issue(
 				path,
 				"invalid_field",
-				'A field object has exactly one of "type", "enum", "file", "money", "fields" or "variant".',
+				'A field object has exactly one of "type", "enum", "file", "money", "sequence", "fields" or "variant".',
 			),
 		);
 		return undefined;
@@ -603,6 +612,16 @@ export function parseField(
 		const mods = modifiers();
 		if (!money || !mods) return undefined;
 		return { kind: "money", ...money, ...mods };
+	}
+	if (forms[0] === "sequence") {
+		// It is always there once created, and one number: no modifiers.
+		checkKeys(value, ["sequence"], path, issues);
+		const sequence = checkSequence(
+			value.sequence,
+			[...path, "sequence"],
+			issues,
+		);
+		return sequence && { kind: "sequence", ...sequence, optional: false };
 	}
 	if (forms[0] === "variant") {
 		checkKeys(value, ["variant", ...MODIFIERS], path, issues);

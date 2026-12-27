@@ -313,24 +313,29 @@ type RecordValueOf<
 
 /*
  * The keys of an object schema by their modifiers, as TypeBox sorts them to
- * build its value. They only read the schemas, never `Static`.
+ * build its value. They only read the marks of the schemas, never `Static`.
+ * The first test of each key is against the bare mark: against
+ * `TReadonly<TSchema>` or `TOptional<TSchema>`, which add nothing to it, it
+ * cost about 8% of every edit.
  */
+type ReadonlyMark = { readonly "~readonly": true };
+type OptionalMark = { readonly "~optional": true };
 type ReadonlyOptionalKeys<Schemas> = {
-	[Key in keyof Schemas]: Schemas[Key] extends TReadonly<TSchema>
+	[Key in keyof Schemas]: Schemas[Key] extends ReadonlyMark
 		? Schemas[Key] extends TOptional<Schemas[Key]>
 			? Key
 			: never
 		: never;
 }[keyof Schemas];
 type ReadonlyKeys<Schemas> = {
-	[Key in keyof Schemas]: Schemas[Key] extends TReadonly<TSchema>
+	[Key in keyof Schemas]: Schemas[Key] extends ReadonlyMark
 		? Schemas[Key] extends TOptional<Schemas[Key]>
 			? never
 			: Key
 		: never;
 }[keyof Schemas];
 type OptionalKeys<Schemas> = {
-	[Key in keyof Schemas]: Schemas[Key] extends TOptional<TSchema>
+	[Key in keyof Schemas]: Schemas[Key] extends OptionalMark
 		? Schemas[Key] extends TReadonly<Schemas[Key]>
 			? never
 			: Key

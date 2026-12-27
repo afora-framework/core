@@ -641,6 +641,15 @@ export function operationRoutes(
 				`/${kebab(operation.command)}/${kebab(operation.name)}`);
 		const parameters = parametersOfPath(path);
 		const query = declared?.query ?? [];
+		if (
+			operation.postOnly &&
+			(method !== "post" || parameters.length > 0 || query.length > 0)
+		) {
+			invalid(
+				`${source}.route["${operation.id}"] is ${method.toUpperCase()} ${path}, and ${operation.id} is served only by a post, with its input in the body: a URL is kept in logs, and anything may open it.`,
+				source,
+			);
+		}
 		const requestHeaders = declared?.headers ?? {};
 		const cookies = declared?.cookie ?? {};
 		for (const name of parameters) {

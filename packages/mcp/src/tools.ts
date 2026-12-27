@@ -4,6 +4,7 @@ import { aforaDocsTool } from "./tools/docs";
 import { aforaExtractTool } from "./tools/extract";
 import { aforaFromContractTool } from "./tools/from-contract";
 import { aforaGenerateTool } from "./tools/generate";
+import { aforaProbeTool } from "./tools/probe";
 import { aforaProjectTool } from "./tools/project";
 import { aforaSchemaTool } from "./tools/schema";
 import type { ToolDefinition } from "./tools/shared";
@@ -44,3 +45,12 @@ export const tools: readonly ToolDefinition[] = [
 				(args) => tool.name !== "afora_generate" || args.dryRun !== true,
 			),
 );
+
+const withProbe = [...tools, takingTurns(aforaProbeTool)];
+
+/** The tools of a server: with `probe`, one more, which runs the application. */
+export const toolsOf = ({
+	probe,
+}: {
+	readonly probe?: boolean;
+} = {}): readonly ToolDefinition[] => (probe === true ? withProbe : tools);

@@ -12,13 +12,19 @@ export interface RunResult {
 export function run(
 	command: string,
 	args: readonly string[],
-	options: { cwd: string; timeoutMs: number },
+	options: {
+		cwd: string;
+		timeoutMs: number;
+		/** The whole environment of the command; that of the server by default. */
+		env?: Readonly<Record<string, string>>;
+	},
 ): Promise<RunResult> {
 	return new Promise((resolve) => {
 		let output = "";
 		let timedOut = false;
 		const child = spawn(command, [...args], {
 			cwd: options.cwd,
+			...(options.env ? { env: options.env as NodeJS.ProcessEnv } : {}),
 			stdio: ["ignore", "pipe", "pipe"],
 		});
 		const timer = setTimeout(() => {

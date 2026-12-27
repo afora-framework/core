@@ -8,7 +8,7 @@ import {
 } from "../delivery/subscribed";
 import type { DeliveryDraft } from "../delivery/types/delivery.interface";
 import type { DeliveryRepository } from "../delivery/types/engine.interface";
-import type { EntityEvent } from "../entity/event";
+import { type EntityEvent, occurrenceHasHandler } from "../entity/event";
 import {
 	type AnyEnvironment,
 	type EnvironmentDependencies,
@@ -42,11 +42,13 @@ import {
 	resolveTracer,
 	runInSpan,
 	startSpan,
+	traced,
 } from "../tracing/tracing";
 import { keepsWrites } from "../use-case/plugin";
 import { isUseCaseCatalog } from "../use-case/plugin-catalog";
 import {
 	applicationReplacementsOf,
+	CallerSpanKey,
 	type CallOrigin,
 	CurrentDeliveryKey,
 	type ExecutionScope,
@@ -471,6 +473,7 @@ function declareCommand<
 					env?: unknown;
 					replace?: unknown;
 					[OriginKey]?: CallOrigin;
+					[CallerSpanKey]?: ITraceSpan;
 					[CurrentDeliveryKey]?: CurrentDeliveryInfo;
 					[SettleKey]?: (outcome: CallOutcome) => Promise<void>;
 			  }
@@ -507,7 +510,7 @@ function declareCommand<
 						tracer,
 						`command ${where}`,
 						{ "afora.command": where, "afora.operation": op },
-						undefined,
+						options?.[CallerSpanKey],
 					);
 		let callContext: unknown = options?.context;
 		let given: unknown = callContext;
@@ -741,6 +744,8 @@ function declareCommand<
 				context: callContext,
 				env,
 				logger,
+				tracer,
+				span,
 			};
 			if (span === undefined || tracer === undefined) {
 				await applyPolicy(
@@ -752,8 +757,8 @@ function declareCommand<
 				return value;
 			}
 			// The span of the call covers its policy: a handler or a publisher
-			// that fails fails it, and what the policy runs nests in it when the
-			// tracer has a current span (`withSpan`).
+			// that fails fails it, and what the policy runs nests in it, or in the
+			// span of the handler, when the tracer has a current span (`withSpan`).
 			try {
 				await runInSpan(tracer, span, () =>
 					applyPolicy(
@@ -847,6 +852,28 @@ interface SucceededCall {
 	readonly context: unknown;
 	readonly env: () => Readonly<Record<string, unknown>>;
 	readonly logger: ILogger;
+	readonly tracer: ITracer | undefined;
+	readonly span: ITraceSpan | undefined;
+}
+
+/** Runs the handler of `event`, in a span of its own when the call is traced and there is one. */
+function handleEvent(
+	event: EntityEvent,
+	{ logger, tracer, span }: SucceededCall,
+): Promise<void> {
+	const handle = () => event.handle({ logger });
+	return tracer === undefined ||
+		span === undefined ||
+		!occurrenceHasHandler(event)
+		? handle()
+		: traced(
+				tracer,
+				`event ${event.name}`,
+				{ "afora.event": event.name },
+				span,
+				ExceptionLayers.Event,
+				handle,
+			);
 }
 
 /**
@@ -875,6 +902,7 @@ async function applyPolicy(
 		await deliveriesIn(
 			boundDeliveries(command) as DeliveryRepository,
 			undefined,
+			call.span,
 		).write(late);
 	} catch (cause) {
 		failure = { cause };
@@ -937,7 +965,7 @@ async function handleEvents(
 	}
 	for (const [index, event] of raised.entries()) {
 		try {
-			await event.handle({ logger: call.logger });
+			await handleEvent(event, call);
 		} catch (cause) {
 			if (!onEventError) {
 				throw new CommandEventFailed({

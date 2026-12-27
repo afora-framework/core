@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { toTypeScript } from "@afora/mcp";
 import {
 	evaluateAfora,
 	holdsAll,
@@ -19,7 +20,6 @@ import {
 	systemPrompt,
 } from "./scripts/build-with-agent.ts";
 import {
-	asMcpResult,
 	causeOf,
 	codeModeOf,
 	startWorkerd,
@@ -350,25 +350,46 @@ describe("execute_code over the afora MCP server", () => {
 		}
 	}, 60_000);
 
-	test("gives the code the message of a tool that fails as plain text", async () => {
-		expect(asMcpResult({ isError: false, text: '{"ok":1}' })).toEqual({
-			content: [{ type: "text", text: '{"ok":1}' }],
-		});
-		const failed = asMcpResult({
-			isError: true,
-			text: "There is no afora.json.",
-		});
-		expect(failed.isError).toBe(true);
-		expect(JSON.parse(failed.content[0]?.text ?? "")).toEqual({
-			type: "urn:afora:mcp:tool-failed",
-			title: "ToolFailed",
-			status: 400,
-			detail: "There is no afora.json.",
-		});
-		const problem = '{"status":404,"title":"NotFound"}';
-		expect(asMcpResult({ isError: true, text: problem }).content[0]?.text).toBe(
-			problem,
-		);
+	test("gives the code the text of a tool that fails, and records the call (#451)", async () => {
+		const dir = join(ROOT, "failure");
+		await mkdir(dir, { recursive: true });
+		const mcp = await connectMcp(dir, "memory");
+		const recorded: RecordedCall[] = [];
+		try {
+			const code = await codeModeOf(mcp, workerd.executor, (call) =>
+				recorded.push(call),
+			);
+			const result = await code.run({
+				code: `try { await afora_spec_validate({}); } catch (error) { return error.problem; }`,
+			});
+			expect(JSON.parse(result.content[0]?.text ?? "")).toMatchObject({
+				status: 400,
+				detail: "There is no afora.json to validate; pass `spec`.",
+			});
+			expect(recorded).toEqual([
+				{
+					tool: "afora_spec_validate",
+					arguments: {},
+					isError: true,
+					via: "execute_code",
+				},
+			]);
+		} finally {
+			await mcp.close();
+		}
+	}, 60_000);
+
+	test("declares the tools as the server lists them (#450)", async () => {
+		const dir = join(ROOT, "declarations");
+		await mkdir(dir, { recursive: true });
+		const mcp = await connectMcp(dir, "memory");
+		try {
+			const code = await codeModeOf(mcp, workerd.executor, () => {});
+			const { tools } = await mcp.client.listTools();
+			expect(code.declarations.startsWith(toTypeScript(tools))).toBe(true);
+		} finally {
+			await mcp.close();
+		}
 	});
 
 	test("its prompt is the lean one with execute_code as the way to the tools, and its one tool declares the tools", async () => {

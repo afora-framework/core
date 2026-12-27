@@ -10,7 +10,7 @@ export const AGENT_STEPS = {
 	create:
 		"New application: afora_from_contract if the brief has HTTP routes; else afora_catalog, then afora_spec_write with `generate: true`.",
 	change:
-		"Change: afora_spec_read, then afora_spec_upsert with `generate: true`, one declaration per call.",
+		"Change: afora_spec_read with `about`, then afora_spec_upsert with `ops` and `generate: true`.",
 	refused: "`written: false`: fix the `issues` and call again.",
 	code: "A project in code, without afora.json, stays in code.",
 	docs: "Rules: afora://spec/guide. Unsure of a part: afora_docs with `need` first.",

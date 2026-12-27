@@ -52,6 +52,7 @@ export {
 	InvalidSpecError,
 } from "./generate";
 export { AGENT_INSTRUCTIONS, AGENT_STEPS } from "./instructions";
+export { InvalidPatch, patchSpec } from "./json-patch";
 export {
 	type LoadedSpec,
 	loadSpec,
@@ -127,6 +128,8 @@ export type {
 	ResolvedSpec,
 	RouteSpec,
 	ScheduleSpec,
+	SequenceField,
+	SequenceOptionsSpec,
 	ServiceCatalogEntry,
 	ServiceSpec,
 	ServiceUseSpec,
@@ -135,6 +138,10 @@ export type {
 	SpecIssue,
 	SpecPatchOperation,
 	StageCatalogEntry,
+	StepCatchSpec,
+	StepExpressionSpec,
+	StepOperandSpec,
+	StepRetrySpec,
 	StepSpec,
 	StepValueSpec,
 	SubscriptionSpec,
@@ -146,6 +153,17 @@ export type {
 	WithOptions,
 } from "./spec/types";
 export { COLLECTIONS as COLLECTION_KEYS } from "./spec/types";
+export {
+	findNode,
+	type Graph,
+	type GraphNode,
+	type GraphSlice,
+	type SpecNode,
+	type SpecNodeKind,
+	sliceOf,
+	specGraphOf,
+	specOfNodes,
+} from "./spec-graph";
 export { type UseCaseIds, useCaseIdsOf } from "./use-case-ids";
 export { validateSpec } from "./validate";
 export {

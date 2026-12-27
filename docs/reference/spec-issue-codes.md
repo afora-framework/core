@@ -60,12 +60,13 @@ There is no fix when no repository is involved, or when the new name is already 
 | `identity_key`              | A field uses a key every entity already has (`id`, `createdAt`, `updatedAt`, `deletedAt`, or the `expires` key); remove it from the fields. |
 | `invalid_enum`              | An `enum` is not a non-empty array of unique strings or numbers, has no valid `name`, or its `default` or `fill` is not one of its values. |
 | `invalid_environment_field` | A variable of an environment is a list, a file, an object or one of several objects: an environment holds properties only.        |
-| `invalid_field`             | A field is not a type name (with optional `[]` and `?`) or an object with exactly one of `type`, `enum`, `file`, `money`, `fields` or `variant`; also a bad `optional`, `fill` or `renamedFrom`. |
+| `invalid_field`             | A field is not a type name (with optional `[]` and `?`) or an object with exactly one of `type`, `enum`, `file`, `money`, `sequence`, `fields` or `variant`; also a bad `optional`, `fill` or `renamedFrom`. |
 | `invalid_fields`            | `fields` is not an object of fields by key.                                                                                       |
 | `invalid_file`              | A `file` field is malformed (`types`, `maxBytes` or `name`), or a file is used where it cannot be (for example as a unique key).  |
 | `invalid_key`               | A field key is not an identifier (letters, digits, `_` or `$`, not starting with a digit).                                        |
 | `invalid_list`              | `list` is not `true` or an object of `minItems` and `maxItems`, an option is not a non-negative integer, or `minItems` is above `maxItems`. |
 | `invalid_money`             | A `money` field is malformed: its `currency` is not an ISO 4217 code (or a list of them), `nonNegative` is not a boolean, or no amount is accepted. |
+| `invalid_sequence`          | A `sequence` is not `{ "per"?: key }`, is not a field of an entity itself, or is in `change`; its `per` is not a required, non-sensitive field holding a text, a number or an entity, or is in `change`; or the key is in `unique` while its `per` is not the key of the repository's `scope`; or two repositories create its entity over one provider with other scopes. |
 | `invalid_property`          | A declared property does not have exactly one of `base`, `enum`, `file`, `money` or `opaque`, or its `optional`, `opaque`, `import`, `ref` or `base` is malformed. |
 | `invalid_variant`           | A `variant` is malformed (`key` or `of`), names something that is not a declaration, names a record or entity as two variants, or a variant declares the key the variant is told apart by. |
 | `invalid_with`              | `with` is not an object, refines an opaque property, names an option the property does not have, or gives an option the wrong kind of value (`pattern`, `multipleOf`, `min` above `max`...); also `with` on something that is not a property. |
@@ -132,7 +133,7 @@ A repository gets only the methods listed in `actions`. `findBy<Key>` (`findById
 | `invalid_layer`     | The `layer` of an exception is not one of the layers listed in the message.                           |
 | `invalid_message`   | The `message` of an exception is not a non-empty string.                                              |
 | `invalid_status`    | The `status` of an exception is not an integer from 400 to 599.                                       |
-| `unknown_exception` | A name in `errors`, `statuses` or `ensure.error` is neither a declared exception nor a core one (see `coreExceptions` in `afora_catalog`). |
+| `unknown_exception` | A name in `errors`, `statuses`, `ensure.error` or a `catch` is neither a declared exception nor a core one (see `coreExceptions` in `afora_catalog`). |
 
 ## Use cases
 
@@ -163,14 +164,16 @@ These are raised on the `implementation.steps` of a use case. The `path` ends at
 | `invalid_class`        | A `build` step does not name a declared record or entity.                                                                        |
 | `invalid_import`       | An `import` is not `{ "import": "./file.ts#name" }` (module, `#`, exported name), for example the `fn` of a `run` step, an event handler, a service, a publisher or a schema upgrade. |
 | `invalid_reference`    | A string starting with `$` is not a valid reference, `$context` is used by a use case with no context, or the root is reserved.  |
-| `invalid_step`         | A step is malformed: a key it needs is missing or it has one that does not belong, `args` or `values` are of the wrong kind, `find` is not `<repository>.<action>`, `ensure` is not a known kind or misses (or has an unneeded) `other`. |
+| `invalid_expression`   | An [expression](../use-cases.md#expressions) of a step has an unknown operator, operands the operator does not take, or more levels or nodes than allowed. |
+| `invalid_step`         | A step is malformed: a key it needs is missing or it has one that does not belong, `args` or `values` are of the wrong kind, `find` is not `<repository>.<action>`, `ensure` is not a known kind or misses (or has an unneeded) `other`, or a `cases` has no list, or lists that do not go together, or an `each` has no steps, a `limit` that is not a positive integer, or `collect` without `as`, or a `catch` or a `retry` is malformed or out of its bounds. |
 | `invalid_step_name`    | The name a step binds (`as`, or the name of a `run`) is not an identifier, is reserved, or is bound twice.                       |
 | `invalid_value`        | A value of a step holds something other than JSON values and references.                                                         |
-| `misplaced_return`     | `return` is not the last step, or appears more than once.                                                                        |
-| `missing_return`       | `steps` is empty or does not end with `return`.                                                                                  |
+| `misplaced_return`     | `return` is not the last step, or appears more than once without a `when`, or a step follows a `cases` in which every list returns. |
+| `missing_return`       | `steps` is empty or does not end with a `return` without `when`, or with a `cases` in which every list returns. |
+| `retry_after_write`    | A command with `"transaction": true` may reach a step with `retry` after a write, where a step cannot run again. |
 | `run_without_params`   | A `run` step gives `args` without `params`, the blueprint that names them.                                                       |
-| `unbound_reference`    | A reference uses a name that no earlier step binds.                                                                              |
-| `undeclared_error`     | `ensure.error` names an exception that is not listed in the `errors` of the use case.                                            |
+| `unbound_reference`    | A reference uses a name that no earlier step binds, or that only some lists of an earlier `cases` do. |
+| `undeclared_error`     | `ensure.error`, or a `catch`, names an exception that is not listed in the `errors` of the use case.                                            |
 | `unknown_action`       | A step calls an action the repository does not have, or `find` names an action that is not a read (including `forEachPage`, which cannot be a step); also an unknown action in `actions` of a repository. |
 | `unknown_dependency`   | A step names a repository, use case or environment that is not a dependency of the use case.                                     |
 | `unknown_job` | An `enqueue` step, or a schedule, names a job that is not in `jobs`. |
@@ -309,6 +312,8 @@ A warning has the same shape as an issue and never makes a spec invalid: `valid`
 | `read_then_write_without_transaction` | A use case of steps checks a value it read (`ensure`) and then writes, itself or through a `call` to a use case of steps or a standard one, and its command does not set `"transaction": true`, so two concurrent calls can both pass the check. |
 | `subscription_event_undeclared` | A subscription listens to an event that its entity, with a class written by hand, does not name in `events`. It is stored after the commit, and a misspelled one never runs. |
 | `holds_without_caller` | An output serves an operation whose own steps ask for a scope of the caller (`ensure: "holds"`), and its use case has no `access`, or a public one. No sink authenticates the call, so the step always fails. `"access": {}` is enough. |
+| `login_without_refresh_token` | A standard `login` has a `token` without `refresh`, while a `refresh` of the same entity exists: that login answers no refresh token, so there is nothing to exchange. Give both the same `token`, with `"refresh": { "expiresIn": 604800 }`. |
+| `auth_check_without_find_by_id` | The `auth.check` of a sink names a repository whose `actions` lack `findById`, written, or derived in a spec this one extends, or one the spec does not declare, so the output fails when it is built (`InvalidOutputStage`). Right only when the hooks of the sink give the repository. |
 | `tenant_from_header` | An operation reaches a repository with a `scope`, and a sink gives its context key from a header (`context.headers`) that the `access.context` of the use case does not replace and its `access.tenant` does not check, so whoever sends the request chooses the tenant. Right only behind a gateway that always sets the header. |
 
 `afora_project` also gives advice, as `{ path, code, message }` apart from the warnings: `scans_allowed` (a repository that lists, with `scans: "allow"` and no `indexes`), `update_not_versioned` (a repository with `update` whose entity is not `versioned`) and `use_case_wraps_client` (a hand-written use case that only wraps a client, which a `serviceOf` fits better).

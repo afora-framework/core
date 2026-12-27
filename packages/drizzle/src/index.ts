@@ -8,6 +8,8 @@ export type {
 	DrizzleTable,
 } from "./provider";
 export { drizzleProvider } from "./provider";
+export type { DrizzleSequencesTable } from "./sequences";
+export { drizzleSequencesTable } from "./sequences";
 export type {
 	DrizzleColumnOverride,
 	DrizzleDialect,
@@ -27,7 +29,8 @@ export const providers = [
  * tables generated from the spec, by `drizzleTableOf`: for one dialect
  * `schema.ts`, given to the provider as its `tables`; for both,
  * `schema.sqlite.ts` and `schema.pg.ts`, and the provider takes the
- * `tables` of your choice.
+ * `tables` of your choice. An entity with a sequence adds the table of the
+ * counters (`drizzleSequencesTable`).
  */
 export function drizzleCatalogOf(options: {
 	readonly dialect: DrizzleDialect | readonly DrizzleDialect[];
@@ -50,7 +53,11 @@ export function drizzleCatalogOf(options: {
 	return [
 		{
 			...providers[0],
-			tables: { export: "drizzleTableOf", dialect: options.dialect },
+			tables: {
+				export: "drizzleTableOf",
+				dialect: options.dialect,
+				sequences: "drizzleSequencesTable",
+			},
 		},
 	] as const;
 }

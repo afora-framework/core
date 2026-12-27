@@ -1,0 +1,13 @@
+{
+	"id": "bps_1Fixture",
+	"object": "billing_portal.session",
+	"configuration": "bpc_1Fixture",
+	"created": 1796860800,
+	"customer": "cus_Fixture",
+	"flow": null,
+	"livemode": false,
+	"locale": null,
+	"on_behalf_of": null,
+	"return_url": "https://shop.example/account",
+	"url": "https://billing.stripe.com/p/session/test_Fixture"
+}

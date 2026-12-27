@@ -23,15 +23,14 @@
 import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { mcpTools } from "@afora/mcp";
 import {
 	type CodeModeLimits,
-	type CodeModeTool,
+	type CodeModeSourceTool,
 	codeModeTool,
 	type Executor,
 	type ExecutorOutcome,
 } from "@afora/mcp/experimental";
-import type { McpSession, RecordedCall, ToolResult } from "./mcp.ts";
+import type { McpSession, RecordedCall } from "./mcp.ts";
 import { kill, sandboxed, sandboxUser } from "./sandbox.ts";
 
 /** The name of the one tool a code mode run gets. */
@@ -381,95 +380,33 @@ const ended = {
 	},
 } as const;
 
-type McpResult = Awaited<ReturnType<CodeModeTool["run"]>>;
-
 /**
- * The result of a call to the afora MCP server as `codeModeTool` reads it: a
- * failure the server answers as plain text becomes a 400 problem carrying
- * the text, so the code (and the agent) sees why the call failed. Until
- * code mode reads such failures itself (#451).
- */
-export function asMcpResult(result: ToolResult): McpResult {
-	const content = [{ type: "text" as const, text: result.text }];
-	if (!result.isError) return { content };
-	let parsed: unknown;
-	try {
-		parsed = JSON.parse(result.text);
-	} catch {}
-	if (
-		typeof parsed === "object" &&
-		parsed !== null &&
-		typeof (parsed as { status?: unknown }).status === "number"
-	) {
-		return { isError: true, content };
-	}
-	const problem = {
-		type: "urn:afora:mcp:tool-failed",
-		title: "ToolFailed",
-		status: 400,
-		detail: result.text.slice(0, 4_000),
-	};
-	return {
-		isError: true,
-		content: [{ type: "text", text: JSON.stringify(problem) }],
-	};
-}
-
-/**
- * `execute_code` over the tools of `mcp`. `codeModeTool` takes the tools an
- * `mcpTools` stage built, and the afora MCP server is not one: the stage is
- * built with no operation and given the tools of the server, called through
- * `mcp`. Each inner call that reaches the server goes to `record`. Until
- * `codeModeTool` takes the server's tools itself (#450).
+ * `execute_code` over the tools of the afora MCP server for the project of
+ * `mcp`. Each inner call that reaches a tool goes to `record`.
  */
 export async function codeModeOf(
 	mcp: McpSession,
 	executor: Executor,
 	record: (call: RecordedCall) => void,
 	limits: Partial<CodeModeLimits> = CODE_MODE_LIMITS,
-): Promise<CodeModeTool> {
-	const { tools } = await mcp.client.listTools();
-	const stage = mcpTools({ name: "afora", version: "1.0.0" }).build([], {
-		output: { name: "afora", statuses: {} },
-	});
-	Object.assign(stage, {
-		tools: tools.map((tool) => ({
-			name: tool.name,
-			description: tool.description ?? "",
-			inputSchema: tool.inputSchema,
-			operation: tool.name,
-		})),
-		async call(name: string, args: unknown) {
-			const input = (args ?? {}) as Record<string, unknown>;
-			const result = await mcp.callTool(name, input);
-			record({
-				tool: name,
-				arguments: input,
-				isError: result.isError,
-				via: CODE_TOOL,
-			});
-			// A page comes as Markdown with front matter: the code gets the
-			// object it got in 27.1, so the runs stay comparable.
-			const page = /^---\n([\s\S]*?)\n---\n/.exec(result.text);
-			if (!result.isError && page) {
-				const fields = (page[1] as string).split("\n").map((line) => {
-					const at = line.indexOf(": ");
-					const value = line.slice(at + 2);
-					return [
-						line.slice(0, at),
-						value.startsWith('"') ? JSON.parse(value) : value,
-					];
+): Promise<CodeModeSourceTool> {
+	const source = await mcp.authoringTools();
+	return codeModeTool(
+		{
+			tools: source.tools,
+			async call(name, input, extra) {
+				const result = await source.call(name, input, extra);
+				record({
+					tool: name,
+					arguments: input as Record<string, unknown>,
+					isError: result.isError === true,
+					via: CODE_TOOL,
 				});
-				const text = JSON.stringify({
-					...Object.fromEntries(fields),
-					text: result.text.slice(page[0].length),
-				});
-				return { content: [{ type: "text", text }] };
-			}
-			return asMcpResult(result);
+				return result;
+			},
 		},
-	});
-	return codeModeTool(stage, { executor, allowAnonymous: true, limits });
+		{ executor, allowAnonymous: true, limits },
+	);
 }
 
 /** The kind of an `urn:afora:code-mode:*` problem a result carries, if it carries one. */

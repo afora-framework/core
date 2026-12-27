@@ -107,6 +107,16 @@ describe("schedules: validation", () => {
 			"unknown_key@schedules.nightly.input.day",
 		],
 		[
+			"a required input key with a default nobody gives (#554)",
+			(c) => {
+				c.useCases[c.jobs[c.schedules.nightly.job].run].input.fields.kind = {
+					enum: ["full", "partial"],
+					default: "full",
+				};
+			},
+			"missing_schedule_input@schedules.nightly.input",
+		],
+		[
 			"a required input key nobody gives",
 			(c) => delete c.schedules.nightly.input,
 			"missing_schedule_input@schedules.nightly.input",

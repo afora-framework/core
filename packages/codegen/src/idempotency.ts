@@ -25,6 +25,9 @@ const CREDENTIALS: ReadonlySet<unknown> = new Set([
 	"changePassword",
 	"refresh",
 	"logout",
+	"emailLinkStart",
+	"emailLinkSend",
+	"emailLinkFinish",
 ]);
 
 /** The labels of the extended specs that declare `idempotency`, at any depth, each once. */

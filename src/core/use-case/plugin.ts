@@ -210,7 +210,7 @@ export function useCasePluginOf<
 			});
 		}
 		const compiled = compile(target, options);
-		const { index, versioned, ...settings } = compiled;
+		const { index, versioned, postOnly, ...settings } = compiled;
 		if (settings.idempotent === true) {
 			// Fields of the entity, taken one by one: the blueprint of the input
 			// does not say which the entity declares sensitive.
@@ -239,6 +239,7 @@ export function useCasePluginOf<
 				options,
 				...(index === undefined ? {} : { index }),
 				...(versioned === true ? { versioned } : {}),
+				...(postOnly === true ? { postOnly } : {}),
 			}),
 		});
 		if (keeping.has(compiled)) keeping.add(UseCase);

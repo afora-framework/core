@@ -8,6 +8,7 @@ import {
 import { providerOfRepository, runtimeOfRepository } from "../repository/state";
 import type { IRepositoryProvider } from "../repository/types/repository.interface";
 import { withApplicationRuntime } from "../runtime-scope";
+import { type ITraceSpan, spanIdOf } from "../tracing/tracing";
 import {
 	type ExecutionScope,
 	ScopeKey,
@@ -106,6 +107,14 @@ async function createOnce(
 	}
 }
 
+/** Whether the entity of `repository` has a `trace`: one without it stores what it did. */
+function keepsTrace(repository: DeliveryRepository): boolean {
+	const entity = (repository as { readonly entity?: unknown }).entity as
+		| { readonly blueprint?: { readonly properties: object } }
+		| undefined;
+	return Object.hasOwn(entity?.blueprint?.properties ?? {}, "trace");
+}
+
 /**
  * Stores deliveries in `repository`; with `scope`, through the provider of
  * the transaction of the call, so that they are kept only if it commits.
@@ -113,11 +122,16 @@ async function createOnce(
  * The drafts of a chain are linked: only the first may run, and each lets
  * the next one go when it ends. The last one is stored first, so that a
  * worker never finds one that points to a delivery not stored yet.
+ *
+ * `span` is the one that stores them, which each is stored with when the entity
+ * of the repository has a `trace` (`TracedDelivery`).
  */
 export function deliveryWriterOf(
 	repository: DeliveryRepository,
 	scope?: ExecutionScope,
+	span: ITraceSpan | undefined = scope?.span,
 ): DeliveryWriter {
+	const trace = keepsTrace(repository) ? spanIdOf(span) : undefined;
 	const target = scope === undefined ? repository : scopedTo(repository, scope);
 	const write: DeliveryWriter["write"] = async (drafts) => {
 		const now = new Date(currentTime()).toISOString();
@@ -144,6 +158,7 @@ export function deliveryWriterOf(
 					dueAt: dueAt === undefined ? now : new Date(dueAt).toISOString(),
 					attempts: 0,
 					...(next === undefined ? {} : { next }),
+					...(trace === undefined ? {} : { trace }),
 				};
 				const { row, stored } =
 					key === undefined

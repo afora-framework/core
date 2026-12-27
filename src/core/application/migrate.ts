@@ -1,9 +1,14 @@
 import { currentTime } from "../clock";
-import { EntitySettings } from "../entity/abstract-entity";
+import { EntitySettings, EntityUniqueKeys } from "../entity/abstract-entity";
 import type { EntityStorageSettings } from "../entity/types/entity.interface";
 import { recordNameOf } from "../record/name";
 import { migrateRepository } from "../repository/migrate";
-import { findState, type RepositoryState } from "../repository/state";
+import {
+	contextOf,
+	findState,
+	type RepositoryState,
+} from "../repository/state";
+import type { RelatedRepository } from "../repository/types/repository.interface";
 import type {
 	EntityMigrationReport,
 	MigrationJournal,
@@ -121,6 +126,9 @@ export async function migrateApplication(
 		lock === undefined || current === undefined
 			? []
 			: diffSchemas(lock, current);
+	const related = [...byEntity.values()]
+		.filter((state) => !disagreeing.has(state.entity))
+		.map(relatedOf);
 	const entities: Record<string, EntityMigrationReport> = {};
 	for (const [name, state] of targets) {
 		const plan: SchemaPlan = Object.freeze({
@@ -136,13 +144,14 @@ export async function migrateApplication(
 			? await checksumOf(plan, startingEntryOf(lock, current, name))
 			: "";
 		const alreadyApplied = journal
-			? (await journal.applied(name, checksum)) === true
+			? (await journal.applied(name, checksum, contextOf(state))) === true
 			: false;
 		const report = await migrateRepository(state, {
 			mode,
 			destructive,
 			pageSize,
 			plan,
+			related,
 			alreadyApplied,
 		});
 		if (journal && !alreadyApplied && !report.deferred) {
@@ -159,6 +168,17 @@ export async function migrateApplication(
 	}
 	return { mode, destructive, entities };
 }
+
+/** What a provider reads of the repository of `state` to create its table, with no environment. */
+const relatedOf = (state: RepositoryState): RelatedRepository =>
+	Object.freeze({
+		entity: state.entity,
+		name: state.name,
+		unique: state.entity[EntityUniqueKeys],
+		...(state.scope === undefined
+			? {}
+			: { scope: Object.freeze({ key: state.scope.key }) }),
+	});
 
 /**
  * Why the rows under the previous names of the entity of `target` cannot be

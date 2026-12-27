@@ -1,5 +1,24 @@
 # Changelog
 
+## 27.2.0-beta.3 — 2026-12-22
+
+### What behaves differently
+
+- `PaymentEvent`, `Subscription["status"]` and `PaymentCapability` have more members, so a `switch` that is exhaustive today stops type checking until it handles them. The Stripe adapter gives `past_due` where it gave `incomplete` for a subscription whose renewal was not paid (#559).
+- `PaymentGateway` has the members `findSubscription`, `subscriptionCheckout` and `customerPortal`, which an object written by hand must add. Gateways made by `paymentGatewayOf` and `paymentRouterOf` are not affected (#557, #558, #559).
+- `verifyWebhook` of the Stripe adapter leaves out the events of the other mode than the secret key, and those of a connected account unless the adapter has `connectedAccounts: true`, which gives each of them its `account` (SEC-74). See [Webhooks](../../docs/payments.md#webhooks).
+- `stripe` and `apiPix` refuse, when they are made, a secret that a header does not take, and the error does not hold it (SEC-75).
+- `card` refuses a `returnUrl` or a `cancelUrl` with a username or password, a backslash or a control character, `http:` or `https:` without the two slashes, and `javascript:` and `data:`. Other web addresses and the scheme of an app are taken as before. `subscriptionCheckout` and `customerPortal` take only `https:`, and `http:` for `localhost`, `127.0.0.1` and `[::1]` (#557, #558).
+- A Stripe subscription that is `incomplete_expired` is `cancelled`, no longer `incomplete` (#559).
+- `subscribe` and `cancel` give `currentPeriodEnd`, `cancelAtPeriodEnd` and `reference` too, when the gateway has them, which a response blueprint of exactly the earlier keys refuses (#559).
+- `verifyWebhook` of the Stripe adapter reads the subscription of a failed invoice from Stripe, for 10 seconds at most (#559).
+
+### Added
+
+- The optional capability `subscriptionCheckout`, a page of the gateway where someone subscribes for the first time, the exception `PaymentCustomerNotFound`, and `completeCheckout` of `memoryGateway()` and of the settings of the kit (#557). See [Starting a subscription](../../docs/payments.md#starting-a-subscription).
+- The optional capability `customerPortal`, a link to the page where a customer manages the billing, and the option `customers` of `memoryGateway()` (#558). See [Letting customers manage their billing](../../docs/payments.md#letting-customers-manage-their-billing).
+- The events `subscription.started`, `subscription.updated` and `subscription.payment_failed`; `currentPeriodEnd`, `cancelAtPeriodEnd` and `reference` of a `Subscription`; the optional capability `findSubscription`; and `raise` of `memoryGateway()` (#559). See [Keeping a copy of a subscription](../../docs/payments.md#keeping-a-copy-of-a-subscription).
+
 ## 27.2.0-beta.2 — 2026-12-21
 
 A candidate of 27.2.0, with no changes since 27.2.0-beta.1. See the [root CHANGELOG](../../CHANGELOG.md).

@@ -56,6 +56,7 @@ describe("trace in afora.json", () => {
 		expect(tracer.spans.map((span: { name: string }) => span.name)).toEqual([
 			"command Pings.ping",
 			"use-case Ping",
+			"step return",
 		]);
 	});
 

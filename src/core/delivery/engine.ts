@@ -434,9 +434,16 @@ export function deliveryEngineOf(
 	const handle = async (
 		target: DeliveryTarget,
 		message: DeliveryMessage,
-		{ queue, schedule }: { queue: string; schedule: string | undefined },
+		{
+			queue,
+			schedule,
+			trace,
+		}: {
+			queue: string;
+			schedule: string | undefined;
+			trace: string | undefined;
+		},
 	): Promise<void> => {
-		const run = async () => target.handle(message);
 		const span =
 			tracer === undefined
 				? undefined
@@ -453,7 +460,9 @@ export function deliveryEngineOf(
 							"afora.delivery.attempt": message.attempt,
 						},
 						undefined,
+						trace,
 					);
+		const run = async () => target.handle(message, span);
 		try {
 			await (tracer === undefined || span === undefined
 				? run()
@@ -497,7 +506,11 @@ export function deliveryEngineOf(
 					maxAttempts: target.maxAttempts,
 					createdAt: row.createdAt,
 				},
-				{ queue: row.queue, schedule: scheduleOf(row) },
+				{
+					queue: row.queue,
+					schedule: scheduleOf(row),
+					trace: row.trace,
+				},
 			);
 		} catch (error) {
 			failure = { error };
