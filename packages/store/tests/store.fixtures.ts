@@ -137,7 +137,9 @@ export function storeOf(
 				context: userId === undefined ? {} : { userId },
 			} as never,
 		);
-	return { App, repositories: App.repositories, gateway, clock, run };
+	/** Runs the jobs that are due: refunds asked for, orders whose time is over. */
+	const jobs = () => App.deliveries.drain();
+	return { App, repositories: App.repositories, gateway, clock, run, jobs };
 }
 
 export type Store = ReturnType<typeof storeOf>;
@@ -198,4 +200,20 @@ export async function charged(
 		await store.run("orderMineGet", { id: order.id }, userId)
 	).item;
 	return { paymentId, body: { events: [{ paymentId }] } };
+}
+
+/** The order as it is stored. */
+export async function orderOf(store: Store, id: string) {
+	const order = await store.repositories.Orders.findById(id);
+	if (order === undefined) throw new Error("no such order");
+	return order;
+}
+
+/** Orders and pays: an order that is paid, and its payment. */
+export async function paid(store: Store, productId: string, quantity = 1) {
+	const order = await placed(store, productId, { quantity });
+	const { paymentId, body } = await charged(store, order);
+	store.gateway.pay(paymentId);
+	await store.run("orderPaid", body);
+	return { id: order.id, paymentId, body };
 }

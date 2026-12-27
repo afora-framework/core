@@ -12,6 +12,7 @@ import {
 	unpublish,
 	untag,
 } from "./lifecycle";
+import { oauthCallback, oauthLink, oauthLinkStart, oauthStart } from "./oauth";
 import {
 	passwordResetFinish,
 	passwordResetSend,
@@ -52,7 +53,8 @@ import {
  * `sessionList`, `sessionRevoke` and `sessionRevokeAll` for the sessions of the caller;
  * `loginVerify`, `totpStart`, `totpConfirm`, `totpStop` and `totpRecovery` for a second factor;
  * `emailLinkStart`, `emailLinkSend` and `emailLinkFinish` for a link sent by
- * email; `passwordResetStart`, `passwordResetSend` and `passwordResetFinish`
+ * email; `oauthStart`, `oauthCallback`, `oauthLinkStart` and `oauthLink` for an
+ * identity provider; `passwordResetStart`, `passwordResetSend` and `passwordResetFinish`
  * for a password that was forgotten; `emailVerifyStart`, `emailVerifySend`,
  * `emailVerifyFinish` and `changeEmail` for an email that is proven; `apiKeyCreate` and `apiKeyRevoke` for the keys of an API;
  * `teamCreate`, `teamRole` and `teamRemove` for the members of a team, and
@@ -91,6 +93,10 @@ export const StdUseCases: IUseCaseCatalog<StdUseCasePlugins> = useCaseCatalogOf(
 	emailLinkStart,
 	emailLinkSend,
 	emailLinkFinish,
+	oauthStart,
+	oauthCallback,
+	oauthLinkStart,
+	oauthLink,
 	passwordResetStart,
 	passwordResetSend,
 	passwordResetFinish,

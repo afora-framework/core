@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, jest, test } from "bun:test";
 import {
 	blueprintOf,
 	commandOf,
@@ -30,6 +30,25 @@ describe("a subscribe and an unsubscribe that come together (#674)", () => {
 		await turn();
 		expect(hub.size("posts/1")).toBe(0);
 		expect(session.topics).toEqual([]);
+	});
+
+	test("an authorize that never answers is refused in time (#369)", async () => {
+		jest.useFakeTimers();
+		try {
+			const { endpoint, hub } = realtime();
+			const socket = fakeSocket();
+			const session = endpoint.session(socket, {
+				hub,
+				authorize: () => new Promise<never>(() => {}),
+			});
+			const asked = session.message(JSON.stringify({ subscribe: "feed" }));
+			jest.advanceTimersByTime(30_001);
+			await asked;
+			expect(socket.sent).toMatchObject([{ problem: { status: 500 } }]);
+			expect(hub.size("feed")).toBe(0);
+		} finally {
+			jest.useRealTimers();
+		}
 	});
 
 	test("an unsubscribe cancels a subscribe authorize has not answered (#674)", async () => {

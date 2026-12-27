@@ -29,6 +29,7 @@ import {
 	orderPay,
 	orderPlace,
 	orderRefund,
+	orderReturnMoney,
 } from "./orders";
 import { offer, release, reserve, withdraw } from "./products";
 import { Cart, Orderable, Sellable, Stocked } from "./records";
@@ -44,6 +45,7 @@ export {
 	Orderable,
 	OrderableRecord,
 	OrderLine,
+	OrderRefund,
 	OrderStatus,
 	Sellable,
 	SellableRecord,
@@ -66,6 +68,7 @@ export {
 	orderPay,
 	orderPlace,
 	orderRefund,
+	orderReturnMoney,
 	release,
 	reserve,
 	withdraw,
@@ -174,8 +177,16 @@ export const orderable = formulaOf("orderable", {
 		instructions: "Given to the caller who pays the order, and to nobody else.",
 	},
 	// create: an input could choose the total. orderExpire and expire: stock
-	// would stay taken by orders nobody pays.
-	keeps: ["create", "orderExpire", "expire"],
+	// would stay taken by orders nobody pays. orderPaid, orderReturnMoney and
+	// returnMoney: money would be kept for orders that are not paid.
+	keeps: [
+		"create",
+		"orderExpire",
+		"expire",
+		"orderPaid",
+		"orderReturnMoney",
+		"returnMoney",
+	],
 	useCases: {
 		orderPlace: {
 			plugin: orderPlace,
@@ -213,12 +224,17 @@ export const orderable = formulaOf("orderable", {
 			route: post("/webhook"),
 		},
 		orderRefund: { plugin: orderRefund, route: post("/{id}/refund") },
-		// Only its job runs it: called otherwise, it answers that there is nothing.
+		// Only its job runs each: called otherwise, it answers that there is nothing.
 		orderExpire: { plugin: orderExpire, access: { public: true } },
+		orderReturnMoney: { plugin: orderReturnMoney, access: { public: true } },
 	},
 	operations: { create: { omit: ORDER_KEYS } },
 	jobs: {
 		expire: { run: "orderExpire", context: formulaOption("jobContext") },
+		returnMoney: {
+			run: "orderReturnMoney",
+			context: formulaOption("jobContext"),
+		},
 	},
 } as const);
 

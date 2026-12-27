@@ -514,6 +514,10 @@ const GENERIC_IDS: Readonly<
 	emailLinkStart: NO_IDS,
 	emailLinkSend: NO_IDS,
 	emailLinkFinish: MAKES,
+	oauthStart: NO_IDS,
+	oauthCallback: MAKES,
+	oauthLinkStart: NO_IDS,
+	oauthLink: NO_IDS,
 	passwordResetStart: NO_IDS,
 	passwordResetSend: NO_IDS,
 	passwordResetFinish: NO_IDS,
@@ -582,6 +586,7 @@ const GENERIC_OPTIONS: Readonly<Record<string, readonly string[]>> = {
 		"owner",
 		"token",
 		"sessions",
+		"identities",
 		"attempts",
 		...GENERIC_HOOKS,
 	],
@@ -623,6 +628,20 @@ const GENERIC_OPTIONS: Readonly<Record<string, readonly string[]>> = {
 		"verified",
 		"factors",
 	],
+	oauthStart: ["provider", "token"],
+	oauthCallback: [
+		"as",
+		"provider",
+		"identities",
+		"token",
+		"sessions",
+		"device",
+		"create",
+		"verified",
+		"factors",
+	],
+	oauthLinkStart: ["provider", "token", "owner", "attempts"],
+	oauthLink: ["provider", "identities", "token", "owner"],
 	passwordResetStart: [
 		"job",
 		"expiresIn",
@@ -641,7 +660,7 @@ const GENERIC_OPTIONS: Readonly<Record<string, readonly string[]>> = {
 		"noticeSubject",
 		"noticeText",
 	],
-	passwordResetFinish: ["links", "token", "sessions", "job"],
+	passwordResetFinish: ["links", "token", "sessions", "identities", "job"],
 	emailVerifyStart: [
 		"job",
 		"expiresIn",
@@ -859,6 +878,7 @@ export function scalarPluginKeys(name: string): readonly string[] {
 const DERIVED: Readonly<Record<string, readonly string[]>> = {
 	accountLink: ["slot"],
 	teamInvitation: ["invitation"],
+	identity: ["identity"],
 	teamMember: ["membership"],
 };
 

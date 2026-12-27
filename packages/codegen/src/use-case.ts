@@ -25,10 +25,12 @@ import {
 } from "./input-keys";
 import { checkEnqueue, jobDependencyOf, jobNameOf } from "./jobs";
 import { checkLimits, contextsOf } from "./limits";
+import { checkLive } from "./live";
 import { isManyKind, MANY_SHAPES } from "./many-kinds";
 import { checkManyStep } from "./many-step";
 import type { Field } from "./model";
 import { isStepOf } from "./nested-steps";
+import { checkOAuth } from "./oauth";
 import { checkPasswordReset } from "./password-reset";
 import { checkPatchStep, PATCH_SHAPE } from "./patch-step";
 import { checkProbe, isProbeKind } from "./probes";
@@ -600,6 +602,7 @@ function checkGenericUseCase(
 		"access",
 		"idempotent",
 		"limits",
+		"live",
 	];
 	for (const key of Object.keys(spec)) {
 		if (!allowed.includes(key)) {
@@ -626,6 +629,7 @@ function checkGenericUseCase(
 	const sensitive = sensitiveInputOf(spec, scope);
 	checkIdempotent(spec, path, scope, [], issues, [...sensitive.values()][0]);
 	checkLimits(spec, path, scope, { sensitive }, issues);
+	checkLive(spec, path, scope, { secret: [...sensitive.values()][0] }, issues);
 	const names = knownUseCases().map((useCase) => useCase.name);
 	const info =
 		typeof spec.generic === "string" ? genericUseCase(spec.generic) : undefined;
@@ -714,6 +718,7 @@ function checkGenericUseCase(
 	checkApiKey(spec, entity, repository, invalid);
 	checkSessions(spec, info?.options ?? [], entity, repository, scope, invalid);
 	checkSecondFactor(decl, entity, scope, invalid);
+	checkOAuth(decl, entity, repository, scope, invalid);
 	checkEncryptedOptions(info?.name, entity, options, invalid);
 	checkVerifiedInput(decl, entity, scope, invalid);
 	checkOverMembers(spec, entity, repository, scope, invalid);
@@ -793,7 +798,9 @@ function checkGenericUseCase(
 		}
 		if (key === "attempts") {
 			const problem =
-				info?.name === "changePassword" || countsCodes(info?.name)
+				info?.name === "changePassword" ||
+				info?.name === "oauthLinkStart" ||
+				countsCodes(info?.name)
 					? accountAttemptsProblem(String(info?.name), value)
 					: attemptsProblem(value, scopeOfRepository(repository)?.context);
 			if (problem !== undefined) invalid(key, problem);
@@ -1289,6 +1296,7 @@ export function checkUseCase(
 		"access",
 		"idempotent",
 		"limits",
+		"live",
 		"versioned",
 		"input",
 		"response",
@@ -1378,6 +1386,13 @@ export function checkUseCase(
 				scope,
 			),
 		},
+		issues,
+	);
+	checkLive(
+		spec,
+		path,
+		scope,
+		inputFields ? { input: inputFields } : {},
 		issues,
 	);
 	checkVersioned(spec, path, inputFields, issues);

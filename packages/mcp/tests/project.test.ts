@@ -368,6 +368,29 @@ export const App`,
 		expect(none.data).toContain("no afora.json");
 	});
 
+	test("shows the topics of a live query (#369)", async () => {
+		const { dir, client } = await setup();
+		const live = { topics: ["items"] };
+		await writeFile(
+			join(dir, "afora.json"),
+			JSON.stringify({
+				version: 1,
+				name: "shop",
+				entities: { Item: { fields: { name: "text" } } },
+				repositories: {
+					Items: { entity: "Item", actions: ["findPage"], scans: "allow" },
+				},
+				useCases: {
+					ListItems: { generic: "list", repository: "Items", live },
+				},
+				commands: { Catalog: { useCases: { list: "ListItems" } } },
+			}),
+		);
+		const { isError, data } = await client.call("afora_project");
+		expect(isError, JSON.stringify(data)).toBe(false);
+		expect(data.operations[0].live).toEqual(live);
+	});
+
 	test("shows the streams of an output (#674)", async () => {
 		const { dir, client } = await setup();
 		const options = {

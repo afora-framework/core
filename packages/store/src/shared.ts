@@ -3,6 +3,7 @@ import {
 	blueprintBuilderOf,
 	blueprintOf,
 	hasPlugin,
+	jsonSchemaOf,
 	UseCaseEntityNotFound,
 } from "@afora/core";
 import { propertyLineageOf } from "@afora/core/adapters";
@@ -60,6 +61,28 @@ export function checkStock(target: Target): void {
 			'"stock" must be in the change of the entity, for a write to add to it',
 		);
 	}
+	const {
+		minimum = 0,
+		exclusiveMinimum = -1,
+		maximum,
+		exclusiveMaximum,
+		multipleOf = 1,
+	} = (
+		jsonSchemaOf(target.entity as never) as unknown as {
+			readonly properties: { readonly stock: Record<string, number> };
+		}
+	).properties.stock;
+	if (
+		maximum !== undefined ||
+		exclusiveMaximum !== undefined ||
+		minimum > 0 ||
+		exclusiveMinimum >= 0 ||
+		multipleOf !== 1
+	) {
+		target.unavailable(
+			'"stock" must take any number from 0 up: with a maximum, or a minimum above 0, what an order took could not go back',
+		);
+	}
 	if (!target.fields.some(({ key, identity }) => identity && key === "version"))
 		target.unavailable(
 			'the entity must be "versioned": without it, an update that read the stock before a reservation would write the old number back',
@@ -86,6 +109,15 @@ export function factoryOf(field: unknown):
 	return lineage?.kind === "factory" ? (lineage as never) : undefined;
 }
 
+/** Refuses an option that stores the answer of a use case whose answer is for one caller. */
+export function refuseIdempotent(target: Target, options: Options): void {
+	if (options.idempotent !== undefined && options.idempotent !== false) {
+		target.unavailable(
+			"idempotent stores the answer, and this one is only for who asked: it cannot be idempotent",
+		);
+	}
+}
+
 /** The products behind the key `product` of a cart. */
 export function productsOf(
 	target: Target,
@@ -96,6 +128,14 @@ export function productsOf(
 	if (!hasPlugin(products.entity, "sellable")) {
 		target.unavailable(
 			`${products.entityName}, the entity of "product", needs the formula "sellable"`,
+		);
+	}
+	if (
+		products.scope !== undefined &&
+		products.scope.context !== target.scope?.context
+	) {
+		target.unavailable(
+			`the repository of ${products.entityName} has the scope "${products.scope.context}", and its own has ${target.scope === undefined ? "none" : `"${target.scope.context}"`}: a cart would be the same in two tenants`,
 		);
 	}
 	const stocked = hasPlugin(products.entity, "stocked");

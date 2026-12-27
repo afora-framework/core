@@ -6,6 +6,8 @@
 
 - **On Postgres, `drizzle-kit generate` writes a new index for one whose `orderBy` is the `id`,** in a table of `drizzleTableOf` made by 27.2.0-beta.5 or earlier: the old one is dropped and `("team", "id" COLLATE "C")` created under the same name. Until then a read in the order of that index sorts what it matches. Over a table made by 27.1 or earlier it writes one for every index with an `orderBy`, as since beta 1. `app.migrate` leaves them all as they are. To change them without blocking writes, follow [the steps](packages/drizzle/README.md#an-index-with-an-orderby-on-postgres) (#500).
 - **`@afora/hono` and `@afora/express` match a fixed path before one with a parameter that would hide it,** as Elysia and Fastify already did. `GET /files/export`, declared after `GET /files/{id}`, was never reached: now it answers, with its own `access`, which may be public. The route with the parameter no longer gets that value, so an entity whose slug is `export` is not read there. Before you update, look for a fixed path declared after one with a parameter that matches it, and check its `access`. The order of the other routes is the same (#662).
+- **A JWT whose payload is not valid UTF-8 is refused,** with a 401. It was read with replacement characters in its claims. The tokens afora signs are always valid UTF-8, so only one signed by another program can be concerned (#340).
+- **`validateSpec` refuses `sessions` without `token.refresh`** in `login`, `loginVerify` and `emailLinkFinish`, and in `emailLinkFinish` a key of `create.values` that is the email, part of the identity (`id`, `createdAt`), or in neither the fields nor the plugins of the entity. The generated code already threw when it was loaded (#340).
 
 ### Formulas
 
@@ -18,6 +20,10 @@
 - The secrets of a second factor are stored encrypted when the entity of the factors has `encrypted: ["secret", "pending"]` (#197).
 - `providerContract` has the cases of encrypted keys; `encryption: false` leaves them out (#197).
 
+### Accounts
+
+- **Sign in with an identity provider,** experimental: `oauthStart` and `oauthCallback` run the code flow of OpenID Connect, or of OAuth 2.0 with a user info address, with PKCE, `state` and `nonce` always on, and answer as `login` does, with its sessions and second factor. `oauthLinkStart` and `oauthLink` add a provider to the account of whoever is signed in. An account is found by the issuer and the subject, never by the email. A password reset removes those of the account: `passwordResetFinish` takes `identities`, and `changePassword` may. The plugin `identity` keeps them, `provider` is data in `afora.json`, and a provider that fails is an `IdentityProviderFailed` (502). See [An identity provider](docs/auth.md#an-identity-provider) (#340).
+
 ### Repositories
 
 - `repositoryOf` takes the action `search` and an index `{ where: [], search: [keys], language? }`: `search(text, { where, limit, offset, excerpts })` keeps the tenant, soft deletion, expiry and conditions of a listing. Nothing in the text is an operator. A `find` step and the standard use case `search` read it. Experimental. See [Full-text search](docs/repositories.md#full-text-search) (#662).
@@ -28,6 +34,7 @@
 - **`redisHub({ client })`, from `@afora/ws/redis`, reaches the sockets of every process** (experimental). It is a `WsHub` over the publish and subscribe of Redis, with the client you already use and no Redis library as a dependency. While Redis is away, sockets keep their topics and events reach those of their own process; when it returns, no subscription is lost. See [More than one process](docs/real-time.md#6-more-than-one-process) (#673).
 - **`hubContract`, from `@afora/ws/testing`, checks a `WsHub` of your own** (experimental). The README of `@afora/ws` has a hub over Bun's `server.publish` and one for a Durable Object, both checked with it (#673).
 - **`sse`, from `@afora/ws`, adds a stream of server-sent events to an output** (experimental): `GET /events?topic=tasks/42` on Hono, Fastify, Express and Elysia, fed by the same hub as the sockets and behind the same access. It ends with the credentials of its caller, and with an outbox a client that reconnects gets what it missed ([Real time](docs/real-time.md#7-without-a-websocket-server-sent-events)) (#674).
+- **A live query gives a client its answer again each time it changes** (experimental): `for await (const page of api.ListTasks.live(input))`, over the stream of `sse` or a WebSocket, with `live: true` on the stage and a link from `@afora/ws/client`. A signal is sent only when the answer of that caller changed, by the access, owner and tenant of the query. A `list` or `get` follows the topics its events are published to; `live: { topics }` of `useCaseOf`, `contractOf` and `afora.json` names others, and a topic that no command publishes to is an issue ([Live queries](docs/real-time.md#8-live-queries)) (#369).
 - **A transform can add a stream to the sink that serves HTTP** (experimental): the `stream` of `transformOf`, and `eventStreamFrame` to write one, from `@afora/core/experimental` (#674).
 
 ### Formulas

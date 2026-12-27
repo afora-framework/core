@@ -107,7 +107,7 @@ export function isDeclaredError(
  * `InvalidCommandEnvironment`, a 500); 404 for a missing entity or operation; 409 for
  * a unique violation, a concurrency conflict, an entity that already exists
  * a delete its children restrict or an idempotency key in use; 401 for
- * `UseCaseInvalidCredentials` and `Unauthenticated`; 403 for `Forbidden` and `EmailNotVerified`; 429 for `UseCaseLimitReached`; 422 for `IdempotencyKeyReused` and a class in `operation.errors`; 500 for the
+ * `UseCaseInvalidCredentials` and `Unauthenticated`; 403 for `Forbidden` and `EmailNotVerified`; 429 for `UseCaseLimitReached`; 502 for `IdentityProviderFailed`; 422 for `IdempotencyKeyReused` and a class in `operation.errors`; 500 for the
  * rest, errors that are not exceptions included. Exceptions match by name,
  * or by class for `operation.errors`.
  */
@@ -137,6 +137,7 @@ export function statusOf(
 	}
 	if (name === "Forbidden" || name === "EmailNotVerified") return 403;
 	if (name === "UseCaseLimitReached") return 429;
+	if (name === "IdentityProviderFailed") return 502;
 	if (name === "IdempotencyKeyReused") return 422;
 	if (
 		operation?.errors.some(

@@ -21,6 +21,7 @@ import {
 	priceOf,
 	productsOf,
 	type RunOptions,
+	refuseIdempotent,
 	type Target,
 	tenantOf,
 } from "./shared";
@@ -31,7 +32,7 @@ export const CartView = fields(() => ({
 		fields(() => ({
 			productId: StringProperty,
 			quantity: Integer,
-			/** Whether it can be ordered now; what cannot has no price and is not in the total. */
+			/** Whether it can be ordered now; what cannot has no amount, and is not in the total. */
 			available: BooleanProperty,
 			name: optionalOf(StringProperty),
 			price: optionalOf(Integer),
@@ -39,7 +40,7 @@ export const CartView = fields(() => ({
 		})),
 	),
 	total: Integer,
-	/** Absent for a cart with nothing available. */
+	/** Absent for a cart with nothing for sale. */
 	currency: optionalOf(StringProperty),
 }));
 
@@ -101,16 +102,18 @@ const viewing =
 			if (price.currency !== currency) {
 				return { productId, quantity, available: false };
 			}
-			const amount = exact(price.amount * quantity);
-			total = exact(total + amount);
-			return {
+			const shown = {
 				productId,
 				quantity,
-				available: !plan.stocked || Number(product.stock) >= quantity,
 				name: String(product.name),
 				price: price.amount,
-				amount,
 			};
+			if (plan.stocked && Number(product.stock) < quantity) {
+				return { ...shown, available: false };
+			}
+			const amount = exact(price.amount * quantity);
+			total = exact(total + amount);
+			return { ...shown, available: true, amount };
 		});
 		return { items, total, ...(currency === undefined ? {} : { currency }) };
 	};
@@ -168,8 +171,8 @@ const caller = (guest: boolean) =>
 	guest ? {} : { context: fields(() => ({ userId: inputs.userId })) };
 
 function partsOf(target: Target, options: Options, verb: string) {
-	checkOwnKeys(target);
 	const plan = productsOf(target, PRODUCTS);
+	checkOwnKeys(target);
 	return {
 		plan,
 		base: {
@@ -334,6 +337,7 @@ export const cartOpen = useCasePluginOf("cartOpen", {
 		"Opens an anonymous cart and gives its key, 32 random bytes the store keeps only the hash of.",
 	requires: { actions: ["create"], plugins: ["cart"] },
 	compile: (target, options) => {
+		refuseIdempotent(target, options);
 		checkOwnKeys(target);
 		return {
 			...metaOf(target, options, "CartOpen"),

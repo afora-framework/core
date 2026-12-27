@@ -183,7 +183,11 @@ describe("the store", () => {
 		const refunded = await staff("POST", `/orders/${order.id}/refund`, {
 			restock: true,
 		});
-		expect(refunded.body.item.status).toBe("refunded");
+		expect(refunded.status).toBe(200);
+		await app.deliveries.drain();
+		expect(
+			(await ana("GET", `/orders/mine/${order.id}`)).body.item.status,
+		).toBe("refunded");
 		expect((await gateway.find(paymentId)).status).toBe("refunded");
 		expect(
 			(await call(`/products/${id}`, { method: "GET" })).body.item.stock,

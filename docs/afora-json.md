@@ -1456,7 +1456,7 @@ The generated `use-cases.ts` imports `Reserve` from `../handlers/reserve` for it
 
 A class usually extends the generated `<Name>Base`, and then it declares what the spec does. A class that does not, such as one a plugin of a package makes (`plugin.make(...)`), repeats the declaration by hand. The generated `application.ts` compares the two as it loads, before `applicationOf`, so an application whose code serves another thing than its spec says does not start:
 
-- **What is compared:** `route`, `access`, `input`, `response`, `context`, `errors`, `idempotent` and `limits`. A difference throws `InvalidApplicationDeclaration`, which names the use case and the keys that differ. `afora-codegen check` and `generate` read the spec alone, so they do not tell it.
+- **What is compared:** `route`, `access`, `input`, `response`, `context`, `errors`, `idempotent`, `limits` and `live`. A difference throws `InvalidApplicationDeclaration`, which names the use case and the keys that differ. `afora-codegen check` and `generate` read the spec alone, so they do not tell it.
 - **A class that extends its base passes** with no work, unless it overrides one of those keys, with a static member or with `@Route` or `@Access`. Declare the key in the spec instead.
 - **Any other class is compared by what it means.** The order of keys, scopes, errors and limits, the unit of a window, a default that is written out, the name of a property and its documentation make no difference. The constraints and the options of a property do (`"hosts": "public"`), and so do whether it is optional, sensitive or unique and the code that handles its value. A record, an entity and an exception must be the same class.
 - **What is not compared:** the `name` of the class and what documents it (`description`, `tags`, `deprecated`), and how it does its work (`dependencies`, `steps`, `strictSteps`). A `select` by `tags` in an output reads the tags of the class, so keep them the same where one chooses what is served.
@@ -1726,7 +1726,30 @@ A use case in `afora.json` takes the same `route` and `access` as in TypeScript 
   }
   ```
 - **A verified email.** `emailVerifyStart`, `emailVerifySend`, `emailVerifyFinish` and `changeEmail`, experimental, take their [options](auth.md#a-verified-email) as JSON, over an entity with the plugins `"authenticatable"` and `"verifiable"` and `"versioned": true`; `register` takes `"verify": { "job" }` and `login` `"verified": true`. A use case with `"access": { "verified": true }` is for a caller whose email is verified, and the sink says who is: `"auth": { "verified": { "repository": "Users" } }`. Without it the warning is `verified_without_accounts`.
-- **A second factor.** `loginVerify`, `totpStart`, `totpConfirm`, `totpStop` and `totpRecovery`, experimental, take their [options](auth.md#a-second-factor) as JSON: `"factors"`, the repository of a versioned entity with the plugin `"secondFactor"`, and `"attempts"`. `login` and `emailLinkFinish` take `"factors"` too, and one without it is refused when another use case of the entity has it.
+- **An identity provider.** `oauthStart`, `oauthCallback`, `oauthLinkStart` and `oauthLink`, experimental, take their [options](auth.md#an-identity-provider) as JSON. `"provider"` is data: the issuer, the client and the page it sends the browser back to, with the secret by the name of its variable. `"identities"` is the name of a repository whose entity has the plugin `"identity"`:
+
+  ```json
+  {
+  	"SignInWithGoogle": {
+  		"generic": "oauthCallback",
+  		"repository": "Readers",
+  		"options": {
+  			"provider": {
+  				"issuer": "https://accounts.google.com",
+  				"hosts": ["oauth2.googleapis.com", "www.googleapis.com"],
+  				"clientId": { "env": "GOOGLE_CLIENT_ID" },
+  				"clientSecret": { "env": "GOOGLE_CLIENT_SECRET" },
+  				"redirectUri": "https://app.example/auth/google"
+  			},
+  			"identities": "Identities",
+  			"token": { "secret": { "env": "JWT_SECRET" } },
+  			"create": { "values": { "plan": "free" } }
+  		}
+  	}
+  }
+  ```
+
+- **A second factor.** `loginVerify`, `totpStart`, `totpConfirm`, `totpStop` and `totpRecovery`, experimental, take their [options](auth.md#a-second-factor) as JSON: `"factors"`, the repository of a versioned entity with the plugin `"secondFactor"`, and `"attempts"`. `login`, `emailLinkFinish` and `oauthCallback` take `"factors"` too, and one without it is refused when another use case of the entity has it.
 - **A forgotten password.** `passwordResetStart`, `passwordResetSend` and `passwordResetFinish`, experimental, take their [options](auth.md#a-forgotten-password) as JSON: `"links"` names a repository whose entity has the plugin `"accountLink"` and `"versioned": true`, `"mail"` a key of `services`, and `"job"` a key of `jobs` whose `run` is the use case `{ "generic": "passwordResetSend" }`. The entity of the accounts has `"versioned": true`. The validator refuses any other name with `invalid_generic_option`, and with the same code a `login` of the entity whose refresh tokens would outlive a reset.
 - **Hooks are code.** The middlewares and the authenticator of a sink are its second argument, which JSON cannot hold. A stage that needs them is written in a file and named with `{ "import": "./stages.ts#api" }`. `describe()` marks such a stage with `hooks: true`, so extraction throws an `ExtractionError` naming `outputs.<Name>.pipe.<index>` until it is mapped (`--import outputs.Api.pipe.0=./stages.ts#api`), and then writes `{ "import": "./stages.ts#api" }`: the generated code keeps the hooks instead of serving the output without them. `afora_project` of [`@afora/mcp`](../packages/mcp/README.md) reads such a stage from the application when it can import it: the sink, its `basePath` and the hooks show as for a JSON stage, matched by the output name and the stage's position in the `pipe`.
 
@@ -1845,6 +1868,29 @@ A use case that reads with `get`, sets cookies, takes a sensitive value or gives
 ```
 
 For a use case written in the spec, the keys of `per` are checked against its input and the context of the commands that have it, or its own; for a standard one, the shape is, and that no key is sensitive, and the generated code checks the rest when it loads (`invalid_limits`). Where the counts live is not in the file: it is `configure({ counter })`.
+
+### Live queries
+
+`"live"` beside `access` names the topics after whose events a client that follows a query reads it again (experimental, see [Live queries](real-time.md#8-live-queries)):
+
+```json afora:partial
+{
+	"useCases": {
+		"TasksOfProject": {
+			"generic": "list",
+			"repository": "Tasks",
+			"options": { "where": ["projectId"] },
+			"route": { "method": "get", "path": "/projects/{projectId}/tasks" },
+			"access": {},
+			"live": { "topics": ["projects/{input.projectId}"] }
+		}
+	}
+}
+```
+
+- **A `list` or a `get` needs none** when the commands publish the events of its entity: an output with `"live": true` on its `sse` or `websocket` stage works the topics out. They are not in the file, and extraction does not write them.
+- **`invalid_live`** is a topic that no command publishes to with `publishEvents` or `outboxEvents`, a `{input.<key>}` that is not a required scalar key of the input, and a use case that cannot be followed: a route other than `get`, a sensitive input, or `idempotent`. A command whose events go through code may publish to any topic, so the first is then not checked.
+- **`afora client`** gives the generated `client` the option `live` when a contract has it.
 
 ## Catalogs: providers, stages, event policies and services
 

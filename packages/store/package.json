@@ -465,7 +465,10 @@
 				"keeps": [
 					"create",
 					"orderExpire",
-					"expire"
+					"expire",
+					"orderPaid",
+					"orderReturnMoney",
+					"returnMoney"
 				],
 				"recordPlugins": [
 					{
@@ -527,6 +530,34 @@
 								"type": "json",
 								"optional": true
 							},
+							"charge": {
+								"type": "integer",
+								"with": {
+									"min": 1
+								},
+								"optional": true
+							},
+							"refunds": {
+								"fields": {
+									"paymentId": "string",
+									"status": {
+										"enum": [
+											"requested",
+											"refunded",
+											"unrefunded"
+										]
+									},
+									"restock": "boolean",
+									"attempt": {
+										"type": "integer",
+										"with": {
+											"min": 1
+										}
+									}
+								},
+								"list": true,
+								"optional": true
+							},
 							"paymentIssue": {
 								"type": "string",
 								"optional": true
@@ -553,6 +584,8 @@
 							"cancel",
 							"refund",
 							"flag",
+							"refundOf",
+							"keepRefund",
 							"from"
 						]
 					}
@@ -594,7 +627,7 @@
 					{
 						"name": "orderPay",
 						"version": "1.0.0",
-						"description": "Charges the total of an order of the caller at the gateway, and gives what the payer does next; again, it gives the same.",
+						"description": "Charges the total of an order of the caller at the gateway, and gives what the payer does next; again, it gives the same while that charge can be paid.",
 						"actions": [
 							"findById",
 							"update"
@@ -631,7 +664,7 @@
 					{
 						"name": "orderRefund",
 						"version": "1.0.0",
-						"description": "Refunds a paid order at the gateway, whole; with restock, its products go back to the stock.",
+						"description": "Asks for the refund of a paid order, whole: a job makes it at the gateway, and the order is then refunded; with restock, its products go back to the stock.",
 						"actions": [
 							"findById",
 							"update"
@@ -644,6 +677,18 @@
 						"name": "orderExpire",
 						"version": "1.0.0",
 						"description": "Cancels an order whose time to pay is over and gives its stock back: the run of its job, refused when called otherwise.",
+						"actions": [
+							"findById",
+							"update"
+						],
+						"plugins": [
+							"orderable"
+						]
+					},
+					{
+						"name": "orderReturnMoney",
+						"version": "1.0.0",
+						"description": "Asks the gateway for a refund an order was told to make: the run of its job, refused when called otherwise.",
 						"actions": [
 							"findById",
 							"update"
@@ -753,6 +798,12 @@
 							"access": {
 								"public": true
 							}
+						},
+						"orderReturnMoney": {
+							"plugin": "orderReturnMoney",
+							"access": {
+								"public": true
+							}
 						}
 					},
 					"operations": {
@@ -766,6 +817,8 @@
 								"expiresAt",
 								"paymentId",
 								"instructions",
+								"charge",
+								"refunds",
 								"paymentIssue",
 								"paidAt",
 								"cancelledAt",
@@ -776,6 +829,12 @@
 					"jobs": {
 						"expire": {
 							"run": "orderExpire",
+							"context": {
+								"$option": "jobContext"
+							}
+						},
+						"returnMoney": {
+							"run": "orderReturnMoney",
 							"context": {
 								"$option": "jobContext"
 							}

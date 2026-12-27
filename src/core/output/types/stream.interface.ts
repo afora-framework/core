@@ -19,12 +19,36 @@ export interface StreamRequest {
 	/** Every value the query has for `name`, in order. */
 	query(name: string): readonly string[];
 	readonly caller: StreamCaller;
+	/** Aborted when the client goes away before the stream is open, when the server says so. */
+	readonly signal?: AbortSignal | undefined;
 	/**
 	 * Who the same credentials say now, for a stream that stays open: the
 	 * sink authenticates them again, with `auth.check` and the rest, and asks
 	 * the `access` again. Rejects when they no longer hold.
 	 */
 	again(): Promise<StreamCaller>;
+	/**
+	 * The operation of the output with this id, or whose use case has this
+	 * name, as the caller of the stream would call it; `undefined` for none.
+	 */
+	operation(name: string): StreamOperation | undefined;
+}
+
+/** An operation of the output, called for the caller of a stream. */
+export interface StreamOperation {
+	readonly operation: OperationDescriptor;
+	/**
+	 * What a call with `input` answers, as JSON with sensitive values masked:
+	 * the caller is authenticated again, the `access` of the operation is
+	 * asked, and its context is read from the request of the stream. A
+	 * rejection of `open` with what it rejects with is the problem of the call.
+	 * With `again`, a call the server makes on its own of what the caller
+	 * already asked, it does not count in the `limits` of the use case.
+	 */
+	read(
+		input: unknown,
+		options?: { readonly again?: boolean },
+	): Promise<unknown>;
 }
 
 /**

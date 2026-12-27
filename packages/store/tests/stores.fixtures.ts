@@ -54,7 +54,7 @@ function sqlite(): TestDatabase {
 			return providerOf(drizzleSqlite(database), "sqlite");
 		},
 		close: async () => {
-			for (const database of open) database.close();
+			for (const database of open.splice(0)) database.close();
 		},
 	};
 }
@@ -75,7 +75,7 @@ function postgres(url: string): TestDatabase {
 			return providerOf(drizzlePostgres({ client }), "postgres");
 		},
 		close: async () => {
-			for (const { client, schema } of open) {
+			for (const { client, schema } of open.splice(0)) {
 				await client.unsafe(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
 				await client.close();
 			}

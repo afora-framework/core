@@ -52,6 +52,7 @@ import type { ServiceFactories, ServiceOptions } from "../../use-case/service";
 import type { UseCaseStepDescription } from "../../use-case/steps/types/steps.interface";
 import type { AccessDeclaration } from "../../use-case/types/access.interface";
 import type { UseCaseLimit } from "../../use-case/types/limits.interface";
+import type { LiveDeclaration } from "../../use-case/types/live.interface";
 import type { RouteDeclaration } from "../../use-case/types/route.interface";
 import type {
 	AnyExceptionClass,
@@ -957,6 +958,11 @@ export interface UseCaseDescription {
 	readonly access?: AccessDeclaration;
 	/** How many times it may be called, from the `limits` setting. */
 	readonly limits?: readonly UseCaseLimit[];
+	/**
+	 * The topics that change its answer, from the `live` setting; `derived` for
+	 * a standard query that takes those of the events of its entity.
+	 */
+	readonly live?: LiveDeclaration & { readonly derived?: true };
 	/** Present when a call repeated with the same key is answered once. */
 	readonly idempotent?: true;
 	/**
