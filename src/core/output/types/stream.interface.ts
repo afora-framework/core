@@ -19,6 +19,8 @@ export interface StreamRequest {
 	/** Every value the query has for `name`, in order. */
 	query(name: string): readonly string[];
 	readonly caller: StreamCaller;
+	/** Aborted when the client goes away before the stream is open, when the server says so. */
+	readonly signal?: AbortSignal | undefined;
 	/**
 	 * Who the same credentials say now, for a stream that stays open: the
 	 * sink authenticates them again, with `auth.check` and the rest, and asks

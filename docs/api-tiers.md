@@ -301,6 +301,8 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `formulaOption` | value | The value of an option inside a part of a formula, without code (#654). | With `formulaOf`. |
 | `formulaEntriesOf` | value | The formulas of a catalog as a package writes them in its `package.json` (#654). | Two packages of formulas ship on it without a change to its shape. |
 | `FormulaCatalogEntry`, `FormulaFieldData`, `FormulaOptionData`, `FormulaRecordPluginData`, `FormulaUseCasePluginData`, `FormulaUseCaseData`, `FormulaPartsData` | type | What `formulaEntriesOf` gives. | With `formulaEntriesOf`. |
+| `stdFormulaEntriesOf`, `formulaChangesOf` | value | The standard formulas as data, and what changes between two versions of a formula (#689). | With `formulaEntriesOf`. |
+| `FormulaVersionChange` | type | What `formulaChangesOf` gives. | With `formulaChangesOf`. |
 | `FormulasByName`, `AbstractProperty`, `Callable`, `StoredFields` | type | Named by the declaration files of a package that exports a catalog or a record (#654). | With `formulaCatalogOf`. |
 | `FormulaDescriptor`, `FormulaOrigin` | type | How `formulasOf` and `app.describe()` give a formula. | With `formulaOf`. |
 | `checkedUseCase` | value | experimental | `@afora/core/experimental` | Refuses a use case class that differs from its spec; called by the `application.ts` of `@afora/codegen`. |

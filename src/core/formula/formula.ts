@@ -90,6 +90,8 @@ const SETTINGS = [
 	"keeps",
 	"requires",
 	"sensitive",
+	"drops",
+	"upgrade",
 	"give",
 	"events",
 	...PART_KEYS,
@@ -337,7 +339,22 @@ export function formulaOf<
 		}
 	}
 
-	const { requires, sensitive } = settings;
+	const { requires, sensitive, drops = [], upgrade } = settings;
+	if (
+		!Array.isArray(drops) ||
+		drops.some((key) => typeof key !== "string" || key === "")
+	) {
+		invalid("drops must be a list of keys that an earlier version gave");
+	}
+	const given = drops.find((key) =>
+		plugins.some((plugin) => plugin.keys.includes(key)),
+	);
+	if (given !== undefined) {
+		invalid(`drops names "${given}", which it still gives`);
+	}
+	if (upgrade !== undefined && typeof upgrade !== "function") {
+		invalid("upgrade must be a function of a stored row");
+	}
 	const formula: AnyFormula = Object.freeze({
 		[Kind]: "formula" as const,
 		name,
@@ -352,6 +369,10 @@ export function formulaOf<
 		...(sensitive === undefined
 			? {}
 			: { sensitive: checkedReasons(sensitive, invalid) }),
+		...(drops.length === 0
+			? {}
+			: { drops: Object.freeze([...new Set(drops)]) }),
+		...(upgrade === undefined ? {} : { upgrade }),
 	});
 	internals.set(formula, {
 		parts,

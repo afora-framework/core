@@ -29,6 +29,7 @@ import {
 	liveProblem,
 	liveQueriesOf,
 	topicsFor,
+	within,
 } from "./live";
 import {
 	parseWsMessage,
@@ -211,6 +212,8 @@ function validate(options: WebSocketOptions): string | undefined {
 const MAX_SESSION_TOPICS = 1000;
 /** The most live queries one session follows: each is read again after its events. */
 const MAX_SESSION_QUERIES = 100;
+/** An `authorize` that takes longer has failed. */
+const AUTHORIZE_MS = 30_000;
 /** How often a followed query is read with no event. */
 const CHECK_MS = 60_000;
 
@@ -452,6 +455,8 @@ export const websocket = sinkOf<
 			/** The subscribes `authorize` has not answered, by topic. */
 			const pending = new Map<string, Set<Pending>>();
 			let closed = false;
+			/** Says that the session is gone to the queries it opens and follows. */
+			const over = new AbortController();
 			const send = (reply: WsReply | WsLivePush) => {
 				try {
 					socket.send(JSON.stringify(reply));
@@ -474,7 +479,7 @@ export const websocket = sinkOf<
 					const waiting = pending.get(topic) ?? new Set();
 					pending.set(topic, waiting.add(asked));
 					try {
-						allowed = await answer;
+						allowed = await within(AUTHORIZE_MS, answer);
 					} finally {
 						waiting.delete(asked);
 						if (waiting.size === 0) pending.delete(topic);
@@ -531,6 +536,7 @@ export const websocket = sinkOf<
 						operation,
 						topics: of,
 						read,
+						signal: over.signal,
 						told: () =>
 							isTold(operation, of, (topic) =>
 								mayFollow(topic, values, principal),
@@ -547,6 +553,7 @@ export const websocket = sinkOf<
 					query.start();
 				} catch (error) {
 					queries.delete(key);
+					if (closed) return;
 					send({ id, problem: problemOfCall(error, operation) });
 				}
 			};
@@ -595,6 +602,7 @@ export const websocket = sinkOf<
 				close() {
 					if (closed) return;
 					closed = true;
+					over.abort();
 					for (const topic of topics) hub?.unsubscribe(topic, socket);
 					topics.clear();
 					for (const stop of queries.values()) stop?.();

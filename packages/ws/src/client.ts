@@ -125,6 +125,13 @@ export interface ClientSocket {
 export interface WebSocketLinkOptions {
 	/** Opens a socket to the server, authenticated as the application does it. */
 	readonly connect: () => ClientSocket;
+	/**
+	 * How long the socket may say nothing before the connection is taken for
+	 * lost. Halfway, the link asks the server for a sign of life.
+	 *
+	 * @default 45000
+	 */
+	readonly idleMs?: number;
 	/** The wait before a first reconnection, doubled for each that fails. @default 1000 */
 	readonly retryMs?: number;
 }
@@ -132,6 +139,8 @@ export interface WebSocketLinkOptions {
 interface Follower {
 	readonly request: LiveLinkRequest;
 	readonly settle: (problem?: Problem) => void;
+	/** No connection was made. */
+	readonly fail: () => void;
 	key?: string;
 }
 
@@ -142,6 +151,7 @@ interface Follower {
  */
 export function webSocketLink({
 	connect,
+	idleMs = 45_000,
 	retryMs,
 }: WebSocketLinkOptions): LiveLink {
 	if (typeof connect !== "function") {
@@ -162,12 +172,31 @@ export function webSocketLink({
 			if (!ready) waiting.push(text);
 			else if (!lost) socket.send(text);
 		};
+		let idle: ReturnType<typeof setTimeout> | undefined;
 		const lose = () => {
 			if (lost) return;
 			lost = true;
+			clearTimeout(idle);
 			if (current === connection) current = undefined;
-			for (const { settle } of [...followers.values()]) settle();
+			for (const { settle, fail } of [...followers.values()]) {
+				if (ready) settle();
+				else fail();
+			}
 		};
+		/** Waits for the server to say something, whatever it is. */
+		const listen = () => {
+			clearTimeout(idle);
+			if (lost) return;
+			idle = setTimeout(() => {
+				// A key no query has: the server answers, and nothing changes.
+				if (ready) send({ unfollow: "0" });
+				idle = setTimeout(() => {
+					lose();
+					socket.close();
+				}, idleMs / 2);
+			}, idleMs / 2);
+		};
+		listen();
 		const forget = (id: string) => {
 			const follower = followers.get(id);
 			followers.delete(id);
@@ -183,6 +212,7 @@ export function webSocketLink({
 		socket.addEventListener("close", lose);
 		socket.addEventListener("error", lose);
 		socket.addEventListener("message", ({ data }) => {
+			listen();
 			let message: unknown;
 			try {
 				message = JSON.parse(String(data));
@@ -210,7 +240,7 @@ export function webSocketLink({
 		});
 		const connection = {
 			follow: (request: LiveLinkRequest) =>
-				new Promise<Problem | undefined>((resolve) => {
+				new Promise<Problem | undefined>((resolve, reject) => {
 					const id = `live-${++ids}`;
 					const leave = () => {
 						const key = followers.get(id)?.key;
@@ -222,7 +252,12 @@ export function webSocketLink({
 						forget(id);
 						resolve(problem);
 					};
-					followers.set(id, { request, settle });
+					const fail = () => {
+						request.signal.removeEventListener("abort", leave);
+						forget(id);
+						reject(new Error("The socket was not opened."));
+					};
+					followers.set(id, { request, settle, fail });
 					request.signal.addEventListener("abort", leave);
 					send({ id, live: request.contract, input: request.input });
 				}),
