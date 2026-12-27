@@ -16,6 +16,7 @@ import type {
 	WithFormulas,
 } from "../../formula/types/formula.interface";
 import type { ParseResult } from "../../parse/types/parse.interface";
+import type { EntityPresentation } from "../../presentation/types/presentation.interface";
 import type { PropertyClass } from "../../property/property";
 import type {
 	AnyRecordPlugin,
@@ -183,6 +184,14 @@ export interface EntityStorageOptions<
 		| EntityExpires<Key>
 		| undefined,
 > {
+	/**
+	 * How it is shown: data for interfaces only, checked against its keys. It
+	 * opens no access and hides nothing; `presentationOf` gives it with its
+	 * defaults.
+	 *
+	 * @experimental
+	 */
+	readonly presentation?: EntityPresentation;
 	/**
 	 * Adds a `version` identity key (1 when created) that the `update` of its
 	 * repository checks and increments, throwing `RepositoryConcurrencyConflict`

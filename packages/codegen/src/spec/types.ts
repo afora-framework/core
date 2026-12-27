@@ -1,4 +1,9 @@
-import type { FormulaCatalogEntry } from "@afora/core/experimental";
+import type {
+	BlueprintPresentation,
+	EntityPresentation,
+	FormulaCatalogEntry,
+	UseCasePresentation,
+} from "@afora/core/experimental";
 /** A value an enum property accepts. */
 export type EnumValue = string | number;
 
@@ -221,6 +226,8 @@ export interface ResourceSpec {
 
 export interface BlueprintSpec {
 	readonly fields: FieldsSpec;
+	/** How it is shown: for interfaces only. @experimental */
+	readonly presentation?: BlueprintPresentation;
 }
 
 export interface RecordSpec {
@@ -271,6 +278,13 @@ export interface RecordSpec {
 	readonly versioned?: boolean;
 	/** Entities only: when their records expire, which reads then leave out. */
 	readonly expires?: EntityExpiresSpec;
+	/**
+	 * Entities only: how it is shown, for interfaces alone. It opens no access
+	 * and changes nothing stored or served.
+	 *
+	 * @experimental
+	 */
+	readonly presentation?: EntityPresentation;
 	/** Entities only: the version of the stored shape, 1 when absent. */
 	readonly schemaVersion?: number;
 	/** Entities only: the hand-written step reaching each version, by version. */
@@ -993,6 +1007,8 @@ export interface UseCaseSpec {
 	readonly limits?: readonly LimitSpec[];
 	/** The topics after whose events a client that follows it reads again. Experimental. */
 	readonly live?: { readonly topics: readonly string[] };
+	/** How its input is shown: for interfaces only. @experimental */
+	readonly presentation?: UseCasePresentation;
 	readonly input: BlueprintRefSpec;
 	/**
 	 * A blueprint, or a list written as a field: `"Article[]"`,
@@ -1032,6 +1048,8 @@ export interface ProbeUseCaseSpec {
 	readonly deprecated?: boolean;
 	readonly route?: RouteSpec;
 	readonly access?: AccessSpec;
+	/** Its `label` alone. @experimental */
+	readonly presentation?: Pick<UseCasePresentation, "label">;
 	readonly repository?: undefined;
 	readonly idempotent?: undefined;
 	readonly limits?: undefined;
@@ -1073,6 +1091,8 @@ export interface GenericUseCaseSpec {
 	readonly limits?: readonly LimitSpec[];
 	/** The topics after whose events a client that follows it reads again. Experimental. */
 	readonly live?: { readonly topics: readonly string[] };
+	/** Its `label` alone: the factory makes the input. @experimental */
+	readonly presentation?: Pick<UseCasePresentation, "label">;
 	/** Only a use case written in the spec has them (`UseCaseSpec`). */
 	readonly input?: undefined;
 	readonly response?: undefined;

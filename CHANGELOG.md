@@ -94,6 +94,11 @@
 - The recipe [Uploading from the browser straight to the storage](docs/recipes/direct-upload.md): the use cases, the browser, the CORS rules of the bucket, and a schedule that removes the uploads never finished (#487).
 - **`@afora/cache`,** a new package, experimental: one contract for `get`, `set`, `delete`, `has` and `remember`, with JSON values that expire, `memoryCache`, `redisCache` over `fetch` or over your own client, the catalog entries `memoryCache` and `redisCache` for `afora.json`, and `cacheContract`. See [Cache](docs/cache.md) (#336).
 
+### Presentation
+
+- `presentation`, experimental: how an entity, a blueprint or a use case is shown (label, title, columns, search, filters, order and the labels of keys and enum values), as an option of `entityOf` and `useCaseOf`, by `presented`, and in `afora.json`. It is checked against the keys, changes no validation, access or stored value, and reaches `describe()`, the served contracts of public use cases and `afora_project`. Nothing inside a sensitive key is named, and a standard use case takes its label alone. `presentationOf` gives it with its defaults, without sensitive keys ([docs/presentation.md](docs/presentation.md), #368).
+
+
 ## 27.2.0-beta.5 — 2026-12-25
 
 The fifth beta of 27.2. A behavior is one declaration: an entity that lists a formula, such as `publishable` or `ownable`, gets its keys, and the resource that serves it gets the use cases and the routes; a formula of your own can bring events too. `afora add --dry` shows what a formula gives before anything is written, and `afora eject` writes it out as declarations that are yours. Queries take ranges, `or` and `not`, and text without regard to case or accents; a repository counts and adds up by group, and writes many rows at once under a limit you must give. For applications with accounts, there are the forgotten password, the verified email, the sessions of a caller and a second factor with TOTP. An event can declare its payload and go out as a signed webhook, a new project comes with what it needs to run in a container, and `afora diff` tells whether a change to a spec opens an operation that was closed. The guarantees are now checked with calls at once and processes that stop, in memory and on SQLite, Postgres and DynamoDB Local, and a page lists the [known limits](docs/limits.md).

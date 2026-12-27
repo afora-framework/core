@@ -800,7 +800,7 @@ export function recordPlugin(name: string): RecordPluginInfo | undefined {
 }
 
 /** The record plugin `name` itself, a Std one or one of a package. */
-const pluginNamed = (name: string): AnyRecordPlugin | undefined =>
+export const pluginNamed = (name: string): AnyRecordPlugin | undefined =>
 	installedFormulas().recordPlugins.get(name)?.plugin ??
 	(StdRecordPlugins.list as readonly AnyRecordPlugin[]).find(
 		(plugin) => plugin.name === name,

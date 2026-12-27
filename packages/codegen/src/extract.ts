@@ -32,6 +32,7 @@ import { withLists } from "./nested-steps";
 import { canonicalField, compactSpec } from "./normalize";
 import { isOAuth } from "./oauth";
 import { isPasswordReset } from "./password-reset";
+import { canonicalPresentation } from "./presentation";
 import { canonicalProbe } from "./probes";
 import { withQueueBackends } from "./queue-backend";
 import { describedDerive } from "./record-derive";
@@ -742,7 +743,10 @@ export function extractSpec(
 	const registered = Object.entries(description.blueprints);
 	const blueprints = entries(
 		Object.fromEntries(registered.filter((entry) => !isView(entry))),
-		(value) => ({ fields: extraction.json(value.fields) }),
+		(value) => ({
+			fields: extraction.json(value.fields),
+			...canonicalPresentation(value),
+		}),
 	);
 	const views = entries(
 		Object.fromEntries(registered.filter(isView)),
@@ -816,6 +820,7 @@ export function extractSpec(
 	const entities = entries(description.entities, (value, name) => ({
 		...(record([name, value])[1] as Record<string, unknown>),
 		...describedFormulas(value.formulas),
+		...canonicalPresentation(value),
 		...idSpecOf(app.entities[name], name),
 		...(value.versioned === true ? { versioned: true } : {}),
 		...(value.expires === undefined
@@ -989,7 +994,7 @@ export function extractSpec(
 			? {}
 			: { live: { topics: [...value.live.topics] } }),
 	});
-	const useCases = entries(description.useCases, (value, name) => {
+	const described = entries(description.useCases, (value, name) => {
 		// A standard use case is given back as it was asked for, not as its steps.
 		// One made by a plugin of another catalog cannot be named in a spec:
 		// it is described by its steps, as a use case written by hand.
@@ -1136,6 +1141,16 @@ export function extractSpec(
 					},
 		};
 	});
+
+	const useCases = Object.fromEntries(
+		Object.entries(described).map(([name, declaration]) => [
+			name,
+			{
+				...(declaration as Record<string, Json>),
+				...canonicalPresentation(description.useCases[name] ?? {}),
+			},
+		]),
+	);
 
 	const commands = entries(description.commands, (value, name) => ({
 		...(value.description === undefined
