@@ -107,6 +107,21 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 - **A long transfer can pass the lease of its job** and run twice at once. Lower `maxRows`, or split the file. See [the lease of a job](jobs.md).
 - **Expired files nobody asks about stay in the storage** until a lifecycle rule removes them. See [Who reads a transfer](std-use-cases.md#who-reads-a-transfer-and-what-it-holds).
 
+## The store
+
+Of [`@afora/store`](store.md):
+
+- **It needs a provider with transactions, row locks and writes over many rows:** memory and `@afora/drizzle`, not `@afora/dynamodb`. See [A store](store.md#the-whole-of-it).
+- **A product cannot have `onUpdate` events,** which no write over many rows raises. See [`stocked`](store.md#stocked).
+- **Ordering needs someone signed in.** An anonymous cart is taken over first. See [`cart`](store.md#cart).
+- **A customer pays an order whole, by one method,** and `orderRefund` refunds it whole. A partial refund made at the gateway does not change the order. See [`orderable`](store.md#orderable).
+- **A refund the gateway has yet to complete counts as made.** If it fails later, the order stays `refunded`: follow it at the gateway. See [The status](store.md#the-status).
+- **A late payment is refunded after its webhook arrives,** by a gateway with the capability `refund`. With another one, `paymentIssue` says to refund it by hand. See [The status](store.md#the-status).
+- **Anonymous carts are not removed.** Limit who opens them with [`limits`](auth.md), and purge old ones with a [schedule](schedules.md) of yours.
+- **A product deleted softly gets no stock back.** An order cancelled while its product is deleted leaves that stock as it was: correct it when you restore the product. See [`stocked`](store.md#stocked).
+- **Deleting an order gives no stock back:** cancel it before. See [The status](store.md#the-status).
+- **An update of a product sold at that moment is a 409,** since both change one row. Repeat it. See [`stocked`](store.md#stocked).
+
 ## Running it
 
 - **`/ready` asks the providers of the data only,** not queues, publishers or remote services. See [Health and readiness](recipes/container.md#health-and-readiness).
@@ -119,4 +134,4 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 An experimental part may change in any release, outside [the compatibility policy](../VERSIONING.md#what-is-not-the-contract). Pin the version if you depend on one. [API tiers](api-tiers.md) lists the tier of every export.
 
 - **Experimental in the core:** [formulas](formulas.md), [teams](teams.md), [full-text search](repositories.md#full-text-search), [`aggregate`](repositories.md#aggregate), [writes over many rows](repositories.md#writes-over-many-rows), jobs, schedules, deliveries, subscriptions and idempotency ([#670](https://github.com/afora-framework/core/issues/670), [tiers](api-tiers.md)), outgoing webhooks, the newer [accounts features](auth.md) (password reset, verified email, the sessions of a caller, the second factor, API keys), `limits` and `attempts`, views and `include`, and the newer [forms of steps](use-cases.md).
-- **Experimental in the packages:** the Stripe, API Pix and SMTP adapters ([#671](https://github.com/afora-framework/core/issues/671), [payments](payments.md), [mail](mail.md)), `@afora/sqs` ([jobs](jobs.md#a-queue-outside-the-database)), the storage backends ([#485](https://github.com/afora-framework/core/issues/485), [storage](storage.md)), [`@afora/lambda`](recipes/lambda.md) and [code mode](building-with-an-agent.md) of the MCP server.
+- **Experimental in the packages:** the Stripe, API Pix and SMTP adapters ([#671](https://github.com/afora-framework/core/issues/671), [payments](payments.md), [mail](mail.md)), `@afora/sqs` ([jobs](jobs.md#a-queue-outside-the-database)), the storage backends ([#485](https://github.com/afora-framework/core/issues/485), [storage](storage.md)), [`@afora/store`](store.md), [`@afora/lambda`](recipes/lambda.md) and [code mode](building-with-an-agent.md) of the MCP server.

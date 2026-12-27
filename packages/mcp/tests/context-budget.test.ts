@@ -92,7 +92,8 @@ const BUDGET = {
 		// Raised with the three use cases of a password reset and the plugin of their links (#666).
 		// Raised with the four use cases, the plugin and the card of a verified email (#667).
 		// Raised with `replace`, `before` and `after` of a formula (#690).
-		"afora://spec/schema": 25_740,
+		// Raised with the five use cases of files: export, import and their jobs (#665).
+		"afora://spec/schema": 25_767,
 		// Raised from 6_100 with the kind `holds` (#363).
 		// Raised from 6_110 with the kind `sequence` (#353).
 		// Raised from 6_180 with the plugin and the three use cases of the email link (#560).
@@ -111,7 +112,8 @@ const BUDGET = {
 		// Raised with the writes over many rows (#664).
 		// Raised with full-text search: its action, use case and formula (#662).
 		// Raised with the four use cases of a sign-in with a provider and their plugin (#340).
-		"afora://catalog": 10_101,
+		// Raised with the five use cases of files: export, import and their jobs (#665).
+		"afora://catalog": 10_515,
 		// Raised from 1_650 on purpose: one sentence tells an agent on a project
 		// written in code (`--app`) to write TypeScript and not an afora.json,
 		// which beta 6 had left out and beta 5 said. The guide is the same for
@@ -179,7 +181,8 @@ const BUDGET = {
 	// Raised with full-text search: its action, use case and formula (#662).
 	// Raised with `encrypted` and full-text search together (#197, #662).
 	// Raised with the four use cases of a sign-in with a provider and their plugin (#340).
-	firstCall: 15_324,
+	// Raised with the five use cases of files: export, import and their jobs (#665).
+	firstCall: 15_738,
 	/** The tools, the instructions and the guide: the catalog read by section. */
 	// Raised from 4_420 with the guide, for the same sentence.
 	// Raised from 4_450 with afora_docs (#465).
@@ -370,7 +373,8 @@ const SAMPLE_BUDGET = {
 		// Raised with the writes over many rows (#664).
 		// Raised with full-text search: its action, use case and formula (#662).
 		// Raised with the four use cases of a sign-in with a provider and their plugin (#340).
-		afora_catalog: 1_487,
+		// Raised with the five use cases of files: export, import and their jobs (#665).
+		afora_catalog: 1_656,
 		// Raised from 6_600 with the kind `sequence` (#353).
 		// Raised from 6_670 with the email link (#560).
 		// Raised from 7_130 with the action `patch` (#608).
@@ -389,7 +393,8 @@ const SAMPLE_BUDGET = {
 		// Raised with the stage `sse` (#674).
 		// Raised with `encrypted` beside the stage `sse` (#197).
 		// Raised with the four use cases of a sign-in with a provider and their plugin (#340).
-		'afora_catalog {"section":"all"}': 10_976,
+		// Raised with the five use cases of files: export, import and their jobs (#665).
+		'afora_catalog {"section":"all"}': 11_391,
 		'afora_catalog {"section":"index"}': 270,
 		'afora_catalog {"section":"providers"}': 65,
 		'afora_catalog {"section":"services"}': 390,
@@ -440,7 +445,8 @@ const SAMPLE_BUDGET = {
 	// Raised with full-text search: its action, use case and formula (#662).
 	// Raised with the stage `sse` (#674).
 	// Raised with the four use cases of a sign-in with a provider and their plugin (#340).
-	leanCallWithCatalog: 6_710,
+	// Raised with the five use cases of files: export, import and their jobs (#665).
+	leanCallWithCatalog: 6_880,
 };
 
 describe("the context the server costs an agent on a project that is not empty", async () => {
