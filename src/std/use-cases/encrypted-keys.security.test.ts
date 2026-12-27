@@ -5,8 +5,11 @@ import {
 	blueprintOf,
 	entityOf,
 	inMemoryProvider,
+	listOf,
+	recordOf,
 	repositoryOf,
 	StdUseCases,
+	useCasePluginOf,
 } from "../../index";
 
 // biome-ignore lint/suspicious/noExplicitAny: the options are given by name
@@ -322,5 +325,56 @@ describe("SEC-126: no standard use case reads the store by an encrypted key", ()
 			),
 		).rejects.toThrow();
 		expect(await sessions.findMany()).toEqual([]);
+	});
+});
+
+describe("SEC-137: a key that holds a secret is not copied in clear", () => {
+	const { make } = useCasePluginOf("showNote", {
+		version: "1.0.0",
+		requires: {
+			actions: ["findById"],
+			plugins: [],
+			copies: { repository: ["note"] },
+		},
+		compile: () => ({
+			input: {},
+			output: {},
+			steps: [],
+		}),
+	} as never);
+	// Each its own: a blueprint knows what the records of it mask.
+	const shape = () => blueprintOf((ctx) => ({ text: ctx.string }));
+	class Secret extends recordOf(shape(), { sensitive: ["text"] }) {}
+	class Sealed extends entityOf(shape(), {
+		name: "Sealed",
+		encrypted: ["text"],
+	}) {}
+	const using = (note: unknown) => () =>
+		(make as (repository: unknown) => unknown)(
+			repositoryOf({
+				entity: class Page extends entityOf(
+					blueprintOf(() => ({ note }) as never),
+					{ name: "Page" },
+				) {} as never,
+				actions: ["findById"],
+				relations: note === Sealed ? [Sealeds as never] : [],
+			} as never),
+		);
+	const Sealeds = repositoryOf({
+		entity: Sealed,
+		actions: ["findById", "findMany"],
+	});
+
+	test.each([
+		["a record", Secret],
+		["a list", listOf(Secret)],
+		["a blueprint", blueprintOf(() => ({ inner: Secret }))],
+		["an entity", Sealed],
+	])("%s (SEC-137)", (_, note) => {
+		expect(using(note)).toThrow(/"note(\.inner)?\.text" of Page is sensitive/);
+	});
+
+	test("one with no secret is (SEC-137)", () => {
+		expect(using(shape())).not.toThrow(/not available/);
 	});
 });

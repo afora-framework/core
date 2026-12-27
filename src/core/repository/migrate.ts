@@ -427,13 +427,13 @@ function stateOf(
 	return removal ? "removalPending" : "upToDate";
 }
 
-/** Counts a row, as it was found or left; `copied` when the store had its encrypted values in clear beside them. */
+/** Counts a row, as it was found or left, with what became of the `copies` of its encrypted values in clear. */
 function count(
 	tally: Tally,
 	plan: UpcastPlan,
 	item: Upcasted,
 	destructive: boolean,
-	copied: boolean,
+	copies: Copies,
 ): void {
 	tally.scanned += 1;
 	if ("invalid" in item) {
@@ -441,30 +441,75 @@ function count(
 		return;
 	}
 	for (const key of item.report.removed) tally.removedKeys.add(key);
-	tally[copied ? "upgraded" : stateOf(plan, item, destructive)] += 1;
+	const id = String(item.row.id);
+	const state = copies.cleared.has(id)
+		? "upgraded"
+		: stateOf(plan, item, destructive);
+	tally[
+		state === "upToDate" && copies.left.has(id) ? "removalPending" : state
+	] += 1;
 }
 
-/** Of the rows `ids`, those the store has a copy in clear of; with `apply` it is gone after. */
+/** The ids of the rows whose copies in clear are gone, or would be, and of those that keep one. */
+interface Copies {
+	readonly cleared: Set<string>;
+	readonly left: Set<string>;
+	/** What to do about those left. */
+	readonly notes: Set<string>;
+}
+
+/** Looks for the copies in clear of some rows, and with `apply` clears them. */
 type CopiesInClear = (
-	ids: readonly unknown[],
-	apply: boolean,
-) => Promise<readonly unknown[]>;
+	rows: readonly {
+		readonly id: unknown;
+		/** Its values in clear, by each name an encrypted key has had. */
+		readonly values: Readonly<Record<string, unknown>>;
+	}[],
+	options: { readonly apply: boolean; readonly destructive: boolean },
+) => Promise<{
+	readonly cleared: readonly unknown[];
+	readonly left: readonly unknown[];
+	readonly notes: readonly string[];
+}>;
 
 /**
- * What finds the text a provider kept beside a key to search it by, once the
- * key is encrypted: `copiesInClear(context, { keys })`, a method of its own,
- * gives it, or `undefined` for a table with none.
+ * What clears the text a provider kept beside a key to search it by, once the
+ * key is encrypted: `copiesInClear(context, { keys })`,
+ * a method of its own, gives it, or `undefined` for a table with none.
  */
 async function copiesInClearOf(
 	state: RepositoryState,
 	provider: IRepositoryProvider,
 	context: RepositoryContext,
-): Promise<CopiesInClear | undefined> {
+	options: { readonly apply: boolean; readonly destructive: boolean },
+): Promise<(items: readonly Upcasted[], copies: Copies) => Promise<void>> {
 	const keys = sealedKeysOf(state.entity);
 	const { copiesInClear } = provider as { readonly copiesInClear?: unknown };
-	return keys.length === 0 || typeof copiesInClear !== "function"
-		? undefined
-		: await copiesInClear.call(provider, context, { keys });
+	const clear: CopiesInClear | undefined =
+		keys.size === 0 || typeof copiesInClear !== "function"
+			? undefined
+			: await copiesInClear.call(provider, context, { keys: [...keys.keys()] });
+	return async (items, copies) => {
+		if (clear === undefined) return;
+		// A row that cannot be read keeps what may be all that is left.
+		const rows = items.flatMap((item) =>
+			"current" in item
+				? [
+						{
+							id: item.row.id,
+							values: Object.fromEntries(
+								[...keys].map(([name, key]) => [name, item.current[key]]),
+							),
+						},
+					]
+				: [],
+		);
+		if (rows.length === 0) return;
+		const { cleared, left, notes } = await clear(rows, options);
+		for (const id of cleared) copies.cleared.add(String(id));
+		for (const id of left) copies.left.add(String(id));
+		for (const note of notes) copies.notes.add(note);
+	};
 }
 
 /**
@@ -542,10 +587,23 @@ export async function migrateRepository(
 	}
 
 	const rewrite = rewriteOf(provider, context, versioned);
-	const copiesIn = await copiesInClearOf(state, provider, context);
+	const leftNotes = new Set<string>();
+	const clearCopies = await copiesInClearOf(state, provider, context, {
+		apply,
+		destructive,
+	});
 	await walk(provider, context, pageSize, async (rows) => {
+		const copies: Copies = {
+			cleared: new Set(),
+			left: new Set(),
+			notes: leftNotes,
+		};
 		const settled: Upcasted[] = [];
-		for (const item of await upcastPage(state, plan, rows)) {
+		const page = await upcastPage(state, plan, rows);
+		// Before the values are encrypted: a run that fails here, or is stopped
+		// between the two, leaves rows in clear, which the next one brings up.
+		await clearCopies(page, copies);
+		for (const item of page) {
 			let current = item;
 			for (let attempt = 1; ; attempt++) {
 				const stored =
@@ -571,21 +629,11 @@ export async function migrateRepository(
 					});
 				}
 				[current] = (await upcastPage(state, plan, [stored])) as [Upcasted];
+				// What wrote the row may have kept its text again.
+				await clearCopies([current], copies);
 			}
 		}
-		// After the value is encrypted: a run stopped between the two finds them
-		// again. A row that cannot be read keeps what may be all that is left.
-		const good = settled.flatMap((item) =>
-			"current" in item ? [item.row.id] : [],
-		);
-		const copied = new Set(
-			copiesIn === undefined || good.length === 0
-				? []
-				: (await copiesIn(good, apply)).map(String),
-		);
-		for (const item of settled) {
-			count(tally, plan, item, destructive, copied.has(String(item.row.id)));
-		}
+		for (const item of settled) count(tally, plan, item, destructive, copies);
 		return 0;
 	});
 
@@ -649,7 +697,9 @@ export async function migrateRepository(
 		...reportOf(tally),
 		deferred: false,
 		alreadyApplied,
-		...notes,
+		...(leftNotes.size === 0
+			? notes
+			: { notes: [...(notes.notes ?? []), ...leftNotes] }),
 		...(typeof filled === "number" ? { textFilled: filled } : {}),
 		...(typeof remaining === "number" ? { legacyRemaining: remaining } : {}),
 	};

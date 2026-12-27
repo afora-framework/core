@@ -258,11 +258,13 @@ export function miniDynamo(seed: Record<string, readonly Item[]> = {}) {
 		if (command instanceof TransactWriteCommand) {
 			const items = input.TransactItems as Record<string, any>[];
 			const failed = items.map((item) => {
-				const part = item.Put ?? item.Delete ?? item.ConditionCheck;
+				const part =
+					item.Put ?? item.Delete ?? item.Update ?? item.ConditionCheck;
 				return failsCondition(part, item.Put ? part.Item : part.Key);
 			});
 			const keys = items.map((item) => {
-				const part = item.Put ?? item.Delete ?? item.ConditionCheck;
+				const part =
+					item.Put ?? item.Delete ?? item.Update ?? item.ConditionCheck;
 				return `${part.TableName}\u0000${keyOf(item.Put ? part.Item : part.Key)}`;
 			});
 			if (new Set(keys).size !== keys.length)
@@ -273,6 +275,18 @@ export function miniDynamo(seed: Record<string, readonly Item[]> = {}) {
 			for (const item of items) {
 				if (item.Put)
 					tableOf(item.Put.TableName).set(keyOf(item.Put.Item), item.Put.Item);
+				if (item.Update) {
+					const table = tableOf(item.Update.TableName);
+					const key = keyOf(item.Update.Key);
+					table.set(
+						key,
+						updated(
+							table.get(key) ?? item.Update.Key,
+							item.Update.UpdateExpression,
+							item.Update,
+						),
+					);
+				}
 				if (item.Delete)
 					tableOf(item.Delete.TableName).delete(keyOf(item.Delete.Key));
 			}

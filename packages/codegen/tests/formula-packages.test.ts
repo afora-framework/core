@@ -212,6 +212,37 @@ describe("a formula of a package in afora.json", () => {
 	});
 });
 
+test("a use case that copies a key is refused one with a secret at any depth (SEC-137)", () => {
+	const copying = entries.map((entry: Any) => ({
+		...entry,
+		useCasePlugins: entry.useCasePlugins.map((plugin: Any) => ({
+			...plugin,
+			copies: { repository: ["label"] },
+		})),
+	}));
+	const told = (label: string) =>
+		validateSpec(
+			{
+				...specWith([reviewable], { label }),
+				records: {
+					Secret: { fields: { text: "string" }, sensitive: ["text"] },
+				},
+				blueprints: {
+					Holder: { fields: { inner: "Secret[]" } },
+					Plain: { fields: { text: "string" } },
+				},
+			},
+			{},
+			{ formulas: copying },
+		).filter(({ message }) => message.includes("a copy in clear"));
+	for (const label of ["Secret", "Secret[]", "Holder", "Holder[]"]) {
+		expect(told(label)[0]?.message).toContain(
+			'"label" has something sensitive in it in "Item"',
+		);
+	}
+	expect(told("Plain")).toEqual([]);
+});
+
 describe("the formulas of installed packages", () => {
 	const project = (afora: unknown) => {
 		const dir = mkdtempSync(join(tmpdir(), "afora-formulas-"));

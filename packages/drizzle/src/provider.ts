@@ -2019,7 +2019,7 @@ function providerOver(
 			const id = columnOf(mapping, "id");
 			return copiesInClearOf(
 				mapping,
-				settings.dialect,
+				settings,
 				(work) => guarded(context, "copiesInClear", work),
 				(ids) =>
 					inArray(
