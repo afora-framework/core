@@ -193,16 +193,23 @@ The use case, its input and every `enqueue` stay as they are. What changes is wh
 
 | | The database | A backend |
 | --- | --- | --- |
-| Without a transaction, `enqueue` | Stores the job. | Sends it at once, and rejects when it cannot. |
+| Without a transaction, `enqueue` | Stores the job. | Sends it at once, and [rejects](#when-a-send-fails) when it got no answer. |
 | In a transaction, `enqueue` | Stores it with what the call writes. | The same. `app.deliveries` sends it after the commit. |
 | What runs it | `app.deliveries` | `app.queues` |
 | Attempts and the wait between them | `maxAttempts` and `backoff` of the job | The settings of the queue |
 | A long job | Must end within its `lease`. | Its message is held for longer while it runs. |
-| Dead jobs | `app.deliveries.retry(id)` and `discard(id)` | The dead messages of the queue |
+| Dead jobs | `app.deliveries.retry(id)` and `discard(id)` | The dead messages of the queue, and in the database those it [could not send](#when-a-send-fails) |
 
 `delivery` is still required: it keeps the job of a call until its commit. A call that rolls back sends nothing, and one that commits sends its job also when the process stops right after, since another process finds it stored. A [schedule](schedules.md) stores its jobs first too.
 
 The `id` that `enqueue` gives travels in the message, and `CurrentDelivery` gives it on every attempt. A job still runs **at least once**: a message may be sent or received twice.
+
+**Each queue of each application needs a queue of its own.** Two of one application with the same `backend` are refused. Two applications cannot see each other: each would receive the jobs of the other, leave them, and spend their attempts until they are dead.
+
+### When a send fails
+
+- **Without a transaction,** an `enqueue` that rejects may have sent the job: the queue took it, and the answer was lost. Asking again sends another, with another `id`. Where that matters, give the input an id of your own and check it in the use case, or enqueue in a transaction.
+- **In a transaction,** the job is stored, and `app.deliveries` tries to send it ten times, over close to two hours. After that it is dead in the database, not in the queue: `app.deliveries.retry(id)` tries again. When a process stops while it sends one, another sends it once its lease of five minutes ends.
 
 ### Running its jobs
 
@@ -222,11 +229,15 @@ App.queues.start(); // runs the jobs of the queues with a backend
 | `app.queues.deliver(event, { until? })` | Runs the messages of an event a platform calls a function with, and gives the ids of those that `failed`. |
 | `app.queues.stop({ grace? })` | Receives nothing more, gives back what it had not started, and waits up to 25 seconds for what runs. `app.stop()` does it too. |
 
-While a job runs its message is held again and again, each time before the hold ends. One that fails is left, and comes back when its hold ends; the queue counts how often. After a `stop` that gave up waiting, it is no longer held.
+While a job runs its message is held again and again, halfway through each hold, and sooner after a try that failed. If the hold is lost all the same, the queue gives the message again: this process does not run it twice at once, and another one may.
+
+Nothing ends a job that never settles. It keeps its place in `concurrency`, and the log says `queue-overdue` once, after ten holds. Give what it waits for a timeout, such as `AbortSignal.timeout`. SQS holds a message for 12 hours at most, so a job that takes longer runs again.
+
+A job that fails is left, and comes back when its hold ends; the queue counts how often. After a `stop` that gave up waiting, it is no longer held.
 
 ### What a message is trusted for
 
-Nothing. Anyone who may write to the queue wrote it, so its input is checked by the blueprint of the job as any other. A message that is no job, or whose input does not fit, goes to the dead messages at once; where the queue has none it stays, and is never removed without being kept. One for a job that this queue does not have, as while two versions run, goes back. The log names the queue and the message, never its body.
+Nothing. Anyone who may write to the queue wrote it, so its input is checked by the blueprint of the job as any other. A message that is no job, or whose input does not fit, goes to the dead messages at once; where the queue has none it stays, and is never removed without being kept. One for a job that this queue does not have, as while two versions run, goes back. The log names the queue and the message, and which keys of the input were wrong: never its body, nor any other text from it.
 
 A job in a message says nothing of who asked for it. [Whoever enqueues the job chooses the tenant](#who-it-runs-as), and so does whoever may write to the queue.
 

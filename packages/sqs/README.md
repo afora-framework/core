@@ -62,6 +62,8 @@ export async function work() {
 
 In an `afora.json`: `"emails": { "backend": { "use": "sqs", "options": { "url": "https://..." } } }`.
 
+Each queue of each application needs an SQS queue of its own: a consumer leaves the jobs it does not know, and that spends their receives. Two queues of one application with the same `url` are refused.
+
 ## Options
 
 | Option | What it is |

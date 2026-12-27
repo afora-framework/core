@@ -145,6 +145,22 @@ describe("the backend of a queue in a spec", () => {
 		expect(issuesOf(specOf({}, { delay: { minutes: 15 } }))).toEqual([]);
 	});
 
+	test("two queues are not the same one outside (#488)", () => {
+		const two = (other: object) =>
+			issuesOf(
+				specOf({ queues: { mails: { backend: BACKEND }, more: other } }),
+			);
+		expect(
+			two({
+				concurrency: 9,
+				backend: { options: { loft: "north" }, use: "pigeon" },
+			}),
+		).toEqual(["queue_conflict@queues.more"]);
+		expect(
+			two({ backend: { use: "pigeon", options: { loft: "south" } } }),
+		).toEqual([]);
+	});
+
 	test("it holds no event, and delivery.queues does not tune it (#488)", () => {
 		expect(
 			issuesOf(specOf({ queues: { mails: {}, events: { backend: BACKEND } } })),

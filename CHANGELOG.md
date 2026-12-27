@@ -43,6 +43,7 @@
 - What a backend cannot do is refused: `maxAttempts`, `lease` and `backoff` on its jobs, a key it cannot keep unique and a delay beyond its longest, when the application is declared where that is known, and an input too large at `enqueue` (#488).
 - `queueBackendOf` makes a backend of your own, `queueContract` checks it with the cases the database and SQS pass, and `memoryQueue` is one for tests. `testApplicationOf` puts it in the place of every backend (#488).
 - `afora.json` takes the `backend` of a queue, `{ "use": "sqs", "options": { "url": "..." } }`, found through the new `queues` of the `"afora"` field of a package. It is checked, generated, extracted back and shown by `describe()` and `afora_project` (#488).
+- Nothing the sender of a message wrote is in the log or in a trace, two queues of an application cannot be the same one outside, and a message that is given again while it runs is not run twice in one process (#488).
 
 ## 27.2.0-beta.5 — 2026-12-25
 
