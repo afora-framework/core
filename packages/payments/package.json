@@ -573,7 +573,12 @@
 						],
 						"plugins": [
 							"metered"
-						]
+						],
+						"reads": {
+							"repository": [
+								"used"
+							]
+						}
 					}
 				],
 				"gives": {

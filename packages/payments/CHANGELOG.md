@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `@afora/payments/plans`, experimental: the formulas `planned`, `seated`, `billable` and `metered`, and the use cases `subscribe`, `changePlan`, `manageBilling`, `billingEvent`, `meterUse` and `usageGet`. See [Plans, seats and meters](../../docs/plans-and-seats.md) (#658).
+- The use cases of the plans state the keys they read, so an entity that encrypts one is refused when it is declared.
 - The capability `changeSubscription` moves a subscription in force to another plan. The Stripe adapter and `memoryGateway` have it, and the contract kit checks it (#658).
 - `retriesEnded` of a `Subscription`, optional: `true` on one that is `past_due` when the gateway tries its payment no more. The Stripe adapter gives it for `unpaid`, whose `status` is still `past_due`, and `raise` of `memoryGateway` takes it (#658).
 

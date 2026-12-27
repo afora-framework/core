@@ -1,6 +1,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { compileRoutes, type HttpOptions } from "../../adapters";
 import {
+	aesGcmCipher,
 	Delivery,
 	deliveriesOf,
 	EmailNotVerified,
@@ -30,6 +31,10 @@ import { manualClock } from "../../testing/index";
 setDefaultTimeout(30_000);
 process.env.AFORA_VERIFY_TEST_SECRET =
 	"a-secret-of-at-least-thirty-two-characters";
+const cipher = aesGcmCipher({
+	keys: { a: btoa("k".repeat(32)) },
+	current: "a",
+});
 const token = {
 	secret: { env: "AFORA_VERIFY_TEST_SECRET" },
 	refresh: { expiresIn: 86_400 },
@@ -61,7 +66,7 @@ class Link extends entityOf(
 ) {}
 
 /** A class of its own for each test: the checks at declaration are by entity. */
-function userOf(versioned = true) {
+function userOf(versioned = true, encrypted = false) {
 	return class User extends entityOf(
 		blueprintOf((ctx) => ({ sessionVersion: ctx.integer })),
 		{
@@ -70,6 +75,7 @@ function userOf(versioned = true) {
 			sensitive: ["sessionVersion"],
 			change: ["sessionVersion"],
 			plugins: (ctx) => [ctx.authenticatable, ctx.verifiable],
+			encrypted: encrypted ? ["password"] : [],
 		},
 	) {
 		/** What an application does to change an address by itself. */
@@ -100,6 +106,8 @@ function build(
 		/** The repository has `update` and no `patch`. */
 		readonly update?: boolean;
 		readonly soft?: boolean;
+		/** The password is stored encrypted. */
+		readonly encrypted?: boolean;
 		readonly startMax?: number;
 		/** `patch` refuses a unique key, as that of DynamoDB. */
 		readonly strictPatch?: boolean;
@@ -107,7 +115,7 @@ function build(
 	} = {},
 ) {
 	const clock = manualClock("2027-01-01T09:00:00Z");
-	const User = userOf();
+	const User = userOf(true, given.encrypted);
 	const outbox: Message[] = [];
 	const logs: unknown[] = [];
 	const reads: string[] = [];
@@ -256,7 +264,7 @@ function build(
 			sendCode: { run: SendCode },
 			sendReset: { run: SendReset },
 		},
-		runtime: { clock, counter: memoryCounter() },
+		runtime: { clock, counter: memoryCounter(), cipher },
 		log: {
 			level: "debug",
 			providers: [{ write: (...entry: unknown[]) => void logs.push(entry) }],
@@ -365,6 +373,23 @@ describe("emailVerify: a link", () => {
 			expect(await built.finish(token)).toBe(REFUSED);
 		});
 	}
+
+	test("an encrypted password is proven by the version of the account (SEC-126)", async () => {
+		for (const update of [false, true]) {
+			const built = build({ update, encrypted: true });
+			const { id } = await built.signUp("ana@x.dev");
+			const token = await built.ask("ana@x.dev");
+			built.between.write = () =>
+				built.App.repositories.Users.increment(id, { sessionVersion: 1 });
+			expect(await built.finish(token)).toBe("done");
+			expect(await built.verifiedAt(id)).toBeDefined();
+
+			const moved = await built.askChange(id, "eva@x.dev");
+			built.between.write = () => built.changePassword(id);
+			expect(await built.finish(moved)).toBe(REFUSED);
+			expect(await built.emailOf(id)).toBe("ana@x.dev");
+		}
+	});
 
 	test("register asks for it with the option verify (#667)", async () => {
 		const { access, sentBy, tokenOf, finish, verifiedAt } = build();

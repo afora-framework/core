@@ -25,7 +25,6 @@ import {
 	sessionsWhere,
 } from "./session-store";
 import {
-	assertReadable,
 	checkOptions,
 	contextOf,
 	distinct,
@@ -51,7 +50,6 @@ type Row = Readonly<Record<string, unknown>>;
 /** The option `owner`, checked: whose sessions they are is the `subject`. */
 function callerOwnerOf(target: UseCaseTargetInfo, options: Options): Owner {
 	const owner = ownerOf(target, options);
-	assertReadable(target, "subject", "the key");
 	return owner?.plan.key === "subject"
 		? owner
 		: target.unavailable(
@@ -96,7 +94,11 @@ export const sessionList = useCasePluginOf<"sessionList", SessionListMaker>(
 	{
 		description:
 			"Gives a page of the sessions of the caller, the last made first: when each was made, last used and ends, whether it is the one that calls, and the device when login keeps it; never a token. Experimental.",
-		requires: { actions: ["findPage", "findById"], plugins: ["session"] },
+		requires: {
+			actions: ["findPage", "findById"],
+			plugins: ["session"],
+			reads: { repository: ["subject"] },
+		},
 		compile: (target, options) => {
 			checkOptions(target, options, ["owner"]);
 			const owner = callerOwnerOf(target, options);
@@ -208,7 +210,11 @@ export const sessionRevoke = useCasePluginOf<
 >("sessionRevoke", {
 	description:
 		"Ends one session of the caller, by id: its refresh token no longer refreshes, and an access token lives until it expires. One of another account is not found. Experimental.",
-	requires: { actions: ["findById", "delete"], plugins: ["session"] },
+	requires: {
+		actions: ["findById", "delete"],
+		plugins: ["session"],
+		reads: { repository: ["subject"] },
+	},
 	compile: (target, options) => {
 		checkOptions(target, options, ["owner"]);
 		const owner = callerOwnerOf(target, options);
@@ -261,6 +267,7 @@ export const sessionRevokeAll = useCasePluginOf<
 	requires: {
 		actions: ["findMany", "findById", "delete"],
 		plugins: ["session"],
+		reads: { repository: ["subject"] },
 	},
 	compile: (target, options) => {
 		checkOptions(target, options, ["owner"]);

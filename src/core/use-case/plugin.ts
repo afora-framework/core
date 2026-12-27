@@ -6,6 +6,7 @@ import type { AnyRepository } from "../repository/types/repository.interface";
 import { Kind } from "../symbols/kind";
 import { InvalidUseCasePlugin, UseCaseUnavailable } from "./exceptions";
 import { UseCaseOrigin, useCaseOriginOf } from "./origin";
+import { assertStoredKeys, storedKeysOf } from "./readable";
 import { isPlain } from "./steps/references";
 import { interpretedStepsOf } from "./steps/run";
 import { useCaseTargetOf } from "./target";
@@ -202,9 +203,22 @@ export function useCasePluginOf<
 	if (settings.requires !== undefined && !isPlain(settings.requires)) {
 		invalid("requires must be an object of actions and plugins");
 	}
+	const stored = (what: "reads" | "copies") => {
+		const given = settings.requires?.[what];
+		if (given === undefined) return {};
+		return {
+			[what]:
+				storedKeysOf(given) ??
+				invalid(
+					`requires.${what} must be lists of keys, by the repository or the option they are of`,
+				),
+		};
+	};
 	const requires = Object.freeze({
 		actions: names(settings.requires?.actions, "actions"),
 		plugins: names(settings.requires?.plugins, "plugins"),
+		...stored("reads"),
+		...stored("copies"),
 	});
 
 	const made = new WeakMap<object, Map<string, AnyUseCaseClass>>();
@@ -268,6 +282,7 @@ export function useCasePluginOf<
 				},
 			});
 		}
+		assertStoredKeys(target, options, requires);
 		const compiled = compile(target, options);
 		const { index, versioned, postOnly, ...own } = compiled;
 		// Fields of the entity, taken one by one: the blueprint of the input

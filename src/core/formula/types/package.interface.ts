@@ -1,4 +1,5 @@
 import type { AccessDeclaration } from "../../use-case/types/access.interface";
+import type { UseCaseStoredKeys } from "../../use-case/types/plugin.interface";
 import type { RouteSettings } from "../../use-case/types/route.interface";
 import type {
 	FormulaKeeps,
@@ -45,6 +46,10 @@ export interface FormulaUseCasePluginData {
 	readonly description?: string;
 	readonly actions?: readonly string[];
 	readonly plugins?: readonly string[];
+	/** The keys the store reads for it, as its plugin says (`requires.reads`). */
+	readonly reads?: UseCaseStoredKeys;
+	/** The keys it gives or stores a copy of (`requires.copies`). */
+	readonly copies?: UseCaseStoredKeys;
 }
 
 /** A use case of a formula of a package; `plugin` is the name of a standard one, or of one of `useCasePlugins`. @experimental */

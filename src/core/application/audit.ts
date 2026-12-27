@@ -1,6 +1,7 @@
 import { WRITE_ACTIONS } from "../audit/actions";
 import { AUDIT_ENTRY_KEYS } from "../audit/audited";
 import { markAuditedCommand } from "../audit/command";
+import { previousNamesOf } from "../entity/abstract-entity";
 import type { EntityDuration } from "../entity/types/entity.interface";
 import { recordNameOf } from "../record/name";
 import { typeOfKey } from "../repository/key-type";
@@ -213,12 +214,17 @@ export function bindAudit(
 	audit: ApplicationAudit | undefined,
 	repositories: Readonly<Record<string, unknown>>,
 ): void {
-	const entities = new Map(
-		Object.values(repositories).map((repository) => {
-			const { entity } = inspected(repository);
-			return [recordNameOf(entity), entity] as const;
-		}),
+	const declared = Object.values(repositories).map(
+		(repository) => inspected(repository).entity,
 	);
+	// An entry told under a previous name is of the entity that has another now,
+	// unless a new one took the name.
+	const entities = new Map([
+		...declared.flatMap((entity) =>
+			previousNamesOf(entity).map((name) => [name, entity] as const),
+		),
+		...declared.map((entity) => [recordNameOf(entity), entity] as const),
+	]);
 	for (const repository of Object.values(repositories)) {
 		if (inspected(repository).audit === "log") {
 			setAuditedEntities(repository as object, entities);

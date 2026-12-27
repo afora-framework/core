@@ -25,7 +25,7 @@ describe("an encrypted key in the options of a standard use case", () => {
 			ctx.list(Notes, {
 				orderBy: [{ key: "body", direction: "asc" }],
 			} as never),
-		).toThrow('orderBy "body" is encrypted: the store cannot read it');
+		).toThrow('orderBy.key "body" is encrypted: the store cannot read it');
 		expect(() => ctx.list(Notes, { owner })).toThrow(
 			'owner.key "ownerId" is encrypted: the store cannot read it',
 		);

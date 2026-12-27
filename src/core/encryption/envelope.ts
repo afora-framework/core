@@ -2,6 +2,11 @@
 const MARK = "afora:enc:";
 const VERSION = "1";
 const ENVELOPE = /^afora:enc:1:([A-Za-z0-9_-]{1,64}):([A-Za-z0-9_-]+)$/;
+/**
+ * What an encrypted value has, of this version or another: the id of a key,
+ * then at least 28 bytes, the nonce and the tag of AES-GCM around nothing.
+ */
+const WHOLE = /^afora:enc:\d+:[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{38}/;
 /** How many bytes are given to `String.fromCharCode` at once. */
 const CHUNK = 8192;
 
@@ -42,6 +47,13 @@ export const sealedOf = (keyId: string, data: Uint8Array): string =>
 /** Whether `value` says it is an encrypted value, of any version. */
 export const isSealed = (value: unknown): value is string =>
 	typeof value === "string" && value.startsWith(MARK);
+
+/**
+ * Whether `value` has all an encrypted value does, so that one that does not
+ * open may be a damaged one, or of a key that is gone. A text that only
+ * starts as one is a text somebody wrote.
+ */
+export const isWholeEnvelope = (value: string): boolean => WHOLE.test(value);
 
 /** What `value` holds; `undefined` when it is not an encrypted value of a known version. */
 export function openedOf(value: string): Envelope | undefined {

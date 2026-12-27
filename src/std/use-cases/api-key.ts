@@ -14,6 +14,7 @@ import { isVersionedEntityClass } from "../../core/entity/abstract-entity";
 import { Forbidden, Unauthenticated } from "../../core/output/exceptions";
 import type { Issue } from "../../core/parse/types/parse.interface";
 import type { AnyRepositoryEntity } from "../../core/repository/types/repository.interface";
+import { isTenantScope } from "../../core/team/limits";
 import { registerFreeKeyMaker, teamOfKeys } from "../../core/team/registry";
 import { holdsScope } from "../../core/use-case/access";
 import { type CallerOptions, readsCaller } from "../../core/use-case/caller";
@@ -89,6 +90,12 @@ function settingsOf(target: UseCaseTargetInfo, options: Options) {
 	) {
 		return target.unavailable(
 			"the option scopes must list the scopes a key may be asked for, each once",
+		);
+	}
+	const given = scopes.find(isTenantScope);
+	if (given !== undefined) {
+		return target.unavailable(
+			`the option scopes has "${given}", which only the row of a team gives: a key has it while its team does, and never of its own`,
 		);
 	}
 	if (!isApiKeyPrefix(prefix)) {
@@ -242,10 +249,13 @@ export const apiKeyCreate = useCasePluginOf<"apiKeyCreate", ApiKeyCreateMaker>(
 					],
 				};
 				// In a team, what counts is the role as it is while the team is held.
-				const missing = asked.filter((item) =>
-					caller === undefined
-						? !holdsScope(principal, item, tenant)
-						: !caller.held.includes(item),
+				// A team declared after the use case may keep a scope for its row.
+				const missing = asked.filter(
+					(item) =>
+						isTenantScope(item) ||
+						(caller === undefined
+							? !holdsScope(principal, item, tenant)
+							: !caller.held.includes(item)),
 				);
 				if (missing.length > 0) {
 					throw new Forbidden({

@@ -11,11 +11,7 @@ import {
 } from "./catalog";
 import { changeShapeOf, changeSourceOf, checkChangeStep } from "./change-step";
 import { checkEmailLink, checkVerifiedInput } from "./email-link";
-import {
-	checkEncryptedOptions,
-	encryptedKeysOf,
-	maskedKeysOf,
-} from "./encrypted";
+import { checkStoredKeys, encryptedKeysOf, maskedKeysOf } from "./encrypted";
 import { ENSURE_KINDS } from "./ensure-kinds";
 import { checkExpression } from "./expression";
 import { checkRefreshToken } from "./generic-token";
@@ -716,6 +712,7 @@ function checkGenericUseCase(
 	const scopeKey = scopeOfRepository(repository)?.key;
 	checkGenericScope(decl, repository, scope, issues);
 	const { options } = spec;
+	checkStoredKeys(info?.name, entity, options, path, scope, issues);
 	const invalid = (key: string | undefined, message: string): void => {
 		issues.push(
 			issue(
@@ -733,11 +730,10 @@ function checkGenericUseCase(
 	checkEmailLink(spec, entity, repository, scope, invalid);
 	checkPasswordReset(decl, entity, repository, scope, invalid);
 	checkVerifyEmail(decl, entity, repository, scope, invalid);
-	checkApiKey(spec, entity, repository, invalid);
+	checkApiKey(spec, entity, repository, scope, invalid);
 	checkSessions(spec, info?.options ?? [], entity, repository, scope, invalid);
 	checkSecondFactor(decl, entity, scope, invalid);
 	checkOAuth(decl, entity, repository, scope, invalid);
-	checkEncryptedOptions(info?.name, entity, options, invalid);
 	checkVerifiedInput(decl, entity, scope, invalid);
 	checkOverMembers(spec, entity, repository, scope, invalid);
 	checkInvitation(spec, entity, repository, scope, invalid);

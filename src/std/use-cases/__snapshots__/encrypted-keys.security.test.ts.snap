@@ -1,0 +1,132 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`SEC-126: no standard use case reads the store by an encrypted key every one that matches, orders or adds to a key says which (SEC-126) 1`] = `
+{
+  "apiKeyCreate": {},
+  "apiKeyRevoke": {},
+  "archive": {},
+  "auditLog": {},
+  "auditOf": {},
+  "changeEmail": {},
+  "changePassword": {
+    "identities": [
+      "userId",
+    ],
+    "repository": [
+      {
+        "option": "token.versionFrom",
+      },
+    ],
+    "sessions": [
+      "subject",
+    ],
+  },
+  "create": {},
+  "delete": {},
+  "emailLinkFinish": {},
+  "emailLinkSend": {},
+  "emailLinkStart": {},
+  "emailVerifyFinish": {},
+  "emailVerifySend": {},
+  "emailVerifyStart": {},
+  "get": {},
+  "list": {
+    "repository": [
+      {
+        "option": "owner.key",
+        "or": "ownerId",
+      },
+      {
+        "option": "orderBy.key",
+      },
+    ],
+  },
+  "login": {},
+  "loginVerify": {},
+  "logout": {
+    "repository": [
+      {
+        "option": "token.versionFrom",
+      },
+    ],
+  },
+  "oauthCallback": {},
+  "oauthLink": {},
+  "oauthLinkStart": {},
+  "oauthStart": {},
+  "passwordResetFinish": {
+    "identities": [
+      "userId",
+    ],
+    "repository": [
+      {
+        "option": "token.versionFrom",
+      },
+    ],
+    "sessions": [
+      "subject",
+    ],
+  },
+  "passwordResetSend": {},
+  "passwordResetStart": {},
+  "publish": {},
+  "refresh": {
+    "repository": [
+      {
+        "option": "token.versionFrom",
+      },
+    ],
+    "sessions": [
+      "generation",
+    ],
+  },
+  "register": {},
+  "restore": {
+    "repository": [
+      {
+        "option": "owner.key",
+        "or": "ownerId",
+      },
+    ],
+  },
+  "search": {
+    "repository": [
+      {
+        "option": "owner.key",
+        "or": "ownerId",
+      },
+    ],
+  },
+  "sessionList": {
+    "repository": [
+      "subject",
+    ],
+  },
+  "sessionRevoke": {
+    "repository": [
+      "subject",
+    ],
+  },
+  "sessionRevokeAll": {
+    "repository": [
+      "subject",
+    ],
+  },
+  "tag": {},
+  "teamCreate": {},
+  "teamInvitations": {},
+  "teamInvite": {},
+  "teamInviteSend": {},
+  "teamJoin": {},
+  "teamRemove": {},
+  "teamRole": {},
+  "totpConfirm": {},
+  "totpRecovery": {},
+  "totpStart": {},
+  "totpStop": {},
+  "unarchive": {},
+  "unpublish": {},
+  "untag": {},
+  "update": {},
+}
+`;

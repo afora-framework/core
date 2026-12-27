@@ -66,7 +66,7 @@ It adds the key `plan`, which no input takes: `create` and `teamCreate` leave it
 "access": { "scopes": ["plan:reports"], "tenant": { "context": "workspaceId" } }
 ```
 
-The sink needs [`auth.team`](teams.md#the-role-in-the-rest-of-the-api), which reads the row of the tenant on each request. A role cannot have a scope that starts with `plan:`, and one in a token is left out, so an old token gives nothing the plan does not. An access that also asks for a scope of a role needs both.
+The sink needs [`auth.team`](teams.md#the-role-in-the-rest-of-the-api), which reads the row of the tenant on each request. A role cannot have a scope that starts with `plan:`, and one in a token is left out, so an old token gives nothing the plan does not. Nor can an API key be asked for one: it has those of the plan of its team, where the sink has `auth.team`. An access that also asks for a scope of a role needs both.
 
 ## `seated`
 

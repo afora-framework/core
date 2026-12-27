@@ -1258,6 +1258,22 @@ The `input` of a plan is what an input blueprint takes for the key: the key and 
 
 `plugin.make(repository, options)` gives one class per repository and options: the same call anywhere gives the same class (options are compared by value, classes among them by identity), which is what lets a command, an application and a test name the same use case. It throws `UseCaseUnavailable` (`UseCase` layer, `details: { repository, reason, missing }`) when the repository lacks an action of `requires.actions` or the entity a record plugin of `requires.plugins`, `InvalidUseCasePlugin` for what is not a repository or options that are not a plain object, and whatever `useCaseOf` throws for the compiled steps. `useCaseOriginOf(UseCase)` gives `{ plugin, repository, options }` for a class a plugin made (and for a class extending it), `undefined` otherwise.
 
+`requires` also says which keys the use case reads in the store, so that one the store cannot read is refused with `UseCaseUnavailable` when the use case is declared, and by `validateSpec` when the plugin is one of afora or of a formula (experimental):
+
+<!-- docs:code skip: one option of a plugin, shown alone -->
+```ts
+requires: {
+	actions: ["findMany"],
+	plugins: [],
+	// Matched, ordered or added to by a call: it cannot be `encrypted`.
+	reads: { repository: ["status", { option: "orderBy", or: "createdAt" }] },
+	// Copied to another key or another entity: nor can it be `sensitive`.
+	copies: { "repository.product": ["price"] },
+},
+```
+
+Each entry is a place and its keys: `repository`, or an option that holds another repository, then the keys that hold an entity. `{ option }` is the key an option names, and `or` the one without the option.
+
 The second type argument is the call signature of `make`. TypeScript cannot derive it from `compile`, which returns data, so a plugin that wants typed inputs and responses states it; without it any repository is accepted and the class is `AnyUseCaseClass`. `UseCaseTarget<Repository, Actions, Members, Plugin>` is the precondition, written as an intersection with the repository argument: it is nothing when the repository declares every action and its entities have the members of the record plugin, and otherwise a type that names what is missing, so the error reads `MissingRepositoryAction<"update">` or `MissingRecordPlugin<"publishable">`. The plugin check is structural (the entity has the members), so an entity that declares the same members by hand passes the type and fails at declaration.
 
 `useCaseCatalogOf(...plugins)` groups plugins by name (`InvalidUseCasePlugin` for two with one name): `catalog.plugins`, `catalog.list`, `catalog.context` (the `make` of each, by name) and `catalog.resolve("get")` or `("get@1.0.0")`, which throws `UnknownUseCasePlugin` or `IncompatibleUseCasePlugin` (same major version, not older; same minor below 1.0.0). `isUseCasePlugin` and `isUseCaseCatalog` identify them, and `plugin.toJSON()` gives `{ kind: "use-case-plugin", name, version, description?, requires }`.

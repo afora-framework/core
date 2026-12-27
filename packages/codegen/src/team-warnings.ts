@@ -11,21 +11,35 @@ import { stringsOf } from "./team";
 
 type Json = Record<string, unknown>;
 
+/** The start of the scopes that only the plan of a tenant gives. */
+export const PLAN_SCOPE = "plan:";
+
+/** The entries of the formula `planned` on the entity of `teams`. */
+function plannedOf(teams: unknown, scope: Scope): readonly Json[] {
+	const repository = scope.decls.get(String(teams));
+	const formulas = scope.decls.get(String(repository?.spec.entity))?.spec
+		.formulas;
+	return (Array.isArray(formulas) ? formulas : []).filter(
+		(entry): entry is Json => isObject(entry) && entry.use === "planned",
+	);
+}
+
+/** Whether the tenant of a team of the spec gives scopes by its plan. */
+export const givesPlanScopes = (scope: Scope): boolean =>
+	[...scope.teams.values()].some(
+		({ spec }) => isObject(spec) && plannedOf(spec.teams, scope).length > 0,
+	);
+
 /**
  * The scopes `plan:<flag>` that the plans of the tenant give every member:
  * the formula `planned` of `@afora/payments/plans`, on the entity of `teams`.
  */
 function planScopesOf(teams: unknown, scope: Scope): string[] {
-	const repository = scope.decls.get(String(teams));
-	const entity = scope.decls.get(String(repository?.spec.entity));
-	const formulas = entity?.spec.formulas;
-	return (Array.isArray(formulas) ? formulas : []).flatMap((entry) => {
-		if (!isObject(entry) || entry.use !== "planned" || !isObject(entry.plans)) {
-			return [];
-		}
+	return plannedOf(teams, scope).flatMap((entry) => {
+		if (!isObject(entry.plans)) return [];
 		return Object.values(entry.plans).flatMap((plan) =>
 			stringsOf(isObject(plan) ? plan.flags : undefined).map(
-				(flag) => `plan:${flag}`,
+				(flag) => `${PLAN_SCOPE}${flag}`,
 			),
 		);
 	});

@@ -242,6 +242,15 @@ export function deferredProvider(
 		const fill = (provider as { readonly fillText?: unknown }).fillText;
 		return typeof fill === "function" ? fill.apply(provider, args) : undefined;
 	};
+	proxy.copiesInClear = async (...args: unknown[]) => {
+		const { provider } = state;
+		if (!provider) real("copiesInClear");
+		const copies = (provider as { readonly copiesInClear?: unknown })
+			.copiesInClear;
+		return typeof copies === "function"
+			? copies.apply(provider, args)
+			: undefined;
+	};
 	Object.defineProperty(proxy, "capabilities", {
 		get: () => state.provider?.capabilities,
 		enumerable: true,

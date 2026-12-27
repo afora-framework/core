@@ -15,7 +15,45 @@ export interface UseCasePluginRequirements {
 	readonly actions?: readonly string[];
 	/** The record plugins the entity must have, by name. */
 	readonly plugins?: readonly string[];
+	/**
+	 * The keys the store matches, orders or adds to for the use case, by where
+	 * they are: it is not made when one of them is encrypted. @experimental
+	 */
+	readonly reads?: UseCaseStoredKeys;
+	/**
+	 * The keys whose value the use case gives or stores as another key, by where
+	 * they are: it is not made when one of them is sensitive or encrypted.
+	 * @experimental
+	 */
+	readonly copies?: UseCaseStoredKeys;
 }
+
+/**
+ * A key: by its name, or the one an option names, by its path
+ * (`"owner.key"`, `"orderBy.key"` for each of a list). `or` is the key when
+ * the option is given without it.
+ *
+ * @experimental
+ */
+export type UseCaseKeyRead =
+	| string
+	| { readonly option: string; readonly or?: string };
+
+/**
+ * Keys by where they are: `"repository"`, or the option that takes another
+ * one, then the keys that hold an entity: `"repository.product"`.
+ *
+ * @experimental
+ */
+export type UseCaseStoredKeys = Readonly<
+	Record<string, readonly UseCaseKeyRead[]>
+>;
+
+/** What a use case plugin requires, as it tells it. */
+export type UseCasePluginRequires = Required<
+	Pick<UseCasePluginRequirements, "actions" | "plugins">
+> &
+	Pick<UseCasePluginRequirements, "reads" | "copies">;
 
 /** What a key of the entity is, for a use case that reads or writes it. */
 export interface UseCaseFieldPlan {
@@ -149,7 +187,7 @@ export interface UseCasePluginDescriptor {
 	readonly name: string;
 	readonly version: string;
 	readonly description?: string;
-	readonly requires: Required<UseCasePluginRequirements>;
+	readonly requires: UseCasePluginRequires;
 }
 
 /**
@@ -165,7 +203,7 @@ export interface IUseCasePlugin<
 	readonly name: Name;
 	readonly version: string;
 	readonly description?: string;
-	readonly requires: Required<UseCasePluginRequirements>;
+	readonly requires: UseCasePluginRequires;
 	/**
 	 * The use case class for a repository and options: the same class for
 	 * the same repository and equal options. Throws `UseCaseUnavailable`

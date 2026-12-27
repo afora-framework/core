@@ -1,6 +1,7 @@
 import { optionalOf } from "../../core/blueprint/optional";
 import { currentTime } from "../../core/clock";
 import { millisecondsOf } from "../../core/delivery/duration";
+import { isEncryptedKey } from "../../core/entity/encrypted";
 import { idKeyOf } from "../../core/entity/id";
 import { coerceTextValues } from "../../core/output/coerce";
 import { ownInputOf, withSecretKeys } from "../../core/record/mask";
@@ -237,6 +238,7 @@ interface Accounts {
 interface Account extends Link {
 	readonly email: string;
 	readonly emailVerifiedAt?: unknown;
+	readonly version: number;
 	/** Protected by type: the use cases write what no `change` opens. */
 	set(key: string, value: unknown): unknown;
 }
@@ -481,6 +483,11 @@ export const emailVerifyFinish = useCasePluginOf<
 		}
 		const updates = accountWriteOf(target) === "update";
 		const updatable = target.actions.includes("update");
+		// The store cannot match a password it keeps encrypted: then no other
+		// write of the account may have come first.
+		const guard = isEncryptedKey(target.entity, "password")
+			? ({ version }: Account) => ({ version })
+			: ({ password }: Account) => ({ password });
 		const invalid = errorOf(
 			target,
 			options,
@@ -530,7 +537,7 @@ export const emailVerifyFinish = useCasePluginOf<
 					return true;
 				}
 				const written = await accounts.patch(account.id, set, {
-					where: { email: account.email, password: account.password },
+					where: { email: account.email, ...guard(account) },
 					[OwnPatchKeys]: Object.keys(set),
 				});
 				if (written) return true;

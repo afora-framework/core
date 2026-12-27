@@ -103,7 +103,7 @@ afora knows what is sensitive by its declaration. A secret kept in a plain `ctx.
 
 `tenant` and `entityId` are always shown, also when the entity marks the key they come from as sensitive: the log is read by them.
 
-**A key made sensitive later** is hidden from then on in the entries already kept, when `auditOf`, `auditLog` or the repository of the log reads them: the present declaration of the entity decides. Its old values stay in the table. Remove them there, with SQL of your own, if they must be gone. A key that was renamed or removed since is shown as it was told.
+**A key made sensitive later** is hidden from then on in the entries already kept, when `auditOf`, `auditLog` or the repository of the log reads them: the present declaration of the entity decides. Its old values stay in the table. Remove them there, with SQL of your own, if they must be gone. A key that was renamed is hidden as the one it became (`renamedFrom`), and the entries told under a previous name of the entity (`previousNames`) are read by its present declaration, unless another entity has the name now. `auditOf` gives them too. A key that was removed since is shown as it was told.
 
 ### Large values
 
