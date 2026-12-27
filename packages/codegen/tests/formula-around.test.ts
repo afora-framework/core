@@ -12,7 +12,11 @@ import {
 	repositoryOf,
 	resourceOf,
 } from "@afora/core";
-import { formulaEntriesOf } from "@afora/core/experimental";
+import {
+	formulaCatalogOf,
+	formulaEntriesOf,
+	formulaOf,
+} from "@afora/core/experimental";
 import { Reviews } from "../../../src/std/formulas/entries.fixtures";
 import {
 	Ratings,
@@ -497,4 +501,20 @@ test("a create that leaves out a required key is an issue, by hand and by a form
 	).toEqual([["useCases.MakePost.options.omit", "invalid_generic_option"]]);
 	spec.useCases.MakePost.options.values = { title: "a" };
 	expect(validateSpec(spec)).toEqual([]);
+
+	// What a formula adds to the create of a resource is held to the same.
+	const formulas = JSON.parse(
+		JSON.stringify(
+			formulaEntriesOf(
+				formulaCatalogOf(
+					formulaOf("quiet", { operations: { create: { omit: ["title"] } } }),
+				),
+				{ module: "quiet", export: "Quiet" },
+			),
+		),
+	);
+	const quiet = specWith("quiet");
+	quiet.commands.Blog.resources.Posts.access = { public: true };
+	const messages = messagesOf(quiet, { formulas });
+	expect(messages.join("\n")).toContain('"title" is required');
 });
