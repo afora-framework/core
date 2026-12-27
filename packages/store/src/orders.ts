@@ -217,7 +217,7 @@ export const orderPlace = useCasePluginOf("orderPlace", {
 		}
 		const asked = askedOf(target);
 		return {
-			...metaOf(target, options, "Place"),
+			...metaOf(target, options, "OrderPlace"),
 			context: CALLER,
 			blueprint: fields(() =>
 				Object.fromEntries(asked.map(({ input }) => [input.key, input.field])),
@@ -302,7 +302,7 @@ export const orderMine = useCasePluginOf("orderMine", {
 	description: "The last 100 orders of the caller, the newest first.",
 	requires: { actions: ["findMany"], plugins: ["orderable"] },
 	compile: (target, options) => ({
-		...metaOf(target, options, "ListMy"),
+		...metaOf(target, options, "OrderMine"),
 		context: CALLER,
 		blueprint: fields(() => ({})),
 		response: fields(() => ({ items: listOf(target.entity) })),
@@ -329,7 +329,7 @@ export const orderMineGet = useCasePluginOf("orderMineGet", {
 	description: "The order of an id, for the caller who placed it.",
 	requires: { actions: ["findById"], plugins: ["orderable"] },
 	compile: (target, options) => ({
-		...metaOf(target, options, "GetMy"),
+		...metaOf(target, options, "OrderMineGet"),
 		context: CALLER,
 		blueprint: fields(() => ({ id: target.field("id").field })),
 		response: fields(() => ({ item: target.entity })),
@@ -366,7 +366,7 @@ export const orderCancel = useCasePluginOf("orderCancel", {
 		"Cancels an order of the caller that is not paid, and gives its stock back.",
 	requires: { actions: ["findById", "update"], plugins: ["orderable"] },
 	compile: (target, options) => {
-		const { base, steps } = cancelling(target, options, "Cancel");
+		const { base, steps } = cancelling(target, options, "OrderCancel");
 		return {
 			...base,
 			context: CALLER,
@@ -384,7 +384,7 @@ export const orderExpire = useCasePluginOf("orderExpire", {
 		"Cancels an order whose time to pay is over and gives its stock back: the run of its job, refused when called otherwise.",
 	requires: { actions: ["findById", "update"], plugins: ["orderable"] },
 	compile: (target, options) => {
-		const { base, steps } = cancelling(target, options, "Expire");
+		const { base, steps } = cancelling(target, options, "OrderExpire");
 		return {
 			...base,
 			blueprint: fields(() => ({
@@ -466,7 +466,7 @@ export const orderPay = useCasePluginOf("orderPay", {
 			return instructions;
 		};
 		return {
-			...metaOf(target, options, "Pay"),
+			...metaOf(target, options, "OrderPay"),
 			context: CALLER,
 			blueprint: fields(() => ({ id: target.field("id").field })),
 			response: fields(() => ({ instructions: JsonProperty })),
@@ -665,7 +665,7 @@ export const orderPaid = useCasePluginOf("orderPaid", {
 			);
 		};
 		return {
-			...metaOf(target, options, "Settle"),
+			...metaOf(target, options, "OrderPaid"),
 			blueprint: fields(() =>
 				Object.fromEntries(keys.map((key) => [key, optionalOf(JsonProperty)])),
 			),
@@ -721,7 +721,7 @@ export const orderRefund = useCasePluginOf("orderRefund", {
 			}
 		};
 		return {
-			...metaOf(target, options, "Refund"),
+			...metaOf(target, options, "OrderRefund"),
 			blueprint: fields(() => ({
 				id: target.field("id").field,
 				restock: optionalOf(BooleanProperty),

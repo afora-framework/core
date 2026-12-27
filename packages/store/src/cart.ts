@@ -225,7 +225,7 @@ const reading = (guest: boolean, description: string) =>
 			const { base, show } = partsOf(
 				target,
 				options,
-				guest ? "GetGuest" : "GetMy",
+				guest ? "CartGuestGet" : "CartGet",
 			);
 			return {
 				...base,
@@ -270,7 +270,7 @@ const putting = (guest: boolean, description: string) =>
 			const { plan, base, show } = partsOf(
 				target,
 				options,
-				guest ? "PutInGuest" : "PutInMy",
+				guest ? "CartGuestPut" : "CartPut",
 			);
 			return {
 				...base,
@@ -336,7 +336,7 @@ export const cartOpen = useCasePluginOf("cartOpen", {
 	compile: (target, options) => {
 		checkOwnKeys(target);
 		return {
-			...metaOf(target, options, "OpenGuest"),
+			...metaOf(target, options, "CartOpen"),
 			blueprint: fields(() => ({})),
 			response: fields(() => ({ key: StringProperty })),
 			dependencies: { repository: target.repository },
@@ -361,7 +361,7 @@ export const cartClaim = useCasePluginOf("cartClaim", {
 		"Adds the anonymous cart of a key to the one of the caller and removes it, so the key opens nothing after.",
 	requires: { actions: [...ACTIONS, "delete"], plugins: ["cart"] },
 	compile: (target, options) => {
-		const { base, show } = partsOf(target, options, "Claim");
+		const { base, show } = partsOf(target, options, "CartClaim");
 		return {
 			...base,
 			...caller(false),

@@ -66,7 +66,7 @@ formulaContract({ describe, it, expect }, StoreFormulas, {
 			repository: (entity: never) =>
 				repositoryOf({
 					entity,
-					provider: inMemoryProvider(),
+					provider,
 					relations: [Products],
 					actions: ["findByHolder", "create", "update", "delete"] as never,
 				}),
@@ -81,7 +81,7 @@ formulaContract({ describe, it, expect }, StoreFormulas, {
 			repository: (entity: never) =>
 				repositoryOf({
 					entity,
-					provider: inMemoryProvider(),
+					provider,
 					relations: [Carts],
 					actions: ["findById", "findMany", "create", "update"] as never,
 				}),
