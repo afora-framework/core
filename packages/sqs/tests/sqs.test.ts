@@ -190,6 +190,62 @@ describe("sqsQueue", () => {
 		);
 	});
 
+	test("a rejected message keeps its attributes, as SQS and as Lambda give them (#489)", async () => {
+		const MessageAttributes = {
+			kind: { DataType: "String", StringValue: "order" },
+			raw: { DataType: "Binary", BinaryValue: "aGk=" },
+		};
+		const { queue, calls } = queueOver({
+			GetQueueAttributes: ATTRIBUTES,
+			ReceiveMessage: {
+				Messages: [
+					{
+						MessageId: "m",
+						Body: "body",
+						ReceiptHandle: "r",
+						MessageAttributes,
+					},
+				],
+			},
+		});
+		const [received] = await queue.receive({ max: 1, wait: 0, signal });
+		expect(
+			calls.find(({ action }) => action === "ReceiveMessage")?.input,
+		).toMatchObject({ MessageAttributeNames: ["All"] });
+		const [delivered] =
+			queue.messagesOf?.({
+				Records: [
+					{
+						messageId: "m",
+						receiptHandle: "r",
+						body: "body",
+						attributes: {},
+						messageAttributes: {
+							kind: {
+								dataType: "String",
+								stringValue: "order",
+								stringListValues: [],
+								binaryListValues: [],
+							},
+							raw: { dataType: "Binary", binaryValue: "aGk=" },
+						},
+						eventSource: "aws:sqs",
+						eventSourceARN: "arn:aws:sqs:sa-east-1:123456789012:emails",
+					},
+				],
+			}) ?? [];
+		for (const one of [received, delivered]) {
+			calls.length = 0;
+			await queue.reject(one as never);
+			const sent = calls.find(({ action }) => action === "SendMessage");
+			expect(sent?.input).toEqual({
+				QueueUrl: `${URL_OF}-dead`,
+				MessageBody: "body",
+				MessageAttributes,
+			});
+		}
+	});
+
 	test("an error has the code of SQS, and no credential, body or message of the server (#488)", async () => {
 		const { queue } = queueOver({
 			SendMessage: () =>

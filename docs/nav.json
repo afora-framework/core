@@ -208,6 +208,11 @@
 				},
 				{ "title": "Jobs", "path": "docs/jobs.md", "type": "concept" },
 				{
+					"title": "Messages from another system",
+					"path": "docs/queue-messages.md",
+					"type": "concept"
+				},
+				{
 					"title": "Schedules",
 					"path": "docs/schedules.md",
 					"type": "concept"

@@ -15,6 +15,7 @@ import {
 	InvalidLambdaHandlerOptions,
 	UnsupportedLambdaEvent,
 } from "./exceptions";
+import { startOnce } from "./start";
 
 /**
  * What the handler gives the app as the second argument of `fetch`: the
@@ -599,19 +600,7 @@ export function lambdaHandler(
 			},
 		});
 	}
-	const start = options.start;
-	// Kept across the invocations of one execution environment.
-	let starting: Promise<unknown> | undefined;
-	const started = (): Promise<unknown> | undefined => {
-		if (start === undefined) return undefined;
-		starting ??= Promise.resolve()
-			.then(() => start.start())
-			.catch((error: unknown) => {
-				starting = undefined;
-				throw error;
-			});
-		return starting;
-	};
+	const started = startOnce(options.start);
 
 	return async (event, context) => {
 		const source = sourceOf(event);

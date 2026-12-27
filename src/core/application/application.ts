@@ -239,7 +239,11 @@ import {
 	slotEntry,
 	slotsOf,
 } from "./providers";
-import { applicationQueuesOf, checkEventQueues } from "./queues";
+import {
+	applicationQueuesOf,
+	checkEventQueues,
+	messageQueuesOf,
+} from "./queues";
 import { setStartedApplication, startedApplication } from "./registry";
 import {
 	type ApplicationSchedules,
@@ -3143,6 +3147,12 @@ export function applicationOf<
 		source: name,
 		queues: jobs.settings,
 		runOf: runner?.runOf ?? (() => undefined),
+		messages: messageQueuesOf(
+			Object.entries(outputs) as [string, AnyOutput][],
+			jobs.settings,
+			jobs.jobs.values(),
+			(reason) => invalid(name, reason),
+		),
 		logger,
 		tracer,
 		runtime,
@@ -3305,9 +3315,10 @@ export function applicationOf<
 			let settings: NonNullable<typeof log>["settings"];
 			try {
 				// First, while the providers it marks its deliveries in are open.
-				if (delivery !== undefined) {
-					await Promise.all([queues.stop(), deliveries.stop()]);
-				}
+				await Promise.all([
+					queues.stop(),
+					...(delivery === undefined ? [] : [deliveries.stop()]),
+				]);
 				started = false;
 				if (wasStarting) await wasStarting.catch(() => undefined);
 				closes = letGo();

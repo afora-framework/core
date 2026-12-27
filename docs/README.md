@@ -114,6 +114,7 @@ One page per concept, the spec of its behavior. Reading them in this order works
 | [Idempotency](idempotency.md)                        | `idempotent` and `Idempotency-Key`: a call sent again gets the first answer. Experimental.                 |
 | [Subscriptions](subscriptions.md)                    | `subscriptions`: an operation that runs when an event is raised, `$event`, what is checked. Experimental.  |
 | [Jobs](jobs.md)                                      | `jobs` and `queues`: running a use case later, `enqueue`, keys, delays, retries. Experimental.             |
+| [Messages from another system](queue-messages.md)    | `messages`: an operation run by each message of a queue. Experimental.                                    |
 | [Schedules](schedules.md)                            | `schedules`: enqueuing a job by `every` or `cron`, in UTC, once per tick. Experimental.                    |
 | [Logging](logging.md)                                | `log` and log providers, the `Logger` dependency, `logFrom`; what afora logs.                              |
 | [Tracing](tracing.md)                                | `trace` and `@afora/otel`: the spans afora makes, their attributes, no value in any span.                  |
