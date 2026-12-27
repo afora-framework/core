@@ -114,7 +114,7 @@ const BUDGET = {
 		// Raised with full-text search: its action, use case and formula (#662).
 		// Raised with the four use cases of a sign-in with a provider and their plugin (#340).
 		// Raised with the sink `messages` (#489).
-		"afora://catalog": 10_260,
+		"afora://catalog": 10_263,
 		// Raised from 1_650 on purpose: one sentence tells an agent on a project
 		// written in code (`--app`) to write TypeScript and not an afora.json,
 		// which beta 6 had left out and beta 5 said. The guide is the same for
@@ -182,7 +182,7 @@ const BUDGET = {
 	// Raised with full-text search: its action, use case and formula (#662).
 	// Raised with `encrypted` and full-text search together (#197, #662).
 	// Raised with the four use cases of a sign-in with a provider and their plugin (#340).
-	firstCall: 15_487,
+	firstCall: 15_489,
 	/** The tools, the instructions and the guide: the catalog read by section. */
 	// Raised from 4_420 with the guide, for the same sentence.
 	// Raised from 4_450 with afora_docs (#465).
@@ -373,7 +373,7 @@ const SAMPLE_BUDGET = {
 		// Raised with the writes over many rows (#664).
 		// Raised with full-text search: its action, use case and formula (#662).
 		// Raised with the four use cases of a sign-in with a provider and their plugin (#340).
-		afora_catalog: 1_507,
+		afora_catalog: 1_509,
 		// Raised from 6_600 with the kind `sequence` (#353).
 		// Raised from 6_670 with the email link (#560).
 		// Raised from 7_130 with the action `patch` (#608).
@@ -392,7 +392,7 @@ const SAMPLE_BUDGET = {
 		// Raised with the stage `sse` (#674).
 		// Raised with `encrypted` beside the stage `sse` (#197).
 		// Raised with the four use cases of a sign-in with a provider and their plugin (#340).
-		'afora_catalog {"section":"all"}': 11_138,
+		'afora_catalog {"section":"all"}': 11_139,
 		'afora_catalog {"section":"index"}': 270,
 		'afora_catalog {"section":"providers"}': 65,
 		'afora_catalog {"section":"services"}': 390,
@@ -445,7 +445,8 @@ const SAMPLE_BUDGET = {
 	// Raised with the stage `sse` (#674).
 	// Raised with the four use cases of a sign-in with a provider and their plugin (#340).
 	// Raised with the sink `messages` (#489).
-	leanCallWithCatalog: 6_732,
+	// Raised with `relations` of the standard update (27.1.0-rc.4).
+	leanCallWithCatalog: 6_735,
 };
 
 describe("the context the server costs an agent on a project that is not empty", async () => {

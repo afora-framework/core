@@ -240,6 +240,8 @@ const HANDLING: Record<string, string> = {
 		"The job tries again, as its `retry` says, and each message has a new link. `details.failure` has the name and the code of the error of the mail service, and not its message, which may quote the email.",
 	TeamNeedsOwner:
 		"An output answers 409. Give the role that owns to another member with `teamRole`, then repeat the call.",
+	TeamSeatsTaken:
+		"An output answers 409. Remove a member, revoke an open invitation, or move the team to a plan with more seats. An invitation that expired holds no seat.",
 	UseCaseEntityNotFound:
 		"An output answers 404. Pass your own error in the use case's options to name it in your domain.",
 	UseCaseInvalidCredentials:

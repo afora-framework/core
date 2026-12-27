@@ -576,7 +576,7 @@ describe("session: token version", () => {
 		const jwt = jwtOf({ secret, issuer: "blog" });
 		expect(
 			(await jwt.verify(login.refreshToken, { use: "refresh:Member" })).claims,
-		).toEqual({ ver: 0 });
+		).toEqual({ ver: 0, since: Date.parse(member.createdAt) });
 		// The access token carries it too, for the auth.check of a sink (#193).
 		expect((await jwt.verify(login.token)).claims).toEqual({ ver: 0 });
 		const refreshed = await Auth.run("refresh", {
@@ -900,9 +900,9 @@ describe("session: token version", () => {
 		expect((await Members.findById(member.id))?.sessionVersion).toBe(1);
 	});
 
-	test("without the options, tokens and logout are as before", async () => {
+	test("without the options, a refresh token says only when its account was created, and logout is as before", async () => {
 		const { Users, Auth } = build();
-		await Auth.run("register", ana);
+		const { item } = await Auth.run("register", ana);
 		const login = await Auth.run("login", {
 			email: ana.email,
 			password: ana.password,
@@ -910,7 +910,10 @@ describe("session: token version", () => {
 		const jwt = jwtOf({ secret, issuer: "blog" });
 		expect(
 			(await jwt.verify(login.refreshToken, { use: "refresh:User" })).claims,
-		).toBeUndefined();
+		).toEqual({ since: Date.parse(item.createdAt) });
+		expect((await jwt.verify(login.token)).claims ?? {}).not.toHaveProperty(
+			"since",
+		);
 		expect(Auth.useCases.logout.context).toBeUndefined();
 		expect(Users.actions).not.toContain("increment");
 		await Auth.run("logout", {});

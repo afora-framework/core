@@ -1,7 +1,7 @@
 import { Kind } from "../symbols/kind";
 import { accessDeclarationOf } from "./access";
-import { tenantAccessIssue } from "./tenant";
 import { routeDeclarationOf } from "./route";
+import { tenantAccessIssue } from "./tenant";
 import type { AccessDeclaration } from "./types/access.interface";
 import type {
 	RouteBody,

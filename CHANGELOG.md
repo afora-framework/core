@@ -58,6 +58,15 @@
 - `keeps` of `formulaOf` also takes the reason of each part, `{ login: "..." }`: such a part cannot be replaced. `authenticatable` protects `register`, `login`, `refresh` and `changePassword`, which can still be left out (#690).
 - `accessChangesOf(before, after)`, experimental: whether an access lets more callers through than another, as `afora diff` and `afora upgrade-formula` tell it. What it cannot compare is `unknown`, never nothing (#689).
 
+### Plans and seats
+
+- **`@afora/payments/plans` sells an application by the team,** experimental (#658). `planned` declares the plans of a tenant with their seats, limits and flags, `seated` keeps a team within its seats, `billable` keeps its subscription as the gateway says it, with `subscribe`, `changePlan` and `manageBilling`, and `metered` counts uses by hour, day or month. A flag of a plan is a scope `plan:<flag>`, read from the tenant on each request. See [Plans, seats and meters](docs/plans-and-seats.md).
+- **A team can take a number of people.** `limitsTeam` lets a record plugin of the tenant say its seats, and scopes its members hold. Past the seats, `teamInvite` and `teamJoin` throw `TeamSeatsTaken`, a 409. Experimental. See [Seats and scopes of the team](docs/teams.md#seats-and-scopes-of-the-team) (#658).
+- `teamCreate` leaves out of its input the keys that the formulas of the entity leave out of `create` (#658).
+- A payment gateway can declare `changeSubscription`, which moves a subscription to another plan (#658).
+- A `Subscription` that is `past_due` may say `retriesEnded`: the gateway tries its payment no more. The Stripe adapter says it of `unpaid` (#658).
+- `formulaContract` takes a formula that requires another beside it, and the `access` its use cases ask for (#658).
+
 ### A store
 
 - **`@afora/store`, a new package, is a store as formulas,** experimental (#656). `sellable` and `stocked` for a product, `cart` for its cart and `orderable` for its order, paid through `@afora/payments`. Buyers of the last unit at once get one order and 409s, a total is computed on the server and never read from a request, and a webhook sent twice marks an order paid once. See [A store](docs/store.md).
@@ -662,6 +671,21 @@ All of it is experimental, and the new exports come from `@afora/core/experiment
 - The baseline of the second evaluation is published: 30 runs on the commit of the afora side (27.1.0-beta.5), with version 2 of the checks. On brief 2 it held every invariant in 15 of 15 runs, where afora did in 14 of 15; on brief 3 in 0 of 15, where afora did in 14 of 15, with undeclared keys its only failure. Its median cost per run is $0.131 and $0.066, below afora's $0.383 and $0.359. See [the second evaluation](examples/agent-built/README.md#the-second-evaluation).
 - `--context cold` measures [a cold start](examples/agent-built/README.md#a-cold-start), with only the instructions of the MCP server (#462). Its target is not measured yet. Each run records its commit and whether the server repairs specs.
 - A tool input that does not parse, or does not match the schema of its tool, is answered with an error and the run goes on; before, one that did not parse ended the run (#441). Each run records the version of its harness, and no published run was scored again.
+
+## 27.1.0-rc.4 — 2026-12-26
+
+The fourth release candidate of 27.1. It fixes three vulnerabilities of the standard use cases, a counter of `@afora/drizzle` on Postgres that lost calls made at once, and a session that a refused `refresh` left open. Three changes may refuse what rc.3 accepted: read them first.
+
+### What behaves differently from rc.3
+
+- **With `owner`, the standard `create`, `register` and `update` check the entities an input names at any depth,** inside an object, a list, a variant or a record, and no longer only those held directly by a key. One of another owner is `notFound`, as one that does not exist. When an input names an entity that is shared on purpose, say so with `relations: { <key>: { shared: true } }`, which `update` now takes too. An `update` still accepts what the entity already held (SEC-120).
+- **`list` and the `find` steps refuse to order by a sensitive key.** `list` refuses it when it is declared (`UseCaseUnavailable`), a step when it is written or, when the order comes from an input, with a 400, and `validateSpec` tells both. An entity that marks `createdAt` as sensitive needs an `orderBy` in its `list`. `findMany` and `findPage` called from your code are as before: do not answer rows in such an order (SEC-124).
+- **A refresh token is of the account it was issued to, and not only of its id.** It says when the account was created, and `refresh` refuses it for another account. One issued by an earlier version goes on, unless the account was created after it. An account whose row has no `createdAt` is not compared (SEC-113).
+
+### Fixed
+
+- `refresh` with `sessions`, in a command with `transaction: true`: the session of a refresh token used again ends, though the refresh is refused. Its end was rolled back with the refusal. Two refreshes of one token at once now end the session there too, as they do without a transaction. `refresh` runs outside of the transaction; a class of yours that extends it runs inside, as before.
+- `@afora/drizzle` on Postgres: calls of `increment` with `create` that make the same row at once are all counted when the entity has another unique key too. Some were refused with `RepositoryUniqueViolation`. A table with a `DEFERRABLE` unique constraint, written by hand, no longer takes the row from such a call: create it first.
 
 ## 27.1.0-rc.3 — 2026-12-23
 

@@ -7401,7 +7401,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 311 exports.
+Tier: experimental (may change in any release). 315 exports.
 
 ### AbstractProperty
 
@@ -8981,6 +8981,12 @@ The mail service failed to send an invitation (`teamInviteSend`), and the
 job tries again. As in `EmailLinkNotSent`, `details.failure` is the name of
 its error and never its message, which may quote the link.
 
+### TeamLimits
+
+*interface* · tier: experimental · `import type { TeamLimits } from "@afora/core/experimental"`
+
+What a record plugin of a tenant says of the team it is: read from its row, never from a request.
+
 ### TeamNeedsOwner
 
 *const* · tier: experimental · `import { TeamNeedsOwner } from "@afora/core/experimental"`
@@ -8992,6 +8998,13 @@ The change would leave a team with no owner (`teamRole`, `teamRemove`). A 409.
 *type* · tier: experimental · `import type { TeamRoles } from "@afora/core/experimental"`
 
 The roles of a team: the scopes each one holds, by the name the application gives it.
+
+### TeamSeatsTaken
+
+*const* · tier: experimental · `import { TeamSeatsTaken } from "@afora/core/experimental"`
+
+Every seat of the team is taken, by its members and the open invitations
+(`teamInvite`, `teamJoin`). A 409. `details` counts them, for who manages.
 
 ### TeamSettings
 
@@ -9447,6 +9460,13 @@ A dependency on the job `name` of the application, which runs `useCase`:
 transaction of the call when it has one. `applicationOf` refuses a name
 that is not in its `jobs`, or a job that runs another use case.
 
+### joinedPresentedKeys
+
+*function* · tier: experimental · `import { joinedPresentedKeys } from "@afora/core/experimental"`
+
+The keys of `first` and `then`, those of two variants: a key of both is
+sensitive when either is, and so is each key below it. Experimental.
+
 ### keepsFormulaOptions
 
 *function* · tier: experimental · `import { keepsFormulaOptions } from "@afora/core/experimental"`
@@ -9464,6 +9484,15 @@ window its first count opens, that no two calls at the same time get the
 same count, and what `undo` and `reset` do. Pass the `describe`, `it` and
 `expect` of your runner and a factory of counters, which may share a store:
 every case counts under keys of its own.
+
+### limitsTeam
+
+*function* · tier: experimental · `import { limitsTeam } from "@afora/core/experimental"`
+
+Says what `plugin`, a record plugin of a tenant, decides of its team: how
+many people it takes, and what its members may do besides their role. The
+use cases of the team and `auth.team` of a sink read it from the row of the
+team on each call. Gives the plugin back. Experimental.
 
 ### liveTopicsOf
 
@@ -9590,7 +9619,9 @@ presentationOf(Order).columns; // ["number", "note"]
 
 Keeps `presentation` as that of `target`, once it names only keys there are.
 For what takes no `presentation` option: a blueprint, a standard use case, a
-contract. It changes nothing of how `target` parses or runs.
+contract. A standard use case takes `label` alone, as in `afora.json`: its
+input is what its factory makes. It changes nothing of how `target` parses
+or runs.
 
 **Throws** `InvalidRecordDeclaration`, or `InvalidUseCaseDeclaration` for a use case, naming each problem.
 

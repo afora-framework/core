@@ -82,6 +82,7 @@ describe("paymentRouterOf", () => {
 			"findSubscription",
 			"subscriptionCheckout",
 			"customerPortal",
+			"changeSubscription",
 			"verifyWebhook",
 		]);
 	});

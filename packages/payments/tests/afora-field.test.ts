@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
+import { formulas } from "../src/plans";
 import { services } from "../src/std";
 
 // #318: codegen discovers the catalog in the "afora" field of package.json,
@@ -11,6 +12,7 @@ test('the "afora" field of package.json is the catalog the package exports (#316
 	).json();
 	expect(manifest.afora).toEqual({
 		services: JSON.parse(JSON.stringify(services)),
+		formulas: JSON.parse(JSON.stringify(formulas)),
 	});
 });
 

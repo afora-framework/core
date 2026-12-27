@@ -14,6 +14,7 @@ import {
 	formulaOf,
 	internalsOf,
 } from "../core/formula/formula";
+import { checkRepositoryRequirements } from "../core/formula/requirements";
 import type {
 	AnyFormula,
 	FormulaEntity,
@@ -57,6 +58,11 @@ export interface FormulaContractCase {
 	 * `tenant` needs one with a `scope`.
 	 */
 	readonly repository?: (entity: FormulaEntity) => AnyRepository;
+	/**
+	 * The access of the use cases the formula gives without one, when they ask
+	 * for more than a scope: `{ scopes, tenant }`, for one of a tenant.
+	 */
+	readonly access?: Readonly<Record<string, unknown>>;
 	/**
 	 * Rows of the entity as earlier versions of the formula stored them, each of
 	 * which must still be read; `id` and `createdAt` may be left out.
@@ -349,10 +355,11 @@ function formulaCases(
 	describe(`formula contract (${name})`, () => {
 		it("applies to an entity that has what it requires", () => {
 			const applied = formulasOf(entityOfCase());
+			const own = applied.find((each) => each.name === name);
 			if (
-				applied.length !== 1 ||
-				applied[0]?.name !== name ||
-				applied[0].version !== formula.version
+				// One that requires the plugin of another formula is beside it.
+				(applied.length !== 1 && requires.plugins === undefined) ||
+				own?.version !== formula.version
 			) {
 				fail(
 					"the entity of its case must be declared with the formulas it is given, and no other.",
@@ -381,10 +388,12 @@ function formulaCases(
 			if ((tenant ?? deletion) !== undefined) {
 				const entity = entityOfCase();
 				const error = thrownBy(() =>
-					repositoryOf({
-						entity: entity as never,
-						actions: ["findById"],
-					} as never),
+					checkRepositoryRequirements(
+						"Contract",
+						recordNameOf(entity as AnyEntityClass),
+						formulaPlanOf(entity),
+						{ tenant: false, deletion: "hard" },
+					),
 				);
 				if (!isOf(error, FormulaRequirementMissing)) {
 					fail(
@@ -440,7 +449,7 @@ function formulaCases(
 							? {}
 							: {
 									access: Object.fromEntries(
-										silent.map((each) => [each, SCOPES]),
+										silent.map((each) => [each, given?.access ?? SCOPES]),
 									),
 								}),
 					} as never),
@@ -462,7 +471,12 @@ function formulaCases(
 				`${operation.charAt(0).toUpperCase()}${operation.slice(1)}${recordNameOf(entity as AnyEntityClass)}`;
 			for (const part of plan?.parts ?? []) {
 				if (part.kind !== "useCase") continue;
-				const { plugin, route, access = SCOPES, options = {} } = part.value;
+				const {
+					plugin,
+					route,
+					access = given?.access ?? SCOPES,
+					options = {},
+				} = part.value;
 				const UseCase = served[part.name];
 				if (UseCase === undefined) {
 					return fail(`resourceOf does not give "${part.name}".`);
@@ -501,6 +515,7 @@ function formulaCases(
 				}
 				const renamed = maker.make(repository, {
 					...options,
+					...(given?.access === undefined ? {} : { access }),
 					name: "ContractRenamed",
 				});
 				if (renamed.useCaseName !== "ContractRenamed") {
@@ -567,7 +582,7 @@ function formulaCases(
 
 		it("its options go through JSON and give the same", () => {
 			const entity = entityOfCase();
-			const [descriptor] = formulasOf(entity);
+			const descriptor = formulasOf(entity).find((each) => each.name === name);
 			const options = descriptor?.options ?? {};
 			const back = JSON.parse(JSON.stringify(options));
 			if (differenceOf(back, options) !== undefined) {

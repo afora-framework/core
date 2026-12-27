@@ -6,7 +6,8 @@ import { currentTime } from "../../core/clock";
 import { Forbidden } from "../../core/output/exceptions";
 import { ownInputOf } from "../../core/record/mask";
 import { inspectRepository } from "../../core/repository/state";
-import { TeamInviteNotSent } from "../../core/team/exceptions";
+import { TeamInviteNotSent, TeamSeatsTaken } from "../../core/team/exceptions";
+import { hasSeats } from "../../core/team/limits";
 import { idIn } from "../../core/team/member";
 import type { AnyTeam } from "../../core/team/types/team.interface";
 import { UseCaseEntityNotFound } from "../../core/use-case/exceptions";
@@ -95,6 +96,10 @@ function invitingTeam(target: UseCaseTargetInfo, options: Options): AnyTeam {
 			)
 		: team;
 }
+
+/** What a full team is refused with; nothing for one with no seats to count. */
+const seatErrorsOf = (team: AnyTeam) =>
+	hasSeats(team) ? [TeamSeatsTaken] : [];
 
 /** What is stored of the secret of a link. */
 const digestOf = (team: AnyTeam, secret: string): Promise<string> =>
@@ -200,11 +205,13 @@ export const teamInvite = useCasePluginOf<"teamInvite", TeamInviteMaker>(
 			const write = async (
 				{ id, member: { teamId } }: Caller,
 				{ email, role }: Input,
+				held: unknown,
 				run: RunOptions,
 			): Promise<Invitation> => {
 				const repository = invitationsIn(run);
 				const before = await invitationOf(repository, teamId, email);
 				if (before !== undefined) await dropped(before, repository);
+				await rules.mustHaveSeat(held, teamId, "invited", run);
 				return repository.create({
 					teamId,
 					email,
@@ -239,7 +246,7 @@ export const teamInvite = useCasePluginOf<"teamInvite", TeamInviteMaker>(
 					},
 					hooks,
 				),
-				errors: distinct(Forbidden, ...hooks.throws),
+				errors: distinct(Forbidden, ...seatErrorsOf(team), ...hooks.throws),
 				steps: [
 					...enterSteps(rules, team, callerKey),
 					{ run: "checkInvite", fn: check, args: ["$caller", "$input"] },
@@ -248,7 +255,7 @@ export const teamInvite = useCasePluginOf<"teamInvite", TeamInviteMaker>(
 					{
 						run: "writeInvite",
 						fn: write,
-						args: ["$caller", "$input"],
+						args: ["$caller", "$input", "$team"],
 						as: "written",
 					},
 					{ enqueue: job, input: { invitationId: "$written.id" } },
@@ -636,10 +643,10 @@ export const teamJoin = useCasePluginOf<"teamJoin", TeamJoinMaker>("teamJoin", {
 			if (used === undefined) return undefined;
 			const { teamId, role } = used;
 			const memberId = rules.accountOf(subject);
-			return (
-				(await rules.memberOf(teamId, memberId, run)) ??
-				rules.membersOf(run).create({ teamId, memberId, role })
-			);
+			const known = await rules.memberOf(teamId, memberId, run);
+			if (known !== undefined) return known;
+			await rules.mustHaveSeat(held, teamId, "joining", run);
+			return rules.membersOf(run).create({ teamId, memberId, role });
 		};
 		const subject = `$context.${callerKey}`;
 		return {
@@ -670,7 +677,12 @@ export const teamJoin = useCasePluginOf<"teamJoin", TeamJoinMaker>("teamJoin", {
 				},
 				hooks,
 			),
-			errors: distinct(Forbidden, notFound, ...hooks.throws),
+			errors: distinct(
+				Forbidden,
+				notFound,
+				...seatErrorsOf(team),
+				...hooks.throws,
+			),
 			steps: [
 				// Before the team is held, so that a stranger never holds it.
 				{

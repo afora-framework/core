@@ -88,6 +88,7 @@ export const services = [
 			findSubscription: 1,
 			subscriptionCheckout: 1,
 			customerPortal: 1,
+			changeSubscription: 2,
 			verifyWebhook: 1,
 		},
 		description:

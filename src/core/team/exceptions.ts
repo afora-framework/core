@@ -21,6 +21,28 @@ export const TeamNeedsOwner = exceptionOf({
 });
 
 /**
+ * Every seat of the team is taken, by its members and the open invitations
+ * (`teamInvite`, `teamJoin`). A 409. `details` counts them, for who manages.
+ */
+export const TeamSeatsTaken = exceptionOf({
+	layer: ExceptionLayers.UseCase,
+	name: "TeamSeatsTaken",
+	message: ({
+		seats,
+		members,
+		invited,
+	}: {
+		readonly seats: number;
+		readonly members: number;
+		/** Absent for who accepts an invitation. */
+		readonly invited?: number;
+	}) =>
+		invited === undefined
+			? "Every seat of the team is taken."
+			: `The team takes ${seats}, with ${members} in it and ${invited} invited: remove someone, revoke an invitation or take more seats.`,
+});
+
+/**
  * The mail service failed to send an invitation (`teamInviteSend`), and the
  * job tries again. As in `EmailLinkNotSent`, `details.failure` is the name of
  * its error and never its message, which may quote the link.
