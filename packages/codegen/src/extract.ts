@@ -31,6 +31,7 @@ import { canonicalField, compactSpec } from "./normalize";
 import { isOAuth } from "./oauth";
 import { isPasswordReset } from "./password-reset";
 import { canonicalProbe } from "./probes";
+import { withQueueBackends } from "./queue-backend";
 import { describedDerive } from "./record-derive";
 import { describedSchedules } from "./schedules";
 import {
@@ -63,7 +64,8 @@ export interface ExtractOptions {
 	 * extends the generated `<Name>Base`; a record of the kind may have
 	 * `records.<Name>`, and is extracted without its class when it has none), the handler of
 	 * an entity event `entities.<Name>.events.<event>`, a publisher
-	 * `publishers.<key>`, the factory of a service `services.<name>`, a tracer
+	 * `publishers.<key>`, the factory of a service `services.<name>`,
+	 * the backend of a queue `queues.<name>.backend`, a tracer
 	 * `trace`, and a stage
 	 * written by hand `outputs.<Name>.pipe.<index>`, all `"./file.ts#export"`.
 	 */
@@ -948,12 +950,16 @@ export function extractSpec(
 			? {}
 			: { message: value.message }),
 	}));
-	/** The route, the access, the `idempotent` and the `limits` a use case declares. */
+	/** The route, the access, the `idempotent`, the `limits` and the `live` a use case declares. */
 	const routing = (value: {
 		readonly route?: unknown;
 		readonly access?: unknown;
 		readonly idempotent?: true;
 		readonly limits?: unknown;
+		readonly live?: {
+			readonly topics: readonly string[];
+			readonly derived?: true;
+		};
 	}) => ({
 		...(value.route === undefined
 			? {}
@@ -965,6 +971,10 @@ export function extractSpec(
 		...(value.limits === undefined
 			? {}
 			: { limits: structuredClone(value.limits) }),
+		// One the application derives is not in a spec.
+		...(value.live === undefined || value.live.derived
+			? {}
+			: { live: { topics: [...value.live.topics] } }),
 	});
 	const useCases = entries(description.useCases, (value, name) => {
 		// A standard use case is given back as it was asked for, not as its steps.
@@ -996,6 +1006,7 @@ export function extractSpec(
 				access: _access,
 				idempotent: _idempotent,
 				limits: _limits,
+				live: _live,
 				...given
 			} = value.generic.options;
 			const generic = structuredClone(given) as Record<string, unknown>;
@@ -1274,7 +1285,15 @@ export function extractSpec(
 			? {}
 			: { delivery: deliverySpec(description, delivery) }),
 		...(keys === undefined ? {} : { idempotency: keys }),
-		...describedJobs(description),
+		...describedJobs(
+			withQueueBackends(description, (name) =>
+				importFor(
+					options.imports,
+					`queues.${name}.backend`,
+					`The backend of the queue "${name}"`,
+				),
+			),
+		),
 		...describedSchedules(description),
 		...describedTeams(description),
 		...(subscriptions.length > 0

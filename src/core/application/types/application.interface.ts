@@ -5,6 +5,7 @@ import type {
 } from "../../blueprint/types/blueprint.interface";
 import type { AnyCommand } from "../../command/types/command.interface";
 import type { DeliveryEngine } from "../../delivery/types/engine.interface";
+import type { QueueConsumer } from "../../delivery/types/queue.interface";
 import type {
 	EntityDuration,
 	EntityExpires,
@@ -51,6 +52,7 @@ import type { ServiceFactories, ServiceOptions } from "../../use-case/service";
 import type { UseCaseStepDescription } from "../../use-case/steps/types/steps.interface";
 import type { AccessDeclaration } from "../../use-case/types/access.interface";
 import type { UseCaseLimit } from "../../use-case/types/limits.interface";
+import type { LiveDeclaration } from "../../use-case/types/live.interface";
 import type { RouteDeclaration } from "../../use-case/types/route.interface";
 import type {
 	AnyExceptionClass,
@@ -587,6 +589,14 @@ export interface IApplication<
 	 */
 	readonly deliveries: DeliveryEngine;
 	/**
+	 * Runs the jobs of its `queues` that have a `backend`, which `deliveries`
+	 * only sends to: `start()` for a process that stays up, `drain()` for one
+	 * pass, `deliver(event)` for a platform that receives the messages itself.
+	 *
+	 * @experimental
+	 */
+	readonly queues: QueueConsumer;
+	/**
 	 * Its jobs by name, inherited ones included:
 	 * `app.jobs.sendReceipt.enqueue(input, { delay, at, key })` checks the
 	 * input and stores the job on its own. A use case depends on `jobOf`
@@ -604,7 +614,7 @@ export interface IApplication<
 	 */
 	readonly schedules: Schedules;
 	/**
-	 * Stops the worker of its `deliveries`, waiting for what it runs, then
+	 * Stops the workers of its `deliveries` and `queues`, waiting for what they run, then
 	 * closes its provider (`close`, if it has one); a provider of
 	 * `providerFrom` is made again by the next `start()`. It stops being the
 	 * started application of the process.
@@ -948,6 +958,11 @@ export interface UseCaseDescription {
 	readonly access?: AccessDeclaration;
 	/** How many times it may be called, from the `limits` setting. */
 	readonly limits?: readonly UseCaseLimit[];
+	/**
+	 * The topics that change its answer, from the `live` setting; `derived` for
+	 * a standard query that takes those of the events of its entity.
+	 */
+	readonly live?: LiveDeclaration & { readonly derived?: true };
 	/** Present when a call repeated with the same key is answered once. */
 	readonly idempotent?: true;
 	/**

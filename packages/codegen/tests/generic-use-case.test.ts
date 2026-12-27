@@ -214,6 +214,7 @@ describe("catalog", () => {
 					"access",
 					"limits",
 					"idempotent",
+					"live",
 					...info.options,
 				].sort(),
 			]);

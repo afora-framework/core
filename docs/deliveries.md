@@ -66,6 +66,8 @@ Do not call `drain` inside a transaction, such as the one of a command. With a p
 
 Several processes may run at once, with no coordinator: each delivery is claimed by a write that only one of them wins.
 
+A job of [a queue with a backend](jobs.md#a-queue-outside-the-database), such as SQS, is delivered once it is sent: `app.deliveries` hands it over, and `app.queues` runs it.
+
 ### Stopping
 
 `await app.stop()` stops the worker first: it claims nothing more, waits up to 25 seconds for what runs, then closes the providers. `app.deliveries.stop({ grace })` does only the first part, with a wait of your own. What is still running after that is not cancelled; its delivery is claimed again when its lease ends. While the application stops, `app.deliveries.start()` and `drain()` throw `InvalidDeliveryRequest`: catch it where a shutdown can meet them, such as a cron that calls `drain()`. `app.start()` waits for the stop and then starts it again.

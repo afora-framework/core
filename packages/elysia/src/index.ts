@@ -115,6 +115,9 @@ function first(value: unknown): string | undefined {
 /** An Elysia context, as the route table reads it: one object per request, no closures. */
 class ElysiaHttpRequest implements HttpRequest {
 	constructor(readonly native: Call) {}
+	get signal() {
+		return this.native.request.signal;
+	}
 	param(name: string) {
 		return this.native.params?.[name];
 	}

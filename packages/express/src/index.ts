@@ -232,6 +232,11 @@ class ExpressHttpRequest implements HttpRequest {
 		readonly native: Request,
 		private readonly response: Response,
 	) {}
+	get signal() {
+		const gone = new AbortController();
+		this.response.once("close", () => gone.abort());
+		return gone.signal;
+	}
 	param(name: string) {
 		return first(this.native.params[name]);
 	}

@@ -117,6 +117,8 @@ import {
 } from "./exceptions";
 import { idempotentDeclarationOf } from "./idempotent-input";
 import { limitsDeclarationOf, setUseCaseLimits } from "./limits";
+import { setUseCaseLive } from "./live";
+import { liveInputOf } from "./live-input";
 import {
 	type AnyUseCaseResponse,
 	isUseCaseResponse,
@@ -159,6 +161,7 @@ import { validateSteps } from "./steps/validate";
 import { missingScopeContext, tenantAccessIssue } from "./tenant";
 import type { AccessDeclaration } from "./types/access.interface";
 import type { UseCaseLimit } from "./types/limits.interface";
+import type { LiveDeclaration } from "./types/live.interface";
 import type { RouteDeclaration, RouteSettings } from "./types/route.interface";
 
 /** A concrete UseCase declaration, usable as a dependency. */
@@ -445,6 +448,15 @@ export interface UseCaseSettings<
 	 * @experimental
 	 */
 	readonly limits?: readonly UseCaseLimit[];
+	/**
+	 * The topics whose events may change the answer of a use case that only
+	 * reads: `{ topics: ["orders", "orders/{input.id}"] }`. A client that
+	 * follows it (the option `live` of the stage `sse` or `websocket` of
+	 * `@afora/ws`) is told when its own answer changed.
+	 *
+	 * @experimental
+	 */
+	readonly live?: LiveDeclaration;
 }
 
 /** `UseCaseSettings` with the `steps` that are its `execute`. */
@@ -548,6 +560,7 @@ const CONTRACT_SETTINGS = [
 	"response",
 	"route",
 	"idempotent",
+	"live",
 	"versioned",
 	"description",
 	"tags",
@@ -2142,7 +2155,7 @@ function settingsOfContract(
 		}
 	}
 	const { name, blueprint, response, route } = contract;
-	const { description, tags, deprecated, errors, idempotent } = contract;
+	const { description, tags, deprecated, errors, idempotent, live } = contract;
 	return {
 		...(implementation as object),
 		name,
@@ -2154,6 +2167,7 @@ function settingsOfContract(
 		deprecated,
 		errors,
 		idempotent,
+		...(live === undefined ? {} : { live }),
 	};
 }
 
@@ -2261,6 +2275,15 @@ function declareUseCase(
 		typeof declaredIdempotent === "string"
 			? invalidSetting(declaredIdempotent)
 			: declaredIdempotent;
+	let live: LiveDeclaration | undefined;
+	if (settings.live !== undefined) {
+		const declared = liveInputOf(settings.live, {
+			blueprint,
+			route,
+			idempotent,
+		});
+		live = typeof declared === "string" ? invalidSetting(declared) : declared;
+	}
 	if (settings.steps !== undefined) {
 		validateSteps(
 			{ name, blueprint, context, dependencies, errors, access },
@@ -2298,6 +2321,7 @@ function declareUseCase(
 	}
 	Object.defineProperty(DeclaredUseCase, "name", { value: name });
 	if (limits !== undefined) setUseCaseLimits(DeclaredUseCase, limits);
+	if (live !== undefined) setUseCaseLive(DeclaredUseCase, live);
 	if (settings.steps !== undefined) {
 		const steps = freezeData(settings.steps) as readonly Step[];
 		Object.defineProperty(DeclaredUseCase, "steps", { value: steps });

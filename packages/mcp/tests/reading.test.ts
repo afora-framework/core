@@ -165,7 +165,7 @@ describe("afora_schema answers an outline (#466)", () => {
 		// Raised from 2_400 with the three steps that write many rows (#664).
 		expect(await tokensOf("afora_schema", { kind: "useCase" })).toBeLessThan(
 			// Raised with access.verified (#667).
-			2_585,
+			2_600,
 		);
 		// Raised from 825 with `clearable` (#418), which every field holds.
 		// Raised from 840 with `derive` (#416), and from 880 with the `payload` of an event (#417).

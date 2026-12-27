@@ -10,6 +10,7 @@ import type {
 	Principal,
 } from "../../use-case/types/access.interface";
 import type { UseCaseLimit } from "../../use-case/types/limits.interface";
+import type { LiveDeclaration } from "../../use-case/types/live.interface";
 import type { RouteDeclaration } from "../../use-case/types/route.interface";
 import type { AnyExceptionClass } from "../../use-case/use-case";
 import type { StageStream } from "./stream.interface";
@@ -69,6 +70,8 @@ export interface OperationDescriptor {
 	readonly access?: AccessDeclaration;
 	/** How many times it may be called, as the use case declares (`limits`), if it does. */
 	readonly limits?: readonly UseCaseLimit[];
+	/** The topics that change its answer, as the use case declares (`live`) or, for a standard query, as the application publishes. */
+	readonly live?: LiveDeclaration;
 	/** Present when a call repeated with the same `idempotencyKey` is answered once. */
 	readonly idempotent?: true;
 	/** Present when its optional input `version` is the one the stored entity must have: `If-Match` over HTTP. */
