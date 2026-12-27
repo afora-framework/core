@@ -109,7 +109,8 @@ const BUDGET = {
 		// Raised with the action `aggregate` (#663).
 		// Raised with the writes over many rows (#664).
 		// Raised with full-text search: its action, use case and formula (#662).
-		"afora://catalog": 9675,
+		// Raised with the sink `messages` (#489).
+		"afora://catalog": 9685,
 		// Raised from 1_650 on purpose: one sentence tells an agent on a project
 		// written in code (`--app`) to write TypeScript and not an afora.json,
 		// which beta 6 had left out and beta 5 said. The guide is the same for
@@ -145,7 +146,7 @@ const BUDGET = {
 	totalTools: 3_082,
 	/** The tools, the instructions, the guide and the catalog. */
 	// Lowered from 13_300 with the catalog (#464).
-	// Raised from 10_550 with the list of cards in the guide (#465).
+	// Raised from 10_565 with the list of cards in the guide (#465).
 	// Raised from 10_820 with `derived` of afora_spec_read (#466).
 	// Lowered from 10_850 with the guide (#466).
 	// Raised from 10_735 with the guide and `errors` in the options of the catalog (#466).
@@ -176,7 +177,7 @@ const BUDGET = {
 	// Raised with the writes over many rows (#664).
 	// Raised with full-text search: its action, use case and formula (#662).
 	// Raised with `encrypted` and full-text search together (#197, #662).
-	firstCall: 14_896,
+	firstCall: 14_910,
 	/** The tools, the instructions and the guide: the catalog read by section. */
 	// Raised from 4_420 with the guide, for the same sentence.
 	// Raised from 4_450 with afora_docs (#465).
@@ -384,7 +385,7 @@ const SAMPLE_BUDGET = {
 		// Raised with full-text search: its action, use case and formula (#662).
 		// Raised with the stage `sse` (#674).
 		// Raised with `encrypted` beside the stage `sse` (#197).
-		'afora_catalog {"section":"all"}': 10_550,
+		'afora_catalog {"section":"all"}': 10_565,
 		'afora_catalog {"section":"index"}': 270,
 		'afora_catalog {"section":"providers"}': 65,
 		'afora_catalog {"section":"services"}': 390,

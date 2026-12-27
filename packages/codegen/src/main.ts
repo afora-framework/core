@@ -143,7 +143,7 @@ name. --no-discover reads only the flags.
 --providers is a module exporting \`providers\` (or a default export): an array of
 { name, module, export } entries for the providers "use" may name (inMemory is built in).
 --stages is the same for the stages an output pipe may name: a module exporting \`stages\`
-(or a default export), an array of { name, module, export, kind? } entries (select and openapi
+(or a default export), an array of { name, module, export, kind? } entries (select, openapi and messages
 are built in).
 --policies is the same for the event policies a command may name: a module exporting \`policies\`
 (or a default export), an array of { name, module, export } entries (publishEvents is built in).

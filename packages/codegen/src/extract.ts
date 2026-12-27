@@ -1182,6 +1182,21 @@ export function extractSpec(
 			}
 			// Hooks (an authenticator, middlewares) are code: the stage is
 			// imported as it is, never written as JSON without them.
+			if (stage.hooks === true && stage.name === "messages") {
+				return {
+					sink: stage.name,
+					options: {
+						...(JSON.parse(JSON.stringify(stage.options)) as object),
+						input: {
+							import: importFor(
+								options.imports,
+								key,
+								`The function that makes the input of the messages of the output "${name}"`,
+							),
+						},
+					},
+				};
+			}
 			if (stage.hooks === true) {
 				return {
 					import: importFor(
