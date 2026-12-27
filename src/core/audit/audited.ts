@@ -65,9 +65,10 @@ interface Told {
 
 /** Who writes, as an entry holds it: never what proved it, nor what it claims. */
 function callerOf(scope: ExecutionScope | undefined, tenant: string) {
-	const principal = scope?.origin?.principal;
-	if (principal === null) return { actor: "anonymous", scopes: [] };
-	if (principal === undefined) return { actor: "system", scopes: [] };
+	const origin = scope?.origin;
+	if (origin === undefined) return { actor: "system", scopes: [] };
+	const { principal } = origin;
+	if (!principal) return { actor: "anonymous", scopes: [] };
 	const { tenants } = principal;
 	const inTenant: unknown =
 		tenant !== "" && tenants !== undefined && Object.hasOwn(tenants, tenant)

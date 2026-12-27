@@ -1,3 +1,4 @@
+import { isAuditedCommand } from "../audit/command";
 import { isCommand } from "../command/command";
 import type { AnyCommand } from "../command/types/command.interface";
 import { ExceptionLayers } from "../exception/enums/exception-layers";
@@ -143,6 +144,7 @@ function tenantKeysOf(UseCase: AnyUseCaseClass): readonly string[] {
 function withOrigin(
 	run: { readonly context?: unknown } | undefined,
 	options: OperationCallOptions | undefined,
+	isAudited: boolean,
 	tenant?: CheckedTenant,
 ): KeyedRunOptions {
 	if (
@@ -151,7 +153,8 @@ function withOrigin(
 			options.native === undefined &&
 			options.idempotencyKey === undefined)
 	) {
-		return run;
+		// The audit log tells a request without a caller from the process itself.
+		return isAudited ? { ...run, [OriginKey]: {} } : run;
 	}
 	return {
 		...run,
@@ -322,6 +325,7 @@ function operationsOfCommand(
 						runtime: (UseCase as RuntimeHolder)[ApplicationRuntimeKey],
 						logger: () => resolveLogger(undefined, UseCase),
 					});
+		const isAudited = isAuditedCommand(command);
 		/** The guard of `limits` for a call, unless the server makes it again on its own. */
 		const limitOf = (options: OperationCallOptions | undefined) =>
 			(options as { readonly [UncountedKey]?: true } | undefined)?.[
@@ -374,7 +378,7 @@ function operationsOfCommand(
 								name,
 								input,
 								withSpanOf(
-									withOrigin(call.options, options, call.tenant),
+									withOrigin(call.options, options, isAudited, call.tenant),
 									span,
 								),
 							);
@@ -391,9 +395,11 @@ function operationsOfCommand(
 								name,
 								input,
 								withSpanOf(
-									options === undefined
-										? undefined
-										: withOrigin({ context: options.context }, options),
+									withOrigin(
+										options && { context: options.context },
+										options,
+										isAudited,
+									),
 									span,
 								),
 							);

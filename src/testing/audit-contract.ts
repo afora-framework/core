@@ -188,7 +188,6 @@ interface Door {
 	readonly name: string;
 	/** Stores many rows in one transaction. */
 	readonly isMany?: boolean;
-	/** What happens before, whose entries are not looked at. */
 	readonly run: (app: App, ids: readonly [string, string]) => Promise<unknown>;
 	readonly entries: readonly {
 		readonly action: string;
@@ -352,6 +351,16 @@ const DOORS: readonly Door[] = [
 				changes: [{ key: "reads", after: 3, by: 2 }],
 			},
 		],
+	},
+	{
+		name: "increment that creates the row",
+		run: (app) =>
+			app.repositories.Docs.increment(
+				"01890000-0000-7000-8000-000000000001" as never,
+				{ reads: 1 } as never,
+				{ create: { ...draft("one"), reads: 0 } } as never,
+			),
+		entries: [{ action: "create", previous: "held", changes: whole("after") }],
 	},
 	{
 		name: "delete",
