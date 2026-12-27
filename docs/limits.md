@@ -88,6 +88,10 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 - **`ownable` guards changes, not reads.** `get` and `list` stay open to whoever may call them: give them an access of their own when reads are private. See [`ownable`](formulas.md#ownable).
 - **A formula of a package is data for an `afora.json`.** One made with `give`, or with an option that is a function, works in TypeScript only. The options of a use case plugin of a package are not checked by `afora check`, only when the application loads. What its use cases do is the word of the package: the access it tells is written in your code, and the rest is code to read. See [A package of formulas](writing-a-package.md#a-package-of-formulas).
 - **Two packages cannot give a formula, or a plugin, of one name** to the same `afora.json`. See [Catalogs](cli.md#catalogs).
+- **A database with columns is not changed by a new version of a formula.** `afora upgrade-formula` says which keys change, and the migration of the columns is yours. See [Versions](formulas.md#versions).
+- **`afora remove --drop-keys` leaves the columns of a database, with their values.** One that is `NOT NULL` refuses new rows until a migration of yours drops it. See [Taking a formula out](formulas.md#taking-a-formula-out).
+- **The lock follows formulas, not the record plugins of a package that an entity lists itself,** as after `afora remove` or `afora eject`: a new version of the package can change their keys, and `check` does not tell. See [Taking a formula out](formulas.md#taking-a-formula-out).
+- **The MCP server does not read the lock.** What it writes applies the installed version; `afora check` compares it. See [Versions](formulas.md#versions).
 - **`afora eject` does not write out jobs, subscriptions, events or views.** Leave those parts out with `without` first, and write them by hand; views and events are code. See [afora eject](cli.md#afora-eject).
 - **Ejecting a formula goes one way:** a newer version of it no longer changes what was written out. Keep the spec under version control. See [afora eject](cli.md#afora-eject).
 

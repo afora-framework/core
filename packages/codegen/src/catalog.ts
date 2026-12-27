@@ -745,7 +745,7 @@ const takenBy = (
 export function knownFormulas(): readonly FormulaInfo[] {
 	const { exports, entries, formulas } = installedFormulas();
 	return [
-		...catalog().formulas,
+		...catalog().formulas.filter(({ name }) => !exports.has(name)),
 		...[...exports].map(([name, { module }]) => ({
 			...formulaInfo(formulas[name] as AnyFormula),
 			...takenBy(entries.get(name)),
@@ -758,7 +758,7 @@ export function knownFormulas(): readonly FormulaInfo[] {
 export function knownRecordPlugins(): readonly RecordPluginInfo[] {
 	const { recordPlugins } = installedFormulas();
 	return [
-		...catalog().recordPlugins,
+		...catalog().recordPlugins.filter(({ name }) => !recordPlugins.has(name)),
 		...[...recordPlugins.values()].map(({ plugin, module }) => ({
 			...recordPluginInfo(plugin),
 			package: module,
@@ -792,17 +792,15 @@ export function genericUseCase(name: string): GenericUseCaseInfo | undefined {
 
 /** The info of a Std record plugin, or of one a formula of a package brings, by name. */
 export function recordPlugin(name: string): RecordPluginInfo | undefined {
-	return (
-		catalog().recordPlugins.find((plugin) => plugin.name === name) ??
-		knownRecordPlugins().find((plugin) => plugin.name === name)
-	);
+	return knownRecordPlugins().find((plugin) => plugin.name === name);
 }
 
 /** The record plugin `name` itself, a Std one or one of a package. */
 const pluginNamed = (name: string): AnyRecordPlugin | undefined =>
+	installedFormulas().recordPlugins.get(name)?.plugin ??
 	(StdRecordPlugins.list as readonly AnyRecordPlugin[]).find(
 		(plugin) => plugin.name === name,
-	) ?? installedFormulas().recordPlugins.get(name)?.plugin;
+	);
 
 /**
  * The change keys of the Std record plugin `name` that hold a number (the

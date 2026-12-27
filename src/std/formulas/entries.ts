@@ -9,10 +9,12 @@ import type {
 import { eventNamesOf } from "../../core/formula/entity";
 import { InvalidFormula } from "../../core/formula/exceptions";
 import { internalsOf } from "../../core/formula/formula";
+import { formulaOption } from "../../core/formula/option";
 import type {
 	AnyFormula,
 	FormulaEntity,
 	FormulaKeyKind,
+	FormulaModel,
 	FormulaParts,
 } from "../../core/formula/types/formula.interface";
 import type {
@@ -183,7 +185,8 @@ const listed = <Key extends string>(
 const described = (description: string | undefined) =>
 	description === undefined ? {} : { description };
 
-function recordPluginData(
+/** `plugin` as data. @internal */
+export function recordPluginData(
 	plugin: AnyRecordPlugin,
 	refuse: Refuse,
 ): FormulaRecordPluginData {
@@ -273,6 +276,30 @@ function checkNames(
 	}
 }
 
+/** An entity with every record plugin, for the parts a standard formula gives by them. */
+const EVERY: FormulaModel = Object.freeze({
+	name: "Entity",
+	keys: {},
+	plugins: [],
+	has: () => true,
+});
+
+/** The parts of a standard formula, those of its `give` for any entity included. */
+function everyPartOf(formula: AnyFormula): FormulaParts {
+	const { parts, give } = internalsOf(formula);
+	if (give === undefined) return parts;
+	const options = Object.fromEntries(
+		Object.keys(formula.options).map((name) => [name, formulaOption(name)]),
+	);
+	const given = give(EVERY, options as never) as Json;
+	return Object.fromEntries(
+		[...new Set([...Object.keys(parts), ...Object.keys(given)])].map((kind) => [
+			kind,
+			{ ...((parts as Json)[kind] as object), ...(given[kind] as object) },
+		]),
+	) as FormulaParts;
+}
+
 /** A property of each kind of key a formula may require. */
 const OF_KIND: Readonly<Partial<Record<FormulaKeyKind, BlueprintField>>> = {
 	text: Std.properties.text,
@@ -325,21 +352,36 @@ function entryOf(
 	formula: AnyFormula,
 	names: { readonly module?: string; readonly export: string },
 	applied: ReadonlySet<AnyRecordPlugin>,
+	standard = false,
 ): FormulaCatalogEntry {
 	const refuse: Refuse = (reason) => {
 		throw new InvalidFormula({ source: formula.name, details: { reason } });
 	};
-	isStandard(formula, StdFormulas.formulas, "own name,", refuse);
-	const { parts, give } = internalsOf(formula);
-	if (give !== undefined) {
+	if (!standard) {
+		isStandard(formula, StdFormulas.formulas, "own name,", refuse);
+	}
+	const { give, ...made } = internalsOf(formula);
+	const parts = standard ? everyPartOf(formula) : made.parts;
+	if (give !== undefined && !standard) {
 		refuse(
 			"its give is code, which a package cannot tell as data: write its parts, with formulaOption where an option goes",
 		);
 	}
 	const { useCases = {}, events, views, ...others } = parts;
+	const requiredPlugins = new Map<string, FormulaRecordPluginData>();
+	/** Those of the package under `plugin`, which bring their keys with it. */
+	const required = (plugin: AnyRecordPlugin): void => {
+		for (const each of plugin.requires) {
+			if (Object.hasOwn(StdRecordPlugins.plugins, each.name)) continue;
+			if (!formula.plugins.includes(each)) {
+				requiredPlugins.set(each.name, recordPluginData(each, refuse));
+			}
+			required(each);
+		}
+	};
 	const recordPlugins = formula.plugins.map((plugin) => {
 		if (isStandard(plugin, StdRecordPlugins.plugins, "record plugin", refuse)) {
-			return plugin.name;
+			return standard ? recordPluginData(plugin, refuse) : plugin.name;
 		}
 		for (const required of plugin.requires) {
 			if (
@@ -356,6 +398,7 @@ function entryOf(
 				);
 			}
 		}
+		required(plugin);
 		return recordPluginData(plugin, refuse);
 	});
 	const useCasePlugins = new Map<string, FormulaUseCasePluginData>();
@@ -424,7 +467,12 @@ function entryOf(
 			? {}
 			: { sensitive: { ...formula.sensitive } }),
 		...listed("keeps", formula.keeps),
+		...listed("drops", formula.drops ?? []),
+		...(formula.upgrade === undefined ? {} : { upgrade: true as const }),
 		...(recordPlugins.length === 0 ? {} : { recordPlugins }),
+		...(requiredPlugins.size === 0
+			? {}
+			: { requiredPlugins: [...requiredPlugins.values()] }),
 		...(useCasePlugins.size === 0
 			? {}
 			: { useCasePlugins: [...useCasePlugins.values()] }),
@@ -473,4 +521,21 @@ export function formulaEntriesOf(
 	);
 	const applied = new Set(plugins);
 	return catalog.list.map((formula) => entryOf(formula, names, applied));
+}
+
+/**
+ * The standard formulas as data, as `formulaEntriesOf` gives those of a
+ * package: what `afora.lock.json` records of one that is applied. A part a
+ * formula gives only to an entity with some record plugin is there too.
+ *
+ * @experimental
+ */
+export function stdFormulaEntriesOf(): readonly FormulaCatalogEntry[] {
+	const names = {
+		module: "@afora/core/experimental",
+		export: "StdFormulas",
+	};
+	return StdFormulas.list.map((formula) =>
+		entryOf(formula, names, new Set(), true),
+	);
 }

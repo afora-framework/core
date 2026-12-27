@@ -9,6 +9,7 @@ import { extractSpec } from "./extract";
 import { type Ejected, ejectFormula } from "./formula-eject";
 import { extendersOf } from "./formula-extenders";
 import { installedFormulas } from "./formula-installed";
+import { forgetFormula, lockFileOf, recordFormula } from "./formula-lock";
 import { installFormulas } from "./formula-packages";
 import { entityOfRepository } from "./formula-parts";
 import {
@@ -296,16 +297,16 @@ function jsonFlag(text: string | undefined): Json | undefined {
 }
 
 /** Takes the flag `name`, with no value, out of `args`; whether it was there. */
-function taken(args: string[], name: string): boolean {
+export function taken(args: string[], name: string): boolean {
 	const at = args.indexOf(name);
 	if (at !== -1) args.splice(at, 1);
 	return at !== -1;
 }
 
-const DEFAULT_SPEC = "afora.json";
+export const DEFAULT_SPEC = "afora.json";
 
 /** The spec `target` names, a file or an application read through `extract`; `undefined` once told why not. */
-async function specOf(
+export async function specOf(
 	target: string,
 	command: string,
 	options: CodegenOptions,
@@ -345,6 +346,7 @@ export async function addCommand(
 	const entity = flag(args, "--to");
 	const options = jsonFlag(flag(args, "--options"));
 	const access = jsonFlag(flag(args, "--access"));
+	const lock = flag(args, "--lock");
 	const without = flag(args, "--without")?.split(",").filter(Boolean);
 	const format = flag(args, "--format") ?? "text";
 	const dry = taken(args, "--dry");
@@ -457,9 +459,14 @@ export async function addCommand(
 	}
 	writeFileSync(file, next);
 	done(true);
+	const quiet = () => {};
 	if (format === "text") {
 		say(`wrote ${target}. Run ${bin} generate to write the code.`);
 	}
+	recordFormula(lockFileOf(target, lock), formula, catalogs.options, {
+		say: format === "text" ? say : quiet,
+		warn,
+	});
 	return 0;
 }
 
@@ -579,6 +586,7 @@ export async function ejectCommand(
 	const { flag, print, say, warn } = tools;
 	const entity = flag(args, "--from");
 	const only = flag(args, "--only");
+	const lock = flag(args, "--lock");
 	const dry = taken(args, "--dry");
 	const yes = taken(args, "--yes");
 	const imports = tools.imports(args);
@@ -693,6 +701,7 @@ export async function ejectCommand(
 	}
 	writeFileSync(file, edited);
 	say(`wrote ${target}`);
+	forgetFormula(lockFileOf(target, lock), formula, next, extended, tools);
 	if (files === undefined) {
 		say(`Run ${tools.bin} generate to write the code.`);
 		return 0;
