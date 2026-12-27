@@ -10,6 +10,8 @@ import type {
 import { timerWait } from "../core/delivery/worker";
 import { Exception } from "../core/exception/exception";
 import { clock } from "../core/logger/logger";
+import { messages } from "../core/output/messages";
+import { outputOf } from "../core/output/output";
 import { inMemoryProvider } from "../core/repository/in-memory";
 import type { IRepositoryProvider } from "../core/repository/types/repository.interface";
 import { useCaseOf } from "../core/use-case/use-case";
@@ -119,6 +121,49 @@ function mailApplication(
 			}
 		},
 	};
+}
+
+/** An application that reads the messages another system puts in the queue of `backend`. */
+function readerApplication(
+	backend: QueueBackend,
+	handle: (run: Run) => unknown,
+) {
+	class Receive extends useCaseOf({
+		name: "Receive",
+		blueprint: blueprintOf((ctx) => ({ to: ctx.string })),
+		response: blueprintOf(() => ({})),
+		dependencies: { delivery: CurrentDelivery },
+	}) {
+		async execute({ delivery } = this.dependencies) {
+			await handle({
+				to: this.input.to,
+				id: delivery?.id ?? "",
+				attempt: delivery?.attempt ?? 0,
+			});
+			return {};
+		}
+	}
+	const Mails = commandOf({ name: "Mails", useCases: { receive: Receive } });
+	return applicationOf({
+		name: "reader",
+		provider: inMemoryProvider(),
+		useCases: { Receive },
+		commands: { Mails },
+		queues: { incoming: { backend } },
+		outputs: {
+			Incoming: outputOf({
+				name: "Incoming",
+				commands: [Mails],
+				pipe: [
+					messages({
+						queue: "incoming",
+						operation: "Mails.receive",
+						input: { to: "$message.customer.name" },
+					}),
+				],
+			}),
+		},
+	});
 }
 
 /** Why `promise` was refused, when it was with `InvalidDeliveryRequest`. */
@@ -249,6 +294,70 @@ export function queueContract(
 	});
 
 	if (options.backend === undefined) return;
+
+	describe("queue contract: messages of another system", () => {
+		const reader = async (handle: (run: Run) => unknown = () => {}) => {
+			const backend = (await options.backend?.()) as QueueBackend;
+			const ran: Run[] = [];
+			const app = readerApplication(backend, (run) => {
+				ran.push(run);
+				return handle(run);
+			});
+			const send = (body: unknown) =>
+				backend.send({ id: "theirs", body: JSON.stringify(body) });
+			/** Drains until `ended` or 20 seconds, and once more; gives how many were rejected. */
+			const work = async (ended: (rejected: number) => boolean) => {
+				const until = clock() + 20_000;
+				let rejected = 0;
+				while (!ended(rejected) && clock() < until) {
+					rejected += (await app.queues.drain()).rejected;
+					if (!ended(rejected)) await timerWait(50, never);
+				}
+				return rejected + (await app.queues.drain()).rejected;
+			};
+			return { ran, send, work };
+		};
+
+		it("runs each one, with its fields and the id the queue gave it", async () => {
+			const { ran, send, work } = await reader();
+			await send({ customer: { name: "ana" }, more: 1 });
+			await send({ customer: { name: "bia" } });
+			await work(() => ran.length > 1);
+			expect(ran.map(({ to }) => to).sort()).toEqual(["ana", "bia"]);
+			const ids = ran.map(({ id }) => id);
+			expect(new Set(ids).size).toBe(2);
+			expect(ids.includes("")).toBe(false);
+		});
+
+		it("gives again only the one that failed, with the same id", async () => {
+			const { ran, send, work } = await reader(({ to, attempt }) => {
+				if (to === "bia" && attempt === 1) throw new Error("not yet");
+			});
+			for (const name of ["ana", "bia", "caio"]) {
+				await send({ customer: { name } });
+			}
+			await work(() => ran.length > 3);
+			expect(ran.map(({ to }) => to).sort()).toEqual([
+				"ana",
+				"bia",
+				"bia",
+				"caio",
+			]);
+			const again = ran.filter(({ to }) => to === "bia");
+			expect(again.map(({ attempt }) => attempt)).toEqual([1, 2]);
+			expect(new Set(again.map(({ id }) => id)).size).toBe(1);
+		});
+
+		it("does not retry one that is not valid, nor lets it hold the others", async () => {
+			const { ran, send, work } = await reader();
+			await send({ customer: { name: 7 } });
+			await send("text");
+			await send({ customer: { name: "ana" } });
+			const rejected = await work((count) => count > 1 && ran.length > 0);
+			expect(rejected).toBe(2);
+			expect(ran.map(({ to }) => to)).toEqual(["ana"]);
+		});
+	});
 
 	describe("queue contract: backend", () => {
 		const receive = async (

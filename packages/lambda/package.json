@@ -51,6 +51,7 @@
 	},
 	"devDependencies": {
 		"@afora/hono": "workspace:*",
+		"@afora/sqs": "workspace:*",
 		"@types/bun": "^1.4.4",
 		"hono": "^5.0.3",
 		"typebox": "^1.4.3"
