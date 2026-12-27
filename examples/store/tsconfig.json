@@ -1,0 +1,18 @@
+{
+	"extends": "../../tsconfig.json",
+	"compilerOptions": {
+		"paths": {
+			"@afora/core": ["../../src/index.ts"],
+			"@afora/core/adapters": ["../../src/adapters.ts"],
+			"@afora/core/experimental": ["../../src/experimental.ts"],
+			"@afora/core/testing": ["../../src/testing/index.ts"],
+			"@afora/codegen": ["../../packages/codegen/src/index.ts"],
+			"@afora/hono": ["../../packages/hono/src/index.ts"],
+			"@afora/payments": ["../../packages/payments/src/index.ts"],
+			"@afora/payments/testing": ["../../packages/payments/src/testing.ts"],
+			"@afora/store": ["../../packages/store/src/index.ts"]
+		}
+	},
+	"include": ["**/*.ts"],
+	"exclude": ["node_modules"]
+}

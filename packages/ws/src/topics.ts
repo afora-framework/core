@@ -20,6 +20,12 @@ export type TopicAuthorizer = (
  */
 export const MAX_TOPIC_BYTES = 512;
 
+/**
+ * What starts the topics the rooms of `roomsOf` use between processes: no
+ * session or stream may follow one, whatever its patterns.
+ */
+export const ROOM_TOPIC = "\0rooms/";
+
 const encoder = new TextEncoder();
 
 /** Whether `topic` is longer than a topic may be. */
@@ -64,5 +70,6 @@ export const topicGateOf =
 		values: WsValues,
 		principal?: Principal | null,
 	): boolean | Promise<boolean> =>
+		!topic.startsWith(ROOM_TOPIC) &&
 		patterns.some((pattern) => matches(pattern, topic)) &&
 		(authorize ? authorize(topic, values, principal) : true);

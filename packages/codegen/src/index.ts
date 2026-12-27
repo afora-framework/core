@@ -58,6 +58,7 @@ export {
 } from "./discover";
 export { type EnvironmentVariable, environmentVariablesOf } from "./env";
 export { ExtractionError, type ExtractOptions, extractSpec } from "./extract";
+export { aroundInSpec } from "./formula-around";
 export { catalogOf } from "./formula-packages";
 export {
 	type ExplainedPart,
@@ -68,7 +69,7 @@ export {
 	previewFormulas,
 	previewText,
 } from "./formula-preview";
-export { writableSpec } from "./formulas";
+export { aroundUseCases, writableSpec } from "./formulas";
 export {
 	BANNER,
 	GENERATED_FILES,
@@ -127,6 +128,7 @@ export type {
 	FileField,
 	FileOptionsSpec,
 	FormulaEntrySpec,
+	FormulaHookSpec,
 	GenericUseCaseSpec,
 	IdempotencySpec,
 	ImportRef,

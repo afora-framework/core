@@ -68,6 +68,11 @@
 					"type": "guide"
 				},
 				{
+					"title": "A store",
+					"path": "docs/store.md",
+					"type": "guide"
+				},
+				{
 					"title": "Mail",
 					"path": "docs/mail.md",
 					"type": "guide"
@@ -358,6 +363,11 @@
 				{
 					"title": "@afora/payments",
 					"path": "packages/payments/README.md",
+					"type": "reference"
+				},
+				{
+					"title": "@afora/store",
+					"path": "packages/store/README.md",
 					"type": "reference"
 				},
 				{
