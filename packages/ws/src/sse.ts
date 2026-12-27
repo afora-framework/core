@@ -356,6 +356,8 @@ const operationNameOf = (path: string): string =>
 const invalidRequest = (reason: string) =>
 	new InvalidSseRequest({ source: "sse", details: { reason } });
 
+const clientGone = () => invalidRequest("The client went away.");
+
 /** A live query as a stream is asked for it: `ListOrders`, or `ListOrders:{"status":"open"}`. */
 interface AskedQuery {
 	readonly text: string;
@@ -487,6 +489,7 @@ function streamOf(
 			});
 		}
 
+		if (request.signal?.aborted) throw clientGone();
 		const over = new AbortController();
 		let stopExpiry = () => {};
 		let stopChecks = () => {};
@@ -560,7 +563,6 @@ function streamOf(
 			},
 		};
 		request.signal?.addEventListener("abort", body.release);
-		if (request.signal?.aborted) body.release();
 		try {
 			expireIn(caller.expiresIn);
 			checkLater();
@@ -652,7 +654,8 @@ function streamOf(
 			return body.stream;
 		} catch (error) {
 			body.release();
-			throw error;
+			// Nobody reads the answer: it is not a failure of the server.
+			throw request.signal?.aborted ? clientGone() : error;
 		}
 	};
 
