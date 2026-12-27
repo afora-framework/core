@@ -13,6 +13,7 @@ import {
 	commandOf,
 	memoryLogProvider,
 	memoryTracer,
+	serviceOf,
 	useCaseOf,
 } from "@afora/core";
 import {
@@ -177,7 +178,7 @@ test("the signed URL is in no log line, span or error of an application (#487)",
 		name: "Ask",
 		blueprint: blueprintOf((ctx) => ({ fail: ctx.boolean })),
 		response: blueprintOf((ctx) => ({ url: ctx.string })),
-		dependencies: { storage: Storage },
+		dependencies: { storage: serviceOf<StorageWithUploads>("storage") },
 	}) {
 		override async execute({ storage } = this.dependencies) {
 			const upload = (await storage.uploadUrl("a.png", PNG)) as SignedUpload;
