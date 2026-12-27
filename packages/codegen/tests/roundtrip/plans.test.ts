@@ -194,6 +194,43 @@ describe("plans in an afora.json", () => {
 		expect(found?.message).toContain('"plan:reports"');
 	});
 
+	test("an API key is refused a scope of the plan (SEC-127)", () => {
+		const issuesOf = (scopes: string[], planned = true) => {
+			const spec = specOf() as Any;
+			spec.entities.TeamKey = {
+				fields: { workspaceId: "string" },
+				versioned: true,
+				plugins: ["apiKey"],
+			};
+			spec.repositories.TeamKeys = {
+				entity: "TeamKey",
+				scope: { key: "workspaceId", context: "workspaceId" },
+				actions: ["create"],
+			};
+			spec.useCases.NewKey = {
+				generic: "apiKeyCreate",
+				repository: "TeamKeys",
+				options: { scopes },
+				access: {
+					scopes: ["crew:manage"],
+					tenant: { context: "workspaceId" },
+				},
+			};
+			if (!planned) spec.teams = undefined;
+			return validateSpec(spec, undefined, { stages, formulas } as Any).filter(
+				({ path }) => path.includes("NewKey"),
+			);
+		};
+		expect(issuesOf(["plan:reports", "entries:read"])).toMatchObject([
+			{
+				path: ["useCases", "NewKey", "options", "scopes"],
+				code: "invalid_generic_option",
+			},
+		]);
+		expect(issuesOf(["entries:read"])).toEqual([]);
+		expect(issuesOf(["plan:reports"], false)).toEqual([]);
+	});
+
 	test("it generates code that type checks and loads, and gives the same spec back (#658)", async () => {
 		const spec = specOf();
 		(spec as Any).outputs = undefined;

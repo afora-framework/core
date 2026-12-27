@@ -18,7 +18,7 @@ import { Kind } from "../symbols/kind";
 import { isPlain } from "../use-case/steps/references";
 import { useCaseTargetOf } from "../use-case/target";
 import { InvalidTeamDeclaration } from "./exceptions";
-import { tenantPrefixesOf } from "./limits";
+import { reserveScopesOf, tenantPrefixesOf } from "./limits";
 import {
 	freeKeyMakerOf,
 	registerInvitationsOfTeam,
@@ -161,6 +161,7 @@ export function teamOf<
 		invalid("the entity of its invitations is that of another team");
 	}
 	if (keys !== undefined) registerKeysOfTeam(keys, team as never);
+	reserveScopesOf(team as never);
 	return team;
 }
 

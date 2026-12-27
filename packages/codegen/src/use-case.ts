@@ -729,7 +729,7 @@ function checkGenericUseCase(
 	checkEmailLink(spec, entity, repository, scope, invalid);
 	checkPasswordReset(decl, entity, repository, scope, invalid);
 	checkVerifyEmail(decl, entity, repository, scope, invalid);
-	checkApiKey(spec, entity, repository, invalid);
+	checkApiKey(spec, entity, repository, scope, invalid);
 	checkSessions(spec, info?.options ?? [], entity, repository, scope, invalid);
 	checkSecondFactor(decl, entity, scope, invalid);
 	checkOAuth(decl, entity, repository, scope, invalid);
