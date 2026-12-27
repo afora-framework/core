@@ -209,7 +209,8 @@ const SAMPLE_BUDGET = {
 	// Raised from 11_000 with the scope of a repository (#352).
 	// Raised from 11_020 with the list of cards in the guide (#465).
 	// Raised from 11_310 with `derived` of afora_spec_read (#466).
-	leanCallWithCatalog: 11_335,
+	// Raised from 11_335 with `relations` of the standard update (27.1.0-rc.4).
+	leanCallWithCatalog: 11_340,
 };
 
 describe("the context the server costs an agent on a project that is not empty", async () => {
