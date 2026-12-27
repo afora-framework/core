@@ -153,7 +153,8 @@
 				"src/index.ts",
 				"src/testing.ts",
 				"src/std.ts",
-				"tests/**/*.test.ts"
+				"tests/**/*.test.ts",
+				"tests/workerd/worker.ts"
 			],
 			"project": ["src/**/*.ts", "tests/**/*.ts"]
 		}

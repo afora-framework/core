@@ -24,6 +24,12 @@ interface RedisOptions extends CacheOptions {
 	 * @default 2000
 	 */
 	readonly timeoutMs?: number;
+	/**
+	 * The largest answer read, in bytes; a larger one is a failure.
+	 *
+	 * @default 10_485_760
+	 */
+	readonly maxReplyBytes?: number;
 }
 
 /** A Redis spoken to over HTTP, in the REST shape of Upstash. */
@@ -67,6 +73,44 @@ const failed = (operation: string, code: string, status?: number) =>
 		},
 	});
 
+const encoder = new TextEncoder();
+
+/** The text of the body, or `undefined` past `max` bytes, where reading stops. */
+async function textUpTo(
+	response: Response,
+	max: number,
+): Promise<string | undefined> {
+	const reader = response.body?.getReader();
+	if (reader === undefined) return "";
+	const decoder = new TextDecoder();
+	let text = "";
+	let size = 0;
+	for (;;) {
+		const { done, value } = await reader.read();
+		if (done) return text + decoder.decode();
+		size += value.byteLength;
+		if (size > max) {
+			reader.cancel().catch(() => {});
+			return undefined;
+		}
+		text += decoder.decode(value, { stream: true });
+	}
+}
+
+/** The JSON object of a reply, or `undefined`. */
+function replyOf(
+	text: string,
+): { result?: unknown; error?: unknown } | undefined {
+	try {
+		const body: unknown = JSON.parse(text);
+		return typeof body === "object" && body !== null && !Array.isArray(body)
+			? body
+			: undefined;
+	} catch {
+		return undefined;
+	}
+}
+
 /** Sends one command; `signal` ends it when its time is over. */
 type Send = (
 	command: string[],
@@ -74,7 +118,10 @@ type Send = (
 	signal: AbortSignal,
 ) => unknown;
 
-function sendOverHttp(options: HttpRedisCacheOptions): Send {
+function sendOverHttp(
+	options: HttpRedisCacheOptions,
+	maxReplyBytes: number,
+): Send {
 	const { url, token, insecure } = options;
 	const parsed = URL.canParse(url) ? new URL(url) : undefined;
 	if (
@@ -112,16 +159,25 @@ function sendOverHttp(options: HttpRedisCacheOptions): Send {
 			redirect: "manual",
 			signal,
 		});
-		const body = (await response.json().catch(() => undefined)) as
-			| { result?: unknown; error?: unknown }
-			| undefined;
-		if (!response.ok || body?.error !== undefined || body === undefined) {
-			// The first word of a Redis error (`WRONGTYPE`); the rest may echo the command.
+		const text = await textUpTo(response, maxReplyBytes);
+		if (text === undefined) {
+			throw failed(operation, "TOO_LARGE", response.status);
+		}
+		const body = replyOf(text);
+		if (!response.ok || body?.error !== undefined) {
+			// The first word of a Redis error (`WRONGTYPE`), if it is one; the rest may echo the command.
 			const word =
 				typeof body?.error === "string"
-					? /^[A-Z]{2,32}\b/.exec(body.error)?.[0]
-					: undefined;
-			throw failed(operation, word ?? "HTTP", response.status);
+					? codeOf({ code: body.error.split(" ", 1)[0] })
+					: "unknown";
+			throw failed(
+				operation,
+				word === "unknown" ? "HTTP" : word,
+				response.status,
+			);
+		}
+		if (body === undefined || !Object.hasOwn(body, "result")) {
+			throw failed(operation, "BAD_REPLY", response.status);
 		}
 		return body.result;
 	};
@@ -137,7 +193,11 @@ function sendOverHttp(options: HttpRedisCacheOptions): Send {
  * @experimental
  */
 export function redisCache(options: RedisCacheOptions): CacheWithLogger {
-	const { client, timeoutMs = 2_000 } = options ?? {};
+	const {
+		client,
+		timeoutMs = 2_000,
+		maxReplyBytes = 10_485_760,
+	} = options ?? {};
 	if (
 		!Number.isSafeInteger(timeoutMs) ||
 		timeoutMs < 1 ||
@@ -145,9 +205,12 @@ export function redisCache(options: RedisCacheOptions): CacheWithLogger {
 	) {
 		declare("timeoutMs is a whole number of milliseconds, 1 or more.");
 	}
+	if (!Number.isSafeInteger(maxReplyBytes) || maxReplyBytes < 1) {
+		declare("maxReplyBytes is a whole number of bytes, 1 or more.");
+	}
 	let send: Send;
 	if (client === undefined) {
-		send = sendOverHttp(options as HttpRedisCacheOptions);
+		send = sendOverHttp(options as HttpRedisCacheOptions, maxReplyBytes);
 	} else {
 		if (typeof client?.command !== "function") {
 			declare("client has the function command.");
@@ -183,24 +246,40 @@ export function redisCache(options: RedisCacheOptions): CacheWithLogger {
 		}
 	};
 
+	/** `DEL` and `EXISTS` answer with a number; anything else is not Redis. */
+	const count = async (operation: string, command: string[]) => {
+		const reply = await ask(operation, command);
+		if (!Number.isInteger(reply)) throw failed(operation, "BAD_REPLY");
+		return reply as number;
+	};
+
 	return cacheOf(
 		{
 			name: "redis",
 			async get(key) {
 				const reply = await ask("get", ["GET", key]);
 				if (reply === null || reply === undefined) return undefined;
-				if (typeof reply === "string") return reply;
-				if (reply instanceof Uint8Array) return new TextDecoder().decode(reply);
-				throw failed("get", "BAD_REPLY");
+				const bytes = reply instanceof Uint8Array;
+				if (!bytes && typeof reply !== "string") {
+					throw failed("get", "BAD_REPLY");
+				}
+				const size = bytes
+					? reply.byteLength
+					: encoder.encode(reply as string).byteLength;
+				if (size > maxReplyBytes) throw failed("get", "TOO_LARGE");
+				return bytes ? new TextDecoder().decode(reply) : (reply as string);
 			},
 			async set(key, text, ttl) {
-				await ask("set", ["SET", key, text, "EX", String(ttl)]);
+				const reply = await ask("set", ["SET", key, text, "EX", String(ttl)]);
+				const said =
+					reply instanceof Uint8Array ? new TextDecoder().decode(reply) : reply;
+				if (said !== "OK") throw failed("set", "BAD_REPLY");
 			},
 			async delete(key) {
-				await ask("delete", ["DEL", key]);
+				await count("delete", ["DEL", key]);
 			},
 			async has(key) {
-				return Number(await ask("has", ["EXISTS", key])) === 1;
+				return (await count("has", ["EXISTS", key])) === 1;
 			},
 		},
 		options,

@@ -34,6 +34,7 @@ export interface MemoryCacheServiceOptions {
 	readonly maxEntries?: number;
 	readonly prefix?: string;
 	readonly failOpen?: boolean;
+	readonly waitMs?: number;
 }
 
 /** The JSON options of {@link redisCacheService}: never where the Redis is, nor the token. */
@@ -41,6 +42,7 @@ export interface RedisCacheServiceOptions {
 	readonly prefix?: string;
 	readonly failOpen?: boolean;
 	readonly timeoutMs?: number;
+	readonly waitMs?: number;
 }
 
 /**
@@ -112,6 +114,7 @@ export const services = [
 				maxEntries: { type: "integer", minimum: 1 },
 				prefix: PREFIX,
 				failOpen: { type: "boolean" },
+				waitMs: { type: "integer", minimum: 1 },
 			},
 		},
 	},
@@ -129,6 +132,7 @@ export const services = [
 				prefix: PREFIX,
 				failOpen: { type: "boolean" },
 				timeoutMs: { type: "integer", minimum: 1 },
+				waitMs: { type: "integer", minimum: 1 },
 			},
 		},
 	},

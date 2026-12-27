@@ -62,6 +62,16 @@ export interface CacheOptions {
 	 * @default true
 	 */
 	readonly failOpen?: boolean;
+	/**
+	 * How long a call waits for what another call of the same process left
+	 * unfinished (the `produce` it joined, the write before its own), and how
+	 * long `remember` waits for its read and its write, in milliseconds. Past
+	 * it, the call goes on by itself. It is what keeps a request that was
+	 * abandoned from holding the ones after it.
+	 *
+	 * @default 5000
+	 */
+	readonly waitMs?: number;
 	/** Told what `remember` went on without; nothing is written without it. */
 	readonly logger?: ILogger;
 }

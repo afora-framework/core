@@ -32,7 +32,14 @@ function issueOf(value: unknown, path: Set<object>): string | undefined {
 	}
 	const keys = Reflect.ownKeys(value);
 	// An array has its `length` besides its items: more or fewer keys is a hole or a property.
-	if (list && keys.length !== value.length + 1) {
+	if (
+		list &&
+		(keys.length !== value.length + 1 ||
+			// A property would make up for a hole in the count.
+			!Array.from({ length: value.length }, (_, index) => index).every(
+				(index) => Object.hasOwn(value, index),
+			))
+	) {
 		return "an array with a hole or a property of its own.";
 	}
 	path.add(value);

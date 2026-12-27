@@ -20,15 +20,44 @@ export const MAX_TTL = 2_147_483_647;
 
 const NAME = /^[a-zA-Z][a-zA-Z0-9-]*$/;
 const PREFIX = /^[A-Za-z0-9._-]{1,64}$/;
-const CODE = /^[A-Za-z0-9_]{1,64}$/;
+/** The codes an error may carry; anything else may hold a part of a key or a value. */
+const CODES = new Set(
+	[
+		// ours
+		"TIMEOUT NOT_JSON BAD_REPLY TOO_LARGE HTTP",
+		// Redis
+		"ERR WRONGTYPE WRONGPASS NOAUTH NOPERM OOM READONLY LOADING BUSY MOVED ASK",
+		"TRYAGAIN CLUSTERDOWN MASTERDOWN MISCONF NOSCRIPT EXECABORT NOREPLICAS",
+		"ERR_REDIS_CONNECTION_CLOSED ERR_REDIS_AUTHENTICATION_FAILED ERR_REDIS_INVALID_RESPONSE",
+		// the system and the language
+		"ECONNREFUSED ECONNRESET ECONNABORTED ETIMEDOUT ENOTFOUND EAI_AGAIN EPIPE",
+		"EHOSTUNREACH ENETUNREACH Error TypeError RangeError SyntaxError",
+		"AbortError TimeoutError",
+	]
+		.join(" ")
+		.split(" "),
+);
+/** The most flights of one key a later write still reaches. */
+const MAX_FLIGHTS = 100;
 const encoder = new TextEncoder();
 
 /** A read and, on a miss, a `produce` that calls of one key wait for together. */
 interface Flight {
-	text?: Promise<string>;
+	/**
+	 * What it ended with. It never rejects: a rejection is then the runtime's,
+	 * as of a request that has ended.
+	 */
+	outcome?: Promise<Outcome>;
+	/** It has passed the writes it waited for. */
+	reading: boolean;
 	/** Set by `set` and `delete`: what this flight produces is older than them. */
 	stale: boolean;
 }
+
+type Outcome = { readonly text: string } | { readonly error: unknown };
+
+/** The wait was over before what was waited for. */
+const LATE = Symbol("late");
 
 /** Why `key` is not a cache key, or `undefined`. */
 function keyIssue(key: unknown): string | undefined {
@@ -46,14 +75,14 @@ function keyIssue(key: unknown): string | undefined {
 	return undefined;
 }
 
-/** A short code of an error, never its message: it may hold a key or a value. */
+/** A code of an error from the list, never its message: it may hold a key or a value. */
 export const codeOf = (error: unknown): string => {
 	const { code, name } = (error ?? {}) as {
 		code?: unknown;
 		name?: unknown;
 	};
 	for (const value of [code, name]) {
-		if (typeof value === "string" && CODE.test(value)) return value;
+		if (typeof value === "string" && CODES.has(value)) return value;
 	}
 	return "unknown";
 };
@@ -87,7 +116,7 @@ export function cacheOf(
 			declare("cacheOf", `The cache backend "${name}" needs ${method}.`);
 		}
 	}
-	const { prefix, failOpen = true } = options;
+	const { prefix, failOpen = true, waitMs = 5_000 } = options;
 	if (
 		prefix !== undefined &&
 		(typeof prefix !== "string" || !PREFIX.test(prefix))
@@ -98,8 +127,14 @@ export function cacheOf(
 		);
 	}
 	if (typeof failOpen !== "boolean") declare(name, "failOpen is a boolean.");
+	if (!Number.isSafeInteger(waitMs) || waitMs < 1 || waitMs > MAX_TTL) {
+		declare(name, "waitMs is a whole number of milliseconds, 1 or more.");
+	}
 
+	/** The flight of each key a new call joins. */
 	const flights = new Map<string, Flight>();
+	/** Those of each key that may still store, the abandoned ones too. */
+	const running = new Map<string, Set<Flight>>();
 	/** The last write of each key still running: the next one waits for it. */
 	const writes = new Map<string, Promise<unknown>>();
 
@@ -144,10 +179,43 @@ export function cacheOf(
 		}
 	};
 
-	/** Runs the writes of one key in the order they were asked. */
+	/**
+	 * `promise`, or `LATE` after `waitMs`. The timer is of the call that waits,
+	 * so it fires when the call that made the promise is gone.
+	 */
+	const within = async <Value>(
+		promise: Promise<Value>,
+	): Promise<Value | typeof LATE> => {
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const late = new Promise<typeof LATE>((done) => {
+			timer = setTimeout(() => done(LATE), waitMs);
+		});
+		try {
+			return await Promise.race([promise, late]);
+		} finally {
+			clearTimeout(timer);
+		}
+	};
+
+	/** `promise`, or a failure of `operation` after `waitMs`. */
+	const bounded = async <Value>(
+		operation: string,
+		promise: Promise<Value>,
+	): Promise<Value> => {
+		const value = await within(promise);
+		if (value !== LATE) return value;
+		throw new CacheTransportFailed({
+			source: name,
+			details: { backend: name, operation, code: "TIMEOUT" },
+		});
+	};
+
+	/** Runs the writes of one key in the order they were asked, as far as `waitMs`. */
 	const inOrder = (key: string, write: () => Promise<void>): Promise<void> => {
 		const before = writes.get(key);
-		const next = before === undefined ? write() : before.then(write, write);
+		const then = () => write();
+		const next =
+			before === undefined ? write() : within(before).then(then, then);
 		writes.set(key, next);
 		const settled = () => {
 			if (writes.get(key) === next) writes.delete(key);
@@ -156,12 +224,34 @@ export function cacheOf(
 		return next;
 	};
 
-	/** What a call in flight produces from here on is older than this write. */
-	const overtake = (key: string) => {
-		const flight = flights.get(key);
-		if (flight === undefined) return;
-		flight.stale = true;
-		flights.delete(key);
+	const leave = (key: string, flight: Flight) => {
+		if (flights.get(key) === flight) flights.delete(key);
+		const all = running.get(key);
+		all?.delete(flight);
+		if (all?.size === 0) running.delete(key);
+	};
+
+	/**
+	 * What a flight of the key produces from here on is older than a write.
+	 * Once the write settled, only those that no longer wait for it: the others
+	 * read what it wrote.
+	 */
+	const overtake = (key: string, settled = false) => {
+		for (const flight of running.get(key) ?? []) {
+			if (settled && !flight.reading) continue;
+			flight.stale = true;
+			leave(key, flight);
+		}
+	};
+
+	/** A write of `set` or `delete`: it wins over what is produced while it runs. */
+	const writeOver = async (key: string, write: () => Promise<void>) => {
+		overtake(key);
+		try {
+			await inOrder(key, write);
+		} finally {
+			overtake(key, true);
+		}
 	};
 
 	const readText = (key: string) =>
@@ -192,24 +282,35 @@ export function cacheOf(
 			});
 		};
 
-		const flightOf = <Value>(
+		/** A flight of this call, which others join when the key has none. */
+		const fly = <Value>(
 			key: string,
 			ttl: number,
 			produce: () => Value | Promise<Value>,
-		): Promise<string> => {
-			const flight: Flight = { stale: false };
-			const land = async () => {
+		): Promise<Outcome> => {
+			const flight: Flight = { reading: false, stale: false };
+			const land = async (): Promise<string> => {
+				const before = writes.get(key);
+				// A write asked before this read is waited for, not read around.
+				if (before !== undefined) await within(before).catch(() => {});
+				flight.reading = true;
+				let hung = false;
 				try {
-					const found = await readText(key);
+					const found = await bounded("get", readText(key));
 					if (found !== undefined) return found;
 				} catch (error) {
 					goOn(error);
+					hung =
+						(error as InstanceType<typeof CacheTransportFailed>).details
+							.code === "TIMEOUT";
 				}
 				const text = textOf(await produce(), name);
-				if (!flight.stale) {
+				// A cache that did not answer the read is not waited for a second time.
+				if (!flight.stale && !hung) {
 					try {
-						await inOrder(key, () =>
-							run("set", () => backend.set(key, text, ttl)),
+						await bounded(
+							"set",
+							inOrder(key, () => run("set", () => backend.set(key, text, ttl))),
 						);
 					} catch (error) {
 						goOn(error);
@@ -217,11 +318,39 @@ export function cacheOf(
 				}
 				return text;
 			};
-			flights.set(key, flight);
-			flight.text = land().finally(() => {
-				if (flights.get(key) === flight) flights.delete(key);
-			});
-			return flight.text;
+			const all = running.get(key) ?? new Set();
+			running.set(key, all.add(flight));
+			if (all.size > MAX_FLIGHTS) {
+				const oldest = all.values().next().value as Flight;
+				oldest.stale = true;
+				leave(key, oldest);
+			}
+			if (!flights.has(key)) flights.set(key, flight);
+			flight.outcome = land()
+				.then(
+					(text) => ({ text }),
+					(error: unknown) => ({ error }),
+				)
+				.finally(() => leave(key, flight));
+			return flight.outcome;
+		};
+
+		/**
+		 * The outcome of the flight another call started, or nothing when it did
+		 * not come in `waitMs` or the runtime refused to give it.
+		 */
+		const join = async (
+			key: string,
+			flight: Flight,
+		): Promise<Outcome | undefined> => {
+			try {
+				const outcome = await within(flight.outcome as Promise<Outcome>);
+				if (outcome !== LATE) return outcome;
+			} catch {
+				// Not from `produce`, which the outcome holds.
+			}
+			if (flights.get(key) === flight) flights.delete(key);
+			return undefined;
 		};
 
 		return Object.freeze({
@@ -234,15 +363,13 @@ export function cacheOf(
 				const full = fullKey(key);
 				const ttl = ttlOf(given);
 				const text = textOf(value, name);
-				overtake(full);
-				await inOrder(full, () =>
+				await writeOver(full, () =>
 					run("set", () => backend.set(full, text, ttl)),
 				);
 			},
 			async delete(key: string) {
 				const full = fullKey(key);
-				overtake(full);
-				await inOrder(full, () => run("delete", () => backend.delete(full)));
+				await writeOver(full, () => run("delete", () => backend.delete(full)));
 			},
 			async has(key: string) {
 				const full = fullKey(key);
@@ -261,10 +388,14 @@ export function cacheOf(
 						details: { reason: "remember needs the function that produces." },
 					});
 				}
-				const shared = flights.get(full)?.text;
-				return JSON.parse(
-					await (shared ?? flightOf(full, ttl, produce)),
-				) as Value;
+				// Looked up and, with no flight, started before any `await`: calls
+				// that run together must find each other.
+				const flight = flights.get(full);
+				const outcome =
+					(flight && (await join(full, flight))) ??
+					(await fly(full, ttl, produce));
+				if ("error" in outcome) throw outcome.error;
+				return JSON.parse(outcome.text) as Value;
 			},
 			withLogger: (next: ILogger) => over(next),
 		});

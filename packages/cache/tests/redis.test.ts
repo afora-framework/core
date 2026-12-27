@@ -21,7 +21,7 @@ describe("redisCache", () => {
 	test("set sends the value and its expiry in one command (#336)", async () => {
 		const sent: string[][] = [];
 		const cache = redisCache({
-			client: { command: (command) => sent.push(command) },
+			client: { command: (command) => (sent.push(command), "OK") },
 			prefix: "app",
 		});
 		await cache.set("k", { a: 1 }, { ttl: 30 });
@@ -125,7 +125,10 @@ describe("redisCache", () => {
 		const cache = redisCache({
 			client: {
 				command: ([name, key, value]) => {
-					if (name === "SET") return store.set(key as string, value as string);
+					if (name === "SET") {
+						store.set(key as string, value as string);
+						return "OK";
+					}
 					return store.get(key as string) ?? null;
 				},
 			},
@@ -154,5 +157,107 @@ describe("redisCache", () => {
 			expect(error).toBeInstanceOf(InvalidCacheDeclaration);
 			expect(shown(error as Error)).not.toContain(TOKEN);
 		}
+	});
+
+	test("over HTTP, a 200 that is not a Redis reply is a failure, for every command (#336)", async () => {
+		for (const body of [
+			"{}",
+			"[]",
+			'{"message":"not here"}',
+			"null",
+			"3",
+			"x",
+		]) {
+			const cache = redisCache({
+				url: "https://redis.example",
+				token: TOKEN,
+				fetch: async () => new Response(body),
+			});
+			for (const run of [
+				() => cache.get("k"),
+				() => cache.set("k", 1, { ttl: 1 }),
+				() => cache.delete("k"),
+				() => cache.has("k"),
+			]) {
+				expect((await errorOf(run())).details.code).toBe("BAD_REPLY");
+			}
+		}
+	});
+
+	test("SET needs OK, and DEL and EXISTS a number, from a client too (#336)", async () => {
+		for (const reply of [undefined, null, true, "1", new Error(SECRET), {}]) {
+			const cache = redisCache({ client: { command: () => reply } });
+			for (const run of [
+				() => cache.set("k", 1, { ttl: 1 }),
+				() => cache.delete("k"),
+				() => cache.has("k"),
+			]) {
+				const error = await errorOf(run());
+				expect(error.details.code).toBe("BAD_REPLY");
+				expect(shown(error)).not.toContain(SECRET);
+			}
+		}
+		const bytes = new TextEncoder().encode("OK");
+		await redisCache({ client: { command: () => bytes } }).set("k", 1, {
+			ttl: 1,
+		});
+	});
+
+	test("an answer larger than maxReplyBytes is not read to its end (#336)", async () => {
+		let pulled = 0;
+		let cancelled = false;
+		const endless = () =>
+			new Response(
+				new ReadableStream({
+					pull(controller) {
+						pulled++;
+						controller.enqueue(new Uint8Array(100));
+					},
+					cancel() {
+						cancelled = true;
+					},
+				}),
+			);
+		const http = redisCache({
+			url: "https://redis.example",
+			token: TOKEN,
+			maxReplyBytes: 1_000,
+			fetch: async () => endless(),
+		});
+		expect((await errorOf(http.get("k"))).details.code).toBe("TOO_LARGE");
+		expect(cancelled).toBe(true);
+		expect(pulled).toBeLessThan(30);
+		const client = redisCache({
+			client: { command: () => `"${"a".repeat(2_000)}"` },
+			maxReplyBytes: 1_000,
+		});
+		expect((await errorOf(client.get("k"))).details.code).toBe("TOO_LARGE");
+	});
+
+	test("a code is copied only from a closed list (#336)", async () => {
+		const replied = await errorOf(
+			redisCache({
+				url: "https://redis.example",
+				token: TOKEN,
+				fetch: async () =>
+					Response.json({ error: "SECRETKEY rejected" }, { status: 400 }),
+			}).get("secretkey"),
+		);
+		expect(replied.details.code).toBe("HTTP");
+		const thrown = await errorOf(
+			redisCache({
+				client: {
+					command: () =>
+						Promise.reject(
+							Object.assign(new Error("x"), {
+								code: "SECRETKEY",
+								name: "SECRETKEY",
+							}),
+						),
+				},
+			}).get("secretkey"),
+		);
+		expect(thrown.details.code).toBe("unknown");
+		expect(shown(replied) + shown(thrown)).not.toContain("SECRETKEY");
 	});
 });

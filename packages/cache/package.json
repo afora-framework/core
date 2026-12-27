@@ -75,6 +75,10 @@
 						},
 						"failOpen": {
 							"type": "boolean"
+						},
+						"waitMs": {
+							"type": "integer",
+							"minimum": 1
 						}
 					}
 				}
@@ -102,6 +106,10 @@
 							"type": "boolean"
 						},
 						"timeoutMs": {
+							"type": "integer",
+							"minimum": 1
+						},
+						"waitMs": {
 							"type": "integer",
 							"minimum": 1
 						}

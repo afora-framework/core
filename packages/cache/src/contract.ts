@@ -149,6 +149,73 @@ export function cacheContract<Service extends CacheService>(
 			},
 		},
 		{
+			name: "keys that differ in case, in their last byte or in the form of a letter keep their own values (#336)",
+			async run(cache, expect) {
+				const key = keyOf();
+				const long = keyOf().padEnd(511, "x");
+				for (const [one, other] of [
+					[`${key}:a`, `${key}:A`],
+					[`${long}1`, `${long}2`],
+					// "é" as one code point and as two.
+					[`${key}:\u00e9`, `${key}:e\u0301`],
+				] as const) {
+					await cache.set(one, "one", TTL);
+					await cache.set(other, "other", TTL);
+					expect(await cache.get(one)).toBe("one");
+					expect(await cache.get(other)).toBe("other");
+					await cache.delete(one);
+					expect(await cache.get(other)).toBe("other");
+					await cache.delete(other);
+				}
+			},
+		},
+		{
+			name: "remember calls that run together on two keys produce one value for each (#336)",
+			async run(cache, expect) {
+				const keys = [keyOf(), keyOf()];
+				expect(
+					await Promise.all(
+						keys.map((key) => cache.remember(key, TTL, async () => key)),
+					),
+				).toEqual(keys);
+				for (const key of keys) {
+					expect(await cache.get(key)).toBe(key);
+					await cache.delete(key);
+				}
+			},
+		},
+		{
+			name: "a stored 0, empty text, false or null is a hit for remember (#336)",
+			async run(cache, expect) {
+				for (const value of [0, "", false, null]) {
+					const key = keyOf();
+					let calls = 0;
+					const produce = () => {
+						calls++;
+						return value;
+					};
+					expect(await cache.remember(key, TTL, produce)).toBe(value);
+					expect(await cache.remember(key, TTL, produce)).toBe(value);
+					expect(calls).toBe(1);
+					await cache.delete(key);
+				}
+			},
+		},
+		{
+			name: "what is stored is not changed by changing the object, and -0 is refused (#336)",
+			async run(cache, expect) {
+				const key = keyOf();
+				const value = { list: [1] };
+				await cache.set(key, value, TTL);
+				value.list.push(2);
+				expect(await cache.get(key)).toEqual({ list: [1] });
+				await throwsOf("set of -0", InvalidCacheValue, () =>
+					cache.set(key, -0, TTL),
+				);
+				await cache.delete(key);
+			},
+		},
+		{
 			name: "what would not come back from JSON as it is is refused, and nothing is stored (#336)",
 			async run(cache, expect) {
 				const key = keyOf();
@@ -164,6 +231,8 @@ export function cacheContract<Service extends CacheService>(
 					new Set([1]),
 					{ a: undefined },
 					[undefined],
+					// biome-ignore lint/suspicious/noSparseArray: a hole that a property makes up for
+					Object.assign([1, , 3], { note: "x" }),
 					// biome-ignore lint/suspicious/noSparseArray: the hole under test
 					[1, , 3],
 					Number.NaN,
@@ -320,30 +389,49 @@ export function cacheContract<Service extends CacheService>(
 		...(settings.scope === undefined ? {} : { scope: settings.scope }),
 	});
 
+	const made = () =>
+		settings.create({
+			name: "cache",
+			context: undefined,
+			principal: undefined,
+			native: undefined,
+			logger: silent,
+			environment: () => {
+				throw new CacheContractFailure(
+					"The contract gives no environment: pass scope.environment.",
+				);
+			},
+			...settings.scope,
+		});
 	// Apart from the cases, which run twice in one test of the shared checks:
 	// against a real server the wait would pass the time limit of a runner.
 	runner.describe(`cache expiry (${settings.name ?? "cache"})`, () => {
-		runner.it("an entry expires at its ttl and not before (#336)", async () => {
-			const cache = await settings.create({
-				name: "cache",
-				context: undefined,
-				principal: undefined,
-				native: undefined,
-				logger: silent,
-				environment: () => {
-					throw new CacheContractFailure(
-						"The contract gives no environment: pass scope.environment.",
-					);
-				},
-				...settings.scope,
-			});
+		runner.it(
+			"an entry expires at its ttl and not before, and a second set gives it a new one (#336)",
+			async () => {
+				const cache = await made();
+				const [key, replaced] = [keyOf(), keyOf()];
+				await cache.set(key, "short", { ttl: 2 });
+				await cache.set(replaced, "long", TTL);
+				await cache.set(replaced, "short", { ttl: 2 });
+				await advance(1);
+				runner.expect(await cache.get(key)).toBe("short");
+				await advance(1);
+				runner.expect(await cache.get(key)).toBe(undefined);
+				runner.expect(await cache.has(key)).toBe(false);
+				runner.expect(await cache.has(replaced)).toBe(false);
+			},
+		);
+		runner.it("what remember stored expires at its ttl (#336)", async () => {
+			const cache = await made();
 			const key = keyOf();
-			await cache.set(key, "short", { ttl: 2 });
-			await advance(1);
-			runner.expect(await cache.get(key)).toBe("short");
-			await advance(1);
-			runner.expect(await cache.get(key)).toBe(undefined);
+			await cache.remember(key, { ttl: 2 }, () => "first");
+			await advance(2);
 			runner.expect(await cache.has(key)).toBe(false);
+			runner
+				.expect(await cache.remember(key, TTL, () => "second"))
+				.toBe("second");
+			await cache.delete(key);
 		});
 	});
 }

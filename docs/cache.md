@@ -57,16 +57,24 @@ The option `prefix` of each cache is put before every key, with a `:`, so two ap
 
 ## `remember`
 
-- The calls for one key that run at the same time in one process share one read and one `produce`, and each gets its own copy of the value. The `ttl` and the `produce` of the call that came first are the ones used. A `produce` must not call `remember` of its own key: it would wait for itself. **Make the cache once** and give it to the application: the calls in flight belong to it. Two processes may each call `produce`.
+- The calls for one key that run at the same time in one process share one read and one `produce`, and each gets its own copy of the value. The `ttl` and the `produce` of the call that came first are the ones used. **Make the cache once** and give it to the application: the calls in flight belong to it. Two processes may each call `produce`.
 - A `produce` that throws stores nothing and rejects all who wait; the next call tries again. An `undefined` or non-JSON result is refused as in `set`.
-- A `delete` or a `set` of the key while `produce` runs wins: the value produced is given to who waited for it and is not stored. This holds within one process; a `delete` made by another process does not stop it, and the `ttl` bounds how long the older value stays.
-- With **`failOpen`** (on by default), a read that fails calls `produce`, and a write that fails still gives the value: a cache that is down does not take the application down. Each is logged as `cache.failed_open`, with the operation and the code, to the logger of the cache (`cache.withLogger(scope.logger)`, which the catalog builders do). With `failOpen: false`, both throw `CacheTransportFailed`. `get`, `set`, `delete` and `has` always throw.
+- A `delete` or a `set` of the key that runs or finishes while `produce` runs wins: the value produced is given to who waited for it and is not stored. This holds within one process; a `delete` made by another process does not stop it, and the `ttl` bounds how long the older value stays.
+- With **`failOpen`** (on by default), a read that fails calls `produce`, and a write that fails still gives the value: a cache that is down does not take the application down. Each is logged as `cache.failed_open`, with the operation and the code, to the logger of the cache (`cache.withLogger(scope.logger)`, which the catalog builders do). With `failOpen: false`, both throw `CacheTransportFailed`. `get`, `set`, `delete` and `has` always throw. After a read that timed out, `remember` does not try to write: a cache that hangs costs one timeout, not two.
+
+### No call holds another for longer than `waitMs`
+
+A call may be left unfinished: on Workers, what a request started stops when its client leaves. So what one call waits for of another is bounded by `waitMs` (5000 by default):
+
+- A call that joined a `produce` and got nothing in `waitMs` reads and produces by itself. A `produce` that takes longer than `waitMs` therefore runs more than once under concurrent calls: give a slow one a larger `waitMs`. A `produce` that never settles still holds the call that made it; give it a time limit of its own.
+- A write waits for the one before it of the same key for `waitMs`, then goes. A write slower than that may then be applied after one asked later, so keep `waitMs` above `timeoutMs`.
+- The read and the write of `remember` are given up after `waitMs`, as a failure with the code `TIMEOUT`.
 
 While the cache is down, every call that misses runs `produce`: the source behind it takes the whole load.
 
 ## Memory
 
-`memoryCache({ maxEntries, prefix, failOpen, logger })` keeps up to `maxEntries` entries (10,000 by default) in the process; past it, the one written longest ago leaves. Nothing is shared between processes. Expiry follows the clock of the runtime, so `configure({ clock: manualClock() })` of `@afora/core/testing` moves it in a test.
+`memoryCache({ maxEntries, prefix, failOpen, waitMs, logger })` keeps up to `maxEntries` entries (10,000 by default) in the process; past it, the one written longest ago leaves. Nothing is shared between processes. Expiry follows the clock of the runtime, so `configure({ clock: manualClock() })` of `@afora/core/testing` moves it in a test.
 
 ## Redis
 
@@ -101,6 +109,8 @@ With ioredis it is `([name, ...args]) => redis.call(name, ...args)`; with node-r
 
 A command that takes longer than `timeoutMs` (2000 by default) failed. A write that timed out may still reach the server later.
 
+An answer has to be a reply of Redis: over HTTP an object with `result`, `OK` for `SET` and a number for `DEL` and `EXISTS`, from a client too. Anything else is a failure (`BAD_REPLY`), so a wrong URL is not a cache that never stores. An answer larger than `maxReplyBytes` (10 MiB by default) is not read to its end and is a failure (`TOO_LARGE`), so keep the values under it. The `code` of an error is one of a fixed list; anything else is `HTTP` or `unknown`.
+
 The HTTP form is tested against a local server that speaks the REST shape of Upstash and forwards to Redis, not against Upstash itself.
 
 ## In `afora.json`
@@ -128,4 +138,4 @@ import { cacheContract } from "@afora/cache/testing";
 cacheContract({ describe, it, expect }, () => memoryCache());
 ```
 
-The expiry case waits about two seconds. A cache that follows a controlled clock gives `advance` in place of the factory alone: `{ create, advance: (seconds) => clock.advance({ seconds }) }`.
+The two expiry cases wait about two seconds each. A cache that follows a controlled clock gives `advance` in place of the factory alone: `{ create, advance: (seconds) => clock.advance({ seconds }) }`.
