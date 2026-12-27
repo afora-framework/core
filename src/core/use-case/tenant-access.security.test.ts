@@ -33,19 +33,16 @@ const Context = blueprintOf((ctx) => ({
 	org: ctx.string,
 }));
 
-const declare = (
-	name: string,
-	tenant: string,
-	dependencies: Record<string, unknown>,
-) => () =>
-	useCaseOf({
-		name,
-		blueprint: Empty,
-		response: Empty,
-		context: Context,
-		access: { scopes: ["notes:read"], tenant: { context: tenant } },
-		dependencies: dependencies as never,
-	});
+const declare =
+	(name: string, tenant: string, dependencies: Record<string, unknown>) => () =>
+		useCaseOf({
+			name,
+			blueprint: Empty,
+			response: Empty,
+			context: Context,
+			access: { scopes: ["notes:read"], tenant: { context: tenant } },
+			dependencies: dependencies as never,
+		});
 
 const reasonOf = (declaration: () => unknown): string => {
 	try {

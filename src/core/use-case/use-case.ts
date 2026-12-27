@@ -109,6 +109,7 @@ import {
 	traced,
 } from "../tracing/tracing";
 import { accessDeclarationOf } from "./access";
+import { keepBoundView } from "./bound-view";
 import { assertTenantOfCall, rememberCaller } from "./caller";
 import {
 	ServiceNotBound,
@@ -1104,6 +1105,7 @@ function bindRepository(
 			? (state.scope.providers.get(value) ?? value)
 			: value;
 	});
+	keepBoundView(bound, view);
 	// Each method by name, with the span its call is a child of.
 	const calls: Record<
 		string,

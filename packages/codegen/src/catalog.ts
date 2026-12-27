@@ -553,7 +553,7 @@ const GENERIC_OPTIONS: Readonly<Record<string, readonly string[]>> = {
 	get: ["as", "owner"],
 	list: ["owner", "where", "filter", "search", "orderBy", "maxLimit"],
 	search: ["owner", "maxLimit", "excerpts"],
-	update: ["as", "owner", ...GENERIC_HOOKS],
+	update: ["as", "owner", "relations", ...GENERIC_HOOKS],
 	delete: ["as", "owner", ...GENERIC_HOOKS],
 	restore: ["as", "owner", ...GENERIC_HOOKS],
 	publish: ["as", "owner", "set", ...GENERIC_HOOKS],
