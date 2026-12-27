@@ -7470,6 +7470,9 @@ exports[`experimental entry (not contract) 1`] = `
   "AbstractProperty": [
     "export declare abstract class AbstractProperty<SchemaType extends TSchema, Value = Static<SchemaType>> implements IProperty<SchemaType, Value> { get [State](): PropertyStates; readonly definition: AbstractDefineProperty<SchemaType, Value>; readonly value: PropertyValue<SchemaType, Value>; constructor(value: PropertyValue<SchemaType, Value>); static demo<Self extends AbstractProperty<any>>(this: new (value: never) => Self): Self; static safeParse<Self extends new (value: never) => AbstractProperty<any>>(this: Self, value: unknown): ParseResult<InstanceType<Self>["value"]>; static with<Self extends AnyPropertyConstructor>(this: Self, options: Self["type"] extends IPropertyType<infer SchemaType, infer Value> ? PropertyOptions<SchemaType, Value> : never): Self; static get "~standard"(): StandardSchemaV1.Props<any, any>; protected abstract createDefinition(): AbstractDefineProperty<SchemaType, Value>; }",
   ],
+  "AccessChange": [
+    "export interface AccessChange { readonly effect: "weaker" | "unknown" | "stronger"; readonly detail: string; }",
+  ],
   "AccountEmailNotSent": [
     "AccountEmailNotSent: import("../../index.js").DeclaredExceptionClass<{ readonly failure: string; }>",
   ],
@@ -7597,7 +7600,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export interface EventStreamFrame { readonly id?: string; readonly event?: string; readonly data?: string; readonly retry?: number; }",
   ],
   "FormulaCatalogEntry": [
-    "export interface FormulaCatalogEntry { readonly name: string; readonly module?: string; readonly export: string; readonly version: string; readonly description?: string; readonly options?: Readonly<Record<string, FormulaOptionData>>; readonly requires?: FormulaRequirements; readonly sensitive?: Readonly<Record<string, string>>; readonly keeps?: readonly string[]; readonly drops?: readonly string[]; readonly upgrade?: true; readonly recordPlugins?: readonly (string | FormulaRecordPluginData)[]; readonly useCasePlugins?: readonly FormulaUseCasePluginData[]; readonly gives?: FormulaPartsData; }",
+    "export interface FormulaCatalogEntry { readonly name: string; readonly module?: string; readonly export: string; readonly version: string; readonly description?: string; readonly options?: Readonly<Record<string, FormulaOptionData>>; readonly requires?: FormulaRequirements; readonly sensitive?: Readonly<Record<string, string>>; readonly keeps?: readonly string[]; readonly drops?: readonly string[]; readonly upgrade?: true; readonly recordPlugins?: readonly (string | FormulaRecordPluginData)[]; readonly requiredPlugins?: readonly FormulaRecordPluginData[]; readonly useCasePlugins?: readonly FormulaUseCasePluginData[]; readonly gives?: FormulaPartsData; }",
   ],
   "FormulaConflict": [
     "FormulaConflict: import("../../index.js").DeclaredExceptionClass<{ readonly formula: string; readonly part: string; readonly name: string; readonly owner: string; }>",
@@ -7687,7 +7690,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export interface FormulaUseCasePluginData { readonly name: string; readonly version: string; readonly description?: string; readonly actions?: readonly string[]; readonly plugins?: readonly string[]; }",
   ],
   "FormulaVersionChange": [
-    "export interface FormulaVersionChange { readonly kind: "key" | "useCase" | "operation" | "index" | "job" | "subscription" | "view" | "event" | "member" | "option" | "requirement"; readonly name: string; readonly change: "added" | "removed" | "renamed" | "changed"; readonly breaking: boolean; readonly detail: string; readonly unreadable?: string; }",
+    "export interface FormulaVersionChange { readonly kind: "key" | "useCase" | "operation" | "index" | "job" | "subscription" | "view" | "event" | "member" | "option" | "requirement" | "plugin" | "other"; readonly name: string; readonly change: "added" | "removed" | "renamed" | "changed"; readonly breaking: boolean; readonly detail: string; readonly unreadable?: string; }",
   ],
   "FormulasByName": [
     "export type FormulasByName<Formulas extends readonly AnyFormula[]> = { readonly [Formula in Formulas[number] as Formula["name"]]: Formula; };",
@@ -8042,6 +8045,9 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "WebhookTarget": [
     "export interface WebhookTarget { readonly id: string; readonly url: string; readonly secret?: string; }",
+  ],
+  "accessChangesOf": [
+    "export declare function accessChangesOf(before: unknown, after: unknown): readonly AccessChange[];",
   ],
   "aesGcmCipher": [
     "export declare function aesGcmCipher(options: AesGcmCipherOptions): Cipher;",

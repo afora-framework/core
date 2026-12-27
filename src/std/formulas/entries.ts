@@ -185,7 +185,8 @@ const listed = <Key extends string>(
 const described = (description: string | undefined) =>
 	description === undefined ? {} : { description };
 
-function recordPluginData(
+/** `plugin` as data. @internal */
+export function recordPluginData(
 	plugin: AnyRecordPlugin,
 	refuse: Refuse,
 ): FormulaRecordPluginData {
@@ -367,6 +368,17 @@ function entryOf(
 		);
 	}
 	const { useCases = {}, events, views, ...others } = parts;
+	const requiredPlugins = new Map<string, FormulaRecordPluginData>();
+	/** Those of the package under `plugin`, which bring their keys with it. */
+	const required = (plugin: AnyRecordPlugin): void => {
+		for (const each of plugin.requires) {
+			if (Object.hasOwn(StdRecordPlugins.plugins, each.name)) continue;
+			if (!formula.plugins.includes(each)) {
+				requiredPlugins.set(each.name, recordPluginData(each, refuse));
+			}
+			required(each);
+		}
+	};
 	const recordPlugins = formula.plugins.map((plugin) => {
 		if (isStandard(plugin, StdRecordPlugins.plugins, "record plugin", refuse)) {
 			return standard ? recordPluginData(plugin, refuse) : plugin.name;
@@ -386,6 +398,7 @@ function entryOf(
 				);
 			}
 		}
+		required(plugin);
 		return recordPluginData(plugin, refuse);
 	});
 	const useCasePlugins = new Map<string, FormulaUseCasePluginData>();
@@ -457,6 +470,9 @@ function entryOf(
 		...listed("drops", formula.drops ?? []),
 		...(formula.upgrade === undefined ? {} : { upgrade: true as const }),
 		...(recordPlugins.length === 0 ? {} : { recordPlugins }),
+		...(requiredPlugins.size === 0
+			? {}
+			: { requiredPlugins: [...requiredPlugins.values()] }),
 		...(useCasePlugins.size === 0
 			? {}
 			: { useCasePlugins: [...useCasePlugins.values()] }),

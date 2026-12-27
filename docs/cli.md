@@ -370,7 +370,7 @@ Experimental. Shows what the installed version of a formula changes in the appli
 - **What it writes.** Only the entry of that formula in the lock. `afora generate` writes the code. A formula with no entry is recorded as it is.
 - **`--lock`.** Another lock file; by default the one beside the spec, and in the current directory for an application in TypeScript.
 - **`--dry` and `--yes`.** As in `afora add`. A spec that is not valid with the new version is not accepted, and its issues are printed.
-- **`--format json`.** `{ "written", "formula", "from", "to", "api", "changes" }`, with no question asked.
+- **`--format json`.** `{ "written", "formula", "from", "to", "api", "changes" }`, with no question asked. When the API cannot be compared, `notCompared` says why, and `access` what lets more through in the parts of the formula.
 - **Exit.** `0` accepted, shown with `--dry`, or with nothing to accept; `1` not accepted; `2` wrong usage.
 
 ```bash
@@ -383,7 +383,7 @@ Experimental. Takes a formula out of an entity of `afora.json`, once you confirm
 
 - **Arguments.** `<formula> --from <Entity>`, and the spec (`afora.json` by default).
 - **What it shows.** What lets more through without the formula, as when the `owner` of an `update` goes, then what the entity loses, what it keeps, and what nothing takes the place of.
-- **`--drop-keys`.** Takes the keys of the formula out too. Without it, the record plugins the formula applied stay in `plugins`, with their data.
+- **`--drop-keys`.** Takes the keys of the formula out too. It changes no table: in a database with columns, drop those of the keys in a migration of your own before you deploy (see [Taking a formula out](formulas.md#taking-a-formula-out)). Without it, the record plugins the formula applied stay in `plugins`, with their data.
 - **What it refuses.** A removal that would leave the spec invalid, such as an index of yours on a key that goes: it names it, and writes nothing.
 - **The lock.** The entry of the formula goes once no entity has it.
 - **`--dry` and `--yes`, and an application in TypeScript.** As in `afora eject`.

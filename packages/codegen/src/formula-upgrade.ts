@@ -1,5 +1,6 @@
 /** `upgrade-formula` (#689): what the installed version of a formula changes in an application, and accepting it. */
 import {
+	accessChangesOf,
 	type FormulaCatalogEntry,
 	type FormulaVersionChange,
 	formulaChangesOf,
@@ -37,17 +38,63 @@ interface FormulaUpgradePreview {
 	readonly changes: readonly FormulaVersionChange[];
 	/** Why `api` says nothing. */
 	readonly notCompared?: string;
+	/** What changes in the access of its parts, when `api` cannot say it. */
+	readonly access?: readonly string[];
 }
+
+/** What lets more through, or may, between the parts of two versions. */
+function accessLines(
+	before: FormulaCatalogEntry,
+	after: FormulaCatalogEntry,
+): readonly string[] {
+	return (["useCases", "operations"] as const).flatMap((kind) => {
+		const old = before.gives?.[kind] ?? {};
+		return Object.entries(after.gives?.[kind] ?? {}).flatMap(([name, part]) => {
+			if (!Object.hasOwn(old, name)) return [];
+			const was = old[name] as { readonly access?: unknown };
+			return accessChangesOf(
+				was.access,
+				(part as { readonly access?: unknown }).access,
+			).flatMap(({ effect, detail }) =>
+				effect === "stronger"
+					? []
+					: [
+							`! ${effect.toUpperCase()}: ${kind === "useCases" ? "useCase" : "operation"} ${name}: ${detail}`,
+						],
+			);
+		});
+	});
+}
+
+/** The earlier versions of the formulas that come from where `entry` does, which share its plugins. */
+const besideIn = (
+	entry: FormulaCatalogEntry,
+	accepted: Readonly<Record<string, FormulaCatalogEntry>>,
+	applied: ReadonlyMap<string, unknown>,
+	installed: readonly FormulaCatalogEntry[],
+): readonly FormulaCatalogEntry[] =>
+	installed.flatMap((each) => {
+		if (each.module !== entry.module || each.export !== entry.export) {
+			return [each];
+		}
+		const was = Object.hasOwn(accepted, each.name)
+			? accepted[each.name]
+			: undefined;
+		// One nobody applies says nothing here, and may not agree with it.
+		return was !== undefined ? [was] : applied.has(each.name) ? [each] : [];
+	});
 
 /**
  * What `after`, the installed version of a formula, changes in `spec` against
- * `before`, the accepted one, with the other formulas as they are installed.
+ * `before`, the accepted one, with the other formulas as they are installed,
+ * and those of the same package as they were accepted when they share a plugin.
  */
 function previewUpgrade(
 	spec: Spec,
 	extended: Readonly<Record<string, ResolvedSpec>>,
 	before: FormulaCatalogEntry,
 	after: FormulaCatalogEntry,
+	accepted: Readonly<Record<string, FormulaCatalogEntry>>,
 	options: CodegenOptions = {},
 ): FormulaUpgradePreview {
 	const base = {
@@ -56,21 +103,28 @@ function previewUpgrade(
 		to: after.version,
 		changes: formulaChangesOf(before, after),
 	};
-	const old: CodegenOptions = {
+	const others = (options.formulas ?? []).filter(
+		({ name }) => name !== before.name,
+	);
+	const withOthers = (beside: readonly FormulaCatalogEntry[]) => ({
 		...options,
-		formulas: replayed([
-			...(options.formulas ?? []).filter(({ name }) => name !== before.name),
-			before,
-		]),
-	};
+		formulas: replayed([...beside, before]),
+	});
+	let old: CodegenOptions = withOthers(others);
 	const side = { value: spec, extended };
-	const refused = checkSpec(spec, extended, old).issues[0];
+	let [refused] = checkSpec(spec, extended, old).issues;
+	if (refused !== undefined) {
+		const applied = appliedFormulas(spec, extended);
+		old = withOthers(besideIn(before, accepted, applied, others));
+		[refused] = checkSpec(spec, extended, old).issues;
+	}
 	const now = checkSpec(spec, extended, options).issues[0];
 	const problem = refused ?? now;
 	if (problem !== undefined) {
 		return {
 			...base,
 			api: [],
+			access: accessLines(before, after),
 			notCompared: `The routes and the access were not compared: with ${refused === undefined ? after.version : before.version} the spec is not valid, ${problem.path.join(".")}: ${problem.message}`,
 		};
 	}
@@ -91,6 +145,7 @@ function upgradeText({
 	api,
 	changes,
 	notCompared,
+	access = [],
 }: FormulaUpgradePreview): string {
 	const lines = api
 		.filter(({ effect }) => effect === "weaker" || effect === "unknown")
@@ -98,6 +153,7 @@ function upgradeText({
 			({ effect, name, detail }) =>
 				`! ${effect === "weaker" ? "WEAKER" : "UNKNOWN"}: ${name}: ${detail}`,
 		);
+	lines.push(...access);
 	for (const { unreadable } of changes) {
 		if (unreadable !== undefined) lines.push(`! ROWS: ${unreadable}`);
 	}
@@ -202,7 +258,14 @@ export async function upgradeCommand(
 	const text = format === "text";
 	const preview =
 		before && changedFormula(before, after, options)
-			? previewUpgrade(loaded.spec, loaded.extended, before, after, options)
+			? previewUpgrade(
+					loaded.spec,
+					loaded.extended,
+					before,
+					after,
+					lock.formulas,
+					options,
+				)
 			: undefined;
 	const done = (written: boolean) => {
 		if (text) return;

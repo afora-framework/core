@@ -3,10 +3,13 @@ import type {
 	FormulaFieldData,
 	FormulaRecordPluginData,
 } from "../../core/formula/types/package.interface";
+import type { AnyRecordPlugin } from "../../core/record/types/plugin.interface";
+import { StdRecordPlugins } from "../record-plugins";
+import { recordPluginData } from "./entries";
 
 /** A change between two versions of a formula. @experimental */
 export interface FormulaVersionChange {
-	/** What changed: a key, a part, an option or what it asks for. */
+	/** What changed: a key, a part, an option, what it asks for, a plugin it brings; `"other"` for the rest of its data. */
 	readonly kind:
 		| "key"
 		| "useCase"
@@ -18,7 +21,9 @@ export interface FormulaVersionChange {
 		| "event"
 		| "member"
 		| "option"
-		| "requirement";
+		| "requirement"
+		| "plugin"
+		| "other";
 	readonly name: string;
 	readonly change: "added" | "removed" | "renamed" | "changed";
 	/** Whether an application that has the version before may stop working, or its callers. */
@@ -66,11 +71,44 @@ interface Key {
 const fieldOf = (field: FormulaFieldData): Json =>
 	typeof field === "string" ? { type: field } : field;
 
-/** The keys of the plugins of `entry` that are told in it. */
+const refuse = (reason: string): never => {
+	throw new Error(reason);
+};
+
+/** The record plugins an entity gets with `entry`, by name, those they require included; `undefined` for one nothing tells. */
+function pluginsIn(
+	entry: FormulaCatalogEntry,
+): ReadonlyMap<string, FormulaRecordPluginData | undefined> {
+	const told = new Map(
+		[...(entry.requiredPlugins ?? []), ...(entry.recordPlugins ?? [])].flatMap(
+			(plugin) => (typeof plugin === "string" ? [] : [[plugin.name, plugin]]),
+		),
+	);
+	const std = StdRecordPlugins.plugins as unknown as Readonly<
+		Record<string, AnyRecordPlugin>
+	>;
+	const found = new Map<string, FormulaRecordPluginData | undefined>();
+	const add = (name: string): void => {
+		if (found.has(name)) return;
+		const data =
+			told.get(name) ??
+			(Object.hasOwn(std, name)
+				? recordPluginData(std[name] as AnyRecordPlugin, refuse)
+				: undefined);
+		found.set(name, data);
+		for (const required of data?.requires ?? []) add(required);
+	};
+	for (const plugin of entry.recordPlugins ?? []) {
+		add(typeof plugin === "string" ? plugin : plugin.name);
+	}
+	return found;
+}
+
+/** The keys an entity gets with `entry`. */
 function keysIn(entry: FormulaCatalogEntry): ReadonlyMap<string, Key> {
 	const keys = new Map<string, Key>();
-	for (const plugin of entry.recordPlugins ?? []) {
-		if (typeof plugin === "string") continue;
+	for (const plugin of pluginsIn(entry).values()) {
+		if (plugin === undefined) continue;
 		const { fields, sensitive, unique, change, derive } = plugin;
 		for (const [name, field] of Object.entries(fields)) {
 			keys.set(name, {
@@ -109,8 +147,9 @@ const isRequired = ({ field }: Key): boolean => field.optional !== true;
 
 /** What `fill` a field has, beside its type or among its options. */
 const fillOf = (field: Json): unknown => field.fill ?? plain(field.with).fill;
-const renamedFrom = (field: Json): unknown =>
-	field.renamedFrom ?? plain(field.with).renamedFrom;
+/** The names a key had before, which old rows still have. */
+const namesBefore = (field: Json): readonly string[] =>
+	[field.renamedFrom ?? plain(field.with).renamedFrom ?? []].flat().map(String);
 
 type Report = (change: FormulaVersionChange) => void;
 
@@ -124,25 +163,34 @@ function compareKeys(
 	const upgrades = after.upgrade === true;
 	const moved = new Map<string, string>();
 	for (const [name, { field }] of next) {
-		const from = renamedFrom(field);
-		if (typeof from === "string" && old.has(from) && !next.has(from)) {
-			if (!old.has(name)) moved.set(from, name);
+		if (old.has(name)) continue;
+		for (const from of namesBefore(field)) {
+			if (old.has(from) && !next.has(from)) moved.set(from, name);
 		}
 	}
 	for (const [name, key] of old) {
 		const to = moved.get(name) ?? name;
 		const now = next.get(to);
+		const names = namesBefore(key.field).filter((from) => !next.has(from));
 		if (now === undefined) {
+			const stored = [name, ...names].filter(
+				(each) => !after.drops?.includes(each),
+			);
 			report({
 				kind: "key",
 				name,
 				change: "removed",
 				breaking: true,
 				detail: "is gone",
-				...(upgrades || after.drops?.includes(name)
+				...(upgrades || stored.length === 0
 					? {}
 					: {
-							unreadable: `a row that has "${name}" is refused: name it in "drops"`,
+							unreadable: stored
+								.map(
+									(each) =>
+										`a row that has "${each}" is refused: name it in "drops"`,
+								)
+								.join("; "),
 						}),
 			});
 			continue;
@@ -187,6 +235,35 @@ function compareKeys(
 		} else if (!isRequired(now) && isRequired(key)) {
 			say("is optional now", true);
 		}
+		const [filled, fill] = [fillOf(key.field), fillOf(now.field)];
+		if (!same(filled, fill)) {
+			if (fill === undefined) {
+				say(
+					"has no fill now",
+					true,
+					isRequired(now) && isRequired(key)
+						? `a row without "${to}" is refused: keep its "fill"`
+						: undefined,
+				);
+			} else if (filled === undefined) {
+				say(`is filled with ${text(fill)}`, false);
+			} else {
+				say(`is filled with ${text(fill)}, and was with ${text(filled)}`, true);
+			}
+		}
+		const kept = [to, ...namesBefore(now.field)];
+		for (const from of names) {
+			if (kept.includes(from)) continue;
+			say(
+				`is no longer read from "${from}"`,
+				true,
+				`the value of a row that still has "${from}" is not read: keep it in "renamedFrom"`,
+			);
+		}
+		for (const from of kept.slice(1)) {
+			if (from === name || names.includes(from)) continue;
+			say(`is read from "${from}" too`, false);
+		}
 		for (const flag of ["sensitive", "unique", "change", "derive"]) {
 			if (same(key.flags[flag], now.flags[flag])) continue;
 			const gained = flag === "change" && now.flags.change === true;
@@ -215,25 +292,189 @@ function compareKeys(
 		});
 	}
 	for (const key of before.drops ?? []) {
-		if (next.has(key) || upgrades || after.drops?.includes(key)) continue;
+		if (after.drops?.includes(key)) continue;
 		report({
 			kind: "key",
 			name: key,
 			change: "changed",
 			breaking: true,
 			detail: "is no longer in drops",
-			unreadable: `a row that still has "${key}" is refused: keep it in "drops"`,
+			...(next.has(key) || upgrades
+				? {}
+				: {
+						unreadable: `a row that still has "${key}" is refused: keep it in "drops"`,
+					}),
+		});
+	}
+	for (const key of after.drops ?? []) {
+		// One that is gone is told already.
+		if (before.drops?.includes(key) || old.has(key)) continue;
+		report({
+			kind: "key",
+			name: key,
+			change: "changed",
+			breaking: false,
+			detail: "is in drops now",
+		});
+	}
+	if (before.upgrade !== after.upgrade) {
+		report({
+			kind: "other",
+			name: "upgrade",
+			change: upgrades ? "added" : "removed",
+			breaking: !upgrades,
+			detail: upgrades ? "added" : "is gone",
+			...(upgrades
+				? {}
+				: {
+						unreadable:
+							'a row it brought to the shape of now is read as it was stored: keep "upgrade"',
+					}),
 		});
 	}
 }
 
-/** The members of the plugins of `entry`, and the names of those only named. */
+/** The members of the plugins of `entry`. */
 const membersOf = (entry: FormulaCatalogEntry): readonly string[] =>
-	(entry.recordPlugins ?? []).flatMap((plugin) =>
-		typeof plugin === "string"
-			? [plugin]
-			: [plugin.name, ...((plugin as FormulaRecordPluginData).members ?? [])],
-	);
+	[...pluginsIn(entry).values()].flatMap((plugin) => plugin?.members ?? []);
+
+/** What each object of the data may hold that `formulaChangesOf` compares, or that says nothing. */
+const KNOWN = {
+	entry: [
+		"name",
+		"version",
+		"description",
+		"module",
+		"export",
+		"options",
+		"requires",
+		"sensitive",
+		"keeps",
+		"drops",
+		"upgrade",
+		"recordPlugins",
+		"requiredPlugins",
+		"useCasePlugins",
+		"gives",
+	],
+	recordPlugin: [
+		"name",
+		"version",
+		"description",
+		"fields",
+		"sensitive",
+		"unique",
+		"change",
+		"derive",
+		"members",
+		"requires",
+	],
+	useCasePlugin: ["name", "version", "description", "actions", "plugins"],
+	requires: ["keys", "plugins", "unique", "tenant", "deletion"],
+	gives: [
+		"useCases",
+		"operations",
+		"indexes",
+		"jobs",
+		"subscriptions",
+		"views",
+		"events",
+	],
+} as const;
+
+/**
+ * Reports what differs in `after` beyond the keys `known`: data a later
+ * version of afora adds is never a change that nobody sees.
+ */
+function compareRest(
+	at: string,
+	known: readonly string[],
+	before: unknown,
+	after: unknown,
+	report: Report,
+): void {
+	const old = omit(plain(before), ...known);
+	const next = omit(plain(after), ...known);
+	for (const key of keysOf(old, next)) {
+		if (same(old[key], next[key])) continue;
+		report({
+			kind: "other",
+			name: `${at}${key}`,
+			change:
+				old[key] === undefined
+					? "added"
+					: next[key] === undefined
+						? "removed"
+						: "changed",
+			breaking: true,
+			detail: `${text(old[key])} -> ${text(next[key])}`,
+		});
+	}
+}
+
+/** The plugins `before` and `after` bring: which, their versions, and what no other comparison reads. */
+function comparePlugins(
+	before: FormulaCatalogEntry,
+	after: FormulaCatalogEntry,
+	report: Report,
+): void {
+	const old = pluginsIn(before);
+	const next = pluginsIn(after);
+	const versioned = (
+		name: string,
+		was: { readonly version: string },
+		is: { readonly version: string },
+	) => {
+		if (was.version === is.version) return;
+		report({
+			kind: "plugin",
+			name,
+			change: "changed",
+			breaking: false,
+			detail: `${was.version} -> ${is.version}`,
+		});
+	};
+	for (const name of new Set([...old.keys(), ...next.keys()])) {
+		const [was, is] = [old.get(name), next.get(name)];
+		if (old.has(name) !== next.has(name)) {
+			const added = next.has(name);
+			report({
+				kind: "plugin",
+				name,
+				change: added ? "added" : "removed",
+				// An entity that applies one itself is refused with it.
+				breaking: true,
+				detail: added ? "added" : "is gone",
+				...(added && is === undefined
+					? { unreadable: `what the record plugin "${name}" gives is not told` }
+					: {}),
+			});
+		} else if (was !== undefined && is !== undefined) {
+			versioned(name, was, is);
+			compareRest(`${name}.`, KNOWN.recordPlugin, was, is, report);
+		} else if (was !== is) {
+			report({
+				kind: "plugin",
+				name,
+				change: "changed",
+				breaking: true,
+				detail: "what it gives is told in one of the two only",
+			});
+		}
+	}
+	const makers = (entry: FormulaCatalogEntry) =>
+		new Map(
+			(entry.useCasePlugins ?? []).map((plugin) => [plugin.name, plugin]),
+		);
+	const [made, makes] = [makers(before), makers(after)];
+	for (const [name, was] of made) {
+		const is = makes.get(name);
+		// Another plugin for a use case is told where the use case is.
+		if (is === undefined) continue;
+		versioned(name, was, is);
+		compareRest(`${name}.`, KNOWN.useCasePlugin, was, is, report);
+	}
+}
 
 const PARTS = [
 	["useCases", "useCase"],
@@ -381,6 +622,26 @@ function compareAsked(
 			]),
 		];
 	};
+	compareRest(
+		"requires.",
+		KNOWN.requires,
+		before.requires,
+		after.requires,
+		report,
+	);
+	const [used, uses] = [plain(before.sensitive), plain(after.sensitive)];
+	for (const key of keysOf(used, uses)) {
+		// Why it uses it only describes it.
+		if (Object.hasOwn(used, key) === Object.hasOwn(uses, key)) continue;
+		const added = Object.hasOwn(uses, key);
+		report({
+			kind: "other",
+			name: `sensitive.${key}`,
+			change: added ? "added" : "removed",
+			breaking: added,
+			detail: added ? "is used now" : "is no longer used",
+		});
+	}
 	const had = new Set(asked(before));
 	const has = new Set(asked(after));
 	for (const name of new Set([...had, ...has])) {
@@ -399,8 +660,8 @@ function compareAsked(
 /**
  * What changed between two versions of a formula, both as `formulaEntriesOf`
  * gives them, and whether each change may break an application that has the
- * first. It is strict: what cannot be told to be harmless is breaking. What
- * only describes a formula is not a change.
+ * first. It is strict: what cannot be told to be harmless is breaking, and so
+ * is data it does not know. What only describes a formula is not a change.
  *
  * @experimental
  *
@@ -427,6 +688,19 @@ export function formulaChangesOf(
 	compareKeys(before, after, report);
 	compareParts(before, after, report);
 	compareAsked(before, after, report);
+	comparePlugins(before, after, report);
+	for (const from of ["module", "export"] as const) {
+		if (before[from] === after[from]) continue;
+		report({
+			kind: "other",
+			name: from,
+			change: "changed",
+			breaking: false,
+			detail: `${text(before[from])} -> ${text(after[from])}`,
+		});
+	}
+	compareRest("gives.", KNOWN.gives, before.gives, after.gives, report);
+	compareRest("", KNOWN.entry, before, after, report);
 	return changes;
 }
 

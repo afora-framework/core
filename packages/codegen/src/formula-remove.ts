@@ -160,12 +160,13 @@ export function removeFormula(
 		// With a version, a row is read without the keys nothing declares.
 		declared.schemaVersion = 1;
 		notes.push(
-			`"${entity}" has a "schemaVersion" now, so that the rows that still have ${quoted([...lost, ...drops])} are read without it. A row holds its version in the key "$v": in a database with columns, add that column first.`,
+			`"${entity}" has a "schemaVersion" now, so that the rows that still have ${quoted([...lost, ...drops])} are read without it. A row holds its version in the key "$v": in a database with columns, app.migrate({ mode: "apply" }) adds it.`,
 		);
 	}
 	if (lost.length > 0) {
 		notes.push(
-			`The data in ${quoted(lost)} is still stored, and nothing reads it: app.migrate({ mode: "apply", destructive: true }) removes it.`,
+			`The data in ${quoted(lost)} is still stored, and nothing reads it. Where rows are documents, app.migrate({ mode: "apply", destructive: true }) removes it.`,
+			`In a database with columns (SQLite, Postgres), no command of afora touches the columns of ${quoted(lost)}: the values stay in them, and come back if the formula is applied again, and one that is NOT NULL refuses every new row. Before you deploy this, drop them in a migration of your own (ALTER TABLE ... DROP COLUMN ...), or take NOT NULL out of them to keep the values.`,
 		);
 	}
 	if (made?.upgrade !== undefined) {
@@ -199,7 +200,7 @@ export function removeFormula(
 	}
 	if (from !== undefined && (kept.length > 0 || written.length > 0)) {
 		notes.push(
-			`${from} stays a dependency: what is kept is made by its code. ${kept.length > 0 ? "Pass --drop-keys to take its keys out too." : ""}`.trim(),
+			`${from} stays a dependency: what is kept is made by its code. ${kept.length > 0 ? "Its next version may change those keys, and `check` does not tell: the lock no longer has the formula. " : ""}${kept.length > 0 ? "Pass --drop-keys to take its keys out too." : ""}`.trim(),
 		);
 	}
 

@@ -11,7 +11,7 @@ import {
 	formulaChangesOf,
 	stdFormulaEntriesOf,
 } from "@afora/core/experimental";
-import { visible } from "./formula-data";
+import { checkEntryNames, visible } from "./formula-data";
 import { issue } from "./scope";
 import { isObject } from "./spec/field";
 import type { CodegenOptions, ResolvedSpec, SpecIssue } from "./spec/types";
@@ -68,6 +68,9 @@ export function readLock(file: string): FormulaLock {
 				visible(`"formulas.${name}" must be what that formula gave`),
 			);
 		}
+		checkEntryNames(entry as unknown as FormulaCatalogEntry, (reason) =>
+			refuse(visible(`in "formulas.${name}", ${reason}`)),
+		);
 	}
 	return {
 		file,

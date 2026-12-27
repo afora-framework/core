@@ -98,6 +98,8 @@ export interface FormulaCatalogEntry {
 	readonly upgrade?: true;
 	/** Those it applies: the name of a standard one, or one of the package. */
 	readonly recordPlugins?: readonly (string | FormulaRecordPluginData)[];
+	/** Those of the package that the ones it applies require, and that it does not list itself. */
+	readonly requiredPlugins?: readonly FormulaRecordPluginData[];
 	/** Those of the package its use cases are made with. */
 	readonly useCasePlugins?: readonly FormulaUseCasePluginData[];
 	readonly gives?: FormulaPartsData;

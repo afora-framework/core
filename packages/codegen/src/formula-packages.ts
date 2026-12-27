@@ -370,9 +370,10 @@ function build(
 		};
 		const disagreeing = new Map<unknown, string>();
 		for (const entry of listed) {
-			for (const plugin of Array.isArray(entry.recordPlugins)
-				? entry.recordPlugins
-				: []) {
+			for (const plugin of [
+				entry.recordPlugins ?? [],
+				entry.requiredPlugins ?? [],
+			].flat()) {
 				if (!isObject(plugin)) continue;
 				const at = agree("record plugin", plugin);
 				if (at !== undefined) disagreeing.set(entry, at);

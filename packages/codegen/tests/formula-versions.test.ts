@@ -263,6 +263,105 @@ describe("the versions in afora.lock.json", () => {
 		expect((await at.run(v1, "remove", "rated")).code).toBe(2);
 	});
 
+	test("a damaged entry of a lock is told as one (#689)", async () => {
+		const broken: Any[] = [
+			{ recordPlugins: 3 },
+			{ recordPlugins: [null] },
+			{ recordPlugins: [{ name: "rated", version: "1.0.0" }] },
+			{ requiredPlugins: [3] },
+			{ useCasePlugins: [null] },
+			{ options: { by: 1 } },
+			{ gives: [] },
+			{ gives: { useCases: { rate: 1 } } },
+			{ gives: { events: { onCreate: 1 } } },
+			{ drops: "note" },
+			{ sensitive: 1 },
+		];
+		for (const damage of broken) {
+			const at = project(specWith(["rated"]), {
+				lockVersion: 1,
+				entities: {},
+				formulas: { rated: { ...v1[0], ...damage } },
+			});
+			const what = JSON.stringify(damage);
+			const checked = await at.run(v1, "check", at.file);
+			expect([what, checked.code]).toEqual([what, 1]);
+			expect([what, checked.text]).toEqual([
+				what,
+				expect.stringContaining("invalid_lock"),
+			]);
+			const args = ["upgrade-formula", "rated", at.file, "--yes"];
+			const upgrade = await at.run(v1, ...args);
+			expect([what, upgrade.code]).toEqual([what, 1]);
+			expect([what, upgrade.text]).toEqual([
+				what,
+				expect.stringContaining("is not a lock"),
+			]);
+		}
+	});
+
+	test("two formulas that share a plugin are compared as both were (#689)", async () => {
+		const other = structuredClone(v1[0]);
+		other.name = "other";
+		other.gives = { indexes: { byNote: { where: ["note"] } } };
+		delete other.useCasePlugins;
+		const raise = (entry: Any, edit: (copy: Any) => void = () => {}) => {
+			const copy = structuredClone(entry);
+			copy.version = "2.0.0";
+			copy.recordPlugins[0].fields.more = { type: "text", optional: true };
+			edit(copy);
+			return copy;
+		};
+		const next = [
+			raise(v1[0], (copy) => {
+				copy.gives.useCases.rate.access = open;
+			}),
+			raise(other),
+		];
+		const lock = {
+			lockVersion: 1,
+			entities: {},
+			formulas: { rated: v1[0], other },
+		};
+		const at = project(specWith(["rated"]), lock);
+		const args = ["upgrade-formula", "rated", at.file, "--dry"];
+		const { text } = await at.run(next, ...args);
+		expect(text).toStartWith("! WEAKER: Desk.rate");
+		expect(text).not.toContain("were not compared");
+
+		// Without the entry of the other one, nothing says what it was.
+		const alone = project(specWith(["rated"]), {
+			...lock,
+			formulas: { rated: v1[0] },
+		});
+		const said = await alone.run(
+			[next[0], raise(other)],
+			"upgrade-formula",
+			"rated",
+			alone.file,
+			"--dry",
+		);
+		expect(said.text).toStartWith("! WEAKER: Desk.rate");
+	});
+
+	test("access comes first when the API cannot be compared (#689)", async () => {
+		const spec = specWith(["rated"]);
+		spec.commands.Desk.resources.Items.access = open;
+		const at = project(spec, {
+			lockVersion: 1,
+			entities: {},
+			formulas: { rated: v1[0] },
+		});
+		const next = structuredClone(v1);
+		next[0].version = "2.0.0";
+		next[0].gives.useCases.rate.access = open;
+		next[0].recordPlugins[0].fields.more = "text";
+		const args = ["upgrade-formula", "rated", at.file, "--dry"];
+		const { text } = await at.run(next, ...args);
+		expect(text).toContain("were not compared");
+		expect(text).toStartWith("! WEAKER: useCase rate: access:");
+	});
+
 	test("schema lock keeps them, and schema check tells another version (#689)", async () => {
 		const at = project(specWith([]), {
 			lockVersion: 1,
@@ -402,7 +501,16 @@ describe("afora remove", () => {
 		expect(code).toBe(0);
 		expect(text).toContain("destructive: true");
 		expect(text).toContain('"$v"');
+		// What it does not do: the columns are of the author.
+		expect(text).toContain("no command of afora touches the columns");
+		expect(text).toContain("DROP COLUMN");
 		expect(at.lock()).toEqual({ lockVersion: 1, entities: {} });
+		const kept = project(specWith(["rated"]));
+		const stays = await kept.run(
+			v2,
+			...["remove", "rated", "--from", "Item", kept.file, "--dry"],
+		);
+		expect(stays.text).toContain("the lock no longer has the formula");
 		expect(at.spec().entities.Item).toEqual({
 			fields: { title: "text" },
 			change: ["title"],

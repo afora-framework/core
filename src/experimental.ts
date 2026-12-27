@@ -377,6 +377,11 @@ export {
 	type RecentTracerOptions,
 	recentTracer,
 } from "./core/tracing/recent";
+// promote when: with `formulaChangesOf`, which tools compare the access of parts by.
+export {
+	type AccessChange,
+	accessChangesOf,
+} from "./core/use-case/access-change";
 // promote when: the outbox, jobs and schedules run on it, and a test with two
 // instances on a Postgres server has run in CI for one minor release without
 // a change to the stored shape.

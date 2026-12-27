@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
+	aesGcmCipher,
 	type FormulaCatalogEntry,
 	type FormulaEntry,
+	formulaCatalogOf,
 	formulaChangesOf,
 	formulaEntriesOf,
 	formulaOf,
@@ -125,6 +127,102 @@ describe("rows stored under an earlier version of a formula", () => {
 		expect(read.map(({ size }) => size).sort()).toEqual([7, 8]);
 	});
 
+	test("take no patch, which would write beside what the upgrade reads (#689)", () => {
+		const Named = recordPluginOf(
+			"named",
+			class extends recordOf(
+				blueprintOf((ctx) => ({ first: ctx.optional.text })),
+				{ change: ["first"] },
+			) {},
+		);
+		const upgraded = formulaOf("named", {
+			version: "2.0.0",
+			plugins: [Named],
+			upgrade: ({ name, ...row }) =>
+				name === undefined ? row : { ...row, first: name },
+		});
+		const over = (formula: FormulaEntry, action: string) =>
+			repositoryOf({
+				entity: class Item extends entityOf(Fields, {
+					name: "Item",
+					formulas: [formula],
+				}) {},
+				actions: ["findById", action],
+			} as never);
+		for (const action of ["patch", "patchMany"]) {
+			expect(() => over(upgraded, action)).toThrow(/upgrade steps/);
+			expect(() =>
+				over(formulaOf("named", { plugins: [Named] }), action),
+			).not.toThrow();
+		}
+	});
+
+	test("the upgrade of a formula reads an encrypted key opened, and it stays encrypted (#689)", async () => {
+		const store = inMemoryProvider();
+		const cipher = aesGcmCipher({
+			keys: { one: btoa("0123456789abcdef0123456789abcdef") },
+			current: "one",
+		} as never);
+		const over = (formula: FormulaEntry, encrypted: string) => {
+			class Client extends entityOf(Fields, {
+				name: "Client",
+				formulas: [formula],
+				encrypted: [encrypted],
+			} as never) {}
+			return applicationOf({
+				name: "clinic",
+				provider: store,
+				entities: { Client },
+				repositories: {
+					Clients: repositoryOf({
+						entity: Client,
+						actions: ["create", "findById"],
+					} as never),
+				},
+				runtime: { cipher },
+			} as never) as unknown as {
+				readonly repositories: {
+					readonly Clients: {
+						create(value: object): Promise<{ readonly id: string }>;
+						findById(id: string): Promise<{ readonly first: string }>;
+					};
+				};
+			};
+		};
+		const pluginOf = (key: string) =>
+			recordPluginOf(
+				"named",
+				class extends recordOf(
+					blueprintOf((ctx) => ({ [key]: ctx.text }) as never),
+				) {},
+			);
+		const Old = over(
+			formulaOf("named", {
+				plugins: [pluginOf("full")],
+				sensitive: { full: "Who it is." },
+			}),
+			"full",
+		);
+		const New = over(
+			formulaOf("named", {
+				version: "2.0.0",
+				plugins: [pluginOf("first")],
+				sensitive: { first: "Who it is." },
+				drops: ["full"],
+				upgrade: ({ full, ...row }) =>
+					full === undefined
+						? row
+						: { ...row, first: String(full).split(" ")[0] },
+			}),
+			"first",
+		);
+		const { id } = await Old.repositories.Clients.create({
+			title: "t",
+			full: "Ana Lima",
+		});
+		expect((await New.repositories.Clients.findById(id)).first).toBe("Ana");
+	});
+
 	test("a formula cannot drop a key it gives, nor take an upgrade that is not a function (#689)", () => {
 		const plugins = Ratings.formulas.rated.plugins;
 		expect(() => formulaOf("rated", { plugins, drops: ["level"] })).toThrow(
@@ -156,6 +254,7 @@ describe("formulaChangesOf", () => {
 			"added operation create!",
 			"removed index byRating!",
 			"added index byScore",
+			"changed plugin rated",
 		]);
 		expect(formulaChangesOf(old, { ...old, description: "Other" })).toEqual([]);
 	});
@@ -184,6 +283,173 @@ describe("formulaChangesOf", () => {
 			'a row that has "note" is refused: name it in "drops"',
 		);
 		expect(formulaVersionProblemOf(old, next)).toBeUndefined();
+	});
+
+	/** `entry` after `edit`, which may write what no type allows. */
+	const edited = (
+		entry: FormulaCatalogEntry,
+		// biome-ignore lint/suspicious/noExplicitAny: it writes any data.
+		edit: (entry: any) => void,
+	): FormulaCatalogEntry => {
+		const copy = structuredClone(entry);
+		edit(copy);
+		return copy;
+	};
+	const linesOf = (from: FormulaCatalogEntry, to: FormulaCatalogEntry) =>
+		formulaChangesOf(from, to).map(
+			({ kind, name, detail, breaking, unreadable }) =>
+				`${kind} ${name}: ${detail}${breaking ? "!" : ""}${unreadable ? ` ROWS ${unreadable}` : ""}`,
+		);
+
+	test("tells the keys of a plugin named, or required by another (#689)", () => {
+		for (const edit of [
+			// biome-ignore lint/suspicious/noExplicitAny: it writes any data.
+			(entry: any) => entry.recordPlugins.push("ownable"),
+			// biome-ignore lint/suspicious/noExplicitAny: it writes any data.
+			(entry: any) => {
+				entry.recordPlugins[0].requires = ["ownable"];
+			},
+		]) {
+			const to = edited(old, edit);
+			const lines = linesOf(old, to).join("\n");
+			expect(lines).toContain("key ownerId: a required key!");
+			expect(lines).toContain('ROWS a row without "ownerId" is refused');
+			expect(lines).toContain("plugin ownable: added!");
+			expect(formulaVersionProblemOf(old, to)).toContain("cannot be read");
+		}
+		const unknown = edited(old, (entry) => {
+			entry.recordPlugins[0].requires = ["elsewhere"];
+		});
+		expect(linesOf(old, unknown)).toEqual([
+			expect.stringMatching(/^plugin elsewhere: added! ROWS .*not told/),
+		]);
+	});
+
+	test("a plugin of the package that another requires is told with it (#689)", () => {
+		const Base = recordPluginOf(
+			"based",
+			class extends recordOf(blueprintOf((ctx) => ({ base: ctx.text }))) {},
+		);
+		const Top = recordPluginOf(
+			"topped",
+			class extends recordOf(
+				blueprintOf((ctx) => ({ top: ctx.text })),
+				{
+					plugins: [Base],
+				},
+			) {},
+		);
+		const entries = formulaEntriesOf(
+			formulaCatalogOf(
+				formulaOf("based", { plugins: [Base] }),
+				formulaOf("topped", { plugins: [Top] }),
+			),
+			{ export: "Tops" },
+		);
+		const topped = entries.find(
+			({ name }) => name === "topped",
+		) as FormulaCatalogEntry;
+		const next = edited(topped, (entry) => {
+			entry.requiredPlugins[0].fields.more = "text";
+		});
+		expect(linesOf(topped, next).join()).toContain("key more: a required key!");
+	});
+
+	test("tells what read the rows of earlier versions and no longer does (#689)", () => {
+		const cases = [
+			[
+				(entry: FormulaCatalogEntry) =>
+					edited(entry, (copy) => {
+						copy.recordPlugins[0].fields.level = "integer";
+					}),
+				/^key level: has no fill now! ROWS /,
+			],
+			[
+				(entry: FormulaCatalogEntry) =>
+					edited(entry, (copy) => {
+						copy.recordPlugins[0].fields.level.fill = 9;
+						if (copy.recordPlugins[0].fields.level.with)
+							copy.recordPlugins[0].fields.level.with.fill = 9;
+					}),
+				/^key level: is filled with 9, and was with 1!$/,
+			],
+			[
+				(entry: FormulaCatalogEntry) =>
+					edited(entry, (copy) => {
+						const { scoredAt } = copy.recordPlugins[0].fields;
+						delete scoredAt.renamedFrom;
+						delete scoredAt.with?.renamedFrom;
+					}),
+				/^key scoredAt: is no longer read from "ratedAt"! ROWS /,
+			],
+		] as const;
+		for (const [edit, line] of cases) {
+			expect(linesOf(next, edit(next))[0]).toMatch(line);
+		}
+		expect(linesOf({ ...next, upgrade: true }, next)).toEqual([
+			expect.stringMatching(/^other upgrade: is gone! ROWS /),
+		]);
+		// A key taken out leaves the names it had before too.
+		const without = edited(next, (copy) => {
+			delete copy.recordPlugins[0].fields.scoredAt;
+			copy.drops.push("scoredAt");
+		});
+		expect(linesOf(next, without).join()).toContain(
+			'ROWS a row that has "ratedAt" is refused',
+		);
+	});
+
+	test("tells a sensitive key, the version of a plugin and where the code is from (#689)", () => {
+		const one = (edit: Parameters<typeof edited>[1]) =>
+			linesOf(old, edited(old, edit));
+		expect(
+			one((entry) => {
+				entry.sensitive = { password: "Reads it." };
+			}),
+		).toEqual(["other sensitive.password: is used now!"]);
+		expect(
+			one((entry) => {
+				entry.useCasePlugins[0].version = "3.0.0";
+			}),
+		).toEqual(["plugin rate: 1.0.0 -> 3.0.0"]);
+		expect(
+			one((entry) => {
+				entry.module = "other-ratings";
+			}),
+		).toEqual(['other module: nothing -> "other-ratings"']);
+	});
+
+	test("what it does not know is a change, wherever it is (#689)", () => {
+		for (const edit of [
+			// biome-ignore lint/suspicious/noExplicitAny: it writes any data.
+			(entry: any) => entry,
+			// biome-ignore lint/suspicious/noExplicitAny: it writes any data.
+			(entry: any) => entry.gives,
+			// biome-ignore lint/suspicious/noExplicitAny: it writes any data.
+			(entry: any) => entry.gives.useCases.rate,
+			// biome-ignore lint/suspicious/noExplicitAny: it writes any data.
+			(entry: any) => entry.gives.indexes.byRating,
+			// biome-ignore lint/suspicious/noExplicitAny: it writes any data.
+			(entry: any) => entry.recordPlugins[0],
+			// biome-ignore lint/suspicious/noExplicitAny: it writes any data.
+			(entry: any) => entry.recordPlugins[0].fields.note,
+			// biome-ignore lint/suspicious/noExplicitAny: it writes any data.
+			(entry: any) => entry.useCasePlugins[0],
+			// biome-ignore lint/suspicious/noExplicitAny: it writes any data.
+			(entry: any) => {
+				entry.requires ??= {};
+				return entry.requires;
+			},
+		]) {
+			const to = edited(old, (entry) => {
+				edit(entry).later = 1;
+			});
+			const changes = formulaChangesOf(old, to);
+			expect(changes.map(({ breaking }) => breaking)).toEqual([true]);
+			expect(changes[0]?.detail).toContain("1");
+			// And in a version that has it already, when it goes.
+			expect(formulaChangesOf(to, old)).toHaveLength(1);
+		}
 	});
 
 	test("a breaking change takes a major version, and any change a higher one (#689)", () => {

@@ -266,8 +266,10 @@ export function formulaContract(
 				);
 			}
 			const now = formulaEntriesOf(catalog, { export: "Formulas" });
-			for (const before of previous.filter(isObject)) {
-				const after = now.find(({ name }) => name === before.name);
+			for (const { module: _, ...before } of previous.filter(isObject)) {
+				// Where it is imported from is told by the package, not by the code.
+				const found = now.find(({ name }) => name === before.name);
+				const after = found && { ...found, export: String(before.export) };
 				if (after === undefined) {
 					throw new Error(
 						`Formula "${String(before.name)}": it is gone, and an application that lists it stops. Take it out of "previous" too once a major version of the package says so.`,

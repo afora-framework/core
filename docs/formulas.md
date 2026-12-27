@@ -634,20 +634,31 @@ A spec that `extends` this one is another application. What the formula gave the
 
 A formula has a version, and a new one of it may change an application whose spec did not change. `afora.lock.json`, beside the spec, records what each applied formula gave when you accepted it. `afora add` writes the entry, and [`afora check`](cli.md#afora-check) refuses a version that is not the accepted one, with the list of what changed. [`afora upgrade-formula publishable`](cli.md#afora-upgrade-formula) shows what that means here, with access that widens first, and records it once you confirm. A formula the lock does not have is not refused: `check` asks you to record it with the same command. Commit the file.
 
-A formula of a package is also compared by what it gives, so one that changed and kept its version is refused too.
+A formula of a package is also compared by what it gives, so one that changed and kept its version is refused too: its keys, those of the record plugins it names or requires included, its parts and their access, the sensitive keys it uses, the versions of its plugins and the module it comes from. The comparison is strict: what `afora` does not know how to compare counts as a change. Code is not compared, so a version that changes only the body of an `upgrade` or of a use case is told by its number alone.
 
 **The version of a standard formula is its own**, not that of `@afora/core`: it rises when what the formula gives does, a major for what breaks an application or its rows, a minor for what only adds. A release of `@afora/core` that changes no formula asks for nothing.
 
 **Stored rows stay readable.** A version says in the formula itself what became of its keys: `renamedFrom` and `fill` on a key ([fill and renamedFrom](schema-evolution.md#fill-and-renamedfrom)), and two settings of `formulaOf`:
 
 - `drops: ["note"]` names the keys an earlier version gave and this one does not. A row that has one is read without it.
-- `upgrade: (row) => row` rewrites a stored row by hand, before it is validated. It is called for every row that is read, so it returns one that is in shape already as it is.
+- `upgrade: (row) => row` rewrites a stored row by hand, before it is validated. It is called for every row that is read, so it returns one that is in shape already as it is. An entity with a formula that has one cannot have `patch` nor `patchMany`, which write without reading the row.
+
+A later version keeps them: without the `fill`, the `renamedFrom`, the `drops` or the `upgrade` of the one before, a row nobody rewrote yet can no longer be read, and `upgrade-formula` says so.
 
 `app.migrate` writes the rows in the new shape, as for a change of your own. In a database with columns, the columns change with a migration first.
 
 ## Taking a formula out
 
-[`afora remove publishable --from Post`](cli.md#afora-remove) takes the use cases of the formula, their routes, its options, indexes, events and jobs out of the entity. Its keys stay, as the record plugins they come from, and so does their data. `--drop-keys` takes the keys out as well, and gives the entity a `schemaVersion`, so that the rows which still have them are read without them. The data itself stays stored until `app.migrate({ mode: "apply", destructive: true })`.
+[`afora remove publishable --from Post`](cli.md#afora-remove) takes the use cases of the formula, their routes, its options, indexes, events and jobs out of the entity. Its keys stay, as the record plugins they come from, and so does their data. `--drop-keys` takes the keys out as well, and gives the entity a `schemaVersion`, so that the rows which still have them are read without them. The data itself stays stored: where rows are documents, `app.migrate({ mode: "apply", destructive: true })` removes it.
+
+**In a database with columns, drop the columns yourself.** With `@afora/drizzle`, no command and no `app.migrate` touches the columns of the keys that went. Until a migration of yours drops them:
+
+- the values stay in the table, a password hash of `authenticatable` too, and are read again if the formula is applied again;
+- a column that is `NOT NULL`, such as the one of `ownerId`, refuses every new row.
+
+So write the migration before you deploy: `ALTER TABLE posts DROP COLUMN owner_id`, or `ALTER COLUMN owner_id DROP NOT NULL` to keep the values, with the names your table has.
+
+**Keys that stay are no longer in the lock.** When the formula was of a package, its record plugin still comes from there, and a later version of the package may change those keys. `afora check` does not tell: read what changed before you update it, or take the keys out with `--drop-keys`. The same holds for what [`afora eject`](cli.md#afora-eject) writes out.
 
 The command says what the operations that stay lose, such as the `owner` of an `update`, before anything else. It names what is code and has no replacement, and refuses a removal that would leave the spec invalid.
 

@@ -24,6 +24,7 @@ export const shortened = (text: string): string => {
 };
 
 type Refuse = (reason: string) => never;
+type Data = Record<string, unknown>;
 
 /** Refuses `entry` when a name in it is not an identifier. */
 export function checkEntryNames(
@@ -37,7 +38,10 @@ export function checkEntryNames(
 		);
 	};
 	const keys = (value: unknown, at: string): void => {
-		for (const key of Object.keys(isObject(value) ? value : {})) named(key, at);
+		if (value !== undefined && !isObject(value)) {
+			refuse(`"${at}" must be an object`);
+		}
+		for (const key of Object.keys(value ?? {})) named(key, at);
 	};
 	const list = (value: unknown, at: string): void => {
 		if (value === undefined) return;
@@ -68,10 +72,12 @@ export function checkEntryNames(
 	for (const option of Object.values(
 		isObject(options) ? (options as Record<string, unknown>) : {},
 	)) {
-		if (isObject(option)) {
-			list(option.kinds, "options.kinds");
-			fields({ field: option.field }, "options.field");
+		if (!isObject(option)) {
+			refuse('"options" lists what is not an object');
+			continue;
 		}
+		list(option.kinds, "options.kinds");
+		fields({ field: option.field }, "options.field");
 	}
 	if (requires !== undefined && !isObject(requires)) {
 		refuse('"requires" must be an object');
@@ -92,12 +98,34 @@ export function checkEntryNames(
 	keys(sensitive, "sensitive");
 	list(keeps, "keeps");
 	list(entry.drops, "drops");
-	for (const plugin of Array.isArray(recordPlugins) ? recordPlugins : []) {
+	/** The plugins `value` lists, a list of objects, or of names too. */
+	const plugins = (value: unknown, at: string, names = false): Data[] => {
+		if (value !== undefined && !Array.isArray(value)) {
+			refuse(`"${at}" must be a list`);
+		}
+		for (const plugin of (value ?? []) as unknown[]) {
+			if (names && typeof plugin === "string") continue;
+			if (
+				!isObject(plugin) ||
+				!["string", "undefined"].includes(typeof plugin.version)
+			) {
+				refuse(`"${at}" lists what is not a plugin`);
+			}
+		}
+		return (value ?? []) as Data[];
+	};
+	for (const plugin of [
+		...plugins(recordPlugins, "recordPlugins", true),
+		...plugins(entry.requiredPlugins, "requiredPlugins"),
+	]) {
 		if (!isObject(plugin)) {
 			named(plugin, "recordPlugins");
 			continue;
 		}
 		named(plugin.name, "recordPlugins.name");
+		if (!isObject(plugin.fields)) {
+			refuse('"recordPlugins.fields" must be an object');
+		}
 		fields(plugin.fields, "recordPlugins.fields");
 		for (const key of [
 			"sensitive",
@@ -110,13 +138,13 @@ export function checkEntryNames(
 		}
 		keys(plugin.derive, "recordPlugins.derive");
 	}
-	for (const plugin of Array.isArray(useCasePlugins) ? useCasePlugins : []) {
-		if (!isObject(plugin)) continue;
+	for (const plugin of plugins(useCasePlugins, "useCasePlugins")) {
 		named(plugin.name, "useCasePlugins.name");
 		list(plugin.actions, "useCasePlugins.actions");
 		list(plugin.plugins, "useCasePlugins.plugins");
 	}
-	if (!isObject(gives)) return;
+	if (gives === undefined) return;
+	if (!isObject(gives)) refuse('"gives" must be an object');
 	for (const kind of [
 		"useCases",
 		"operations",
@@ -129,7 +157,9 @@ export function checkEntryNames(
 	for (const useCase of Object.values(
 		isObject(gives.useCases) ? gives.useCases : {},
 	)) {
-		if (isObject(useCase)) named(useCase.plugin, "gives.useCases.plugin");
+		if (!isObject(useCase))
+			refuse('"gives.useCases" lists what is not an object');
+		named((useCase as Data).plugin, "gives.useCases.plugin");
 	}
 	list(gives.views, "gives.views");
 	if (gives.events === undefined) return;

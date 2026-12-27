@@ -7400,13 +7400,19 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 232 exports.
+Tier: experimental (may change in any release). 234 exports.
 
 ### AbstractProperty
 
 *class* · tier: experimental · `import { AbstractProperty } from "@afora/core/experimental"`
 
 A property instance; `Value` is the value of its schema, as in `ISchema`.
+
+### AccessChange
+
+*interface* · tier: experimental · `import type { AccessChange } from "@afora/core/experimental"`
+
+What a change of access does: `weaker` lets more callers through, `stronger` fewer, and `unknown` may do either.
 
 ### AccountEmailNotSent
 
@@ -8702,6 +8708,23 @@ What `webhookPublisher` takes.
 
 An endpoint with a name and a secret of its own.
 
+### accessChangesOf
+
+*function* · tier: experimental · `import { accessChangesOf } from "@afora/core/experimental"`
+
+What changes from the access `before` to `after`, both as `useCaseOf` takes
+them or `describe()` gives them. Two that differ in what it cannot compare
+give one `unknown`, never nothing. It is what `afora diff` and
+`afora upgrade-formula` tell.
+
+**Example**
+
+```ts
+import { accessChangesOf } from "@afora/core/experimental";
+
+accessChangesOf({ scopes: ["posts:publish"] }, { public: true })[0]?.effect; // "weaker"
+```
+
 ### aesGcmCipher
 
 *function* · tier: experimental · `import { aesGcmCipher } from "@afora/core/experimental"`
@@ -8814,8 +8837,8 @@ a function of them there.
 
 What changed between two versions of a formula, both as `formulaEntriesOf`
 gives them, and whether each change may break an application that has the
-first. It is strict: what cannot be told to be harmless is breaking. What
-only describes a formula is not a change.
+first. It is strict: what cannot be told to be harmless is breaking, and so
+is data it does not know. What only describes a formula is not a change.
 
 **Example**
 
