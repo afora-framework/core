@@ -2,6 +2,7 @@ import { isRecordPlugin, isVersion } from "../record/plugin";
 import type { AnyRecordPlugin } from "../record/types/plugin.interface";
 import { Kind } from "../symbols/kind";
 import { isPlain } from "../use-case/steps/references";
+import { readKeeps } from "./around";
 import { InvalidFormula } from "./exceptions";
 import { optionsIn } from "./option";
 import {
@@ -316,16 +317,13 @@ export function formulaOf<
 	if (unread !== undefined) {
 		invalid(`a part takes the option "${unread}", which it does not have`);
 	}
-	const { keeps = [] } = settings;
-	if (
-		!Array.isArray(keeps) ||
-		keeps.some((part) => typeof part !== "string" || part === "")
-	) {
-		invalid("keeps must be a list of names of its parts");
-	}
+	const { kept: keeps, reasons } = readKeeps(settings.keeps ?? [], invalid);
+	const protects = Array.isArray(settings.keeps ?? []) ? undefined : reasons;
 	// What `give` makes is only known with an entity.
 	if (give === undefined) {
-		const missing = keeps.find((part) => !partNamesOf(parts).includes(part));
+		const missing = Object.keys(reasons).find(
+			(part) => !partNamesOf(parts).includes(part),
+		);
 		if (missing !== undefined) {
 			invalid(`keeps names "${missing}", which is not one of its parts`);
 		}
@@ -362,7 +360,8 @@ export function formulaOf<
 		...(description === undefined ? {} : { description }),
 		plugins: Object.freeze([...plugins]),
 		options: Object.freeze({ ...options }),
-		keeps: Object.freeze([...keeps]),
+		keeps,
+		...(protects === undefined ? {} : { protects }),
 		...(requires === undefined
 			? {}
 			: { requires: checkedRequirements(requires, invalid) }),

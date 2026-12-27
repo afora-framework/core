@@ -1,10 +1,10 @@
 import type { AnyCommand } from "../command/types/command.interface";
 import { lifecycleEventsOf } from "../entity/event";
 import { findState } from "../repository/state";
-import { useCaseOriginOf } from "../use-case/plugin";
 import { isPlain } from "../use-case/steps/references";
 import { formulaPartsOf, formulaPlanOf } from "./entity";
 import { FormulaConflict, InvalidFormula } from "./exceptions";
+import { formulaServedBy } from "./replaced";
 import type { FormulaOrigin, FormulaPart } from "./types/formula.interface";
 
 /** An entity an application registers, and the name it has there. */
@@ -79,11 +79,11 @@ function servedBy(
 		for (const [operation, UseCase] of Object.entries(
 			(value as AnyCommand).useCases,
 		)) {
-			const origin = useCaseOriginOf(UseCase);
+			const served = formulaServedBy(UseCase);
 			if (
-				origin?.formula?.formula === part.origin.formula &&
-				origin.formula.useCase === run &&
-				findState(origin.repository)?.entity === entity.value
+				served?.origin.formula === part.origin.formula &&
+				served.part === run &&
+				findState(served.repository)?.entity === entity.value
 			) {
 				found.push(`${name}.${operation}`);
 			}

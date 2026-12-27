@@ -6,6 +6,7 @@ import type {
 	BlueprintField,
 	IBlueprintCollection,
 } from "../../core/blueprint/types/blueprint.interface";
+import { keepsData } from "../../core/formula/around";
 import { eventNamesOf } from "../../core/formula/entity";
 import { InvalidFormula } from "../../core/formula/exceptions";
 import { internalsOf } from "../../core/formula/formula";
@@ -466,7 +467,9 @@ function entryOf(
 		...(formula.sensitive === undefined
 			? {}
 			: { sensitive: { ...formula.sensitive } }),
-		...listed("keeps", formula.keeps),
+		...(formula.keeps.length === 0 && formula.protects === undefined
+			? {}
+			: { keeps: keepsData(formula) }),
 		...listed("drops", formula.drops ?? []),
 		...(formula.upgrade === undefined ? {} : { upgrade: true as const }),
 		...(recordPlugins.length === 0 ? {} : { recordPlugins }),

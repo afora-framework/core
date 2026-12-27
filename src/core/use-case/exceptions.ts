@@ -154,6 +154,24 @@ export const AccountEmailNotSent = exceptionOf({
 });
 
 /**
+ * An identity provider could not be asked, or answered what cannot be used
+ * (`oauthStart`, `oauthCallback`, `oauthLinkStart`, `oauthLink`). A 502.
+ * `details` has its host and why, in words of afora: what the provider said,
+ * the code, the tokens and the secret are left out, and so is the cause.
+ */
+export const IdentityProviderFailed = exceptionOf({
+	layer: ExceptionLayers.UseCase,
+	name: "IdentityProviderFailed",
+	message: ({
+		host,
+		reason,
+	}: {
+		readonly host: string;
+		readonly reason: string;
+	}) => `The identity provider at ${host} failed: ${reason}.`,
+});
+
+/**
  * The `replace` of a call (`UseCase.run`, `app.run`, `command.run` or
  * `command.execute`) names declarations that no use case it runs declares,
  * past those it replaces: a renamed or removed dependency is not silently

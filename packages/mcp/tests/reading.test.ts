@@ -171,8 +171,9 @@ describe("afora_schema answers an outline (#466)", () => {
 		// Raised from 840 with `derive` (#416), and from 880 with the `payload` of an event (#417).
 		// Raised from 920 with `formulas` (#652).
 		// Raised from 960 with `encrypted` and `acceptPlain` (#197).
+		// Raised from 1_010 with `replace`, `before` and `after` of a formula (#690).
 		expect(await tokensOf("afora_schema", { kind: "entity" })).toBeLessThan(
-			1_010,
+			1_110,
 		);
 	});
 
@@ -320,7 +321,8 @@ describe("afora_catalog answers the names (#466)", () => {
 		// Raised from 1_050 with the use cases of a password reset (#666) of a verified email (#667) of the sessions of a caller (#669) and of a second factor (#668).
 		// Raised from 1_375 with the actions that write many rows (#664).
 		// Raised from 1_390 with the action, the use case and the formula of full-text search (#662).
-		expect(await tokensOf("afora_catalog", {})).toBeLessThan(1_395);
+		// Raised with the four use cases of a sign-in with a provider and their plugin (#340).
+		expect(await tokensOf("afora_catalog", {})).toBeLessThan(1_480);
 	});
 
 	test('section "all" gives what {} gave, and takes no name (#466)', async () => {

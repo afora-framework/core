@@ -593,7 +593,7 @@ function signInLines(name: string, { generic, options }: Json): string[] {
 			: []),
 		...(typeof options.factors === "string"
 			? [
-					generic === "login" || generic === "emailLinkFinish"
+					["login", "emailLinkFinish", "oauthCallback"].includes(generic)
 						? `session: ${name} asks for a second factor in ${options.factors}`
 						: `session: ${name} takes a second factor in ${options.factors}`,
 				]
@@ -678,9 +678,13 @@ function livesOf(name: string, { generic, options }: Json): [string, number][] {
 	}
 	const { token } = given;
 	if (
-		!["login", "refresh", "emailLinkFinish", "loginVerify"].includes(
-			String(generic),
-		)
+		![
+			"login",
+			"refresh",
+			"emailLinkFinish",
+			"oauthCallback",
+			"loginVerify",
+		].includes(String(generic))
 	) {
 		return [];
 	}
@@ -727,9 +731,12 @@ function limitsOf(
 	const pathsOf = ({ by }: Json): unknown[] => [
 		...(by === undefined ? [] : [by].flat()),
 		// The wrong passwords and codes, whoever gives them.
-		...(["changePassword", "changeEmail", "loginVerify"].includes(
-			String(generic),
-		) || String(generic).startsWith("totp")
+		...([
+			"changePassword",
+			"changeEmail",
+			"loginVerify",
+			"oauthLinkStart",
+		].includes(String(generic)) || String(generic).startsWith("totp")
 			? ["account"]
 			: []),
 	];
