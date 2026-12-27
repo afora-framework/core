@@ -2,11 +2,8 @@ import { jwtOf, jwtOptionsIssue } from "../../core/auth/jwt";
 import { newSecret } from "../../core/auth/secret";
 import type { DescribedJwtOptions } from "../../core/auth/types/jwt.interface";
 import { optionalOf } from "../../core/blueprint/optional";
-import {
-	EntitySettings,
-	generatesIds,
-} from "../../core/entity/abstract-entity";
 import { Exception } from "../../core/exception/exception";
+import { type ILogger, Logger } from "../../core/logger/logger";
 import { Unauthenticated } from "../../core/output/exceptions";
 import { parseField } from "../../core/parse/parse";
 import { derivedFrom } from "../../core/record/derived-keys";
@@ -14,9 +11,6 @@ import { ownInputOf, withSecretKeys } from "../../core/record/mask";
 import { recordedClassOf } from "../../core/record/name";
 import { hasPlugin } from "../../core/record/plugin";
 import { RepositoryConcurrencyConflict } from "../../core/repository/exceptions";
-import { isRepository } from "../../core/repository/repository";
-import { inspectRepository } from "../../core/repository/state";
-import type { AnyRepository } from "../../core/repository/types/repository.interface";
 import {
 	EmailNotVerified,
 	IdentityProviderFailed,
@@ -26,7 +20,6 @@ import {
 } from "../../core/use-case/exceptions";
 import { onceMade, useCasePluginOf } from "../../core/use-case/plugin";
 import { isPlain } from "../../core/use-case/steps/references";
-import { useCaseTargetOf } from "../../core/use-case/target";
 import type {
 	UseCaseCompilation,
 	UseCaseTargetInfo,
@@ -51,10 +44,17 @@ import {
 import { builtFrom } from "./derived";
 import { createOf } from "./email-link";
 import { guardDoor } from "./factor-store";
+import {
+	closedByReset,
+	identitiesIn,
+	identitiesOf,
+	LINK_ACTIONS,
+	SIGN_IN_ACTIONS,
+} from "./identity-store";
 import { type Profile, type Provider, providerOf } from "./oauth-provider";
 import { isTaken, postRouteOf, type Row, Secret } from "./sent-link";
 import { deviceOf } from "./session-device";
-import { sessionsOf } from "./session-store";
+import { endSession, sessionsOf } from "./session-store";
 import {
 	checkOptions,
 	distinct,
@@ -72,7 +72,7 @@ import type {
 	OAuthLinkStartMaker,
 	OAuthStartMaker,
 } from "./types";
-import { holdsPassword } from "./verified";
+import { holdsPassword, propertyNameOf } from "./verified";
 
 /**
  * The cookie that ties an answer of a provider to the browser that asked. As
@@ -84,6 +84,8 @@ const COOKIE = "__Host-oauth";
 const FLOW = "flow";
 /** How long a sign-in with a provider may take, in seconds. */
 const LIFE = 600;
+/** How long the account another call is making is waited for, in ms, a try each. */
+const AGAIN = [10, 40];
 /** The longest code, state or issuer that is looked at. */
 const LONGEST = 4096;
 
@@ -99,25 +101,17 @@ interface Flow {
 	readonly seal: string | undefined;
 }
 
-interface Identities {
-	findByIdentity(identity: string): Promise<Row | undefined>;
-	create(values: object): Promise<Row>;
-}
 interface Accounts {
 	findById(id: unknown): Promise<Account | undefined>;
 	create(entity: object): Promise<Account>;
 	delete(id: unknown): Promise<unknown>;
 }
 
-const identitiesIn = ({ dependencies }: RunOptions) =>
-	dependencies.identities as Identities;
 const accountsIn = ({ dependencies }: RunOptions) =>
 	dependencies.repository as Accounts;
 
 /** By entity, the provider each page a provider sends the browser back to is of. */
 const pages = new WeakMap<object, Map<string, string>>();
-/** The entity whose accounts each entity of identities is for. */
-const accounts = new WeakMap<object, object>();
 
 /**
  * Throws `UseCaseUnavailable` when two providers send the browser back to the
@@ -129,7 +123,12 @@ function guardPage(
 	name: string,
 ): void {
 	const entity = recordedClassOf(target.entity);
-	const page = JSON.stringify((options.provider as Options).redirectUri);
+	const { redirectUri } = options.provider as Options;
+	// Written in any way, a page is the same one; that of a variable is its name.
+	const page =
+		typeof redirectUri === "string"
+			? new URL(redirectUri).href
+			: JSON.stringify(redirectUri);
 	const other = pages.get(entity)?.get(page);
 	if (other !== undefined && other !== name) {
 		target.unavailable(
@@ -304,56 +303,6 @@ const answerInput = () =>
 const startResponse = () =>
 	fields(() => ({ url: StringProperty, [FLOW]: Secret }));
 
-/** The option `identities`, checked: a repository of an entity with the `identity` plugin. */
-function identitiesOf(
-	target: UseCaseTargetInfo,
-	options: Options,
-): AnyRepository {
-	const given = options.identities;
-	const info = isRepository(given) ? inspectRepository(given) : undefined;
-	if (!info || !hasPlugin(info.entity, "identity")) {
-		return target.unavailable(
-			"the option identities must be a repository of an entity with the identity plugin (plugins: (ctx) => [ctx.identity])",
-		);
-	}
-	const missing = ["findByIdentity", "create"].filter(
-		(action) => !info.actions.includes(action),
-	);
-	if (missing.length > 0) {
-		return target.unavailable(
-			`the repository of the option identities lacks the action ${missing.map((action) => `"${action}"`).join(", ")} (it needs "findByIdentity", "create")`,
-		);
-	}
-	const { [EntitySettings]: settings } = info.entity as unknown as {
-		readonly [EntitySettings]?: { readonly expires?: unknown };
-	};
-	if (info.scope !== undefined || settings?.expires !== undefined) {
-		return target.unavailable(
-			"the repository of the option identities has a scope, or its entity expires: whose an account of a provider is does not depend on who asks, nor on when",
-		);
-	}
-	const extra = useCaseTargetOf(given as AnyRepository).fields.filter(
-		(plan) =>
-			!plan.optional &&
-			!["issuer", "subject", "userId", "identity"].includes(plan.key) &&
-			(plan.identity ? plan.key === "id" && !generatesIds(info.entity) : true),
-	);
-	if (extra.length > 0) {
-		return target.unavailable(
-			`the entity of the option identities requires ${extra.map((plan) => `"${plan.key}"`).join(", ")}, which nothing gives: make it optional`,
-		);
-	}
-	const entity = recordedClassOf(target.entity);
-	const rows = recordedClassOf(info.entity);
-	if ((accounts.get(rows) ?? entity) !== entity) {
-		target.unavailable(
-			"the entity of the option identities keeps those of another entity of accounts, whose ids may be the same: give them an entity each",
-		);
-	}
-	onceMade(target, () => accounts.set(rows, entity));
-	return given as AnyRepository;
-}
-
 /** The identity of `profile`, `undefined` when none is stored. */
 async function identityFor(
 	{ issuer, subject }: Profile,
@@ -363,7 +312,9 @@ async function identityFor(
 		identityOf(issuer, subject),
 	);
 	// A store may match without regard to case.
-	return row?.issuer === issuer && row.subject === subject ? row : undefined;
+	return row?.issuer === issuer && row.subject === subject
+		? liveOf(row)
+		: undefined;
 }
 
 /** The option `owner` of what links an account: the caller itself. */
@@ -389,6 +340,21 @@ const callerSteps = (
 	{ run: "liveAccount", fn: liveOf, args: ["$item"], as: "account" },
 	{ ensure: "exists", value: "$account", error: notFound },
 ];
+
+/**
+ * Refuses an account whose email nobody proved to have: who registered it
+ * with the email of someone else would stay in once that person takes it.
+ */
+const provenSteps = (verifiable: boolean): Step[] =>
+	verifiable
+		? [
+				{
+					ensure: "exists",
+					value: "$account.emailVerifiedAt",
+					error: EmailNotVerified,
+				},
+			]
+		: [];
 
 /** Gives the address of a provider where to sign in. */
 export const oauthStart = useCasePluginOf<"oauthStart", OAuthStartMaker>(
@@ -439,7 +405,8 @@ export const oauthCallback = useCasePluginOf<
 		const meta = metaOf(target, options, "OauthCallback");
 		const name = meta.name as string;
 		const { finish } = flowOf(target, options, "sign-in", name);
-		const identities = identitiesOf(target, options);
+		const identities = identitiesOf(target, options, SIGN_IN_ACTIONS);
+		closedByReset(target, "signs", identities, name);
 		const verified = verifiedLoginOf(target, options);
 		const sessions = sessionsOf(target, options);
 		const tokens = tokensOf(target, options, "OauthCallback", sessions);
@@ -451,7 +418,22 @@ export const oauthCallback = useCasePluginOf<
 					'with create, the repository needs the action "delete": an account whose identity was not stored is taken back',
 				);
 			}
+			if (target.deletion === "soft") {
+				target.unavailable(
+					'create does not go with deletion: "soft": an account whose identity was not stored is taken back, and one that stays keeps its email',
+				);
+			}
+			if (verified) {
+				target.unavailable(
+					"create does not go with verified: a provider does not set emailVerifiedAt, and the use cases that do are of an entity with a password, so an account it makes could never sign in",
+				);
+			}
 			if (emailPlan) {
+				if (propertyNameOf(emailPlan) !== "email" || !emailPlan.unique) {
+					target.unavailable(
+						'with create, its key "email" must be of the email property and unique (unique: ["email"]): one email would be two accounts',
+					);
+				}
 				notInTokens(
 					target,
 					[
@@ -487,12 +469,18 @@ export const oauthCallback = useCasePluginOf<
 			target.unavailable(`the option as cannot be "${FLOW}"`);
 		}
 
-		/** A new account for `profile`, with the email it proved, and its identity. */
+		/**
+		 * A new account for `profile`, with the email it proved, and its
+		 * identity; `taken` tells which of the two another one has.
+		 */
 		const created = async (
 			{ issuer, subject, email }: Profile,
 			run: RunOptions,
-		): Promise<Account | undefined> => {
-			if (!values) return undefined;
+		): Promise<{
+			readonly item?: Account;
+			readonly taken?: "email" | "identity";
+		}> => {
+			if (!values) return {};
 			const proved =
 				emailPlan && email !== undefined
 					? parseField(Email, email, ["email"], name)
@@ -502,32 +490,58 @@ export const oauthCallback = useCasePluginOf<
 					? undefined
 					: proved.value;
 			// Without one that is proven, there is nobody to make.
-			if (emailPlan && !emailPlan.optional && known === undefined) {
-				return undefined;
-			}
+			if (emailPlan && !emailPlan.optional && known === undefined) return {};
 			const repository = accountsIn(run);
-			const account = await repository.create(
-				builtFrom(
-					target,
-					{
-						...structuredClone(values),
-						...(known === undefined ? {} : { email: known }),
-					},
-					name,
-					Object.keys(values),
-				),
-			);
+			let item: Account;
 			try {
-				await identitiesIn(run).create({ issuer, subject, userId: account.id });
+				item = await repository.create(
+					builtFrom(
+						target,
+						{
+							...structuredClone(values),
+							...(known === undefined ? {} : { email: known }),
+						},
+						name,
+						Object.keys(values),
+					),
+				);
+			} catch (error) {
+				if (isTaken(error)) return { taken: "email" };
+				throw error;
+			}
+			try {
+				await identitiesIn(run).create({ issuer, subject, userId: item.id });
 			} catch (error) {
 				// An account nobody could sign in to. In a transaction that this
 				// ended the store refuses it, and takes it back by itself.
-				await repository.delete(account.id).catch(() => {});
-				// Another call made it meanwhile, and the next one signs in.
-				if (isTaken(error)) return undefined;
+				await repository.delete(item.id).catch((failure: unknown) =>
+					(run.dependencies.logger as ILogger).warn("account-not-taken-back", {
+						useCase: name,
+						entity: target.entityName,
+						id: item.id,
+						error: (failure as Error)?.name ?? "Error",
+					}),
+				);
+				if (isTaken(error)) return { taken: "identity" };
 				throw error;
 			}
-			return account;
+			return { item };
+		};
+
+		const resettable = holdsPassword(target);
+		/** The account `profile` signs in to; `{}` when that one is gone, `undefined` when it has none. */
+		const held = async (
+			profile: Profile,
+			run: RunOptions,
+		): Promise<{ readonly item?: Account } | undefined> => {
+			const identity = await identityFor(profile, run);
+			if (!identity) return undefined;
+			const { userId } = identity as { readonly userId: string | number };
+			const item = liveOf(await accountsIn(run).findById(userId));
+			if (!item) return {};
+			// A reset of the password between the two reads removed it, and the
+			// tokens would carry the version of after.
+			return resettable && !(await identityFor(profile, run)) ? {} : { item };
 		};
 
 		const accountOf = async (
@@ -536,21 +550,21 @@ export const oauthCallback = useCasePluginOf<
 		): Promise<{ readonly item?: Account; readonly taken?: true }> => {
 			const profile = (await finish(input))?.profile;
 			if (!profile) return {};
-			const identity = await identityFor(profile, run);
-			if (identity) {
-				const { userId } = identity as { readonly userId: string | number };
-				const item = liveOf(await accountsIn(run).findById(userId));
-				return item ? { item } : {};
+			const known = await held(profile, run);
+			if (known) return known;
+			const { item, taken } = await created(profile, run);
+			if (item) return { item };
+			if (taken === undefined) return {};
+			// By another call of the same person, which may still be storing the
+			// identity. In a transaction that this ended, nothing can be read.
+			for (const wait of [0, ...AGAIN]) {
+				if (wait > 0) await new Promise((done) => setTimeout(done, wait));
+				const made = await held(profile, run).catch(() => undefined);
+				if (made) return made;
 			}
-			try {
-				const item = await created(profile, run);
-				return item ? { item } : {};
-			} catch (error) {
-				// Never joined to the one that has the email: whoever made it may
-				// not have it, and who comes from the provider may not either.
-				if (isTaken(error)) return { taken: true };
-				throw error;
-			}
+			// Never joined to the one that has the email: whoever made it may not
+			// have it, and who comes from the provider may not either.
+			return taken === "email" ? { taken: true } : {};
 		};
 
 		if (tokens) recordVerifier(sessions, target, tokens.verifyRefresh);
@@ -572,6 +586,7 @@ export const oauthCallback = useCasePluginOf<
 				identities,
 				...(sessions ? { sessions } : {}),
 				...(factors ? { factors } : {}),
+				...(values ? { logger: Logger } : {}),
 			},
 			errors: distinct(
 				invalid,
@@ -622,6 +637,7 @@ export const oauthLinkStart = useCasePluginOf<
 		const { begin } = flowOf(target, options, "link", meta.name as string);
 		const owner = callerOf(target, options);
 		const password = hasPlugin(target.entity, "authenticatable");
+		const verifiable = hasPlugin(target.entity, "verifiable");
 		if (!password && holdsPassword(target)) {
 			target.unavailable(
 				"its entity keeps a password it cannot check: use the authenticatable plugin",
@@ -668,6 +684,7 @@ export const oauthLinkStart = useCasePluginOf<
 				notFound,
 				IdentityProviderFailed,
 				...(password ? [invalid] : []),
+				...(verifiable ? [EmailNotVerified] : []),
 				...tries.errors,
 			),
 			steps: [
@@ -685,6 +702,7 @@ export const oauthLinkStart = useCasePluginOf<
 							...tries.settle,
 						]
 					: []),
+				...provenSteps(verifiable),
 				{
 					run: "beginFlow",
 					fn: (account: Account) => begin(account),
@@ -713,7 +731,9 @@ export const oauthLink = useCasePluginOf<"oauthLink", OAuthLinkMaker>(
 			]);
 			const meta = metaOf(target, options, "OauthLink");
 			const { finish } = flowOf(target, options, "link", meta.name as string);
-			const identities = identitiesOf(target, options);
+			const identities = identitiesOf(target, options, LINK_ACTIONS);
+			closedByReset(target, "signs", identities, meta.name as string);
+			const verifiable = hasPlugin(target.entity, "verifiable");
 			const owner = callerOf(target, options);
 			const notFound = errorOf(
 				target,
@@ -759,18 +779,24 @@ export const oauthLink = useCasePluginOf<"oauthLink", OAuthLinkMaker>(
 				const before = await held();
 				if (before) return before;
 				const { issuer, subject } = done.profile;
+				let row: Row;
 				try {
-					await identitiesIn(run).create({
+					row = await identitiesIn(run).create({
 						issuer,
 						subject,
 						userId: account.id,
 					});
-					return "linked";
 				} catch (error) {
 					// By another call since it was read: the same one, tried again, tells.
 					if (isTaken(error)) return "taken";
 					throw error;
 				}
+				// A password that was reset meanwhile removed those stored before
+				// this one.
+				const now = liveOf(await accountsIn(run).findById(account.id));
+				if (now && (await sealOf(now)) === seal) return "linked";
+				await endSession(identitiesIn(run), row.id);
+				return undefined;
 			};
 			return {
 				...meta,
@@ -783,9 +809,16 @@ export const oauthLink = useCasePluginOf<"oauthLink", OAuthLinkMaker>(
 					[FLOW]: StringProperty,
 				})),
 				dependencies: { repository: target.repository, identities },
-				errors: distinct(notFound, invalid, conflict, IdentityProviderFailed),
+				errors: distinct(
+					notFound,
+					invalid,
+					conflict,
+					IdentityProviderFailed,
+					...(verifiable ? [EmailNotVerified] : []),
+				),
 				steps: [
 					...callerSteps(owner, notFound),
+					...provenSteps(verifiable),
 					{
 						run: "linkIdentity",
 						fn: link,

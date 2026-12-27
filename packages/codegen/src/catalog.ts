@@ -586,6 +586,7 @@ const GENERIC_OPTIONS: Readonly<Record<string, readonly string[]>> = {
 		"owner",
 		"token",
 		"sessions",
+		"identities",
 		"attempts",
 		...GENERIC_HOOKS,
 	],
@@ -659,7 +660,7 @@ const GENERIC_OPTIONS: Readonly<Record<string, readonly string[]>> = {
 		"noticeSubject",
 		"noticeText",
 	],
-	passwordResetFinish: ["links", "token", "sessions", "job"],
+	passwordResetFinish: ["links", "token", "sessions", "identities", "job"],
 	emailVerifyStart: [
 		"job",
 		"expiresIn",

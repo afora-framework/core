@@ -87,6 +87,7 @@ function build(
 		readonly create?: false;
 		readonly provider?: object;
 		readonly transaction?: boolean;
+		readonly store?: ReturnType<typeof inMemoryProvider>;
 	} = {},
 ) {
 	const provider = (given.provider ?? providerFor()) as ReturnType<
@@ -122,7 +123,7 @@ function build(
 		commands: { Access },
 		entities: { Reader, Linked },
 		repositories: { Readers, Identities },
-		provider: inMemoryProvider(),
+		provider: given.store ?? inMemoryProvider(),
 		runtime: { clock },
 		trace: tracer,
 		log: {
@@ -450,6 +451,24 @@ describe("oauthCallback (#340)", () => {
 		expect(keys()).toBe(2);
 	});
 
+	test("a key that changed under the same name is read again, once a minute at most (#340)", async () => {
+		const at = build();
+		const keys = () => fake.asked.filter((path) => path === "/keys").length;
+		await fake.rotate("same");
+		await at.enter(ana);
+		await fake.rotate("same");
+		await refused(at.enter(ana), INVALID);
+		expect(keys()).toBe(1);
+		clock.advance(60_000);
+		await at.enter(ana);
+		expect(keys()).toBe(2);
+		fake.state.twist = {
+			token: (token) => `${token.slice(0, token.lastIndexOf("."))}.AAAA`,
+		};
+		for (let i = 0; i < 5; i++) await refused(at.enter(ana), INVALID);
+		expect(keys()).toBe(2);
+	});
+
 	test("a deleted account is signed in to by nothing, and is not made again (#340)", async () => {
 		const at = build();
 		const { item } = await at.enter(ana);
@@ -467,6 +486,55 @@ describe("oauthCallback (#340)", () => {
 		expect(ends.some(({ status }) => status === "fulfilled")).toBe(true);
 		expect(await at.readers()).toBe(1);
 		expect(await at.app.repositories.Identities.count({})).toBe(1);
+	});
+
+	test("two callbacks at once of a person with an email sign in both (#340)", async () => {
+		// Each has looked for the identity before any of them stores one.
+		const base = inMemoryProvider();
+		let looked = 0;
+		let go = () => {};
+		const all = new Promise<void>((resolve) => {
+			go = resolve;
+		});
+		const at = build({
+			store: {
+				...base,
+				findOne: async (...args) => {
+					const row = await base.findOne(...args);
+					if (args[0].entity.name === "Linked" && ++looked <= 3) {
+						if (looked === 3) go();
+						await all;
+					}
+					return row;
+				},
+			},
+		});
+		const visits = await Promise.all([1, 2, 3].map(() => at.visit(ana)));
+		const ends = await Promise.all(visits.map(at.back));
+		expect(new Set(ends.map(({ item }) => item?.id)).size).toBe(1);
+		expect(await at.readers()).toBe(1);
+	});
+
+	test("an account that could not be taken back is told in the log, without the email (#340)", async () => {
+		const failing = inMemoryProvider();
+		const at = build({
+			store: {
+				...failing,
+				insert: async (...args) => {
+					if (args[0].entity.name === "Linked") throw new Error("down");
+					return failing.insert(...args);
+				},
+				remove: async () => {
+					throw new Error("ana@down");
+				},
+			},
+		});
+		await at.enter(ana).catch(() => {});
+		const said = at.logs.find((line) =>
+			JSON.stringify(line).includes("account-not-taken-back"),
+		);
+		expect(said).toBeDefined();
+		expect(JSON.stringify(at.logs)).not.toContain("ana@");
 	});
 
 	test("signs up in a command with a transaction too (#340)", async () => {
@@ -624,11 +692,49 @@ describe("what is asked of a provider (#340)", () => {
 					}),
 				),
 		};
-		const began = performance.now();
-		const error = await refused(app.commands.Access.run("start", {}), FAILED);
-		expect(error.message).toContain("took too long");
-		expect(performance.now() - began).toBeLessThan(9_000);
-	}, 15_000);
+		// The five seconds, without waiting for them.
+		const real = globalThis.setTimeout;
+		const waited: unknown[] = [];
+		globalThis.setTimeout = ((fn: () => void, ms?: number) => {
+			waited.push(ms);
+			return real(fn, ms === 5_000 ? 100 : ms);
+		}) as typeof setTimeout;
+		try {
+			const error = await refused(app.commands.Access.run("start", {}), FAILED);
+			expect(error.message).toContain("took too long");
+		} finally {
+			globalThis.setTimeout = real;
+		}
+		expect(waited).toContain(5_000);
+	});
+
+	test("a configuration that cannot be read is not asked for again for five seconds (#340)", async () => {
+		const { app } = build();
+		const start = () => app.commands.Access.run("start", {});
+		fake.state.twist = { answer: () => new Response(null, { status: 500 }) };
+		await refused(start(), FAILED);
+		const again = await refused(start(), FAILED);
+		expect(again.message).toContain("could not be read");
+		expect(fake.asked).toHaveLength(1);
+		fake.state.twist = {};
+		clock.advance(5_000);
+		expect((await start()).url).toContain("/authorize");
+	});
+
+	test("an error that is not a text is a provider that fails (#340)", async () => {
+		const at = build();
+		const mine = await at.visit(ana);
+		fake.state.twist = {
+			answer: (path) =>
+				path === "/token"
+					? Response.json(
+							{ error: { toString: 1, valueOf: 1 } },
+							{ status: 400 },
+						)
+					: undefined,
+		};
+		await refused(at.back(mine), FAILED);
+	});
 
 	test("no error, log nor span has a code, a token, a secret or what the provider said (#340)", async () => {
 		const at = build();
@@ -725,7 +831,14 @@ function members() {
 			change: ["sessionVersion"],
 			sensitive: ["sessionVersion"],
 		},
-	) {}
+	) {
+		prove(): this {
+			return this.set("emailVerifiedAt", new Date(now()).toISOString());
+		}
+		unprove(): this {
+			return this.set("emailVerifiedAt", undefined);
+		}
+	}
 	class Factor extends entityOf(
 		blueprintOf(() => ({})),
 		{ name: "Factor", versioned: true, plugins: (ctx) => [ctx.secondFactor] },
@@ -820,9 +933,14 @@ function members() {
 		provider: inMemoryProvider(),
 		runtime: { clock },
 	});
-	const join = async (email: string) =>
-		(await app.commands.Access.run("register", { email, password: PASSWORD }))
-			.item;
+	const join = async (email: string, proven = true) => {
+		const { item } = await app.commands.Access.run("register", {
+			email,
+			password: PASSWORD,
+		});
+		if (proven) await app.repositories.Members.update(item.prove());
+		return item;
+	};
 	const linkFrom = async (userId: string, user: object) => {
 		const { url, flow } = await app.commands.Access.run(
 			"linkStart",
@@ -901,6 +1019,22 @@ describe("linking a provider to an account that exists (#340)", () => {
 		const linking = await at.linkFrom(two.id, { sub: "eva" });
 		await refused(at.app.commands.Access.run("back", linking), INVALID);
 		expect(fake.forms).toEqual([]);
+		expect(await at.app.repositories.Identities.count({})).toBe(0);
+	});
+
+	test("an account whose email is not proven links nothing, where it can be (#340)", async () => {
+		const at = members();
+		const { id } = await at.join("ana@example.com", false);
+		await refused(at.linkFrom(id, ana), "EmailNotVerified");
+		const proven = await at.join("bia@example.com");
+		const brought = await at.linkFrom(proven.id, ana);
+		await at.app.repositories.Members.update(proven.unprove());
+		await refused(
+			at.app.commands.Access.run("link", brought, {
+				context: { userId: proven.id },
+			}),
+			"EmailNotVerified",
+		);
 		expect(await at.app.repositories.Identities.count({})).toBe(0);
 	});
 
@@ -985,9 +1119,11 @@ describe("what beta 5 holds, by a provider too (#340)", () => {
 
 	test("with verified, an email that is not proven is a 403 (#340)", async () => {
 		const at = members();
-		const { id } = await at.join("ana@example.com");
-		await at.app.commands.Access.run("link", await at.linkFrom(id, ana), {
-			context: { userId: id },
+		const { id } = await at.join("ana@example.com", false);
+		await at.app.repositories.Identities.create({
+			issuer: fake.url,
+			subject: "ana",
+			userId: id,
 		});
 		await refused(
 			at.app.commands.Access.run("strict", await at.visit(ana)),
@@ -1093,6 +1229,84 @@ describe("what is refused when it is declared (#340)", () => {
 				},
 			),
 		).toThrow();
+	});
+
+	test("one page written in two ways, for two providers (#340)", () => {
+		const page = (redirectUri: string, clientId: string) =>
+			start({ ...good, clientId, redirectUri });
+		page("https://two.example/back", "one");
+		for (const same of [
+			"https://TWO.example/back",
+			"https://two.example:443/back",
+			"https://two.example/a/../back",
+		]) {
+			expect(() => page(same, "two")).toThrow("same provider.redirectUri");
+			expect(() => page(same, "one")).not.toThrow();
+		}
+	});
+
+	test("create where the row of an account stays, or can never sign in (#340)", () => {
+		const made = (
+			entity: ReturnType<typeof readerOf>,
+			more: object = {},
+			options: object = {},
+		) =>
+			ctx.oauthCallback(
+				repositoryOf({
+					entity,
+					provider: inMemoryProvider(),
+					actions: ["findById", "create", "delete"],
+					...more,
+				}) as never,
+				{
+					provider: good,
+					token,
+					identities: repositoryOf({
+						entity: identityOf(),
+						provider: inMemoryProvider(),
+						actions: identityActions,
+					}),
+					create: { values: { plan: "x" } },
+					...options,
+				} as never,
+			);
+		expect(() => made(readerOf())).not.toThrow();
+		expect(() => made(readerOf(), { deletion: "soft" })).toThrow("soft");
+		const emailOf = (property: "email" | "string", unique: boolean) =>
+			class Reader extends entityOf(
+				blueprintOf((ctx) => ({
+					email: ctx.optional[property],
+					plan: ctx.string,
+				})),
+				{ name: "Reader", unique: (unique ? ["email"] : []) as ["email"] },
+			) {} as never;
+		expect(() => made(emailOf("string", true))).toThrow("email property");
+		expect(() => made(emailOf("email", false))).toThrow("unique");
+		class Proven extends entityOf(
+			blueprintOf((ctx) => ({ email: ctx.email, plan: ctx.string })),
+			{
+				name: "Proven",
+				unique: ["email"],
+				plugins: (ctx) => [ctx.verifiable],
+			},
+		) {}
+		expect(() => made(Proven as never)).not.toThrow();
+		expect(() => made(Proven as never, {}, { verified: true })).toThrow(
+			"could never sign in",
+		);
+	});
+
+	test("identities that are deleted softly (#340)", () => {
+		expect(() =>
+			back({
+				identities: repositoryOf({
+					entity: identityOf(),
+					provider: inMemoryProvider(),
+					deletion: "soft",
+					actions: identityActions,
+				}),
+			}),
+		).toThrow("soft");
 	});
 
 	test("a token made from the email the provider gives, with create (#340)", () => {

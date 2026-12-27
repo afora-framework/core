@@ -206,7 +206,18 @@ export function checkCreate(
 		} else if (entity?.kind === "entity") {
 			const values =
 				isObject(create) && isObject(create.values) ? create.values : {};
-			const missing = Object.entries(fieldsOfDecl(entity) ?? {})
+			const fields = fieldsOfDecl(entity) ?? {};
+			for (const key of Object.keys(values)) {
+				if (key !== "email" && Object.hasOwn(fields, key)) continue;
+				invalid(
+					"create",
+					key === "email"
+						? '"create.values" cannot have "email": it is the one that was proven.'
+						: `"create.values" has "${key}", which is not a key of "${entity.name}" that may be given.`,
+				);
+				return;
+			}
+			const missing = Object.entries(fields)
 				.filter(
 					([key, field]) =>
 						isObject(entity.spec.fields) &&

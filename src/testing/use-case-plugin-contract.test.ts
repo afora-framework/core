@@ -98,7 +98,7 @@ class Identity extends entityOf(
 ) {}
 const identities = repositoryOf({
 	entity: Identity,
-	actions: ["findByIdentity", "create"],
+	actions: ["findByIdentity", "create", "delete"],
 	provider: inMemoryProvider(),
 });
 const oauth = {

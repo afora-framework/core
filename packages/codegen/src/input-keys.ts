@@ -231,7 +231,7 @@ export function derivedFromInput(
 }
 
 /** The keys the tokens of a standard use case are made from, and that of its token version. */
-function tokenKeysOf(spec: Json): { made: string[]; version: string[] } {
+export function tokenKeysOf(spec: Json): { made: string[]; version: string[] } {
 	const { token } = optionsOf(spec);
 	if (!isObject(token)) return { made: [], version: [] };
 	const issues = [

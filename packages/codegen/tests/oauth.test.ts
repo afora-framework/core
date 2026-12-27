@@ -51,7 +51,10 @@ const spec: Spec = {
 	},
 	repositories: {
 		Readers: { entity: "Reader", actions: ["findById", "create", "delete"] },
-		Accounts: { entity: "Account", actions: ["findByIdentity", "create"] },
+		Accounts: {
+			entity: "Account",
+			actions: ["findByIdentity", "create", "delete"],
+		},
 	},
 	useCases: {
 		Start: {
@@ -223,9 +226,99 @@ describe("a sign-in with a provider in afora.json (#340)", () => {
 			},
 		],
 		[
+			"create with the email among its values",
+			"Back.options.create",
+			(c) => {
+				c.useCases.Back.options.create.values.email = "ana@x.dev";
+			},
+		],
+		[
+			"create with a value for a key that is not there",
+			"Back.options.create",
+			(c) => {
+				c.useCases.Back.options.create.values.plam = "free";
+			},
+		],
+		[
+			"create with a token made from what derives from the email",
+			"Back.options.create",
+			(c) => {
+				c.entities.Reader.fields.tag = { type: "email", optional: true };
+				c.entities.Reader.derive = { tag: "email" };
+				c.useCases.Back.options.token.claims = { t: "tag" };
+			},
+		],
+		[
+			"create beside a refresh whose token is made from the email",
+			"Back.options.create",
+			(c) => {
+				c.useCases.Refresh = {
+					generic: "refresh",
+					repository: "Readers",
+					options: {
+						token: {
+							...token,
+							refresh: { expiresIn: 60 },
+							claims: { mail: "email" },
+						},
+					},
+				};
+				c.commands.Entrance.useCases.refresh = "Refresh";
+			},
+		],
+		[
+			"create in a repository that deletes softly",
+			"Back.options.create",
+			(c) => {
+				c.repositories.Readers.deletion = "soft";
+			},
+		],
+		[
+			"create with an email that is not unique",
+			"Back.options.create",
+			(c) => {
+				delete c.entities.Reader.unique;
+			},
+		],
+		[
+			"create with an email that is a plain text",
+			"Back.options.create",
+			(c) => {
+				c.entities.Reader.fields.email = { type: "string", optional: true };
+			},
+		],
+		[
+			"create with verified, which nothing could ever be",
+			"Back.options.create",
+			(c) => {
+				c.entities.Reader.plugins = ["verifiable"];
+				c.useCases.Back.options.verified = true;
+			},
+		],
+		[
+			"sessions without a refresh token",
+			"Back.options.token",
+			(c) => {
+				c.entities.Session = { fields: {}, plugins: ["session"] };
+				c.repositories.Sessions = {
+					entity: "Session",
+					actions: ["create", "findById", "increment", "delete"],
+				};
+				c.useCases.Back.options.sessions = "Sessions";
+			},
+		],
+		[
+			"a link whose identities cannot be taken back",
+			"Link.options.identities",
+			(c) => {
+				c.repositories.Accounts.actions = ["findByIdentity", "create"];
+			},
+		],
+		[
 			"verified without the plugin",
 			"Back.options.verified",
 			(c) => {
+				delete c.useCases.Back.options.create;
 				c.useCases.Back.options.verified = true;
 			},
 		],
@@ -267,6 +360,116 @@ describe("a sign-in with a provider in afora.json (#340)", () => {
 			"invalid_generic_option@useCases.Back.options.provider",
 			"invalid_generic_option@useCases.Start.options.provider",
 		]);
+	});
+
+	test("one page written in two ways is the same one (#340)", () => {
+		const mixed = draft((c) => {
+			c.useCases.Back.options.provider.clientId = "other";
+			c.useCases.Back.options.provider.redirectUri =
+				"https://APP.example:443/back";
+		});
+		expect(issuesOf(mixed)).toHaveLength(2);
+	});
+
+	test("identities that are deleted softly are refused wherever they are named (#340)", () => {
+		const soft = draft((c) => {
+			c.repositories.Accounts.deletion = "soft";
+		});
+		expect(issuesOf(soft).sort()).toEqual([
+			"invalid_generic_option@useCases.Back.options.identities",
+			"invalid_generic_option@useCases.Link.options.identities",
+		]);
+	});
+
+	test("a password reset takes the identities of what signs in, and changePassword may (#340)", () => {
+		const reset = draft((c) => {
+			c.services = { mail: { import: "./mail.ts#mail" } };
+			c.delivery = {};
+			c.jobs = { sendReset: { run: "SendReset" } };
+			c.entities.Reader = {
+				fields: { sessionVersion: "integer" },
+				versioned: true,
+				change: ["sessionVersion"],
+				sensitive: ["sessionVersion"],
+				plugins: ["authenticatable"],
+			};
+			c.entities.Sent = {
+				fields: {},
+				versioned: true,
+				plugins: ["accountLink"],
+			};
+			c.repositories = {
+				Readers: { entity: "Reader" },
+				Accounts: { entity: "Account" },
+				Links: { entity: "Sent" },
+			};
+			delete c.useCases.Back.options.create;
+			c.useCases.StartLink.options.attempts = {
+				max: 5,
+				window: { minutes: 15 },
+			};
+			c.useCases.SendReset = {
+				generic: "passwordResetSend",
+				repository: "Readers",
+				options: { links: "Links", mail: "mail", url: "https://a.example/r" },
+			};
+			c.useCases.Finish = {
+				generic: "passwordResetFinish",
+				repository: "Readers",
+				options: {
+					links: "Links",
+					token: { versionFrom: "sessionVersion" },
+					job: "sendReset",
+				},
+			};
+			c.useCases.Change = {
+				generic: "changePassword",
+				repository: "Readers",
+				options: { owner },
+			};
+			c.commands.Entrance.useCases.finish = "Finish";
+			c.commands.Entrance.useCases.change = "Change";
+		});
+		expect(issuesOf(reset)).toEqual([
+			"invalid_generic_option@useCases.Finish.options.identities",
+		]);
+		reset.useCases.Finish.options.identities = "Accounts";
+		reset.useCases.Change.options.identities = "Accounts";
+		expect(issuesOf(reset)).toEqual([]);
+		const code = generate(reset)
+			.map(({ contents }) => contents)
+			.join("\n");
+		expect(code).toContain('"findMany"');
+		reset.useCases.Change.options.identities = "Links";
+		expect(issuesOf(reset)).toEqual([
+			"invalid_generic_option@useCases.Change.options.identities",
+		]);
+	});
+
+	test("a login with sessions needs a refresh token too (#340)", () => {
+		const login = draft((c) => {
+			c.entities.Member = { fields: {}, plugins: ["authenticatable"] };
+			c.entities.Session = { fields: {}, plugins: ["session"] };
+			c.repositories.Members = { entity: "Member", actions: ["findByEmail"] };
+			c.repositories.Sessions = {
+				entity: "Session",
+				actions: ["create", "findById", "increment", "delete"],
+			};
+			c.useCases.Enter = {
+				generic: "login",
+				repository: "Members",
+				options: { token, sessions: "Sessions" },
+			};
+			c.commands.Entrance.useCases.enter = "Enter";
+		});
+		expect(issuesOf(login)).toEqual([
+			"invalid_generic_option@useCases.Enter.options.token",
+		]);
+		login.useCases.Enter.options.token = {
+			...token,
+			refresh: { expiresIn: 60 },
+		};
+		expect(issuesOf(login)).toEqual([]);
 	});
 
 	test("a login with a second factor asks the provider for it too (#340)", () => {

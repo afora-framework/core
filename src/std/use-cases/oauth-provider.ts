@@ -31,6 +31,9 @@ const KEPT = 60 * 60_000;
 /** The least time between two readings of the keys, whatever a token names. */
 const KEYS_EVERY = 60_000;
 
+/** How long a configuration that could not be read is not asked for again. */
+const FAILED_FOR = 5_000;
+
 const LOOPBACK = ["localhost", "127.0.0.1", "[::1]"];
 const OIDC_KEYS = ["issuer", "hosts"];
 const OAUTH_KEYS = ["authorizationUrl", "tokenUrl", "userInfoUrl", "subject"];
@@ -299,21 +302,13 @@ export function providerOf(
 	// one of another request.
 	let found: { readonly at: number; readonly value: Endpoints } | undefined;
 	let held: { readonly at: number; readonly value: PublicJwk[] } | undefined;
+	let unread: { readonly at: number; readonly reason: string } | undefined;
 	const isFresh = (at: number, life: number): boolean => {
 		const age = currentTime() - at;
 		return age >= 0 && age < life;
 	};
 
-	const discovered = async (): Promise<Endpoints> => {
-		if (issuer === undefined) {
-			return {
-				authorization: given.authorizationUrl as string,
-				token: given.tokenUrl as string,
-				secretInBody: true,
-				saysIssuer: false,
-			};
-		}
-		if (found && isFresh(found.at, KEPT)) return found.value;
+	const endpointsOf = async (issuer: string): Promise<Endpoints> => {
 		const { status, body } = await answerOf(
 			source,
 			`${issuer.replace(/\/$/, "")}/.well-known/openid-configuration`,
@@ -335,7 +330,7 @@ export function providerOf(
 			return body[key] as string;
 		};
 		const methods = body.token_endpoint_auth_methods_supported;
-		const value = {
+		return {
 			authorization: endpoint("authorization_endpoint"),
 			token: endpoint("token_endpoint"),
 			keys: endpoint("jwks_uri"),
@@ -343,8 +338,31 @@ export function providerOf(
 				Array.isArray(methods) && methods.includes("client_secret_post"),
 			saysIssuer: body.authorization_response_iss_parameter_supported === true,
 		};
-		found = { at: currentTime(), value };
-		return value;
+	};
+
+	const discovered = async (): Promise<Endpoints> => {
+		if (issuer === undefined) {
+			return {
+				authorization: given.authorizationUrl as string,
+				token: given.tokenUrl as string,
+				secretInBody: true,
+				saysIssuer: false,
+			};
+		}
+		if (found && isFresh(found.at, KEPT)) return found.value;
+		// Anyone may start a sign-in: a provider that is down is not asked for each.
+		if (unread && isFresh(unread.at, FAILED_FOR)) throw failed(unread.reason);
+		try {
+			const value = await endpointsOf(issuer);
+			found = { at: currentTime(), value };
+			return value;
+		} catch (error) {
+			if (error instanceof IdentityProviderFailed) {
+				const { reason } = error.details as { readonly reason: string };
+				unread = { at: currentTime(), reason };
+			}
+			throw error;
+		}
 	};
 
 	const keysOf = async (url: string): Promise<PublicJwk[]> => {
@@ -374,13 +392,19 @@ export function providerOf(
 		) {
 			return undefined;
 		}
-		let key =
-			held && isFresh(held.at, KEPT) ? keyFor(jws, held.value) : undefined;
-		// A key that is not known may be new, and is looked for once a minute.
-		if (!key && !(held && isFresh(held.at, KEYS_EVERY))) {
-			key = keyFor(jws, await keysOf(url));
+		const signedWith = async (keys: readonly PublicJwk[]): Promise<boolean> => {
+			const key = keyFor(jws, keys);
+			return key !== undefined && (await isSignedBy(jws, key));
+		};
+		// A key that is not known, or that did not sign it, may be new, under
+		// its old name too: it is looked for once a minute.
+		if (
+			!(held && isFresh(held.at, KEPT) && (await signedWith(held.value))) &&
+			((held && isFresh(held.at, KEYS_EVERY)) ||
+				!(await signedWith(await keysOf(url))))
+		) {
+			return undefined;
 		}
-		if (!key || !(await isSignedBy(jws, key))) return undefined;
 		const claims = jsonOf(jws.payload);
 		if (!claims) return undefined;
 		const { iss, aud, azp, exp, iat, nbf } = claims;
@@ -432,13 +456,12 @@ export function providerOf(
 		});
 		// GitHub says an error with a 200.
 		const error = body?.error;
-		if (error !== undefined && REFUSED.includes(String(error))) {
-			return undefined;
-		}
+		const said = typeof error === "string" ? error : "";
+		if (REFUSED.includes(said)) return undefined;
 		if (status === 200 && body && error === undefined) return body;
 		throw failed(
-			MISCONFIGURED.includes(String(error))
-				? `it refused the exchange of the code: ${String(error)}`
+			MISCONFIGURED.includes(said)
+				? `it refused the exchange of the code: ${said}`
 				: `it answered the exchange of the code with ${status}`,
 		);
 	};
@@ -462,11 +485,7 @@ export function providerOf(
 	};
 
 	return {
-		name: JSON.stringify([
-			issuer ?? given.tokenUrl,
-			given.clientId,
-			given.redirectUri,
-		]),
+		name: JSON.stringify([issuer ?? given.tokenUrl, given.clientId]),
 		mark: () =>
 			sha256Of(JSON.stringify([issuer ?? given.tokenUrl, clientId()])),
 		async authorizationUrl(state, { verifier, nonce }) {

@@ -47,6 +47,7 @@ import {
 	factorsOf,
 	guardDoor,
 } from "./factor-store";
+import { endedIdentitiesOf, endIdentitySteps } from "./identity-store";
 import { deviceOf, type SessionDevice } from "./session-device";
 import {
 	endedSessionsOf,
@@ -1127,7 +1128,7 @@ export const changePassword = useCasePluginOf<
 	ChangePasswordMaker
 >("changePassword", {
 	description:
-		"Changes the password of the authenticatable entity of an id, when the current password given matches, and stores it; with token.versionFrom, then adds 1 to its token version, so that no refresh token issued before refreshes; with sessions, ends every stored session of the account.",
+		"Changes the password of the authenticatable entity of an id, when the current password given matches, and stores it; with token.versionFrom, then adds 1 to its token version, so that no refresh token issued before refreshes; with sessions, ends every stored session of the account; with identities, removes its accounts of identity providers.",
 	...authenticatable(["findById", "update"]),
 	compile: (target, options) => {
 		checkOptions(target, options, [
@@ -1135,6 +1136,7 @@ export const changePassword = useCasePluginOf<
 			"owner",
 			"token",
 			"sessions",
+			"identities",
 			"attempts",
 			...HOOKS,
 		]);
@@ -1142,6 +1144,7 @@ export const changePassword = useCasePluginOf<
 		const hooks = hooksOf(target, options);
 		const version = versionOptionOf(target, options, "changePassword");
 		const sessions = endedSessionsOf(target, options);
+		const identities = endedIdentitiesOf(target, options);
 		const meta = metaOf(target, options, "ChangePassword");
 		if (options.attempts !== undefined && owner === undefined) {
 			return target.unavailable(
@@ -1183,6 +1186,7 @@ export const changePassword = useCasePluginOf<
 				{
 					repository: target.repository,
 					...(sessions ? { sessions } : {}),
+					...(identities ? { identities } : {}),
 					...tries.dependencies,
 				},
 				hooks,
@@ -1242,6 +1246,7 @@ export const changePassword = useCasePluginOf<
 						]
 					: [{ update: "repository", value: "$item", as: "saved" }]),
 				...(sessions ? endStoredSteps("$saved.id") : []),
+				...(identities ? endIdentitySteps("$saved.id") : []),
 				...hooks.after("$saved"),
 				{ return: { [asOf(target, options)]: "$saved" } },
 			],

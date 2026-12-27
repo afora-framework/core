@@ -5,8 +5,11 @@
  */
 import { checkCreate, holdsPassword, isPage } from "./email-link";
 import { fieldsOfDecl } from "./graph";
+import { tokenKeysOf } from "./input-keys";
+import { deriveOf } from "./record-derive";
 import type { Decl, Scope } from "./scope";
 import { isObject } from "./spec/field";
+import { uniqueKeysOf } from "./unique-keys";
 
 type Json = Record<string, unknown>;
 type Invalid = (key: string | undefined, message: string) => void;
@@ -31,10 +34,19 @@ export const isOAuth = (generic: unknown): boolean =>
 	NAMES.includes(String(generic));
 const takesIdentities = (generic: unknown): boolean =>
 	generic === "oauthCallback" || generic === "oauthLink";
+/** What sets a new password, and may remove the providers of the account. */
+const endsIdentities = (generic: unknown): boolean =>
+	generic === "passwordResetFinish" || generic === "changePassword";
 
 /** What the repository of the option `identities` must declare. */
 export const identityActionsOf = (generic: unknown): readonly string[] =>
-	takesIdentities(generic) ? ["findByIdentity", "create"] : [];
+	generic === "oauthCallback"
+		? ["findByIdentity", "create"]
+		: generic === "oauthLink"
+			? ["findByIdentity", "create", "delete"]
+			: endsIdentities(generic)
+				? ["findMany", "delete"]
+				: [];
 
 const has = (list: unknown, item: string): boolean =>
 	Array.isArray(list) && list.includes(item);
@@ -124,14 +136,21 @@ function providerProblem(given: unknown): string | undefined {
 }
 
 /** What tells a provider from another one, as the core has it. */
+/** The page of a provider: written in any way, it is the same one; that of a variable is its name. */
+const pageOf = ({ redirectUri }: Json): string =>
+	typeof redirectUri === "string"
+		? new URL(redirectUri).href
+		: JSON.stringify(redirectUri);
+
 const providerName = (provider: Json): string =>
 	JSON.stringify([provider.issuer ?? provider.tokenUrl, provider.clientId]);
 
-/** The other use cases of a sign-in with a provider, each with its entity. */
+/** The other use cases that name a provider or identities, each with its entity. */
 function* others(name: string, scope: Scope): Generator<[Decl, unknown]> {
 	for (const other of scope.decls.values()) {
 		if (other.name === name || other.kind !== "useCase") continue;
-		if (!isOAuth(other.spec.generic)) continue;
+		const { generic } = other.spec;
+		if (!isOAuth(generic) && !endsIdentities(generic)) continue;
 		const repository = scope.decls.get(String(other.spec.repository));
 		yield [other, scope.decls.get(String(repository?.spec.entity))];
 	}
@@ -164,6 +183,12 @@ function checkIdentities(
 	if (named.spec.scope !== undefined || rows.spec.expires !== undefined) {
 		refuse(
 			`"identities" names "${named.name}", which cannot have a "scope", nor an entity with "expires": whose an account of a provider is does not depend on who asks, nor on when.`,
+		);
+		return;
+	}
+	if (named.spec.deletion === "soft") {
+		refuse(
+			`"identities" names "${named.name}", which cannot have "deletion": "soft": a row that stays keeps the account of the provider taken.`,
 		);
 		return;
 	}
@@ -228,7 +253,36 @@ function checkRoute({ generic, route }: Json, invalid: Invalid): void {
 	}
 }
 
-/** Checks the use cases of a sign-in with an identity provider. */
+/**
+ * Checks what sets a new password: a reset removes the providers that sign in
+ * to the entity, or who linked one while holding the account would keep it.
+ */
+function checkEnded(
+	decl: Decl,
+	entity: Decl | undefined,
+	scope: Scope,
+	invalid: Invalid,
+): void {
+	const { name, spec } = decl;
+	const { identities } = optionsOf(spec);
+	if (identities !== undefined) checkIdentities(decl, entity, scope, invalid);
+	if (spec.generic !== "passwordResetFinish") return;
+	const rowsOf = (named: unknown): unknown =>
+		scope.decls.get(String(named))?.spec.entity;
+	for (const [other, accounts] of others(name, scope)) {
+		if (accounts !== entity || !takesIdentities(other.spec.generic)) continue;
+		const theirs = rowsOf(optionsOf(other.spec).identities);
+		// One that names none is told there.
+		if (theirs === undefined || theirs === rowsOf(identities)) continue;
+		invalid(
+			"identities",
+			`"${other.name}" signs in to "${entity?.name}" with a provider, or links one, which would still sign in after the reset: "passwordResetFinish" needs its "identities", "${String(optionsOf(other.spec).identities)}".`,
+		);
+		return;
+	}
+}
+
+/** Checks the use cases of a sign-in with an identity provider, and what removes one. */
 export function checkOAuth(
 	decl: Decl,
 	entity: Decl | undefined,
@@ -238,6 +292,7 @@ export function checkOAuth(
 ): void {
 	const { name, spec } = decl;
 	const { generic } = spec;
+	if (endsIdentities(generic)) checkEnded(decl, entity, scope, invalid);
 	if (!isOAuth(generic)) return;
 	const options = optionsOf(spec);
 	checkRoute(spec, invalid);
@@ -264,8 +319,7 @@ export function checkOAuth(
 				isObject(theirs) &&
 				// Told on that one.
 				providerProblem(theirs) === undefined &&
-				JSON.stringify(theirs.redirectUri) ===
-					JSON.stringify(provider.redirectUri) &&
+				pageOf(theirs) === pageOf(provider) &&
 				providerName(theirs) !== providerName(provider)
 			) {
 				invalid(
@@ -284,7 +338,7 @@ export function checkOAuth(
 	}
 	if (takesIdentities(generic)) checkIdentities(decl, entity, scope, invalid);
 	if (generic === "oauthCallback") {
-		checkCallback(options, entity, repository, invalid);
+		checkCallback(options, entity, repository, scope, invalid);
 	}
 	if (generic !== "oauthLinkStart" && generic !== "oauthLink") return;
 	const { owner, attempts } = options;
@@ -312,37 +366,81 @@ export function checkOAuth(
 	}
 }
 
+/** The email, and the keys `entity` derives from it that `given` does not set. */
+function madeFromEmail(entity: Decl, given: Json): ReadonlySet<string> {
+	const reached = new Set(["email"]);
+	const derive = Object.entries(deriveOf(entity.spec)).filter(
+		([key]) => !Object.hasOwn(given, key),
+	);
+	for (let size = 0; size !== reached.size; ) {
+		size = reached.size;
+		for (const [key, source] of derive) {
+			if (reached.has(source.split(".")[0] as string)) reached.add(key);
+		}
+	}
+	return reached;
+}
+
+/** Why `create` cannot make an account of `entity`, or `undefined`. */
+function createProblem(
+	{ create, verified }: Json,
+	entity: Decl | undefined,
+	repository: Decl | undefined,
+	scope: Scope,
+): string | undefined {
+	const { actions, deletion } = repository?.spec ?? {};
+	const missing = ["create", "delete"].filter(
+		(action) => Array.isArray(actions) && !actions.includes(action),
+	);
+	if (missing.length > 0) {
+		return `"create" needs the action ${missing.map((action) => `"${action}"`).join(", ")} in "${repository?.name}": an account whose identity was not stored is taken back.`;
+	}
+	if (deletion === "soft") {
+		return `"create" does not go with "deletion": "soft" in "${repository?.name}": an account whose identity was not stored is taken back, and one that stays keeps its email.`;
+	}
+	if (verified === true) {
+		return '"create" does not go with "verified": a provider does not set "emailVerifiedAt", so an account it makes could never sign in.';
+	}
+	const email = entity && fieldsOfDecl(entity)?.email;
+	if (entity === undefined || email === undefined) return undefined;
+	if (email.kind !== "type" || email.type !== "email") {
+		return `"create" needs "email" of "${entity.name}" to be of the type "email": two spellings of one would be two accounts.`;
+	}
+	if (!uniqueKeysOf(entity, scope).has("email")) {
+		return `"create" needs "email" in the "unique" of "${entity.name}": one email would be two accounts.`;
+	}
+	const given =
+		isObject(create) && isObject(create.values) ? create.values : {};
+	const reached = madeFromEmail(entity, given);
+	for (const other of scope.decls.values()) {
+		if (other.kind !== "useCase") continue;
+		const theirs = scope.decls.get(String(other.spec.repository));
+		if (scope.decls.get(String(theirs?.spec.entity)) !== entity) continue;
+		const { made, version } = tokenKeysOf(other.spec);
+		const key = [...made, ...version].find((item) => reached.has(item));
+		if (key === undefined) continue;
+		return `"create" takes the email from the provider, so no token may be made from it, and that of "${other.name}" is made from "${key}": take it out of "scopesFrom" and "claims".`;
+	}
+	return undefined;
+}
+
 /** Checks the options of `oauthCallback` alone. */
 function checkCallback(
 	options: Json,
 	entity: Decl | undefined,
 	repository: Decl | undefined,
+	scope: Scope,
 	invalid: Invalid,
 ): void {
-	const { create, as: key, token } = options;
+	const { create, as: key } = options;
 	if (key === FLOW) invalid("as", `"as" cannot be "${FLOW}".`);
-	checkCreate(create, entity, invalid);
-	if (create === undefined || create === false) return;
-	const { actions } = repository?.spec ?? {};
-	const missing = ["create", "delete"].filter(
-		(action) => Array.isArray(actions) && !actions.includes(action),
-	);
-	if (missing.length > 0) {
-		invalid(
-			"create",
-			`"create" needs the action ${missing.map((action) => `"${action}"`).join(", ")} in "${repository?.name}": an account whose identity was not stored is taken back.`,
-		);
-	}
-	const made = isObject(token)
-		? [
-				token.scopesFrom,
-				...(isObject(token.claims) ? Object.values(token.claims) : []),
-			]
-		: [];
-	if (made.includes("email")) {
-		invalid(
-			"create",
-			'"create" takes the email from the provider, so no token may be made from it: take "email" out of "scopesFrom" and "claims".',
-		);
-	}
+	let told = false;
+	checkCreate(create, entity, (at, message) => {
+		told = true;
+		invalid(at, message);
+	});
+	// One at a time: what is wrong with the values may be the cause of the rest.
+	if (told || create === undefined || create === false) return;
+	const problem = createProblem(options, entity, repository, scope);
+	if (problem !== undefined) invalid("create", problem);
 }

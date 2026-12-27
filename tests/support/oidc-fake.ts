@@ -157,10 +157,10 @@ export async function oidcFake({
 			new TextEncoder().encode(
 				JSON.stringify(await crypto.subtle.exportKey("jwk", pair.publicKey)),
 			),
-		/** A new key in place of the one before. */
-		async rotate() {
+		/** A new key in place of the one before, named `name`. */
+		async rotate(name = `key-${crypto.randomUUID()}`) {
 			pair = await pairOf(alg);
-			kid = `key-${crypto.randomUUID()}`;
+			kid = name;
 		},
 		/** What the browser brings back once `user` signed in at `address`. */
 		signIn(address: string, user: Claims) {

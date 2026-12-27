@@ -1076,6 +1076,8 @@ export type ChangePasswordMaker = <
 		readonly token?: TokenVersionOption;
 		/** The `sessions` of `login`, with `findMany` and `delete`: ends every session of the account. Experimental. */
 		readonly sessions?: AnyRepository;
+		/** The `identities` of `oauthLink`, with `findMany` and `delete`: removes the providers of the account, which are kept without it. Experimental. */
+		readonly identities?: AnyRepository;
 		/** Refuses with a 429 the wrong passwords of an account past `max` in `window`, whoever gives them. Needs `owner`. Experimental. */
 		readonly attempts?: Pick<StdAttemptOptions, "max" | "window">;
 	} = None,
@@ -1638,7 +1640,7 @@ export type OAuthCallbackMaker = <
 	Repository extends AnyRepository,
 	const Options extends OAuthOptions & {
 		readonly as?: string;
-		/** A repository of an entity with the `identity` record plugin, with `findByIdentity` and `create`. */
+		/** A repository of an entity with the `identity` record plugin, with `findByIdentity` and `create`, and without `deletion: "soft"`. */
 		readonly identities: AnyRepository;
 		/** The `sessions` of `login`. */
 		readonly sessions?: AnyRepository;
@@ -1702,7 +1704,7 @@ export type OAuthLinkStartMaker = <
 export type OAuthLinkMaker = <
 	Repository extends AnyRepository,
 	const Options extends OAuthLinkOptions & {
-		/** The `identities` of `oauthCallback`. */
+		/** The `identities` of `oauthCallback`, with `delete` too. */
 		readonly identities: AnyRepository;
 	},
 >(
@@ -1960,6 +1962,8 @@ export type PasswordResetFinishMaker = <Repository extends AnyRepository>(
 		readonly token: TokenVersionOption;
 		/** The `sessions` of `login`, with `findMany` and `delete`: ends every session of the account, which the token version already refuses. */
 		readonly sessions?: AnyRepository;
+		/** The `identities` of `oauthLink`, with `findMany` and `delete`: removes the providers of the account. Required when a provider signs in to the entity. */
+		readonly identities?: AnyRepository;
 		/** The job of `passwordResetStart`, which also sends the notice. */
 		readonly job: string;
 	} & StdNoHookOptions,
