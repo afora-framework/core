@@ -849,3 +849,47 @@ describe("an owner key named by the domain", () => {
 		expect(tsc.output).toBe("");
 	}, 120_000);
 });
+
+test("SEC-120: relations names a key that holds an entity at any depth, in create and update", () => {
+	const issuesOf = (key: string) =>
+		validateSpec({
+			version: 1,
+			entities: {
+				Post: { fields: { title: "text" }, plugins: ["ownable"] },
+				Comment: {
+					fields: {
+						text: "text",
+						metas: { fields: { post: "Post" }, list: true },
+					},
+					change: ["text", "metas"],
+					plugins: ["ownable"],
+				},
+			},
+			repositories: {
+				Posts: { entity: "Post", actions: ["findById"] },
+				Comments: {
+					entity: "Comment",
+					actions: ["findById", "create", "update"],
+					relations: ["Posts"],
+				},
+			},
+			useCases: Object.fromEntries(
+				["create", "update"].map((generic) => [
+					`${generic}Comment`.replace(/^./, (first) => first.toUpperCase()),
+					{
+						generic,
+						repository: "Comments",
+						options: {
+							owner: { context: "userId" },
+							relations: { [key]: { shared: true } },
+						},
+					},
+				]),
+			),
+		} as unknown as Spec).map(({ code, path }) => [code, path[1]]);
+	expect(issuesOf("metas")).toEqual([]);
+	expect(issuesOf("text")).toEqual([
+		["invalid_generic_option", "CreateComment"],
+		["invalid_generic_option", "UpdateComment"],
+	]);
+});
