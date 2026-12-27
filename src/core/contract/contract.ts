@@ -7,8 +7,10 @@ import type {
 import { isDeclaredException } from "../exception/exception";
 import { Kind } from "../symbols/kind";
 import { idempotentSettingOf } from "../use-case/idempotent";
+import { liveDeclarationOf } from "../use-case/live";
 import type { AnyUseCaseResponse, UseCaseOutput } from "../use-case/response";
 import { routeDeclarationOf } from "../use-case/route";
+import type { LiveDeclaration } from "../use-case/types/live.interface";
 import type {
 	RouteDeclaration,
 	RouteSettings,
@@ -51,9 +53,11 @@ export function contractOf<
 	Input extends IBlueprintCollection,
 	Output extends UseCaseOutput,
 	const Route extends RouteSettings | undefined = undefined,
+	const Live extends LiveDeclaration | undefined = undefined,
 >(
-	settings: ContractSettings<Input, Output, Route>,
-): UseCaseContract<Input, Output, ContractRouteOf<Route>> {
+	settings: ContractSettings<Input, Output, Route, Live>,
+): UseCaseContract<Input, Output, ContractRouteOf<Route>> &
+	(Live extends LiveDeclaration ? { readonly live: Live } : unknown) {
 	if (typeof settings !== "object" || settings === null) {
 		throw new InvalidContractDeclaration({
 			source: "contractOf",
@@ -136,6 +140,15 @@ export function contractOf<
 			"A versioned contract takes the version it expects: its input needs the key version.",
 		);
 	}
+	let live: LiveDeclaration | undefined;
+	if (settings.live !== undefined) {
+		const declared = liveDeclarationOf(settings.live, {
+			blueprint: blueprint as AnyBlueprint,
+			route: route as RouteDeclaration | undefined,
+			idempotent: idempotent as boolean,
+		});
+		live = typeof declared === "string" ? invalid(declared) : declared;
+	}
 	const contract = {
 		name,
 		blueprint,
@@ -146,17 +159,14 @@ export function contractOf<
 		deprecated,
 		idempotent,
 		versioned,
+		...(live === undefined ? {} : { live }),
 		errors: Object.freeze([...errors]),
 	};
 	// Not enumerable: a copy (`{ ...contract }`) is the inline settings of
 	// `useCaseOf`, not a contract.
 	Object.defineProperty(contract, Kind, { value: "contract" });
 	Object.freeze(contract);
-	return contract as unknown as UseCaseContract<
-		Input,
-		Output,
-		ContractRouteOf<Route>
-	>;
+	return contract as never;
 }
 
 /** The settings `contractOf` takes. */
@@ -170,6 +180,7 @@ const SETTINGS = [
 	"deprecated",
 	"idempotent",
 	"versioned",
+	"live",
 	"errors",
 ];
 

@@ -1871,6 +1871,15 @@ const UseCaseLimits = Type.Array(
 	{ minItems: 1, description: "Calls past max in the window get a 429." },
 );
 
+const UseCaseLive = Type.Object(
+	{ topics: Type.Array(Type.String(), { minItems: 1 }) },
+	{
+		additionalProperties: false,
+		description:
+			'Of a read: topics that change its answer, "orders/{input.id}"; a list or get derives them.',
+	},
+);
+
 const GenericUseCaseDeclaration = Type.Object(
 	{
 		generic: Type.String({
@@ -1897,6 +1906,7 @@ const GenericUseCaseDeclaration = Type.Object(
 		access: Type.Optional(UseCaseAccess),
 		idempotent: Type.Optional(UseCaseIdempotent),
 		limits: Type.Optional(UseCaseLimits),
+		live: Type.Optional(UseCaseLive),
 	},
 	{
 		additionalProperties: false,
@@ -1914,6 +1924,7 @@ const WrittenUseCaseDeclaration = Type.Object(
 		access: Type.Optional(UseCaseAccess),
 		idempotent: Type.Optional(UseCaseIdempotent),
 		limits: Type.Optional(UseCaseLimits),
+		live: Type.Optional(UseCaseLive),
 		versioned: Type.Optional(
 			Type.Boolean({
 				default: false,

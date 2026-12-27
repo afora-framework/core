@@ -2278,6 +2278,21 @@
 									"minItems": 1,
 									"description": "Calls past max in the window get a 429."
 								},
+								"live": {
+									"type": "object",
+									"required": ["topics"],
+									"properties": {
+										"topics": {
+											"type": "array",
+											"items": {
+												"type": "string"
+											},
+											"minItems": 1
+										}
+									},
+									"additionalProperties": false,
+									"description": "Of a read: topics that change its answer, \"orders/{input.id}\"; a list or get derives them."
+								},
 								"versioned": {
 									"type": "boolean",
 									"default": false,
@@ -2763,6 +2778,21 @@
 									},
 									"minItems": 1,
 									"description": "Calls past max in the window get a 429."
+								},
+								"live": {
+									"type": "object",
+									"required": ["topics"],
+									"properties": {
+										"topics": {
+											"type": "array",
+											"items": {
+												"type": "string"
+											},
+											"minItems": 1
+										}
+									},
+									"additionalProperties": false,
+									"description": "Of a read: topics that change its answer, \"orders/{input.id}\"; a list or get derives them."
 								}
 							},
 							"additionalProperties": false,

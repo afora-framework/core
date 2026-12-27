@@ -262,8 +262,14 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `deliveriesOf` | value | experimental | `@afora/core/experimental` | The repository of `Delivery`. |
 | `EVENT_STREAM_MEDIA_TYPE` | value | experimental | `@afora/core/experimental` | `text/event-stream`. |
 | `eventStreamFrame` | value | experimental | `@afora/core/experimental` | Writes one server-sent event. |
+| `uncountedCallOf` | value | experimental | `@afora/core/experimental` | The options of a call that does not count in the `limits` of its use case. |
 | `eventStreamComment` | value | experimental | `@afora/core/experimental` | Writes a comment of a stream. |
 | `EventStreamFrame` | type | experimental | `@afora/core/experimental` | What `eventStreamFrame` takes. |
+| `LiveDeclaration` | type | experimental | `@afora/core/experimental` | The `live` of a use case. |
+| `LiveLink` | type | experimental | `@afora/core/experimental` | How a client follows live queries. |
+| `LiveLinkRequest` | type | experimental | `@afora/core/experimental` | What a `LiveLink` is asked to follow. |
+| `liveTopicsOf` | value | experimental | `@afora/core/experimental` | The topics of a live query for an input. |
+| `StreamOperation` | type | experimental | `@afora/core/experimental` | An operation as the caller of a stream may read it. |
 | `StageStream` | type | experimental | `@afora/core/experimental` | What the `stream` of a transform gives. |
 | `StreamCaller` | type | experimental | `@afora/core/experimental` | Who asked for a stream. |
 | `StreamRequest` | type | experimental | `@afora/core/experimental` | What a stream is opened with. |
@@ -879,6 +885,12 @@ Every export of the entry (#305), with the condition its `// promote when:` comm
 | `eventStreamFrame` | value | Writes one server-sent event. | `sse` of `@afora/ws` and the use cases that answer in parts (#675) have written streams with it for one minor release without a change. |
 | `eventStreamComment` | value | Writes a comment of a stream. | With `eventStreamFrame`. |
 | `EventStreamFrame` | type | What `eventStreamFrame` takes. | With `eventStreamFrame`. |
+| `LiveDeclaration` | type | The `live` of a use case. | With `LiveLink`. |
+| `LiveLink` | type | How a client follows live queries. | An application has followed live queries in production, over both links of `@afora/ws/client`. |
+| `LiveLinkRequest` | type | What a `LiveLink` is asked to follow. | With `LiveLink`. |
+| `liveTopicsOf` | value | The topics of a live query for an input. | With `LiveLink`. |
+| `uncountedCallOf` | value | The options of a call that does not count in the `limits` of its use case. | With `LiveLink`, for a sink that reads a query again. |
+| `StreamOperation` | type | An operation as the caller of a stream may read it. | With `sse` of `@afora/ws`. |
 | `StageStream` | type | What the `stream` of a transform gives. | With `sse` of `@afora/ws`. |
 | `StreamCaller` | type | Who asked for a stream. | With `sse` of `@afora/ws`. |
 | `StreamRequest` | type | What a stream is opened with. | With `sse` of `@afora/ws`. |

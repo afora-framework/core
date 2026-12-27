@@ -955,6 +955,8 @@ export interface UseCaseSpec {
 	readonly idempotent?: boolean;
 	/** How many times it may be called in a window of time, before a 429. Experimental. */
 	readonly limits?: readonly LimitSpec[];
+	/** The topics after whose events a client that follows it reads again. Experimental. */
+	readonly live?: { readonly topics: readonly string[] };
 	readonly input: BlueprintRefSpec;
 	/**
 	 * A blueprint, or a list written as a field: `"Article[]"`,
@@ -997,6 +999,7 @@ export interface ProbeUseCaseSpec {
 	readonly repository?: undefined;
 	readonly idempotent?: undefined;
 	readonly limits?: undefined;
+	readonly live?: undefined;
 	readonly input?: undefined;
 	readonly response?: undefined;
 	readonly context?: undefined;
@@ -1032,6 +1035,8 @@ export interface GenericUseCaseSpec {
 	readonly idempotent?: boolean;
 	/** How many times it may be called in a window of time, before a 429. Experimental. */
 	readonly limits?: readonly LimitSpec[];
+	/** The topics after whose events a client that follows it reads again. Experimental. */
+	readonly live?: { readonly topics: readonly string[] };
 	/** Only a use case written in the spec has them (`UseCaseSpec`). */
 	readonly input?: undefined;
 	readonly response?: undefined;

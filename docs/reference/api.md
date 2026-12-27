@@ -7400,7 +7400,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 253 exports.
+Tier: experimental (may change in any release). 259 exports.
 
 ### AbstractProperty
 
@@ -8081,6 +8081,28 @@ is rolled back, and its count has to stay.
 
 What {@link limitCounterContract} takes besides the counter.
 
+### LiveDeclaration
+
+*interface* · tier: experimental · `import type { LiveDeclaration } from "@afora/core/experimental"`
+
+What makes a query live: the topics whose events may change its answer. A
+client that follows the query is told when its own answer changed, and
+reads it again.
+
+### LiveLink
+
+*interface* · tier: experimental · `import type { LiveLink } from "@afora/core/experimental"`
+
+How a client hears that the answer of a live query changed:
+`eventStreamLink` or `webSocketLink` of `@afora/ws/client`, the option `live`
+of `clientOf`.
+
+### LiveLinkRequest
+
+*interface* · tier: experimental · `import type { LiveLinkRequest } from "@afora/core/experimental"`
+
+What `clientOf` asks of a {@link LiveLink}: to follow one live query.
+
 ### MemoryCounterOptions
 
 *interface* · tier: experimental · `import type { MemoryCounterOptions } from "@afora/core/experimental"`
@@ -8652,6 +8674,12 @@ Reads again what an outbox gave a publisher.
 
 Who asked for a stream, as the sink authenticated them.
 
+### StreamOperation
+
+*interface* · tier: experimental · `import type { StreamOperation } from "@afora/core/experimental"`
+
+An operation of the output, called for the caller of a stream.
+
 ### StreamRequest
 
 *interface* · tier: experimental · `import type { StreamRequest } from "@afora/core/experimental"`
@@ -8867,7 +8895,7 @@ Refuses the repository `source` of an entity whose formulas, those of
 
 `UseCase`, a class written by hand, once it is known to declare what
 `declaration` does: the same `route`, `access`, `input`, `response`,
-`context`, `errors`, `idempotent` and `limits`. The application `@afora/codegen` generates calls it
+`context`, `errors`, `idempotent`, `limits` and `live`. The application `@afora/codegen` generates calls it
 for each use case whose `implementation` is an `import`, with the
 `<Name>Base` of the spec.
 
@@ -9120,6 +9148,13 @@ same count, and what `undo` and `reset` do. Pass the `describe`, `it` and
 `expect` of your runner and a factory of counters, which may share a store:
 every case counts under keys of its own.
 
+### liveTopicsOf
+
+*function* · tier: experimental · `import { liveTopicsOf } from "@afora/core/experimental"`
+
+The topics of a live operation for `input`: its `live.topics`, with the
+values the use case would get. An invalid input throws as the call does.
+
 ### memoryCounter
 
 *function* · tier: experimental · `import { memoryCounter } from "@afora/core/experimental"`
@@ -9283,6 +9318,15 @@ cannot rely on, for an owner that lacks a scope of another role or
 *function* · tier: experimental · `import { tracedDeliveriesOf } from "@afora/core/experimental"`
 
 The repository of `TracedDelivery`, used as the one `deliveriesOf` makes.
+
+### uncountedCallOf
+
+*const* · tier: experimental · `import { uncountedCallOf } from "@afora/core/experimental"`
+
+`options` for a call the server makes on its own of what it already called
+for the same caller, such as the reads of a live query after its first: it
+passes every check of the operation, and is not counted in its `limits`.
+For a sink or a stage, which bounds those calls itself.
 
 ### useCaseOriginOf
 

@@ -33,3 +33,25 @@ export function streamsViewOf(
 	);
 	return streams.length > 0 ? { streams } : {};
 }
+
+/** The topics after whose events a client that follows a query reads it again. */
+export interface LiveView {
+	readonly topics: readonly unknown[];
+	/** Derived by the application: not in its `afora.json`. */
+	readonly derived?: true;
+}
+
+/** The `live` of a use case; nothing when it has none. */
+export function liveViewOf(useCase: { readonly live?: unknown } | undefined): {
+	readonly live?: LiveView;
+} {
+	const live = useCase?.live as Json | null | undefined;
+	return Array.isArray(live?.topics)
+		? {
+				live: {
+					topics: live.topics,
+					...(live.derived === true ? { derived: true as const } : {}),
+				},
+			}
+		: {};
+}
