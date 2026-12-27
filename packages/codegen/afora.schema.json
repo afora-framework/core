@@ -935,6 +935,20 @@
 							},
 							"description": "Keys always masked by toJSON(); `password` properties already are."
 						},
+						"encrypted": {
+							"type": "array",
+							"items": {
+								"type": "string"
+							},
+							"description": "Entities only: keys stored encrypted (AFORA_ENCRYPTION_KEYS), masked as sensitive; never unique, matched, ordered by, indexed or incremented. Experimental."
+						},
+						"acceptPlain": {
+							"type": "array",
+							"items": {
+								"type": "string"
+							},
+							"description": "Entities only: those of encrypted still stored in clear, until app.migrate. Experimental."
+						},
 						"unique": {
 							"type": "array",
 							"items": {
@@ -1206,6 +1220,20 @@
 								"type": "string"
 							},
 							"description": "Keys always masked by toJSON(); `password` properties already are."
+						},
+						"encrypted": {
+							"type": "array",
+							"items": {
+								"type": "string"
+							},
+							"description": "Entities only: keys stored encrypted (AFORA_ENCRYPTION_KEYS), masked as sensitive; never unique, matched, ordered by, indexed or incremented. Experimental."
+						},
+						"acceptPlain": {
+							"type": "array",
+							"items": {
+								"type": "string"
+							},
+							"description": "Entities only: those of encrypted still stored in clear, until app.migrate. Experimental."
 						},
 						"unique": {
 							"type": "array",

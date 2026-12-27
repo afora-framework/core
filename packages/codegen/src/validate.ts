@@ -10,6 +10,11 @@ import { checkCommand } from "./command";
 import { type CompleteSpec, completeSpec, issuesOnRaw } from "./complete";
 import { checkDelivery } from "./delivery";
 import { whyNoActions } from "./derive";
+import {
+	checkEncrypted,
+	checkEncryptedRepository,
+	maskedKeysOf,
+} from "./encrypted";
 import { checkEntityEvents } from "./entity-events";
 import { checkEntityExpires } from "./entity-expires";
 import { checkEntitySchema } from "./entity-schema";
@@ -780,6 +785,8 @@ function checkFieldsOf(
 			? [
 					"fields",
 					"sensitive",
+					"encrypted",
+					"acceptPlain",
 					"unique",
 					"change",
 					"derive",
@@ -997,6 +1004,7 @@ function checkRecord(
 
 	const known = new Set<string>([...Object.keys(fields ?? {}), ...pluginKeys]);
 	const identity = new Set<string>(identityKeys);
+	if (owner === "entity") checkEncrypted(decl, known, path, scope, issues);
 	for (const option of ["unique", "sensitive", "change"] as const) {
 		const keys = checkStringList(decl.spec[option], [...path, option], issues);
 		for (const [index, key] of (keys ?? []).entries()) {
@@ -1063,13 +1071,7 @@ function checkIndexes(
 	}
 	const keys = entity ? new Set(keysOf(entity)) : undefined;
 	const fields = entity ? (fieldsOfDecl(entity) ?? {}) : {};
-	const sensitive = new Set<string>(
-		entity && Array.isArray(entity.spec.sensitive)
-			? entity.spec.sensitive.filter(
-					(key): key is string => typeof key === "string",
-				)
-			: [],
-	);
+	const sensitive = new Set<string>(maskedKeysOf(entity?.spec ?? {}));
 	for (const [key, field] of Object.entries(fields)) {
 		if (flagOf(field, "sensitive", scope)) sensitive.add(key);
 	}
@@ -1521,6 +1523,12 @@ function checkRepository(
 		decl,
 		target?.kind === "entity" ? target : undefined,
 		scope,
+		issues,
+	);
+	checkEncryptedRepository(
+		decl,
+		target?.kind === "entity" ? target : undefined,
+		path,
 		issues,
 	);
 	checkRepositorySequences(

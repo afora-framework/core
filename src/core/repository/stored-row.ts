@@ -129,5 +129,9 @@ export function copyOfStored(value: unknown): unknown {
 			enumerable: true,
 			writable: true,
 		});
+	// What afora notes of a row goes with its copy.
+	for (const symbol of Object.getOwnPropertySymbols(value)) {
+		Reflect.set(copy, symbol, Reflect.get(value, symbol));
+	}
 	return copy;
 }

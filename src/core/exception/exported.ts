@@ -3,6 +3,7 @@ import * as Blueprint from "../blueprint/exceptions";
 import * as Client from "../client/exceptions";
 import * as Command from "../command/exceptions";
 import * as Contract from "../contract/exceptions";
+import * as Encryption from "../encryption/exceptions";
 import * as Entity from "../entity/exceptions";
 import * as Environment from "../environment/environment";
 import * as EventPolicy from "../event-policy/exceptions";
@@ -37,6 +38,7 @@ export function isExportedException(Declared: unknown): boolean {
 			Client,
 			Command,
 			Contract,
+			Encryption,
 			Entity,
 			Environment,
 			EventPolicy,

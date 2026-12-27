@@ -5,6 +5,8 @@ import { recordOf as stdRecordOf } from "../../std/record";
 import {
 	Authenticatable,
 	Publishable,
+	type StdPluginKey,
+	type StdPlugins,
 	StdRecordPlugins,
 	Taggable,
 } from "../../std/record-plugins";
@@ -22,6 +24,7 @@ import { MASK } from "./mask";
 import { hasPlugin, pluginsOf, recordPluginOf } from "./plugin";
 import { recordPluginCatalogOf } from "./plugin-catalog";
 import { recordOf } from "./record";
+import type { ContextPluginKey } from "./types/plugin.interface";
 import type { RecordEffects } from "./types/record.interface";
 
 function raise(run: () => unknown): Exception {
@@ -404,4 +407,11 @@ test("the written type of the standard plugins names those of the catalog", () =
 			apiKey: true,
 		};
 	expect(Object.keys(StdRecordPlugins.plugins)).toEqual(Object.keys(written));
+});
+
+test("the written keys of the standard plugins are those they add", () => {
+	// `StdPluginKey` is written by hand: a new key of a plugin goes in both.
+	expectTypeOf<StdPluginKey>().toEqualTypeOf<ContextPluginKey<StdPlugins>>();
+	const keys = new Set(StdRecordPlugins.list.flatMap(({ keys }) => keys));
+	expect(keys.has("secret")).toBe(true);
 });
