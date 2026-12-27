@@ -119,6 +119,28 @@ export const authenticatable: IFormula<
 	description:
 		"An email and a password, and the use cases of an account: register, sign in and out, refresh the token, change the password.",
 	plugins: [Authenticatable],
+	keeps: {
+		register: {
+			reason:
+				"it hashes the password, and takes nothing else a caller could give itself",
+			omittable: true,
+		},
+		login: {
+			reason:
+				"it answers a wrong password and an unknown email alike, in the same time",
+			omittable: true,
+		},
+		refresh: {
+			reason:
+				"it takes only a refresh token that this application signed, of an account that still exists",
+			omittable: true,
+		},
+		changePassword: {
+			reason:
+				"it asks for the current password, and changes only that of who calls",
+			omittable: true,
+		},
+	},
 	sensitive: {
 		password: "Signs an account in, by the hash it keeps.",
 	},

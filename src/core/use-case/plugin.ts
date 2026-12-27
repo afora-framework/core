@@ -6,12 +6,14 @@ import type { AnyRepository } from "../repository/types/repository.interface";
 import { Kind } from "../symbols/kind";
 import { InvalidUseCasePlugin, UseCaseUnavailable } from "./exceptions";
 import { isPlain } from "./steps/references";
+import { interpretedStepsOf } from "./steps/run";
 import { useCaseTargetOf } from "./target";
 import { withScopeContext } from "./tenant";
 import type {
 	AnyUseCasePlugin,
 	FormulaUseCaseOrigin,
 	IUseCasePlugin,
+	UseCaseCompilation,
 	UseCaseMaker,
 	UseCaseOriginInfo,
 	UseCasePluginSettings,
@@ -31,8 +33,20 @@ const formulaMakers = new WeakMap<
 		repository: unknown,
 		options: unknown,
 		formula: FormulaUseCaseOrigin,
+		around?: UseCaseAround,
 	) => AnyUseCaseClass
 >();
+
+/** What an entity puts around the use case of a formula. @internal */
+export interface UseCaseAround {
+	/** What tells it from another: the class is made once for each. */
+	readonly key: Readonly<Record<string, unknown>>;
+	/** The compilation with it; `keeps` when what it writes stands though it throws. */
+	readonly apply: (
+		compiled: UseCaseCompilation,
+		keeps: boolean,
+	) => UseCaseCompilation;
+}
 
 /**
  * The use case `make`, that of a plugin, gives for `repository` and
@@ -44,9 +58,10 @@ export function formulaUseCaseOf(
 	repository: AnyRepository,
 	options: Readonly<Record<string, unknown>>,
 	formula: FormulaUseCaseOrigin,
+	around?: UseCaseAround,
 ): AnyUseCaseClass | undefined {
 	return typeof make === "function"
-		? formulaMakers.get(make)?.(repository, options, formula)
+		? formulaMakers.get(make)?.(repository, options, formula, around)
 		: undefined;
 }
 
@@ -97,6 +112,17 @@ export function useCaseOriginOf(
 				UseCaseOrigin
 			]
 		: undefined;
+}
+
+/** Whether `UseCase` still runs what the plugin that made it, or a class it extends, compiled. @internal */
+export function isAsMade(UseCase: AnyUseCaseClass): boolean {
+	let made: unknown = UseCase;
+	while (typeof made === "function" && !Object.hasOwn(made, UseCaseOrigin)) {
+		made = Object.getPrototypeOf(made);
+	}
+	if (typeof made !== "function") return false;
+	const steps = interpretedStepsOf(UseCase);
+	return steps !== undefined && steps === interpretedStepsOf(made);
 }
 
 /**
@@ -205,6 +231,7 @@ export function useCasePluginOf<
 		repository: unknown,
 		given?: unknown,
 		formula?: FormulaUseCaseOrigin,
+		around?: UseCaseAround,
 	): AnyUseCaseClass => {
 		if (!isRepository(repository)) {
 			return invalid("it makes a use case for a repository of repositoryOf");
@@ -225,7 +252,7 @@ export function useCasePluginOf<
 		const key =
 			formula === undefined
 				? keyOf(options)
-				: `${formula.formula}.${formula.useCase} ${keyOf(options)}`;
+				: `${formula.formula}.${formula.useCase} ${keyOf(options)}${around === undefined ? "" : ` ${keyOf(around.key)}`}`;
 		const known = classes.get(key);
 		if (known) return known;
 
@@ -260,10 +287,10 @@ export function useCasePluginOf<
 			});
 		}
 		const compiled = compile(target, options);
-		const { index, versioned, postOnly, ...settings } = compiled;
+		const { index, versioned, postOnly, ...own } = compiled;
 		// Fields of the entity, taken one by one: the blueprint of the input
 		// does not say which the entity declares sensitive.
-		const input = settings.blueprint;
+		const input = own.blueprint;
 		if (!isOwnInput(input)) {
 			withSecretKeys(
 				input,
@@ -273,6 +300,8 @@ export function useCasePluginOf<
 					.filter((key) => Object.hasOwn(input.properties, key)),
 			);
 		}
+		// It reads which keys of the input are secret.
+		const settings = around?.apply(own, keeping.has(compiled)) ?? own;
 		// The repositories with a scope take its value from the context.
 		const context = withScopeContext(
 			settings.context,

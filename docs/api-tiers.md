@@ -297,6 +297,7 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `FormulaCatalogEntry`, `FormulaFieldData`, `FormulaOptionData`, `FormulaRecordPluginData`, `FormulaUseCasePluginData`, `FormulaUseCaseData`, `FormulaPartsData` | type | What `formulaEntriesOf` gives. | With `formulaEntriesOf`. |
 | `stdFormulaEntriesOf`, `formulaChangesOf` | value | The standard formulas as data, and what changes between two versions of a formula (#689). | With `formulaEntriesOf`. |
 | `FormulaVersionChange` | type | What `formulaChangesOf` gives. | With `formulaChangesOf`. |
+| `FormulaKeeps`, `FormulaHookCall`, `FormulaHookFunction`, `FormulaHook`, `FormulaReplacing`, `FormulaReplacement`, `FormulaReplacementDescriptor`, `FormulaHookDescriptor`, `FormulaReplaced`, `FormulaPartAround` | type | `replace`, `before`, `after` and `keeps` of a formula, and how they are described (#690). | With `formulaOf`. |
 | `FormulasByName`, `AbstractProperty`, `Callable`, `StoredFields` | type | Named by the declaration files of a package that exports a catalog or a record (#654). | With `formulaCatalogOf`. |
 | `FormulaDescriptor`, `FormulaOrigin` | type | How `formulasOf` and `app.describe()` give a formula. | With `formulaOf`. |
 | `checkedUseCase` | value | experimental | `@afora/core/experimental` | Refuses a use case class that differs from its spec; called by the `application.ts` of `@afora/codegen`. |

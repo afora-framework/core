@@ -5,6 +5,7 @@
  */
 import { checkSpec } from "./check";
 import { completeSpec } from "./complete";
+import { aroundPartsOf, entryAround } from "./formula-around";
 import { installedFormulas } from "./formula-installed";
 import { entityOfRepository } from "./formula-parts";
 import { expansionOf, type ServedOperation } from "./formulas";
@@ -135,6 +136,14 @@ export function ejectFormula(
 			: `The ${code.kind === "events" ? "events" : `${code.kind} "${code.name}"`} of "${formula}" ${code.kind === "events" ? "are" : "is"} code, which a spec cannot hold: leave ${code.kind === "events" ? 'them out with "without": ["events"]' : `it out with "without": ["${code.name}"]`} first, or keep the formula.`;
 	}
 
+	const entry = listed.find((each) => nameOf(each) === formula);
+	const around = aroundPartsOf(entry).filter((part) =>
+		ejected.some(({ name }) => name === part),
+	);
+	if (around.length > 0) {
+		return `"${formula}" has code around ${around.map((part) => `"${part}"`).join(", ")} (${entryAround(entry).join("; ")}), which eject cannot join with what it writes. Take it out of "replace", "before" and "after" first, then add what it did to the use case that eject writes; or leave a replaced part out with "without", and declare the use case that replaces it in "useCases".`;
+	}
+
 	const { drops = [], upgrade } = installedFormulas().formulas[formula] ?? {};
 	if (only === undefined && upgrade !== undefined) {
 		return `The "upgrade" of "${formula}", which reads the rows of its earlier versions, is code, which a spec cannot hold.`;
@@ -166,6 +175,10 @@ export function ejectFormula(
 				: part.kind === "operation" && useCaseOf(place).generic === part.name,
 		),
 	);
+	const kept = moved.find((place) => place.around !== undefined);
+	if (kept !== undefined) {
+		return `"${kept.part}" of "${kept.origins[0]?.formula}" has code around it, and "${formula}" adds to it: eject cannot join the two. Take it out of "replace", "before" and "after" first.`;
+	}
 	for (const place of moved) {
 		const { command, operation, part, useCase, repository, origins } = place;
 		const useCases = held(spec, "useCases");

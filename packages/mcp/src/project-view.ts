@@ -1,4 +1,6 @@
 import {
+	aroundInSpec,
+	aroundUseCases,
 	catalog,
 	type IdWireType,
 	idWireTypeOf,
@@ -27,6 +29,10 @@ interface UseCaseFacts {
 	readonly limits?: readonly unknown[];
 	readonly input?: readonly string[];
 	readonly ids?: UseCaseIds;
+	/** What takes its place in a formula, or runs around it, a line for each. */
+	readonly around?: readonly string[];
+	/** What it lets through that the use case of the formula it replaces would not, or may. */
+	readonly wider?: readonly string[];
 	/** Hand-written, depends on no repository, use case or service, and on an environment. */
 	readonly wrapsClient?: true;
 }
@@ -193,6 +199,8 @@ export interface ProjectView {
 		readonly access?: Json;
 		readonly idempotent?: true;
 		readonly limits?: readonly unknown[];
+		/** For a use case of a formula: what replaces it or runs around it; what it lets through that the formula would not is in `notes`. */
+		readonly around?: readonly string[];
 	}[];
 	readonly outputs: readonly {
 		readonly name: string;
@@ -409,6 +417,11 @@ export const HTTP_SINKS: readonly string[] = [
 /** What the note on operations with no access at all says: `afora_spec_write` leaves it out when `served_without_access` covers them. */
 export const NO_ACCESS_AT_ALL = "declare no access, so anyone may call them";
 
+const definedOf = (value: Json): Json =>
+	Object.fromEntries(
+		Object.entries(value).filter(([, held]) => held !== undefined),
+	);
+
 /** The formulas of an entity, as `describe()` or a spec says them, in the form of a spec. */
 function formulasViewOf(formulas: unknown): {
 	formulas?: readonly (string | Json)[];
@@ -417,10 +430,26 @@ function formulasViewOf(formulas: unknown): {
 	return {
 		formulas: formulas.map((entry) => {
 			if (!isObject(entry)) return String(entry);
-			const { name, version: _, options, use = name, ...rest } = entry;
+			const {
+				name,
+				version: _,
+				options,
+				use = name,
+				replace,
+				before,
+				after,
+				...rest
+			} = entry;
 			// What it adds to the operations is the formula's, not said by an entry.
 			if (name !== undefined) delete rest.operations;
-			const said = { use, ...(isObject(options) ? options : {}), ...rest };
+			const said = {
+				use,
+				...(isObject(options) ? options : {}),
+				...rest,
+				...(name === undefined
+					? definedOf({ replace, before, after })
+					: aroundInSpec({ replace, before, after } as never)),
+			};
 			return Object.keys(said).length === 1 ? String(use) : said;
 		}),
 	};
@@ -444,7 +473,13 @@ function viewOf(facts: ProjectFacts): ProjectView {
 				...(known?.access ? { access: known.access } : {}),
 				...(known?.idempotent ? { idempotent: true as const } : {}),
 				...(known?.limits ? { limits: known.limits } : {}),
+				...(known?.around ? { around: known.around } : {}),
 			});
+			for (const detail of known?.wider ?? []) {
+				notes.push(
+					`Operation "${command}.${name}" replaces a use case of a formula and is wider than it: ${detail}. See that it is meant.`,
+				);
+			}
 		}
 	}
 	const outputs = Object.entries(facts.outputs).map(([name, output]) => {
@@ -668,6 +703,16 @@ export function projectViewOfSpec(
 			ids: useCaseIdsOf(spec, name),
 		};
 	}
+	for (const [name, { lines, wider, replaced }] of aroundUseCases(spec)) {
+		const known = useCases[name];
+		if (known === undefined) continue;
+		useCases[name] = {
+			...known,
+			...(replaced ? { implementation: "code" } : {}),
+			around: lines,
+			...(wider.length > 0 ? { wider } : {}),
+		};
+	}
 	const commands: Record<string, Record<string, string>> = {};
 	for (const [name, value] of Object.entries(collection("commands"))) {
 		const entries: Record<string, string> = {};
@@ -873,6 +918,21 @@ function describedUseCaseIdsOf(source: Json, useCase: Json): UseCaseIds {
 	};
 }
 
+/** `replaces` of a use case of a description, as the view says it. */
+function replacedViewOf(
+	replaces: unknown,
+): Pick<UseCaseFacts, "around" | "wider"> {
+	if (!isObject(replaces)) return {};
+	const { part, differs, wider } = replaces;
+	const other = Array.isArray(differs) ? differs.join(", ") : "";
+	return {
+		around: [
+			`replaces "${String(part)}"${other === "" ? "" : `, with another ${other}`}`,
+		],
+		...(Array.isArray(wider) ? { wider: wider.map(String) } : {}),
+	};
+}
+
 /** The view of a running application, from what its `describe()` gives. */
 export function projectViewOfDescription(description: unknown): ProjectView {
 	const source = isObject(description) ? description : {};
@@ -918,6 +978,7 @@ export function projectViewOfDescription(description: unknown): ProjectView {
 			...(Array.isArray(value.limits) ? { limits: value.limits } : {}),
 			...(isObject(value.input) ? { input: Object.keys(value.input) } : {}),
 			ids: describedUseCaseIdsOf(source, value),
+			...replacedViewOf(value.replaces),
 		};
 	}
 	const commands: Record<string, Record<string, string>> = {};

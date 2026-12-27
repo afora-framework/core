@@ -87,3 +87,81 @@ test("afora_project shows the formulas of an entity and what they serve, from th
 		} as unknown as Spec).entities[0],
 	).not.toHaveProperty("formulas");
 });
+
+test("afora_project reports a replacement that is wider than the use case of the formula, from the file and from the application (#690)", async () => {
+	const publish = { import: "./publish.ts#MyPublish" };
+	const replaced = {
+		version: 1,
+		name: "blog",
+		provider: "inMemory",
+		entities: {
+			Post: {
+				fields: { title: "string" },
+				formulas: [
+					{
+						use: "publishable",
+						without: ["unpublish"],
+						replace: { publish: { ...publish, access: { public: true } } },
+					},
+				],
+			},
+		},
+		repositories: { Posts: { entity: "Post" } },
+		commands: {
+			Blog: {
+				resources: {
+					Posts: {
+						path: "/posts",
+						actions: [],
+						access: { publish: { scopes: ["editor"] } },
+					},
+				},
+			},
+		},
+	} as unknown as Spec;
+	const dir = await makeProject();
+	projects.push(dir);
+	for (const file of [
+		...generate(replaced),
+		{
+			path: "src/domain/publish.ts",
+			contents: `import { useCaseOf } from "@afora/core";
+export const MyPublish = (Part: any) =>
+	class extends useCaseOf({
+		name: "MyPublish",
+		blueprint: Part.blueprint,
+		response: Part.response,
+		route: Part.route,
+		errors: Part.errors,
+		access: { public: true },
+	}) {
+		override async execute(): Promise<any> {
+			throw new Error("not run");
+		}
+	};
+`,
+		},
+	]) {
+		await mkdir(dirname(join(dir, file.path)), { recursive: true });
+		await writeFile(join(dir, file.path), file.contents);
+	}
+	const { App } = await import(join(dir, "src/domain/index.ts"));
+	for (const view of [
+		projectViewOfSpec(deriveSpec(replaced).spec),
+		projectViewOfDescription(App.describe()),
+	]) {
+		expect(view.entities[0]?.formulas).toEqual(
+			replaced.entities?.Post?.formulas as never,
+		);
+		const operation = view.operations.find(({ id }) => id === "Blog.publish");
+		expect(operation?.implementation).toBe("code");
+		expect(operation?.around).toHaveLength(1);
+		expect(operation?.access).toEqual({ public: true });
+		expect(
+			view.notes.filter(
+				(note) =>
+					note.includes('"Blog.publish" replaces') && note.includes("wider"),
+			),
+		).toHaveLength(1);
+	}
+});

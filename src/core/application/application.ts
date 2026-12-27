@@ -71,6 +71,7 @@ import {
 import { formulaOfEvent, formulaPlanOf, formulasOf } from "../formula/entity";
 import { FormulaConflict } from "../formula/exceptions";
 import { indexOriginsOf } from "../formula/indexes";
+import { replacedBy } from "../formula/replaced";
 import {
 	formulaAddingTo,
 	resourceBatchesOf,
@@ -79,6 +80,7 @@ import {
 import type {
 	FormulaDescriptor,
 	FormulaOrigin,
+	FormulaReplaced,
 } from "../formula/types/formula.interface";
 import { memoryCounter } from "../limits/counter";
 import {
@@ -1737,9 +1739,14 @@ function describeRegistry(
 			: { formulas: describeOption(formulas) as readonly FormulaDescriptor[] };
 	};
 	/** The formula a use case comes from, or that added options to it. */
-	const originOf = (UseCase: AnyUseCaseClass): { origin?: FormulaOrigin } => {
+	const originOf = (
+		UseCase: AnyUseCaseClass,
+	): { origin?: FormulaOrigin; replaces?: FormulaReplaced } => {
+		const instead = replacedBy(UseCase);
 		const formula =
-			useCaseOriginOf(UseCase)?.formula ?? formulaAddingTo(UseCase);
+			instead?.origin ??
+			useCaseOriginOf(UseCase)?.formula ??
+			formulaAddingTo(UseCase);
 		if (formula === undefined) return {};
 		const { formula: name, version, option } = formula;
 		return {
@@ -1748,6 +1755,7 @@ function describeRegistry(
 				version,
 				...(option === undefined ? {} : { option }),
 			},
+			...(instead === undefined ? {} : { replaces: instead.described }),
 		};
 	};
 	/** The resources of a command over entities with formulas, by repository. */

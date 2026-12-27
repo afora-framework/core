@@ -11,6 +11,7 @@ import {
 	formulaChangesOf,
 	stdFormulaEntriesOf,
 } from "@afora/core/experimental";
+import { aroundFormula } from "./formula-around";
 import { checkEntryNames, visible } from "./formula-data";
 import { issue } from "./scope";
 import { isObject } from "./spec/field";
@@ -211,12 +212,13 @@ export function checkFormulaLock(
 		const changed = changedFormula(before, after, options);
 		if (changed === undefined) continue;
 		const list = changed.changes.map(versionChangeLine).join("; ");
+		const around = aroundFormula(spec, extended, name);
 		issues.push(
 			issue(
 				path,
 				"formula_version_changed",
 				visible(
-					`The formula "${name}" ${before.version === after.version ? `changed under the same version, ${after.version}` : `is ${after.version}, and ${shown} accepted ${before.version}`}. What changed: ${list || "nothing in what it gives"}. Run ${bin} upgrade-formula ${name} to see it in this application, and accept it.`,
+					`The formula "${name}" ${before.version === after.version ? `changed under the same version, ${after.version}` : `is ${after.version}, and ${shown} accepted ${before.version}`}. What changed: ${list || "nothing in what it gives"}. Run ${bin} upgrade-formula ${name} to see it in this application, and accept it.${around.length === 0 ? "" : ` This application has code around it, to compare with the new version: ${around.join("; ")}.`}`,
 				),
 			),
 		);

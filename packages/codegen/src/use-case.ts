@@ -20,6 +20,7 @@ import { checkInclude } from "./include";
 import { checkIncrement } from "./increment";
 import {
 	checkDerivedTokenKeys,
+	checkOmitted,
 	makesEntity,
 	sensitiveInputOf,
 } from "./input-keys";
@@ -721,6 +722,7 @@ function checkGenericUseCase(
 	checkTeamUseCase(spec, scope, invalid, (at, message) =>
 		issues.push(issue([...path, "access", ...at], "invalid_access", message)),
 	);
+	checkOmitted(spec, entity, scope, invalid);
 	checkDerivedTokenKeys(decl, entity, scope, invalid);
 	if (info?.name === "update" && entity?.kind === "entity") {
 		const owner = options?.owner;

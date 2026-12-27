@@ -1002,6 +1002,108 @@
 													"type": "string"
 												},
 												"description": "The parts of the formula to leave out."
+											},
+											"replace": {
+												"type": "object",
+												"patternProperties": {
+													"^.*$": {
+														"type": "object",
+														"required": ["import"],
+														"properties": {
+															"import": {
+																"type": "string",
+																"pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$"
+															},
+															"access": {
+																"type": "object",
+																"description": "Who may call it, when not who may call the part."
+															},
+															"differs": {
+																"type": "array",
+																"items": {
+																	"type": "string"
+																},
+																"description": "errors, idempotent, limits, owner or options."
+															}
+														},
+														"additionalProperties": false
+													}
+												},
+												"description": "Use case of the formula -> the class in its place: { \"publish\": { \"import\": \"./publish.ts#MyPublish\" } }."
+											},
+											"before": {
+												"type": "object",
+												"patternProperties": {
+													"^.*$": {
+														"anyOf": [
+															{
+																"type": "string",
+																"pattern": "^[A-Z][A-Za-z0-9]*$"
+															},
+															{
+																"type": "object",
+																"properties": {
+																	"use": {
+																		"type": "string",
+																		"pattern": "^[A-Z][A-Za-z0-9]*$"
+																	},
+																	"import": {
+																		"type": "string",
+																		"pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$"
+																	},
+																	"sensitive": {
+																		"type": "object",
+																		"patternProperties": {
+																			"^.*$": {
+																				"type": "string"
+																			}
+																		},
+																		"description": "Sensitive key it is given -> why."
+																	}
+																},
+																"additionalProperties": false
+															}
+														]
+													}
+												},
+												"description": "Use case of the formula -> what runs before it (a throw stops it): a declared use case, or an imported function."
+											},
+											"after": {
+												"type": "object",
+												"patternProperties": {
+													"^.*$": {
+														"anyOf": [
+															{
+																"type": "string",
+																"pattern": "^[A-Z][A-Za-z0-9]*$"
+															},
+															{
+																"type": "object",
+																"properties": {
+																	"use": {
+																		"type": "string",
+																		"pattern": "^[A-Z][A-Za-z0-9]*$"
+																	},
+																	"import": {
+																		"type": "string",
+																		"pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$"
+																	},
+																	"sensitive": {
+																		"type": "object",
+																		"patternProperties": {
+																			"^.*$": {
+																				"type": "string"
+																			}
+																		},
+																		"description": "Sensitive key it is given -> why."
+																	}
+																},
+																"additionalProperties": false
+															}
+														]
+													}
+												},
+												"description": "Use case of the formula -> what runs after it (in its transaction, a throw undoes it): a declared use case, or an imported function."
 											}
 										},
 										"additionalProperties": true,
@@ -1288,6 +1390,108 @@
 													"type": "string"
 												},
 												"description": "The parts of the formula to leave out."
+											},
+											"replace": {
+												"type": "object",
+												"patternProperties": {
+													"^.*$": {
+														"type": "object",
+														"required": ["import"],
+														"properties": {
+															"import": {
+																"type": "string",
+																"pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$"
+															},
+															"access": {
+																"type": "object",
+																"description": "Who may call it, when not who may call the part."
+															},
+															"differs": {
+																"type": "array",
+																"items": {
+																	"type": "string"
+																},
+																"description": "errors, idempotent, limits, owner or options."
+															}
+														},
+														"additionalProperties": false
+													}
+												},
+												"description": "Use case of the formula -> the class in its place: { \"publish\": { \"import\": \"./publish.ts#MyPublish\" } }."
+											},
+											"before": {
+												"type": "object",
+												"patternProperties": {
+													"^.*$": {
+														"anyOf": [
+															{
+																"type": "string",
+																"pattern": "^[A-Z][A-Za-z0-9]*$"
+															},
+															{
+																"type": "object",
+																"properties": {
+																	"use": {
+																		"type": "string",
+																		"pattern": "^[A-Z][A-Za-z0-9]*$"
+																	},
+																	"import": {
+																		"type": "string",
+																		"pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$"
+																	},
+																	"sensitive": {
+																		"type": "object",
+																		"patternProperties": {
+																			"^.*$": {
+																				"type": "string"
+																			}
+																		},
+																		"description": "Sensitive key it is given -> why."
+																	}
+																},
+																"additionalProperties": false
+															}
+														]
+													}
+												},
+												"description": "Use case of the formula -> what runs before it (a throw stops it): a declared use case, or an imported function."
+											},
+											"after": {
+												"type": "object",
+												"patternProperties": {
+													"^.*$": {
+														"anyOf": [
+															{
+																"type": "string",
+																"pattern": "^[A-Z][A-Za-z0-9]*$"
+															},
+															{
+																"type": "object",
+																"properties": {
+																	"use": {
+																		"type": "string",
+																		"pattern": "^[A-Z][A-Za-z0-9]*$"
+																	},
+																	"import": {
+																		"type": "string",
+																		"pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$"
+																	},
+																	"sensitive": {
+																		"type": "object",
+																		"patternProperties": {
+																			"^.*$": {
+																				"type": "string"
+																			}
+																		},
+																		"description": "Sensitive key it is given -> why."
+																	}
+																},
+																"additionalProperties": false
+															}
+														]
+													}
+												},
+												"description": "Use case of the formula -> what runs after it (in its transaction, a throw undoes it): a declared use case, or an imported function."
 											}
 										},
 										"additionalProperties": true,

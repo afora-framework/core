@@ -7,6 +7,8 @@
 - `unknown_formula` names the packages of the project that were not read, `eject` says how to leave out a part it does not write, and `catalogOf` gives the options of a formula of a package with their types, in `takes` (#654).
 - `plugins` of an entity and `generic` of a use case name the plugins a formula of an installed package brings, which is what `eject` writes (#654).
 - `afora-codegen upgrade-formula` and `remove`, experimental. `check` compares the formulas of a spec with `afora.lock.json` (`formula_version_changed`, `invalid_lock`, and the warning `formula_not_recorded`), `add` records one there, `eject` takes it out, and `schema lock` keeps them (#689).
+- `replace`, `before` and `after` in an entry of `formulas`, experimental: checked, generated and extracted back, for standard formulas and those of a package. `explain`, the preview of `add`, the comments of the generated code and `diff` mark the part, `eject` refuses it, and `check` and `upgrade-formula` name it when the formula has another version (#690).
+- `omit` of a `create` or a `register` that leaves out a required key nothing else gives is `invalid_generic_option`. The application refused it only as it loaded (#690).
 - `encrypted` and `acceptPlain` of an entity, experimental: checked (`invalid_encrypted`), generated and extracted back. `afora-codegen env` lists `AFORA_ENCRYPTION_KEYS` for a spec that has them, and `diff` ranks a key that stops being encrypted as `weaker` (#197).
 - The formula `searchable`, an index with `search` and `language`, and a `find` step of the action `search` are validated, generated and extracted back; the generated tables of `@afora/drizzle` get the index (#662).
 

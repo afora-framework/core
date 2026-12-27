@@ -1,6 +1,10 @@
 import type { AccessDeclaration } from "../../use-case/types/access.interface";
 import type { RouteSettings } from "../../use-case/types/route.interface";
-import type { FormulaKeyKind, FormulaRequirements } from "./formula.interface";
+import type {
+	FormulaKeeps,
+	FormulaKeyKind,
+	FormulaRequirements,
+} from "./formula.interface";
 
 /** A field as an `afora.json` writes it, or `{ schema }` for a property of the package. @experimental */
 export type FormulaFieldData = string | Readonly<Record<string, unknown>>;
@@ -91,7 +95,7 @@ export interface FormulaCatalogEntry {
 	readonly options?: Readonly<Record<string, FormulaOptionData>>;
 	readonly requires?: FormulaRequirements;
 	readonly sensitive?: Readonly<Record<string, string>>;
-	readonly keeps?: readonly string[];
+	readonly keeps?: FormulaKeeps;
 	/** The keys of earlier versions, which rows are read without. */
 	readonly drops?: readonly string[];
 	/** Whether it has an `upgrade`, which is code. */

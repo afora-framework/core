@@ -6,6 +6,7 @@ import {
 	placeFormulas,
 	resourceRouteOf,
 } from "../core/formula/place";
+import { hooksOf, replacementOf } from "../core/formula/replaced";
 import {
 	type ResourceBatch,
 	withResourceBatch,
@@ -65,7 +66,7 @@ function withFormulas(
 	ctx: StdUseCaseContext,
 ): object {
 	const source = findState(repository)?.name ?? recordNameOf(repository.entity);
-	const { path, access, names } = options;
+	const { path, access, names, useCases: others = {} } = options;
 	const placed = placeFormulas(plan, {
 		source,
 		path,
@@ -98,24 +99,23 @@ function withFormulas(
 			given[action] = { useCase: UseCase, origins: added.origins, added: true };
 		}
 	}
-	for (const {
-		name,
-		plugin,
-		origin,
-		options,
-		route,
-		access,
-	} of placed.useCases) {
+	for (const place of placed.useCases) {
+		const { name, plugin, origin, options, route, access, around } = place;
 		const make =
 			typeof plugin === "string"
 				? (ctx as unknown as Readonly<Record<string, unknown>>)[plugin]
 				: plugin.make;
-		const UseCase = named(
+		const target = { origin, part: name, source, useCases: others };
+		const hooks = around && hooksOf(around, target);
+		const Part = named(
 			(settings) => {
-				const made = formulaUseCaseOf(make, repository, settings, {
-					...origin,
-					useCase: name,
-				});
+				const made = formulaUseCaseOf(
+					make,
+					repository,
+					settings,
+					{ ...origin, useCase: name },
+					hooks,
+				);
 				if (made !== undefined) return made;
 				throw new InvalidFormula({
 					source: origin.formula,
@@ -130,8 +130,29 @@ function withFormulas(
 				access,
 			},
 		);
+		const UseCase =
+			around?.replace === undefined
+				? Part
+				: replacementOf(Part, around.replace, target, repository, place.guards);
 		made[name] = UseCase;
-		given[name] = { useCase: UseCase, origins: [origin], added: false };
+		given[name] = {
+			useCase: UseCase,
+			origins: [origin],
+			added: false,
+			...(UseCase === Part ? {} : { replaces: true as const }),
+		};
+	}
+	const taken = placed.useCases.flatMap(({ around }) =>
+		Object.values(around ?? {}).map(({ use }) => use),
+	);
+	const stray = Object.keys(others).find((name) => !taken.includes(name));
+	if (stray !== undefined) {
+		throw new InvalidFormula({
+			source,
+			details: {
+				reason: `useCases of the resource has "${stray}", which no replace, before or after of the formulas of the entity names`,
+			},
+		});
 	}
 	const useCases = Object.fromEntries(
 		Object.entries(made).map(([operation, UseCase]) => [
@@ -210,9 +231,13 @@ export function resourceOf<
 			withFormulas(repository, options, actions, plan, ctx) as Given;
 	}
 	const source = findState(repository)?.name ?? recordNameOf(repository.entity);
-	const operationOf = operationNamesOf(options.names, actions, (reason) => {
+	const invalid = (reason: string): never => {
 		throw new InvalidFormula({ source, details: { reason } });
-	});
+	};
+	if (Object.keys(options.useCases ?? {}).length > 0) {
+		invalid("useCases of the resource is for the formulas of its entity");
+	}
+	const operationOf = operationNamesOf(options.names, actions, invalid);
 	const byAction = isAccessByOperation(source, access, ACTIONS);
 	const accessOf = (action: ResourceAction): AccessDeclaration | undefined =>
 		byAction ? access[action] : (access as AccessDeclaration | undefined);
