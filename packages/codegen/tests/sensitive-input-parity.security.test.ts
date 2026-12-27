@@ -180,6 +180,16 @@ const OPTIONS: Record<string, Any> = {
 	teamJoin: { team: "Crew" },
 	teamRole: { team: "Crew" },
 	teamRemove: { team: "Crew" },
+	// `note` is never sensitive here, so it can be a column of a file.
+	export: { columns: ["note"] },
+	exportRun: { storage: "files" },
+	import: { columns: ["note"], omit: ["emailVerifiedAt"] },
+	importRun: {
+		columns: ["note"],
+		omit: ["emailVerifiedAt"],
+		storage: "files",
+	},
+	transferStatus: { storage: "files", requester: { context: "userId" } },
 };
 const ROUTES: Record<string, object> = {
 	emailLinkStart: { method: "post", path: "/link" },
@@ -215,6 +225,10 @@ const OWN: Record<string, readonly string[]> = {
 	teamJoin: ["id"],
 	teamRole: ["memberId", "role"],
 	teamRemove: ["memberId"],
+	import: ["content"],
+	exportRun: ["transfer"],
+	importRun: ["transfer"],
+	transferStatus: ["id"],
 };
 const isKeys = (name: string) => name.startsWith("apiKey");
 const isTotp = (name: string) => name.startsWith("totp");
@@ -328,6 +342,7 @@ function classOf(name: string, key: string, more: object = {}): Any {
 		Factors,
 		Identities,
 		mail,
+		files: serviceOf("files"),
 	};
 	if (name.startsWith("team")) {
 		named.Crew = (teamOf as Any)({
@@ -440,6 +455,10 @@ describe("SEC-96: the core and the validator find the same in a standard input",
 // What a hook of a formula is not given unasked: whatever a standard use case
 // answers outside an entity is a secret, or is listed here as none.
 const PAGE = ["total", "limit", "offset"];
+const ISSUE_KEYS = [
+	...["row", "column", "code", "message"].map((key) => `issues.${key}`),
+	"truncated",
+];
 const DONE = ["done"];
 const INVITED = ["id", "teamId", "role", "expiresAt"].map(
 	(key) => `items.${key}`,
@@ -467,6 +486,15 @@ const OPEN: Record<string, readonly string[]> = {
 	changeEmail: DONE,
 	teamInviteSend: DONE,
 	teamInvitations: [...INVITED, "next"],
+	export: ["status", "id", "filename", "contentType", "content", "rows"],
+	exportRun: DONE,
+	importRun: DONE,
+	import: ["status", "id", "rows", "stored", "failed", ...ISSUE_KEYS],
+	transferStatus: [
+		...["id", "kind", "status", "rows", "total", "stored", "failed"],
+		...ISSUE_KEYS,
+		...["error", "filename", "contentType", "content", "expiresAt"],
+	],
 };
 /** The secrets each one answers, with the options by which it answers them all. */
 const ISSUED: Record<string, readonly [readonly string[], object?]> = {
@@ -493,6 +521,8 @@ const ISSUED: Record<string, readonly [readonly string[], object?]> = {
 	oauthLinkStart: [["url", "flow"]],
 	oauthLink: [["flow"]],
 	apiKeyCreate: [["key"]],
+	// Whoever holds the link reads the file.
+	transferStatus: [["url"]],
 };
 
 /** What `response` holds outside the entities, by path: the secrets, and the rest. */

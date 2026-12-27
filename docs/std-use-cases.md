@@ -657,7 +657,7 @@ The application declares the job, `jobs: { exportPosts: { run: "Posts.exportRun"
 
 It gives what the listing gives: the same `owner`, `scope`, `where`, `filter`, `search` and `orderBy`, read by cursor, never a row nor a key the listing would not. `columns` are declared; the caller chooses none. A column is a key of the entity, or `<key>Id` for a key that holds an entity, which gives its id. A sensitive or encrypted key, nested ones included, is refused at declaration.
 
-The answer is JSON: `{ status: "ready", filename, contentType, content, rows }`. To send it as a download, the client saves `content` under `filename`; a use case does not answer a raw `text/csv` body. Past `inlineRows` (1000) rows the answer is `{ status: "queued", id }`, a job stores the file, and `transferStatus` with `{ id }` answers `queued`, `running` with the rows so far, `done`, `failed` or `expired`. When done it gives a `url` of the storage that expires after `expiresIn` seconds of `exportRun` (3600, at most 604800), or `content` when the storage gives no URL, as `localStorage`. Without `job`, more than `inlineRows` rows is refused. The job stops with an error past `maxRows` (100000) or `maxBytes` (50 MB).
+The answer is JSON: `{ status: "ready", filename, contentType, content, rows }`. To send it as a download, the client saves `content` under `filename`; a use case does not answer a raw `text/csv` body. Past `inlineRows` (1000) rows the answer is `{ status: "queued", id }`, a job stores the file, and `transferStatus` with `{ id }` answers `queued`, `running` with the rows so far, `done`, `failed` or `expired`. When done it gives a `url` of the storage that expires after `expiresIn` seconds of `exportRun` (3600, at most 604800), or `content` when the storage gives no URL, as `localStorage`. Whoever holds the `url` reads the file: it is a sensitive key of the answer, which logs and hooks do not show. Without `job`, more than `inlineRows` rows is refused. The job stops with an error past `maxRows` (100000) or `maxBytes` (50 MB).
 
 ### CSV and JSON Lines
 
@@ -669,7 +669,7 @@ An empty cell is an absent key, and `""` is the empty text. A list or an object 
 
 ### Import
 
-The input is `{ content }`, the text of the file. Every row passes the blueprint and the rules of `create`: `owner`, the tenant of the scope, `omit`, `values`, `relations`, `computed`, derived keys, sequences, uniqueness, `before` and `errors`. A column that is not in `columns` is refused. `after` is not taken. What `create` refuses at declaration, `import` refuses too.
+The input is `{ content }`, the text of the file. Every row passes the blueprint and the rules of `create`: `owner`, the tenant of the scope, `omit`, `values`, `relations`, `computed`, derived keys, sequences, uniqueness, `before` and `errors`. A column that is not in `columns` is refused. `after` is not taken. What `create` refuses at declaration, `import` refuses too. Over an entity of the formula [`ownable`](formulas.md#ownable), `import` needs `owner`: a file does not say who owns its rows.
 
 The file is refused while it is read, before anything is stored, when it passes `maxBytes` (1 MB), `maxRows` (10000) or `maxCellLength` (10000), has a header that is empty, repeated or not a column, or a quote that is not closed. A byte order mark is dropped; CRLF, LF and CR end a line; a quoted cell may hold line breaks; blank lines, the last one included, are skipped. A row with more or fewer cells than the header is an issue of that row.
 

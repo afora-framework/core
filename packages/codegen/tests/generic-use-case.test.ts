@@ -168,6 +168,7 @@ describe("catalog", () => {
 				"delete",
 				"restore",
 				"search",
+				"findCursor",
 			],
 			indexes: { words: { where: [], search: ["title"] } },
 		});

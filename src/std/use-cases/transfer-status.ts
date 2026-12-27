@@ -1,5 +1,4 @@
 /** `transferStatus`: the state of an export or an import that a job runs. */
-import { listOf } from "../../core/blueprint/list";
 import { optionalOf } from "../../core/blueprint/optional";
 import { currentTime } from "../../core/clock";
 import { ownInputOf } from "../../core/record/mask";
@@ -11,6 +10,7 @@ import {
 	StringProperty,
 } from "../properties/primitives";
 import type { RunOptions } from "./auth";
+import { Secret } from "./sent-link";
 import { checkOptions, errorOf, fields, metaOf, ownerOf } from "./shared";
 import {
 	fileKeyOf,
@@ -85,7 +85,8 @@ export const transferStatus = useCasePluginOf<
 				error: optionalOf(StringProperty),
 				filename: optionalOf(StringProperty),
 				contentType: optionalOf(StringProperty),
-				url: optionalOf(StringProperty),
+				// Whoever holds it reads the file.
+				url: optionalOf(Secret),
 				content: optionalOf(StringProperty),
 				expiresAt: optionalOf(StringProperty),
 			})),

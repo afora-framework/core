@@ -179,8 +179,12 @@ export function sensitiveInputOf(
 	const add = (key: string, path = key) => found.set(key, path);
 	const options = optionsOf(spec);
 	for (const key of OWN_SECRETS[generic] ?? []) add(key);
-	// The content of an import holds what its columns do.
-	if (generic === "import" && transfersSecret(spec, scope)) add("content");
+	// The input of an import is the file, which holds what its columns do, and
+	// that of its run the transfer: none is a key of the entity.
+	if (generic === "import" || generic === "importRun") {
+		if (generic === "import" && transfersSecret(spec, scope)) add("content");
+		return found;
+	}
 	if (generic === "logout" && options.sessions !== undefined) {
 		add("refreshToken");
 	}

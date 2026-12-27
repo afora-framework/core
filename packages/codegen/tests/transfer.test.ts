@@ -257,3 +257,17 @@ describe("an import is held by the rules of a create (#665)", () => {
 		);
 	});
 });
+
+describe("an entity of the formula ownable (#665)", () => {
+	test("is imported only with the owner (#665)", () => {
+		const bare = draft((c) => {
+			c.entities.Note.plugins = [];
+			c.entities.Note.formulas = ["ownable"];
+			delete c.useCases.ImportNotes.options.owner;
+			c.useCases.ImportNotes.options.requester = { context: "userId" };
+		});
+		expect(issuesOf(bare)).toContain(
+			"invalid_generic_option@useCases.ImportNotes.options.owner",
+		);
+	});
+});

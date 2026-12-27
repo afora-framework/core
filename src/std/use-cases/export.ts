@@ -311,8 +311,7 @@ export const export_ = useCasePluginOf<"export", ExportMaker>("export", {
 export const exportRun = useCasePluginOf<"exportRun", ExportRunMaker>(
 	"exportRun",
 	{
-		description:
-			"The run of the job of export. Experimental.",
+		description: "The run of the job of export. Experimental.",
 		requires: { actions: ["findCursor"] },
 		compile: (target, options) => {
 			readsByCursor(target);

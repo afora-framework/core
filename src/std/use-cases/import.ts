@@ -2,7 +2,6 @@
  * `import`, the rows of a file through the rules of `create`, and `importRun`,
  * the job that stores those of a large one.
  */
-import { listOf } from "../../core/blueprint/list";
 import { optionalOf } from "../../core/blueprint/optional";
 import type { AnyBlueprint } from "../../core/blueprint/types/blueprint.interface";
 import {
@@ -12,6 +11,7 @@ import {
 } from "../../core/entity/abstract-entity";
 import { ExceptionLayers } from "../../core/exception/enums/exception-layers";
 import { Exception, UNEXPECTED_ERROR } from "../../core/exception/exception";
+import { formulasOf } from "../../core/formula/entity";
 import { ownInputOf } from "../../core/record/mask";
 import { sensitivePathOf } from "../../core/record/sensitive";
 import { atomicOf } from "../../core/use-case/atomic";
@@ -82,7 +82,6 @@ const SHARED = [
 	"before",
 	"dependencies",
 	"throws",
-	"errors",
 	"columns",
 	"mode",
 	"format",
@@ -118,6 +117,16 @@ function planOf(
 		maxIssues: countOf(target, options, "maxIssues", MAX_ISSUES),
 	};
 	const owner = ownerOf(target, options, { self: false });
+	// The rule of the formula ownable, which gives no option of its own here: a
+	// file must not say who owns its rows.
+	if (
+		owner === undefined &&
+		formulasOf(target.entity).some(({ name }) => name === "ownable")
+	) {
+		target.unavailable(
+			'its entity has the formula ownable: give owner: { context: "userId" }',
+		);
+	}
 	const ids = generatesIds(target.entity) && !assignsIdsOnInsert(target.entity);
 	const createOptions: Record<string, unknown> = {};
 	for (const key of [...CREATE, "before", "dependencies", "throws", "errors"]) {
@@ -636,8 +645,7 @@ export const import_ = useCasePluginOf<"import", ImportMaker>("import", {
 export const importRun = useCasePluginOf<"importRun", ImportRunMaker>(
 	"importRun",
 	{
-		description:
-			"The run of the job of import. Experimental.",
+		description: "The run of the job of import. Experimental.",
 		requires: { actions: ["create"] },
 		compile: (target, options) => {
 			noRoute(target, options);

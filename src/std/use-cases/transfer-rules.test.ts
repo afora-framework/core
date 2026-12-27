@@ -211,6 +211,23 @@ describe("files (#665)", () => {
 		).toThrow("encrypted");
 	});
 
+	test("over an entity of the formula ownable, an import needs the owner (#665)", () => {
+		class Note extends entityOf(
+			blueprintOf((ctx) => ({ title: ctx.string })),
+			{ name: "Owned", formulas: (ctx) => [ctx.ownable] },
+		) {}
+		const Notes = repositoryOf({ entity: Note, actions: ["create"] });
+		expect(() =>
+			StdUseCases.context.import(Notes, { columns: ["title", "ownerId"] }),
+		).toThrow("ownable");
+		expect(() =>
+			StdUseCases.context.import(Notes, {
+				columns: ["title"],
+				owner: { context: "userId" },
+			}),
+		).not.toThrow();
+	});
+
 	test("no import goes around the use cases of a team (#665)", () => {
 		class Member extends entityOf(
 			blueprintOf((ctx) => ({ note: ctx.string })),

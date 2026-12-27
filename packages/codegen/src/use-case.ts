@@ -757,13 +757,9 @@ function checkGenericUseCase(
 		typeof key === "string" && (keys === undefined || keys.includes(key));
 	const { owner, values } = options;
 	if (
-		[
-			"create",
-			"register",
-			"apiKeyCreate",
-			"import",
-			"importRun",
-		].includes(String(info?.name)) &&
+		["create", "register", "apiKeyCreate", "import", "importRun"].includes(
+			String(info?.name),
+		) &&
 		isObject(owner) &&
 		isObject(values)
 	) {

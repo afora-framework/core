@@ -129,6 +129,16 @@ export function checkTransfer(
 		invalid("mode", '"mode" must be "all" or "valid".');
 	}
 
+	if (
+		(generic === "import" || generic === "importRun") &&
+		options.owner === undefined &&
+		isOwnable(entity)
+	) {
+		invalid(
+			"owner",
+			`"${entity?.name}" has the formula "ownable": give "owner": { "context": "userId" }.`,
+		);
+	}
 	if (generic === "export" || generic === "import" || generic === "importRun") {
 		checkColumns(String(generic), options, entity, scope, invalid);
 	}
@@ -136,6 +146,14 @@ export function checkTransfer(
 		checkRunJob(spec, `${generic}Run`, job, scope, invalid);
 	}
 }
+
+/** Whether the entity lists the formula `ownable`. */
+const isOwnable = (entity: Decl | undefined): boolean =>
+	Array.isArray(entity?.spec.formulas) &&
+	entity.spec.formulas.some(
+		(entry) =>
+			entry === "ownable" || (isObject(entry) && entry.use === "ownable"),
+	);
 
 /** Checks `columns`: keys of the entity or `<key>Id`, none sensitive or encrypted in an export or a job. */
 function checkColumns(
