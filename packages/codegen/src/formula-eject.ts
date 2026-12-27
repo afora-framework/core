@@ -5,6 +5,7 @@
  */
 import { checkSpec } from "./check";
 import { completeSpec } from "./complete";
+import { installedFormulas } from "./formula-installed";
 import { entityOfRepository } from "./formula-parts";
 import { expansionOf, type ServedOperation } from "./formulas";
 import { normalizeComplete } from "./normalize";
@@ -134,6 +135,11 @@ export function ejectFormula(
 			: `The ${code.kind === "events" ? "events" : `${code.kind} "${code.name}"`} of "${formula}" ${code.kind === "events" ? "are" : "is"} code, which a spec cannot hold: leave ${code.kind === "events" ? 'them out with "without": ["events"]' : `it out with "without": ["${code.name}"]`} first, or keep the formula.`;
 	}
 
+	const { drops = [], upgrade } = installedFormulas().formulas[formula] ?? {};
+	if (only === undefined && upgrade !== undefined) {
+		return `The "upgrade" of "${formula}", which reads the rows of its earlier versions, is code, which a spec cannot hold.`;
+	}
+
 	const changed = new Map<string, readonly [string, string]>();
 	const change = (collection: string, name: string): Json => {
 		changed.set(`${collection}.${name}`, [collection, name]);
@@ -242,6 +248,15 @@ export function ejectFormula(
 		)
 	) {
 		return `Written out, "${formula}" would not give "${entity}" the same as before, so it stays.`;
+	}
+	if (
+		only === undefined &&
+		drops.length > 0 &&
+		next.schemaVersion === undefined
+	) {
+		// The formula read the rows that still have these; a version does now.
+		next.schemaVersion = 1;
+		written.push("schemaVersion");
 	}
 	const lost = new Set([
 		...ejected.flatMap(({ kind, name, value }) =>

@@ -227,7 +227,7 @@ const cliOf = (path: string, bin: string): Cli => {
 			.split(/\s+/);
 		const words: string[] = [];
 		for (const token of tokens) {
-			if (!/^[a-z]+$/.test(token)) break;
+			if (!/^[a-z]+(-[a-z]+)*$/.test(token)) break;
 			words.push(token);
 		}
 		commands.push({
