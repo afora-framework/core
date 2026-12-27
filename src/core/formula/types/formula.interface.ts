@@ -142,6 +142,11 @@ export type FormulaOptionSpec =
 			readonly optional?: boolean;
 	  };
 
+/** Brings a row stored under an earlier version of a formula to the shape of now. @experimental */
+export type FormulaUpgrade = (
+	row: Readonly<Record<string, unknown>>,
+) => Readonly<Record<string, unknown>>;
+
 /** What an entity must have for a formula to be applied to it. @experimental */
 export interface FormulaRequirements {
 	/** Its keys, those of its plugins included, each with the kind it must be. */
@@ -283,6 +288,19 @@ export interface FormulaSettings<
 	 * returns without saying so is refused. `describe()` shows it.
 	 */
 	readonly sensitive?: Readonly<Record<string, string>>;
+	/**
+	 * The keys an earlier version gave and this one does not: rows stored with
+	 * them are read without them. A key that was renamed says it itself, with
+	 * `renamedFrom`, and one that is new and required has a `fill`.
+	 */
+	readonly drops?: readonly string[];
+	/**
+	 * Brings a row stored under an earlier version to the shape of this one,
+	 * where `renamedFrom` and `fill` cannot. A row does not say under which
+	 * version it was stored, so it is called for every row that is read, and
+	 * must give one that is already in shape as it is.
+	 */
+	readonly upgrade?: FormulaUpgrade;
 	/** More parts, that depend on the entity or on the options. Called once for each entity. */
 	readonly give?: (
 		model: FormulaModel,
@@ -312,6 +330,10 @@ export interface IFormula<
 	readonly requires?: FormulaRequirements;
 	/** Present only when it says why it uses a sensitive key. */
 	readonly sensitive?: Readonly<Record<string, string>>;
+	/** The keys of earlier versions, which rows are read without; present only when there are some. */
+	readonly drops?: readonly string[];
+	/** Present only when it brings up the rows of earlier versions. */
+	readonly upgrade?: FormulaUpgrade;
 }
 
 /** Any formula. @experimental */
