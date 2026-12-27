@@ -105,29 +105,16 @@ describe("the queue of the reads", () => {
 		await followerWith({ maxReads: 1 }).follow(async () => 1);
 	});
 
-	test("a read past its time keeps its place until it settles (#369)", async () => {
+	test("reads that never settle do not keep the others from theirs (#369)", async () => {
 		const { follow } = followerWith({ maxReads: 2 }, { timeoutMs: 20 });
-		let running = 0;
-		const finish: (() => void)[] = [];
-		const slow = () =>
-			new Promise<void>((resolve) => {
-				running += 1;
-				finish.push(() => {
-					running -= 1;
-					resolve();
-				});
-			});
-		const all = Array.from({ length: 6 }, () => follow(slow));
-		const ends = Promise.allSettled(all);
-		expect(await all[0]?.catch(String)).toContain("too long");
-		await Bun.sleep(60);
-		expect(running).toBe(2);
-		for (let index = 0; index < 6; index += 1) {
-			await until(() => finish.length > index);
-			expect(running).toBeLessThanOrEqual(2);
-			finish[index]?.();
+		const stuck = Array.from({ length: 6 }, () => follow(never));
+		const other = follow(async () => 1);
+		for (const { reason } of (await Promise.allSettled(
+			stuck,
+		)) as PromiseRejectedResult[]) {
+			expect(String(reason)).toContain("too long");
 		}
-		await ends;
+		await other;
 	});
 
 	test("an authorize that never answers is a failed check, and ends the query (#369)", async () => {

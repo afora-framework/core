@@ -62,6 +62,7 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 - **What a process misses while Redis is away is not sent to it later,** and events of two processes have no order between them. Send what must arrive through the [outbox](recipes/outbox.md). See [More than one process](real-time.md#6-more-than-one-process).
 - **A stream of `sse` resumes only from an outbox,** and may repeat an event; without one, it starts with `reset` and the client reads the state again. It counts its limits in each process, opens no span, is not in the document of `contracts`, and does not run on `@afora/lambda`. See [Server-sent events](real-time.md#7-without-a-websocket-server-sent-events).
 - **A live query is read again for each client that follows it,** at most once a second each and 10 at once in a process, and the client then reads the answer whole: no part of it is sent. A `list` does not follow a topic with `{id}`. See [Live queries](real-time.md#8-live-queries).
+- **A room keeps who is there and their last state, nothing else:** no history, no store and no merge of what two people edit. It is joined over a WebSocket, not over `sse`; it is declared in TypeScript, not in `afora.json`, and `@afora/ws/client` has no function for it yet. Two tabs of one person are two members, and one who lost access is out at the next check, within a minute by default. See [Rooms and presence](real-time.md#9-rooms-and-presence).
 
 ## Access and accounts
 
@@ -69,6 +70,9 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 - **An access token lives until it expires,** whatever ended its session. Keep it short, or give the sink `auth.check`, which reads the token version on each request and not the sessions. See [Checking the token on each request](auth.md#checking-the-token-on-each-request).
 - **Attempts are counted in the memory of each process** by default. With several instances, give a counter they share. See [Limiting attempts](auth.md#limiting-attempts).
 - **A verified email says who reads the mailbox, not who made the account.** Say in the message what to do about an account the reader did not make. See [A verified email](auth.md#a-verified-email).
+- **A sign-in with an identity provider never joins an account by its email.** Whoever has an account links the provider while signed in. See [An identity provider](auth.md#an-identity-provider).
+- **No standard use case unlinks an identity provider.** The application deletes the row, and keeps the last way in. See [An identity provider](auth.md#an-identity-provider).
+- **afora keeps no token of an identity provider,** so it calls none of its APIs for the person, and a sign-out there does not end the session here. An ID token has to be signed with RS256 or ES256. See [An identity provider](auth.md#an-identity-provider).
 - **The TOTP secret is encrypted only when you ask for it,** with `encrypted: ["secret", "pending"]` in the entity of the factors. See [A second factor](auth.md#a-second-factor).
 - **The signing secret of a stored webhook endpoint is not encrypted.** `WebhookEndpoint` is an entity of afora and takes no `encrypted` yet. Protect that table and its backups as you do other secrets. See [Outgoing webhooks](recipes/outgoing-webhooks.md).
 - **No `access` asks for a second factor, and there are no passkeys.** The second factor is asked at sign-in. See [A second factor](auth.md#a-second-factor).
@@ -87,12 +91,29 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 - **`ownable` guards changes, not reads.** `get` and `list` stay open to whoever may call them: give them an access of their own when reads are private. See [`ownable`](formulas.md#ownable).
 - **A formula of a package is data for an `afora.json`.** One made with `give`, or with an option that is a function, works in TypeScript only. The options of a use case plugin of a package are not checked by `afora check`, only when the application loads. What its use cases do is the word of the package: the access it tells is written in your code, and the rest is code to read. See [A package of formulas](writing-a-package.md#a-package-of-formulas).
 - **Two packages cannot give a formula, or a plugin, of one name** to the same `afora.json`. See [Catalogs](cli.md#catalogs).
+- **What replaces a part of a formula is compared by what it declares.** Route, access, input and answer are held to those of the part; what its code does is yours to review. The types of the operation in TypeScript stay those of the part. `afora check` does not read an imported class: the application refuses it as it loads. See [Replacing a part](formulas.md#replacing-a-part).
+- **An `after` hook undoes nothing without a transaction,** and an exception a hook that is a function throws is not in the `errors` of the use case. See [Replacing a part](formulas.md#replacing-a-part).
 - **A database with columns is not changed by a new version of a formula.** `afora upgrade-formula` says which keys change, and the migration of the columns is yours. See [Versions](formulas.md#versions).
 - **`afora remove --drop-keys` leaves the columns of a database, with their values.** One that is `NOT NULL` refuses new rows until a migration of yours drops it. See [Taking a formula out](formulas.md#taking-a-formula-out).
 - **The lock follows formulas, not the record plugins of a package that an entity lists itself,** as after `afora remove` or `afora eject`: a new version of the package can change their keys, and `check` does not tell. See [Taking a formula out](formulas.md#taking-a-formula-out).
 - **The MCP server does not read the lock.** What it writes applies the installed version; `afora check` compares it. See [Versions](formulas.md#versions).
 - **`afora eject` does not write out jobs, subscriptions, events or views.** Leave those parts out with `without` first, and write them by hand; views and events are code. See [afora eject](cli.md#afora-eject).
 - **Ejecting a formula goes one way:** a newer version of it no longer changes what was written out. Keep the spec under version control. See [afora eject](cli.md#afora-eject).
+
+## The store
+
+Of [`@afora/store`](store.md):
+
+- **It needs a provider with transactions, row locks and writes over many rows:** memory and `@afora/drizzle`, not `@afora/dynamodb`. See [A store](store.md#the-whole-of-it).
+- **A product cannot have `onUpdate` events,** which no write over many rows raises. See [`stocked`](store.md#stocked).
+- **Ordering needs someone signed in.** An anonymous cart is taken over first. See [`cart`](store.md#cart).
+- **A customer pays an order whole, by one method,** and `orderRefund` refunds it whole. A partial refund made at the gateway does not change the order. See [`orderable`](store.md#orderable).
+- **A refund the gateway has yet to complete counts as made.** If it fails later, the order stays `refunded`: follow it at the gateway. See [The status](store.md#the-status).
+- **A late payment is refunded after its webhook arrives,** by a gateway with the capability `refund`. With another one, `paymentIssue` says to refund it by hand. See [The status](store.md#the-status).
+- **Anonymous carts are not removed.** Limit who opens them with [`limits`](auth.md), and purge old ones with a [schedule](schedules.md) of yours.
+- **A product deleted softly gets no stock back.** An order cancelled while its product is deleted leaves that stock as it was: correct it when you restore the product. See [`stocked`](store.md#stocked).
+- **Deleting an order gives no stock back:** cancel it before. See [The status](store.md#the-status).
+- **An update of a product sold at that moment is a 409,** since both change one row. Repeat it. See [`stocked`](store.md#stocked).
 
 ## Running it
 
@@ -107,4 +128,4 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 An experimental part may change in any release, outside [the compatibility policy](../VERSIONING.md#what-is-not-the-contract). Pin the version if you depend on one. [API tiers](api-tiers.md) lists the tier of every export.
 
 - **Experimental in the core:** [formulas](formulas.md), [teams](teams.md), [full-text search](repositories.md#full-text-search), [`aggregate`](repositories.md#aggregate), [writes over many rows](repositories.md#writes-over-many-rows), jobs, schedules, deliveries, subscriptions and idempotency ([#670](https://github.com/afora-framework/core/issues/670), [tiers](api-tiers.md)), outgoing webhooks, the newer [accounts features](auth.md) (password reset, verified email, the sessions of a caller, the second factor, API keys), `limits` and `attempts`, views and `include`, and the newer [forms of steps](use-cases.md).
-- **Experimental in the packages:** the Stripe, API Pix and SMTP adapters ([#671](https://github.com/afora-framework/core/issues/671), [payments](payments.md), [mail](mail.md)), `@afora/sqs` ([jobs](jobs.md#a-queue-outside-the-database)), the storage backends ([#485](https://github.com/afora-framework/core/issues/485), [storage](storage.md)), the whole of [`@afora/cache`](cache.md), [`@afora/lambda`](recipes/lambda.md) and [code mode](building-with-an-agent.md) of the MCP server.
+- **Experimental in the packages:** the Stripe, API Pix and SMTP adapters ([#671](https://github.com/afora-framework/core/issues/671), [payments](payments.md), [mail](mail.md)), `@afora/sqs` ([jobs](jobs.md#a-queue-outside-the-database)), the storage backends ([#485](https://github.com/afora-framework/core/issues/485), [storage](storage.md)), [`@afora/store`](store.md), the whole of [`@afora/cache`](cache.md), [`@afora/lambda`](recipes/lambda.md) and [code mode](building-with-an-agent.md) of the MCP server.

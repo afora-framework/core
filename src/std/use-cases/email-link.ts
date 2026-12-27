@@ -145,7 +145,7 @@ const opensFor = (
  * The option `create` of `emailLinkFinish`, checked: the values of the entity
  * it makes besides its email; `undefined` when it makes none.
  */
-function createOf(
+export function createOf(
 	target: UseCaseTargetInfo,
 	options: Options,
 	verified: string | undefined,

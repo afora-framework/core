@@ -1659,6 +1659,30 @@ An entity lists its [formulas](formulas.md) by name, and a command serves a repo
 
 What a formula gives and the spec already has is `formula_conflict`, at the formula or the resource: a field, a record plugin, an operation, the name of a use case or a route. A spec written out in full, with both a formula and what it gives, has the same issue: `afora_spec_read` with `derived: true` gives the paths of formulas apart, in `given`, and a `spec` that can be written back. A formula also checks the entity it is applied to. What it [requires](formulas.md#what-it-requires) and is not there is `formula_requirement_missing`, at the entry or at the repository, with a `fix` to review when adding a key, a plugin, a unique key or `"deletion": "soft"` is enough. A sensitive key it uses and does not declare is `formula_sensitive_key`. A spec does not say what an opaque property holds, so a formula whose parts depend on its kind is `formula_opaque_key`; one that only requires the kind, or uses the key in an option or a part, gets the warning `formula_key_unchecked`. The application checks the kind when it loads, and whether the property is sensitive by itself.
 
+### Replacing a part in a spec
+
+An entry of `formulas` can [replace a use case of the formula, or run something around it](formulas.md#replacing-a-part):
+
+```json afora:partial
+"entities": {
+	"Post": {
+		"fields": { "title": "text" },
+		"formulas": [
+			{
+				"use": "publishable",
+				"replace": { "publish": { "import": "./publish.ts#MyPublish" } },
+				"before": { "unpublish": "CheckPost" },
+				"after": { "unpublish": { "import": "./hooks.ts#record" } }
+			}
+		]
+	}
+}
+```
+
+- **`replace`** takes an import, relative to the output directory: a use case class, or a function of the use case of the formula that gives one. The module may import `entities.ts` and `repositories.ts`, and not `commands.ts`, which imports it. `"access"` beside the import says who may call it when that is not who may call the part, and `"differs"` takes `errors`, `idempotent`, `limits`, `owner`, `scope` and `options`. A use case with another route, input or response is one of your own: leave the part out with `without`, and declare it in `useCases`.
+- **`before` and `after`** take the name of a use case of the spec, or an import, usually of a function. `{ "use": "Audit", "sensitive": { "email": "why" } }` lets it read a sensitive key.
+- **What `check` knows.** It refuses a protected part, a name that is not declared and a use case that asks for a key it cannot have, as `invalid_formula`. When another formula guards the part, as `ownable` does, it asks for `"differs": ["owner"]`. It does not read the imported file: the application compares it with the part as it loads, and refuses there a class that loses the `scope` of the repository without `"differs": ["scope"]`.
+
 The other issues are `unknown_formula`, `invalid_formula`, `invalid_formula_option` and `invalid_resource`. The warning `formula_not_served` tells of an entity whose formulas have use cases that no command serves.
 
 ## Routes and access
@@ -1726,7 +1750,30 @@ A use case in `afora.json` takes the same `route` and `access` as in TypeScript 
   }
   ```
 - **A verified email.** `emailVerifyStart`, `emailVerifySend`, `emailVerifyFinish` and `changeEmail`, experimental, take their [options](auth.md#a-verified-email) as JSON, over an entity with the plugins `"authenticatable"` and `"verifiable"` and `"versioned": true`; `register` takes `"verify": { "job" }` and `login` `"verified": true`. A use case with `"access": { "verified": true }` is for a caller whose email is verified, and the sink says who is: `"auth": { "verified": { "repository": "Users" } }`. Without it the warning is `verified_without_accounts`.
-- **A second factor.** `loginVerify`, `totpStart`, `totpConfirm`, `totpStop` and `totpRecovery`, experimental, take their [options](auth.md#a-second-factor) as JSON: `"factors"`, the repository of a versioned entity with the plugin `"secondFactor"`, and `"attempts"`. `login` and `emailLinkFinish` take `"factors"` too, and one without it is refused when another use case of the entity has it.
+- **An identity provider.** `oauthStart`, `oauthCallback`, `oauthLinkStart` and `oauthLink`, experimental, take their [options](auth.md#an-identity-provider) as JSON. `"provider"` is data: the issuer, the client and the page it sends the browser back to, with the secret by the name of its variable. `"identities"` is the name of a repository whose entity has the plugin `"identity"`:
+
+  ```json
+  {
+  	"SignInWithGoogle": {
+  		"generic": "oauthCallback",
+  		"repository": "Readers",
+  		"options": {
+  			"provider": {
+  				"issuer": "https://accounts.google.com",
+  				"hosts": ["oauth2.googleapis.com", "www.googleapis.com"],
+  				"clientId": { "env": "GOOGLE_CLIENT_ID" },
+  				"clientSecret": { "env": "GOOGLE_CLIENT_SECRET" },
+  				"redirectUri": "https://app.example/auth/google"
+  			},
+  			"identities": "Identities",
+  			"token": { "secret": { "env": "JWT_SECRET" } },
+  			"create": { "values": { "plan": "free" } }
+  		}
+  	}
+  }
+  ```
+
+- **A second factor.** `loginVerify`, `totpStart`, `totpConfirm`, `totpStop` and `totpRecovery`, experimental, take their [options](auth.md#a-second-factor) as JSON: `"factors"`, the repository of a versioned entity with the plugin `"secondFactor"`, and `"attempts"`. `login`, `emailLinkFinish` and `oauthCallback` take `"factors"` too, and one without it is refused when another use case of the entity has it.
 - **A forgotten password.** `passwordResetStart`, `passwordResetSend` and `passwordResetFinish`, experimental, take their [options](auth.md#a-forgotten-password) as JSON: `"links"` names a repository whose entity has the plugin `"accountLink"` and `"versioned": true`, `"mail"` a key of `services`, and `"job"` a key of `jobs` whose `run` is the use case `{ "generic": "passwordResetSend" }`. The entity of the accounts has `"versioned": true`. The validator refuses any other name with `invalid_generic_option`, and with the same code a `login` of the entity whose refresh tokens would outlive a reset.
 - **Hooks are code.** The middlewares and the authenticator of a sink are its second argument, which JSON cannot hold. A stage that needs them is written in a file and named with `{ "import": "./stages.ts#api" }`. `describe()` marks such a stage with `hooks: true`, so extraction throws an `ExtractionError` naming `outputs.<Name>.pipe.<index>` until it is mapped (`--import outputs.Api.pipe.0=./stages.ts#api`), and then writes `{ "import": "./stages.ts#api" }`: the generated code keeps the hooks instead of serving the output without them. `afora_project` of [`@afora/mcp`](../packages/mcp/README.md) reads such a stage from the application when it can import it: the sink, its `basePath` and the hooks show as for a JSON stage, matched by the output name and the stage's position in the `pipe`.
 

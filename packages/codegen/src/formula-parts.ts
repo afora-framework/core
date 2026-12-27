@@ -5,6 +5,7 @@
  */
 import type { FormulaOrigin, FormulaPart } from "@afora/core/experimental";
 import { recordPlugin } from "./catalog";
+import { aroundLines, type ServedAround } from "./formula-around";
 import { eventNamesOf } from "./formula-packages";
 import { expansionOf, type ServedOperation } from "./formulas";
 import { isObject } from "./spec/field";
@@ -33,6 +34,8 @@ export interface GivenPart {
 	readonly route?: string;
 	/** Who may call a use case that is served; `undefined` when nothing says it. */
 	readonly access?: unknown;
+	/** What takes the place of a use case that is served, or runs around it. */
+	readonly around?: ServedAround;
 	/** Whether no resource serves it. */
 	readonly unserved?: true;
 	/** The options it adds to an operation, or those of an index, a job or a subscription. */
@@ -102,6 +105,9 @@ export function givenPartsOf(spec: object, name: string): readonly GivenPart[] {
 						kind,
 						origin,
 						...placeOf(place),
+						...(kind === "useCase" && place.around !== undefined
+							? { around: place.around }
+							: {}),
 						...value,
 					}));
 				}
@@ -216,6 +222,9 @@ export function formulaCommentsOf(spec: object): FormulaComments {
 				...linesOf(
 					here.filter(({ kind }) => kind === "operation"),
 					"adds to",
+				),
+				...here.flatMap(({ name: operation, around }) =>
+					aroundLines(around).map((line) => `${operation}: ${line}`),
 				),
 			]);
 		}

@@ -222,6 +222,8 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `StdSessionDevice` | type | The option `device` of `login`: what a session keeps of the request. | With `sessionList`, once an application has shown its users where they are signed in (#669). |
 | `EmailNotVerified` | value | What an `access` or a `login` with `verified` refuses with, a 403. | With `access.verified`. |
 | `EmailLinkNotSent` | value | What the job of `emailLinkSend` fails with. | With `EmailLinkMailer`. |
+| `StdOAuthProvider` | type | The option `provider` of `oauthStart` and the others: an identity provider. | An application has signed in with two providers, one of them without OpenID Connect, without a change to it (#340). |
+| `IdentityProviderFailed` | value | What a sign-in fails with, a 502, when the identity provider does not answer as it should. | With `StdOAuthProvider`. |
 | `AccountEmailNotSent` | value | What the jobs of `passwordResetSend` and `emailVerifySend` fail with. | With `EmailLinkMailer`. |
 | `teamOf` | value | Declares a team for the standard use cases of one ([Teams](teams.md)). | The use cases of a team are promoted, once a second application has run on them (#643). |
 | `Team`, `TeamRoles`, `TeamSettings` | type | What `teamOf` takes and gives. | With `teamOf`. |
@@ -303,6 +305,7 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `FormulaCatalogEntry`, `FormulaFieldData`, `FormulaOptionData`, `FormulaRecordPluginData`, `FormulaUseCasePluginData`, `FormulaUseCaseData`, `FormulaPartsData` | type | What `formulaEntriesOf` gives. | With `formulaEntriesOf`. |
 | `stdFormulaEntriesOf`, `formulaChangesOf` | value | The standard formulas as data, and what changes between two versions of a formula (#689). | With `formulaEntriesOf`. |
 | `FormulaVersionChange` | type | What `formulaChangesOf` gives. | With `formulaChangesOf`. |
+| `FormulaKeeps`, `FormulaHookCall`, `FormulaHookFunction`, `FormulaHook`, `FormulaReplacing`, `FormulaReplacement`, `FormulaReplacementDescriptor`, `FormulaHookDescriptor`, `FormulaReplaced`, `FormulaPartAround` | type | `replace`, `before`, `after` and `keeps` of a formula, and how they are described (#690). | With `formulaOf`. |
 | `FormulasByName`, `AbstractProperty`, `Callable`, `StoredFields` | type | Named by the declaration files of a package that exports a catalog or a record (#654). | With `formulaCatalogOf`. |
 | `FormulaDescriptor`, `FormulaOrigin` | type | How `formulasOf` and `app.describe()` give a formula. | With `formulaOf`. |
 | `checkedUseCase` | value | experimental | `@afora/core/experimental` | Refuses a use case class that differs from its spec; called by the `application.ts` of `@afora/codegen`. |

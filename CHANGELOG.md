@@ -6,6 +6,8 @@
 
 - **On Postgres, `drizzle-kit generate` writes a new index for one whose `orderBy` is the `id`,** in a table of `drizzleTableOf` made by 27.2.0-beta.5 or earlier: the old one is dropped and `("team", "id" COLLATE "C")` created under the same name. Until then a read in the order of that index sorts what it matches. Over a table made by 27.1 or earlier it writes one for every index with an `orderBy`, as since beta 1. `app.migrate` leaves them all as they are. To change them without blocking writes, follow [the steps](packages/drizzle/README.md#an-index-with-an-orderby-on-postgres) (#500).
 - **`@afora/hono` and `@afora/express` match a fixed path before one with a parameter that would hide it,** as Elysia and Fastify already did. `GET /files/export`, declared after `GET /files/{id}`, was never reached: now it answers, with its own `access`, which may be public. The route with the parameter no longer gets that value, so an entity whose slug is `export` is not read there. Before you update, look for a fixed path declared after one with a parameter that matches it, and check its `access`. The order of the other routes is the same (#662).
+- **A JWT whose payload is not valid UTF-8 is refused,** with a 401. It was read with replacement characters in its claims. The tokens afora signs are always valid UTF-8, so only one signed by another program can be concerned (#340).
+- **`validateSpec` refuses `sessions` without `token.refresh`** in `login`, `loginVerify` and `emailLinkFinish`, and in `emailLinkFinish` a key of `create.values` that is the email, part of the identity (`id`, `createdAt`), or in neither the fields nor the plugins of the entity. The generated code already threw when it was loaded (#340).
 
 ### Formulas
 
@@ -18,6 +20,10 @@
 - The secrets of a second factor are stored encrypted when the entity of the factors has `encrypted: ["secret", "pending"]` (#197).
 - `providerContract` has the cases of encrypted keys; `encryption: false` leaves them out (#197).
 
+### Accounts
+
+- **Sign in with an identity provider,** experimental: `oauthStart` and `oauthCallback` run the code flow of OpenID Connect, or of OAuth 2.0 with a user info address, with PKCE, `state` and `nonce` always on, and answer as `login` does, with its sessions and second factor. `oauthLinkStart` and `oauthLink` add a provider to the account of whoever is signed in. An account is found by the issuer and the subject, never by the email. A password reset removes those of the account: `passwordResetFinish` takes `identities`, and `changePassword` may. The plugin `identity` keeps them, `provider` is data in `afora.json`, and a provider that fails is an `IdentityProviderFailed` (502). See [An identity provider](docs/auth.md#an-identity-provider) (#340).
+
 ### Repositories
 
 - `repositoryOf` takes the action `search` and an index `{ where: [], search: [keys], language? }`: `search(text, { where, limit, offset, excerpts })` keeps the tenant, soft deletion, expiry and conditions of a listing. Nothing in the text is an operator. A `find` step and the standard use case `search` read it. Experimental. See [Full-text search](docs/repositories.md#full-text-search) (#662).
@@ -29,6 +35,7 @@
 - **`hubContract`, from `@afora/ws/testing`, checks a `WsHub` of your own** (experimental). The README of `@afora/ws` has a hub over Bun's `server.publish` and one for a Durable Object, both checked with it (#673).
 - **`sse`, from `@afora/ws`, adds a stream of server-sent events to an output** (experimental): `GET /events?topic=tasks/42` on Hono, Fastify, Express and Elysia, fed by the same hub as the sockets and behind the same access. It ends with the credentials of its caller, and with an outbox a client that reconnects gets what it missed ([Real time](docs/real-time.md#7-without-a-websocket-server-sent-events)) (#674).
 - **A live query gives a client its answer again each time it changes** (experimental): `for await (const page of api.ListTasks.live(input))`, over the stream of `sse` or a WebSocket, with `live: true` on the stage and a link from `@afora/ws/client`. A signal is sent only when the answer of that caller changed, by the access, owner and tenant of the query. A `list` or `get` follows the topics its events are published to; `live: { topics }` of `useCaseOf`, `contractOf` and `afora.json` names others, and a topic that no command publishes to is an issue ([Live queries](docs/real-time.md#8-live-queries)) (#369).
+- **Rooms, with who is in them** (experimental): `roomsOf`, from `@afora/ws`, declares rooms such as `docs/{id}`, which a caller joins over a WebSocket when an operation of yours answers them. Each member has a state that passes a blueprint, and the others see of it only the view you declare. A socket or a process that dies is out within the declared time ([Real time](docs/real-time.md#9-rooms-and-presence), #672).
 - **A transform can add a stream to the sink that serves HTTP** (experimental): the `stream` of `transformOf`, and `eventStreamFrame` to write one, from `@afora/core/experimental` (#674).
 
 ### Formulas
@@ -38,7 +45,15 @@
 - A use case that a formula makes with the plugin of a standard operation is named after its part, `TopPost` for `top` made by `"list"`, so a resource can serve both. Give it `options.name` to keep another name (#654).
 - **Versions of a formula,** experimental (#689). `afora.lock.json` records what each applied formula gave, `afora check` refuses another version until it is accepted, and `afora upgrade-formula` shows what it changes, access that widens first, and accepts it. A formula the lock does not have is only a warning. A formula says what became of its keys with `drops` and `upgrade`, besides `renamedFrom` and `fill`, so stored rows stay readable, and `formulaContract` refuses a breaking change in a minor, given the data of the last release in `previous`. The version of a standard formula is its own. See [Versions](docs/formulas.md#versions).
 - **`afora remove <formula> --from <Entity>`** takes a formula out, experimental (#689). Its use cases and routes go; its keys and their data stay, unless `--drop-keys`. It says first what lets more through without the formula. In a database with columns, those of the keys that went are dropped by a migration of yours, which the command asks for.
+- **A part of a formula can be replaced, or have code around it,** experimental (#690). `{ use: ctx.publishable, replace: { publish: MyPublish } }` serves your use case in the place of the one of the formula, and `before` and `after` run a function or a use case around it, in its transaction. A replacement declares what the part does, or each difference is said in the entry; one with a wider access is marked in `describe()`, `afora explain` and `afora_project`. In `afora.json` too, for standard formulas and those of a package. See [Replacing a part](docs/formulas.md#replacing-a-part).
+- `keeps` of `formulaOf` also takes the reason of each part, `{ login: "..." }`: such a part cannot be replaced. `authenticatable` protects `register`, `login`, `refresh` and `changePassword`, which can still be left out (#690).
 - `accessChangesOf(before, after)`, experimental: whether an access lets more callers through than another, as `afora diff` and `afora upgrade-formula` tell it. What it cannot compare is `unknown`, never nothing (#689).
+
+### A store
+
+- **`@afora/store`, a new package, is a store as formulas,** experimental (#656). `sellable` and `stocked` for a product, `cart` for its cart and `orderable` for its order, paid through `@afora/payments`. Buyers of the last unit at once get one order and 409s, a total is computed on the server and never read from a request, and a webhook sent twice marks an order paid once. See [A store](docs/store.md).
+- **`examples/store` is a store with no use case written by hand,** driven over HTTP from an anonymous cart to a refund (#656).
+- `formulaContract` serves a formula whose use cases hold a row with `lock: true`, in a command with a transaction. It refused them (#656).
 
 ### Queues
 

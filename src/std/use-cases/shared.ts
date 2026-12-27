@@ -19,6 +19,7 @@ import type {
 	UseCaseDependency,
 } from "../../core/use-case/use-case";
 import { Integer } from "../properties/primitives";
+import { Identity } from "../record-plugins";
 
 /** A blueprint of the fields given, with no context of properties. */
 export const fields = blueprintBuilderOf();
@@ -77,6 +78,9 @@ const COMMON = [
 /** The options of the use cases that write: `before`, `after`, `dependencies`, `throws`. */
 export const HOOKS = ["before", "after", "dependencies", "throws"] as const;
 
+/** The use cases over one entity that would say whose an account of a provider is. */
+const MAKES_IDENTITY = ["Create", "Register", "Restore"];
+
 /** The use cases over one entity that would go around the rules of a team. */
 const AROUND_TEAM = ["Create", "Register", "Restore", "Delete"];
 
@@ -93,6 +97,11 @@ function refuseTeamRows(
 	if (verb === "Restore" && hasPlugin(target.entity, "apiKey")) {
 		target.unavailable(
 			"its entity is an API key, and one that was deleted never works again: make another with apiKeyCreate",
+		);
+	}
+	if (hasPlugin(target.entity, Identity) && MAKES_IDENTITY.includes(verb)) {
+		target.unavailable(
+			"its entity has the identity plugin, and whoever makes one chooses the account it signs in to: oauthCallback and oauthLink make it, from what the provider says",
 		);
 	}
 	refuseTeamRelations(target);

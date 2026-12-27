@@ -304,20 +304,29 @@ export function bunRedis(url: string): RedisHubClient & { close(): void } {
 
 ### Bun's `server.publish`
 
-One process, with Bun keeping who follows what. It takes only the sockets of `Bun.serve`:
+One process, with Bun keeping which socket follows what:
 
 ```ts
-import type { WsHub } from "@afora/ws";
+import { type WsHub, type WsSocket, wsHub } from "@afora/ws";
 import type { Server, ServerWebSocket } from "bun";
 
 export function bunHub<Data>(server: () => Server<Data>): WsHub {
+	/** What is no socket of Bun.serve: rooms, live queries and streams. */
+	const others = wsHub();
+	const isSocket = (socket: WsSocket): socket is ServerWebSocket<Data> =>
+		"subscribe" in socket;
 	return {
-		subscribe: (topic, socket) =>
-			(socket as ServerWebSocket<Data>).subscribe(topic),
-		unsubscribe: (topic, socket) =>
-			(socket as ServerWebSocket<Data>).unsubscribe(topic),
-		size: (topic) => server().subscriberCount(topic),
+		subscribe(topic, socket) {
+			if (isSocket(socket)) socket.subscribe(topic);
+			else others.subscribe(topic, socket);
+		},
+		unsubscribe(topic, socket) {
+			if (isSocket(socket)) socket.unsubscribe(topic);
+			else others.unsubscribe(topic, socket);
+		},
+		size: (topic) => server().subscriberCount(topic) + others.size(topic),
 		publish(topic, event) {
+			void others.publish(topic, event);
 			server().publish(topic, JSON.stringify({ topic, event }));
 		},
 	};
@@ -438,6 +447,23 @@ hubContract(
 
 Without them, `GET {path}?live=ListTasks:{"status":"open"}` (encoded) follows a query over a stream, once for each `live`. An event `live`, with `data: {"live": …}` as it was asked, says that its answer changed, and one comes for each query after a reconnection. The stream ends with the reason `failed` when a query cannot be read several times in a row. Over a socket, see the [protocol](#protocol): a session follows at most 100.
 
+### Rooms and presence
+
+`roomsOf({ hub, rooms, maxRooms?, checkSeconds? })` (experimental) declares rooms whose members know of each other; give them to the sink, `websocket(options, { rooms })`. Each key of `rooms` is a name, `"lobby"`, or a pattern, `"docs/{id}"`:
+
+| Of a room           | Meaning                                                                                                     | Default |
+| ------------------- | ----------------------------------------------------------------------------------------------------------- | ------- |
+| `access`            | The operation that says who may join, called with the parameters of the name, or `{ public: true }`.         |         |
+| `tenant`            | The key of the context of that operation that holds the tenant, or `false`.                                  | that of its `access.tenant` |
+| `state`             | The blueprint of what each member says of itself.                                                            | none    |
+| `member`            | `{ view, of }`: what the others see of a member, given by `of({ principal, values })`.                       | its id  |
+| `leaveAfterSeconds` | A silent client or process is out within this time: say something every half of it.                                           | 30      |
+| `maxMembers`        | The most members, in every process.                                                                          | 100     |
+| `updatesPerSecond`  | The most joins, updates and reads of a session in the rooms of this kind.                                         | 20      |
+| `maxStateBytes`     | The largest state, as JSON.                                                                                  | 4096    |
+
+`rooms.presence(name, { tenant }?)` and `rooms.count(name, { tenant }?)` read one in the process. Call `session.alive()` when a socket answers a ping. The guide has the rest: [Rooms and presence](../../docs/real-time.md#9-rooms-and-presence).
+
 ## Options
 
 All options are JSON, so the stage can live in an `afora.json` (`{ "sink": "websocket", "options": { ... } }`).
@@ -462,13 +488,20 @@ Invalid options throw `InvalidOutputStage` when the stage is made.
 | `{ id?, unsubscribe: topic }`   | `{ id, unsubscribed: topic }`                                               |
 | `{ id?, live, input? }`         | `{ id, live: key }`, then `{ live: key }` each time the answer changes, or `{ live: key, end }` |
 | `{ id?, unfollow: key }`        | `{ id, unfollowed: key }`                                                   |
+| `{ id?, join: room, state? }`   | `{ id, joined: room, you, members, count }`, then `{ room, joined?, changed?, left?, count }` as the room changes, or `{ room, end }` |
+| `{ id?, update: room, state }`  | `{ id, updated: room }`                                                     |
+| `{ id?, leave: room }`          | `{ id, left: room }`                                                        |
+| `{ id?, stay: room }`           | `{ id, stayed: room }`: a sign of life                                      |
+| `{ id?, presence: room }`       | `{ id, presence: room, members, count }`                                    |
+| `{ id?, count: room }`          | `{ id, counted: room, count }`                                              |
 | (an event published to a topic) | `{ topic, event: { name, command, operation, entity }, eventId? }` to its subscribers |
 
 - **Calls.** `op` is an operation id. The input is validated by the operation (a 400 problem with `issues`), the response goes through `outputValueOf` (sensitive values masked), and an error is `problemOf` with the status of `statusOf` and the output `statuses`; a 5xx says `"Internal error."` unless `debug` is on or the output declares the exception. An unknown `op` is a 404 `NotFound` problem.
 - **`id`** is a non-empty string or a number, echoed in the reply; `null` when the request had none.
 - **`eventId`** is the id of the stored delivery of an event that comes from `outboxEvents`, the same when it is sent again; absent for the others.
-- **Invalid messages.** Text that is not UTF-8 or JSON, a frame that is not an object, an unknown key, not exactly one of `op`, `subscribe`, `unsubscribe`, `live` and `unfollow`, `input` without `op` or `live`, `idempotencyKey` without `op`, an `idempotencyKey` that is not a text or is sent to an operation that is not `idempotent`, a `subscribe` or `unsubscribe` topic over 512 bytes (UTF-8), or a message over `maxMessageBytes`: a 400 problem `InvalidWsMessage`, whose `detail` says why.
+- **Invalid messages.** Text that is not UTF-8 or JSON, a frame that is not an object, an unknown key, not exactly one of the verbs above, `state` without `join` or `update`, `input` without `op` or `live`, `idempotencyKey` without `op`, an `idempotencyKey` that is not a text or is sent to an operation that is not `idempotent`, a `subscribe` or `unsubscribe` topic over 512 bytes (UTF-8), or a message over `maxMessageBytes`: a 400 problem `InvalidWsMessage`, whose `detail` says why.
 - **Subscriptions.** A topic must match `subscriptions.topics`, then `authorize(topic, values, principal)` of the session, if given (ownership, roles): otherwise a 403 `WsTopicForbidden`. A session holds at most 1000 topics, since a pattern such as `posts/*` matches endless ones: past that, a new topic is a 403 `WsTopicForbidden` too, until the session unsubscribes from one. Subscribing again to a topic it holds answers `subscribed` and does not count twice. A topic is at most 512 bytes (UTF-8): a longer one is a 400 `InvalidWsMessage`, before `subscriptions.topics` and `authorize` are asked, so a session holds at most 1000 × 512 bytes of topics. Publishing is done by the server (`publishEvents`, `hub.publish`), never by a client; an event published to a longer topic reaches no one. A session without a hub, or `handle`, answers a 501 `WsSubscriptionsUnavailable`. The output `statuses` can change these three statuses.
+- **Rooms.** One that is not declared, or that `authorize` refuses, is a 403 `RoomForbidden`; what the operation of its `access` answers to a caller it refuses is the answer here too. A state that does not fit is a 400 `InvalidRoomState`, a limit passed a 429 `RoomLimitReached`, and an `update` or `stay` in a room the session is not in a 409 `NotInRoom`. `end` is `forbidden`, `failed` (its access could not be asked, several times in a row) or `silent`.
 - **Never throws.** `session.message` catches everything and answers a problem; a socket whose `send` throws is dropped by the hub.
 
 `endpoint.handle(message, { values })` answers one message with no connection (calls only), for tests or a transport that is not a socket. `endpoint.operations` lists the operations served with their input JSON Schema.

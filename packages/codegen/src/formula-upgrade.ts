@@ -1,4 +1,5 @@
 /** `upgrade-formula` (#689): what the installed version of a formula changes in an application, and accepting it. */
+
 import {
 	accessChangesOf,
 	type FormulaCatalogEntry,
@@ -7,6 +8,7 @@ import {
 } from "@afora/core/experimental";
 import { checkSpec } from "./check";
 import { type ApiChange, diffApi } from "./diff";
+import { aroundFormula } from "./formula-around";
 import {
 	type CommandTools,
 	DEFAULT_SPEC,
@@ -36,6 +38,8 @@ interface FormulaUpgradePreview {
 	readonly api: readonly ApiChange[];
 	/** What changes in the formula itself. */
 	readonly changes: readonly FormulaVersionChange[];
+	/** What this application has in the place of its parts, or around them, to compare with the new version. */
+	readonly around?: readonly string[];
 	/** Why `api` says nothing. */
 	readonly notCompared?: string;
 	/** What changes in the access of its parts, when `api` cannot say it. */
@@ -97,7 +101,9 @@ function previewUpgrade(
 	accepted: Readonly<Record<string, FormulaCatalogEntry>>,
 	options: CodegenOptions = {},
 ): FormulaUpgradePreview {
+	const around = aroundFormula(spec, extended, after.name);
 	const base = {
+		...(around.length === 0 ? {} : { around }),
 		formula: after.name,
 		from: before.version,
 		to: after.version,
@@ -145,6 +151,7 @@ function upgradeText({
 	api,
 	changes,
 	notCompared,
+	around = [],
 	access = [],
 }: FormulaUpgradePreview): string {
 	const lines = api
@@ -156,6 +163,9 @@ function upgradeText({
 	lines.push(...access);
 	for (const { unreadable } of changes) {
 		if (unreadable !== undefined) lines.push(`! ROWS: ${unreadable}`);
+	}
+	for (const line of around) {
+		lines.push(`! AROUND: ${line}: compare it with ${to}`);
 	}
 	if (lines.length > 0) lines.push("");
 	lines.push(

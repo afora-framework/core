@@ -19,6 +19,9 @@ export const sessionActionsOf = (generic: unknown): readonly string[] =>
 		? ENDS
 		: OPENS;
 
+/** What opens a session, which is kept for a refresh token. */
+const OPENERS = ["login", "emailLinkFinish", "oauthCallback", "loginVerify"];
+
 const NAMES = ["sessionList", "sessionRevoke", "sessionRevokeAll"];
 const PATH = /^context\.([A-Za-z_][A-Za-z0-9_]*)$/;
 
@@ -159,6 +162,15 @@ export function checkSessions(
 		checkRepository(generic, options.sessions, scope, invalid);
 		if (entity?.kind === "entity") {
 			checkAccounts(entity, options.sessions, scope, invalid);
+		}
+		if (
+			OPENERS.includes(String(generic)) &&
+			!(isObject(options.token) && options.token.refresh !== undefined)
+		) {
+			invalid(
+				"token",
+				'"sessions" keeps a session for each refresh token: "token" needs "refresh": { "expiresIn": 2592000 }.',
+			);
 		}
 		const claims = isObject(options.token) ? options.token.claims : undefined;
 		if (isObject(claims) && Object.hasOwn(claims, "sid")) {

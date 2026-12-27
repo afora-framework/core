@@ -1,0 +1,179 @@
+{
+	"$schema": "../../packages/codegen/afora.schema.json",
+	"version": 1,
+	"name": "store",
+	"output": {
+		"dir": "src/domain"
+	},
+	"provider": "inMemory",
+	"delivery": {},
+	"services": {
+		"payments": {
+			"import": "../gateway.ts#payments"
+		}
+	},
+	"entities": {
+		"Product": {
+			"fields": {
+				"name": "text",
+				"about": "text?",
+				"price": {
+					"money": {
+						"currency": "BRL"
+					}
+				},
+				"stock": "integer"
+			},
+			"versioned": true,
+			"change": ["name", "about", "price", "stock"],
+			"formulas": ["sellable", "stocked"]
+		},
+		"Cart": {
+			"fields": {
+				"product": "Product?"
+			},
+			"formulas": ["cart"]
+		},
+		"Order": {
+			"fields": {
+				"cart": "Cart?",
+				"number": {
+					"sequence": {}
+				},
+				"address": "text"
+			},
+			"formulas": [
+				{
+					"use": "orderable",
+					"returnUrl": "https://store.example/thanks",
+					"expiresIn": 30
+				}
+			]
+		}
+	},
+	"repositories": {
+		"Products": {
+			"entity": "Product",
+			"actions": [
+				"findById",
+				"findMany",
+				"findPage",
+				"create",
+				"update",
+				"incrementMany"
+			]
+		},
+		"Carts": {
+			"entity": "Cart",
+			"actions": ["findById", "findByHolder", "create", "update", "delete"],
+			"relations": ["Products"]
+		},
+		"Orders": {
+			"entity": "Order",
+			"actions": ["findById", "create", "update", "findMany"],
+			"relations": ["Carts"]
+		}
+	},
+	"commands": {
+		"Store": {
+			"transaction": true,
+			"resources": {
+				"Products": {
+					"path": "/products",
+					"actions": ["create", "get", "list", "update"],
+					"access": {
+						"create": {
+							"scopes": ["staff"]
+						},
+						"update": {
+							"scopes": ["staff"]
+						},
+						"get": {
+							"public": true
+						},
+						"list": {
+							"public": true
+						},
+						"offer": {
+							"scopes": ["staff"]
+						},
+						"withdraw": {
+							"scopes": ["staff"]
+						},
+						"reserve": {
+							"scopes": ["staff"]
+						},
+						"release": {
+							"scopes": ["staff"]
+						}
+					}
+				},
+				"Carts": {
+					"path": "/cart",
+					"actions": [],
+					"access": {
+						"cartOpen": {
+							"public": true
+						},
+						"cartGuestGet": {
+							"public": true
+						},
+						"cartGuestPut": {
+							"public": true
+						}
+					}
+				},
+				"Orders": {
+					"path": "/orders",
+					"actions": [],
+					"access": {
+						"orderPaid": {
+							"public": true
+						},
+						"orderRefund": {
+							"scopes": ["staff"]
+						}
+					}
+				}
+			}
+		}
+	},
+	"outputs": {
+		"Api": {
+			"commands": ["Store"],
+			"access": {
+				"required": true
+			},
+			"pipe": [
+				{
+					"sink": "hono",
+					"options": {
+						"auth": {
+							"jwt": {
+								"secret": {
+									"env": "JWT_SECRET"
+								}
+							}
+						},
+						"webhooks": {
+							"Store.orderPaid": {
+								"scheme": "standard-webhooks",
+								"secret": {
+									"env": "PAYMENTS_WEBHOOK_SECRET"
+								},
+								"unknownKeys": "strip"
+							}
+						},
+						"docs": {
+							"path": "/openapi.json",
+							"info": {
+								"title": "Store",
+								"version": "1.0.0"
+							}
+						}
+					}
+				}
+			]
+		}
+	}
+}

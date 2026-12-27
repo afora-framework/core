@@ -214,4 +214,37 @@ describe("the scopes of each tenant", () => {
 			expect(() => jwt.authenticator({ tenants })).toThrow(InvalidJwtOptions);
 		}
 	});
+
+	test("a payload that is not valid UTF-8 is refused, signed as it is (#340)", async () => {
+		const jwt = jwtOf({ secret });
+		const signed = async (payload: string) => {
+			const part = btoa(payload)
+				.replaceAll("+", "-")
+				.replaceAll("/", "_")
+				.replaceAll("=", "");
+			const signing = `${b64({ alg: "HS256", typ: "JWT" })}.${part}`;
+			const key = await crypto.subtle.importKey(
+				"raw",
+				new TextEncoder().encode(secret),
+				{ name: "HMAC", hash: "SHA-256" },
+				false,
+				["sign"],
+			);
+			const bytes = await crypto.subtle.sign(
+				"HMAC",
+				key,
+				new TextEncoder().encode(signing),
+			);
+			const signature = btoa(String.fromCharCode(...new Uint8Array(bytes)))
+				.replaceAll("+", "-")
+				.replaceAll("/", "_")
+				.replaceAll("=", "");
+			return `${signing}.${signature}`;
+		};
+		const exp = Math.floor(Date.now() / 1000) + 60;
+		const of = (name: string) =>
+			signed(`{"sub":"u1","exp":${exp},"name":"${name}"}`);
+		expect((await jwt.verify(await of("Jose"))).subject).toBe("u1");
+		expect(await refused(jwt.verify(await of("Jos\xe9")))).toBe(true);
+	});
 });

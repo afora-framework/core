@@ -180,6 +180,11 @@ export type {
 	FormulaDescriptor,
 	FormulaEntity,
 	FormulaEntry,
+	FormulaHook,
+	FormulaHookCall,
+	FormulaHookDescriptor,
+	FormulaHookFunction,
+	FormulaKeeps,
 	FormulaKeyKind,
 	FormulaModel,
 	FormulaModelKey,
@@ -188,9 +193,14 @@ export type {
 	FormulaOptionValues,
 	FormulaOrigin,
 	FormulaPart,
+	FormulaPartAround,
 	FormulaParts,
 	FormulaPartValues,
 	FormulaPlan,
+	FormulaReplaced,
+	FormulaReplacement,
+	FormulaReplacementDescriptor,
+	FormulaReplacing,
 	FormulaRequirement,
 	FormulaRequirements,
 	FormulaSettings,
@@ -272,11 +282,13 @@ export type {
 	TeamSettings,
 } from "./core/team/types/team.interface";
 // promote when: with `emailLinkSend`, `passwordResetSend` and
-// `emailVerifySend`, what their jobs fail with; and with `access.verified`.
+// `emailVerifySend`, what their jobs fail with; with `access.verified`; and
+// with `oauthStart` and `oauthCallback`, what a provider fails with.
 export {
 	AccountEmailNotSent,
 	EmailLinkNotSent,
 	EmailNotVerified,
+	IdentityProviderFailed,
 } from "./core/use-case/exceptions";
 // promote when: with `LiveLink`.
 export { liveTopicsOf } from "./core/use-case/live";
@@ -313,11 +325,13 @@ export type { UseCaseOriginInfo } from "./core/use-case/types/plugin.interface";
 // promote when: the use cases of the email link are promoted, with the option
 // `attempts`, once an application has run on them with limits (#272, #276);
 // `StdSessionDevice` with the use cases of the sessions of a caller, once an
-// application has shown its users where they are signed in (#669).
+// application has shown its users where they are signed in (#669); and
+// `StdOAuthProvider` once the flow has passed against two real providers.
 export type {
 	EmailLinkMailer,
 	StdApiKeyOptions,
 	StdAttemptOptions,
+	StdOAuthProvider,
 	StdSessionDevice,
 } from "./std/use-cases/types";
 

@@ -20,6 +20,7 @@ import { checkInclude } from "./include";
 import { checkIncrement } from "./increment";
 import {
 	checkDerivedTokenKeys,
+	checkOmitted,
 	makesEntity,
 	sensitiveInputOf,
 } from "./input-keys";
@@ -30,6 +31,7 @@ import { isManyKind, MANY_SHAPES } from "./many-kinds";
 import { checkManyStep } from "./many-step";
 import type { Field } from "./model";
 import { isStepOf } from "./nested-steps";
+import { checkOAuth } from "./oauth";
 import { checkPasswordReset } from "./password-reset";
 import { checkPatchStep, PATCH_SHAPE } from "./patch-step";
 import { checkProbe, isProbeKind } from "./probes";
@@ -717,6 +719,7 @@ function checkGenericUseCase(
 	checkApiKey(spec, entity, repository, invalid);
 	checkSessions(spec, info?.options ?? [], entity, repository, scope, invalid);
 	checkSecondFactor(decl, entity, scope, invalid);
+	checkOAuth(decl, entity, repository, scope, invalid);
 	checkEncryptedOptions(info?.name, entity, options, invalid);
 	checkVerifiedInput(decl, entity, scope, invalid);
 	checkOverMembers(spec, entity, repository, scope, invalid);
@@ -724,6 +727,7 @@ function checkGenericUseCase(
 	checkTeamUseCase(spec, scope, invalid, (at, message) =>
 		issues.push(issue([...path, "access", ...at], "invalid_access", message)),
 	);
+	checkOmitted(spec, entity, scope, invalid);
 	checkDerivedTokenKeys(decl, entity, scope, invalid);
 	if (info?.name === "update" && entity?.kind === "entity") {
 		const owner = options?.owner;
@@ -796,7 +800,9 @@ function checkGenericUseCase(
 		}
 		if (key === "attempts") {
 			const problem =
-				info?.name === "changePassword" || countsCodes(info?.name)
+				info?.name === "changePassword" ||
+				info?.name === "oauthLinkStart" ||
+				countsCodes(info?.name)
 					? accountAttemptsProblem(String(info?.name), value)
 					: attemptsProblem(value, scopeOfRepository(repository)?.context);
 			if (problem !== undefined) invalid(key, problem);
