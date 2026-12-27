@@ -129,7 +129,7 @@ The [deliveries](deliveries.md) of an application write one line per attempt, wi
 | `delivery-unreadable`     | error | `queue`, `status`, `error` | A stored row cannot be read; once in each process, only these fields, and `id` when known. |
 | `delivery-stop-timeout`   | warn  | `running`                  | `stop` gave up waiting for that many deliveries; only this field.                          |
 
-The jobs of [a queue with a backend](jobs.md#a-queue-outside-the-database) write one line per message, with `queue`, `message` (what the queue calls it), `attempt` and `ms`, and the `id` and `target` of the job once it is read. The body is never written:
+The jobs of [a queue with a backend](jobs.md#a-queue-outside-the-database) write one line per message, with `queue`, `message` (what the queue calls it), `attempt` and `ms`, and the `id` and `target` of the job once it is read. Whoever may write to the queue wrote the message, so no text of it is written: a rejected input is told by its declared keys and the code of each issue, `* (undeclared_key)` for a key the job does not have, and the `id` only when it is a UUID, as those made here are. The `error` of `queue-failed` is what the use case threw:
 
 | Event                  | Level | More fields     | When                                                                                |
 | ---------------------- | ----- | --------------- | ----------------------------------------------------------------------------------- |
@@ -137,7 +137,9 @@ The jobs of [a queue with a backend](jobs.md#a-queue-outside-the-database) write
 | `queue-failed`         | warn  | `error`         | It failed, and comes back when the queue gives it again.                            |
 | `queue-rejected`       | error | `error`, `kept` | No attempt can run it. `kept` is `false` when the queue has no dead messages.       |
 | `queue-unknown-target` | warn  |                 | It is for a job this queue does not have here.                                      |
-| `queue-extend-failed`  | warn  | `error`         | It could not be held for longer; only `queue` and `message` besides.                |
+| `queue-extend-failed`  | warn  | `error`         | It could not be held for longer, the first of the tries in a row that failed.       |
+| `queue-received-again` | warn  |                 | Its hold ended while it runs here. It goes on, and is not run twice.                 |
+| `queue-overdue`        | warn  |                 | It still runs after ten holds: told once.                                           |
 | `queue-settle-failed`  | error | `error`         | It could not be removed, moved or given back: it may run again.                     |
 | `queue-receive-failed` | error | `error`         | The queue could not be asked; only `queue` besides.                                 |
 | `queue-stop-timeout`   | warn  | `running`       | `stop` gave up waiting for that many messages; only this field.                     |

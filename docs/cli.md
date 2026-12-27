@@ -95,16 +95,18 @@ The colors follow the terminal: true color with `COLORTERM=truecolor` or `24bit`
 ## Commands
 
 ```text
-afora check [afora.json] [--out dir] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover]
-afora generate [afora.json] [--out dir] [--check] [--max-bytes n] [--timeout ms] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover]
+afora check [afora.json] [--out dir] [--lock afora.lock.json] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover]
+afora generate [afora.json] [--out dir] [--check] [--max-bytes n] [--timeout ms] [--lock afora.lock.json] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover]
 afora dev [afora.json] [--out dir] [--run "<command>"] [--trace] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover]
 afora extract <file.ts>#App [--output-dir dir] [--formulas module] [--no-discover] [--import key=./file.ts#name]...
 afora schema lock <file.ts>#App [--out afora.lock.json] [--force]
 afora schema check <file.ts>#App [--lock afora.lock.json]
 afora validators [afora.json | <file.ts>#App] [--out dir] [--allow-skipped] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover]
 afora client --from <url | afora.json> [--out dir] [--max-bytes n] [--timeout ms] [--allow-skipped] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover]
-afora add <formula> --to <Entity> [afora.json | <file.ts>#App] [--options json] [--without a,b] [--access json] [--dry] [--yes] [--format text|json] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover] [--import key=./file.ts#name]...
-afora eject <formula> --from <Entity> [afora.json | <file.ts>#App] [--only part] [--dry] [--yes] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover] [--import key=./file.ts#name]...
+afora add <formula> --to <Entity> [afora.json | <file.ts>#App] [--lock afora.lock.json] [--options json] [--without a,b] [--access json] [--dry] [--yes] [--format text|json] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover] [--import key=./file.ts#name]...
+afora eject <formula> --from <Entity> [afora.json | <file.ts>#App] [--lock afora.lock.json] [--only part] [--dry] [--yes] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover] [--import key=./file.ts#name]...
+afora upgrade-formula <formula> [afora.json | <file.ts>#App] [--lock afora.lock.json] [--dry] [--yes] [--format text|json] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover] [--import key=./file.ts#name]...
+afora remove <formula> --from <Entity> [afora.json | <file.ts>#App] [--drop-keys] [--lock afora.lock.json] [--dry] [--yes] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover] [--import key=./file.ts#name]...
 afora explain <Entity> [afora.json | <file.ts>#App] [--format text|json] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover] [--import key=./file.ts#name]...
 afora diagram [afora.json | <file.ts>#App] [--view entities|operations|events] [--format mermaid|plantuml] [--out file] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover] [--import key=./file.ts#name]...
 afora init [--agent claude|agents|cursor|codex] [--app <file.ts>#App] [--dry-run] [--force] [--no-install]
@@ -170,6 +172,7 @@ Validates the spec and writes nothing.
 - **Output.** `<absolute path> is valid.` and exit `0`; or the issues and exit `1`. A file that cannot be read or parsed prints `Cannot read <path>: ...` and exits `1`.
 - **Warnings.** What [`specWarnings`](../packages/codegen/README.md#api) finds is printed to standard error before the rest, one line each, `warning <path>: [code] message`, and never changes the exit code: a valid spec with warnings exits `0`. `--json` lists them in `warnings`, beside `issues`, and as with `issues` the field is always there for `check` and, for `generate`, only when there are warnings. The [notes](reference/spec-issue-codes.md#notes) on what was derived are printed and listed with them. The rules are in [Spec issue codes](reference/spec-issue-codes.md#warnings).
 - **`--out dir`.** Where `generate --out dir` wrote the code: the files of the remotes are compared there.
+- **Formulas, experimental.** It compares each formula an entity applies with what `afora.lock.json` accepted, beside the spec or at `--lock`. Another version is a `formula_version_changed` issue with the list of what changed, and one the lock does not have is only a warning, `formula_not_recorded`. `afora generate` prints both as warnings. See [Versions](formulas.md#versions).
 - **Remotes.** When the spec has [`remotes`](afora-json.md#deployed-applications-as-services), it also reads the pin beside it (`afora.remotes.lock.json`) and never the network: a missing or stale pin, or one edited by hand (its sha256 no longer matches its document), is an issue (`remote_unpinned`, `remote_pin`), and each file of a remote that differs from what the pinned document gives is printed as a diff (`--- <path> (on disk)`, `+++ <path> (from the pin)`). Either exits `1`.
 
 ```bash
@@ -356,6 +359,38 @@ Experimental. Writes what a formula gives an entity as declarations of `afora.js
 
 ```bash
 bunx afora eject publishable --from Post --only publish
+```
+
+### afora upgrade-formula
+
+Experimental. Shows what the installed version of a formula changes in the application, since the version `afora.lock.json` accepted, and accepts it once you confirm. See [Versions](formulas.md#versions).
+
+- **Arguments.** `<formula>`, and the spec (`afora.json` by default).
+- **What it shows.** First what lets more through (`WEAKER`, `UNKNOWN`), as [`afora diff`](#afora-diff) tells it, and the rows that would not be read (`ROWS`). Then the keys, the indexes and what else changes in the formula, and the rest of the API.
+- **What it writes.** Only the entry of that formula in the lock. `afora generate` writes the code. A formula with no entry is recorded as it is.
+- **`--lock`.** Another lock file; by default the one beside the spec, and in the current directory for an application in TypeScript.
+- **`--dry` and `--yes`.** As in `afora add`. A spec that is not valid with the new version is not accepted, and its issues are printed.
+- **`--format json`.** `{ "written", "formula", "from", "to", "api", "changes" }`, with no question asked. When the API cannot be compared, `notCompared` says why, and `access` what lets more through in the parts of the formula.
+- **Exit.** `0` accepted, shown with `--dry`, or with nothing to accept; `1` not accepted; `2` wrong usage.
+
+```bash
+bunx afora upgrade-formula publishable --dry
+```
+
+### afora remove
+
+Experimental. Takes a formula out of an entity of `afora.json`, once you confirm, and generates the code again. See [Taking a formula out](formulas.md#taking-a-formula-out).
+
+- **Arguments.** `<formula> --from <Entity>`, and the spec (`afora.json` by default).
+- **What it shows.** What lets more through without the formula, as when the `owner` of an `update` goes, then what the entity loses, what it keeps, and what nothing takes the place of.
+- **`--drop-keys`.** Takes the keys of the formula out too. It changes no table: in a database with columns, drop those of the keys in a migration of your own before you deploy (see [Taking a formula out](formulas.md#taking-a-formula-out)). Without it, the record plugins the formula applied stay in `plugins`, with their data.
+- **What it refuses.** A removal that would leave the spec invalid, such as an index of yours on a key that goes: it names it, and writes nothing.
+- **The lock.** The entry of the formula goes once no entity has it.
+- **`--dry` and `--yes`, and an application in TypeScript.** As in `afora eject`.
+- **Exit.** `0` written, or shown; `1` nothing was written; `2` wrong usage.
+
+```bash
+bunx afora remove publishable --from Post --dry
 ```
 
 ### afora explain

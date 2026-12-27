@@ -104,6 +104,11 @@ export interface QueueBackendSettings extends QueueTransport {
 	 * @default false
 	 */
 	readonly opaque?: boolean;
+	/**
+	 * What tells the queue from any other of the backend, such as its URL: an
+	 * application is refused two queues with one address. Never a credential.
+	 */
+	readonly address?: string;
 	readonly capabilities: QueueCapabilities;
 }
 
@@ -113,6 +118,7 @@ export interface QueueBackend extends QueueTransport {
 	readonly name: string;
 	readonly options: Readonly<Record<string, JsonValue>>;
 	readonly opaque: boolean;
+	readonly address?: string;
 	readonly capabilities: QueueCapabilities;
 }
 

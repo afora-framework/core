@@ -7,7 +7,6 @@ import {
 	memoryQueue,
 	messages,
 	queueBackendOf,
-	recentTracer,
 } from "../../experimental";
 import {
 	applicationOf,
@@ -15,6 +14,7 @@ import {
 	commandOf,
 	inMemoryProvider,
 	memoryLogProvider,
+	memoryTracer,
 	outputOf,
 	type Principal,
 	useCaseOf,
@@ -80,7 +80,7 @@ function shop({
 		...(command as object),
 	});
 	const log = memoryLogProvider();
-	const trace = recentTracer();
+	const trace = memoryTracer();
 	const App = applicationOf({
 		name: "shop",
 		provider: inMemoryProvider(),
@@ -118,7 +118,11 @@ function shop({
 			id: "theirs",
 			body: typeof body === "string" ? body : JSON.stringify(body),
 		});
-	const written = () => JSON.stringify([log.entries, trace]);
+	const written = () =>
+		JSON.stringify([
+			log.entries,
+			trace.spans.map(({ parent: _, ...span }) => span),
+		]);
 	return { App, ran, log, backend, send, written, Orders };
 }
 
@@ -230,6 +234,23 @@ describe("messages of another system", () => {
 		expect((await App.queues.drain()).rejected).toBe(1);
 		expect(backend.dead.length).toBe(1);
 		expect(ran).toEqual([]);
+	});
+
+	test("what a failure says of the message is not in the log or a span (#489)", async () => {
+		const { App, send, written } = shop({
+			handler: async (id) => {
+				throw new TypeError(`no order ${id}`);
+			},
+		});
+		await send(order("hush"));
+		expect((await App.queues.drain()).failed).toBe(1);
+		const lines = JSON.parse(written())[0] as {
+			event: string;
+			fields: { error?: string };
+		}[];
+		const failed = lines.find(({ event }) => event === "queue-failed");
+		expect(failed?.fields.error).toBe("UnexpectedError: TypeError");
+		expect(JSON.stringify(JSON.parse(written())[1])).not.toContain("hush");
 	});
 
 	test("any other failure goes back, and gives the same id again (#489)", async () => {

@@ -189,6 +189,7 @@ export type {
 	FormulaRequirements,
 	FormulaSettings,
 	FormulasByName,
+	FormulaUpgrade,
 	FormulaUseCase,
 	IFormula,
 	IFormulaCatalog,
@@ -412,6 +413,11 @@ export {
 	type RecentTracerOptions,
 	recentTracer,
 } from "./core/tracing/recent";
+// promote when: with `formulaChangesOf`, which tools compare the access of parts by.
+export {
+	type AccessChange,
+	accessChangesOf,
+} from "./core/use-case/access-change";
 // promote when: the outbox, jobs and schedules run on it, and a test with two
 // instances on a Postgres server has run in CI for one minor release without
 // a change to the stored shape.
@@ -422,9 +428,17 @@ export {
 	TracedDelivery,
 	tracedDeliveriesOf,
 } from "./std/delivery";
+// promote when: with `formulaEntriesOf`.
+export {
+	type FormulaVersionChange,
+	formulaChangesOf,
+} from "./std/formulas/changes";
 // promote when: `@afora/store` ships its formulas with it, and #341 settles the
 // shape of the catalog of a package.
-export { formulaEntriesOf } from "./std/formulas/entries";
+export {
+	formulaEntriesOf,
+	stdFormulaEntriesOf,
+} from "./std/formulas/entries";
 // promote when: with `formulaOf`, the formulas `entityOf` picks from.
 export {
 	type StdFormulaContext,

@@ -71,6 +71,7 @@ import {
 	queuedJobProblem,
 	relayTargetOf,
 	sendJob,
+	sharedQueueOf,
 	testQueueOf,
 } from "./queues";
 import type {
@@ -297,6 +298,8 @@ export function jobsOf(given: JobsSource): ApplicationJobs {
 			: delivery.from === source
 				? { ...waited, ...top, ...delivery.queues }
 				: { ...waited, ...delivery.queues, ...top };
+	const shared = sharedQueueOf(settings);
+	if (shared !== undefined) invalid(shared);
 	for (const name of Object.keys(delivery?.queues ?? {})) {
 		if (delivery?.from === source && backendOf(top, name) !== undefined) {
 			invalid(

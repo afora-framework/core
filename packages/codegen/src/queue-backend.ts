@@ -1,6 +1,7 @@
 import * as core from "@afora/core";
 import type { QueueDescription } from "@afora/core/experimental";
 import { isReference, jobsInScope, specsOf } from "./jobs";
+import { sameJson } from "./json-patch";
 import { everyStepOf } from "./nested-steps";
 import { isJson, isJsonSchema } from "./policy";
 import { checkImport, isImportObject } from "./provider";
@@ -78,8 +79,14 @@ function backendsOf(
 	input: Json,
 	scope: Scope,
 	known: ReadonlyMap<string, QueueCatalogEntry>,
-): Map<string, { readonly label: string; readonly can: Capabilities }> {
-	const found = new Map<string, { label: string; can: Capabilities }>();
+): Map<
+	string,
+	{ readonly label: string; readonly can: Capabilities; readonly spec: Json }
+> {
+	const found = new Map<
+		string,
+		{ label: string; can: Capabilities; spec: Json }
+	>();
 	// Those of the spec win over those it inherits, a queue at a time.
 	for (const { spec } of [...specsOf(scope.extended), { spec: input }]) {
 		for (const [name, queue] of Object.entries(
@@ -92,6 +99,7 @@ function backendsOf(
 			found.set(name, {
 				label: typeof use === "string" ? `"${use}"` : "a backend of its own",
 				can: (typeof use === "string" && known.get(use)?.capabilities) || {},
+				spec: backend,
 			});
 		}
 	}
@@ -126,6 +134,23 @@ export function checkQueueBackends(
 	if (backends.size === 0) return;
 	const refuse = (path: Path, message: string) =>
 		issues.push(issue(path, "queue_backend_limit", message));
+
+	if (kind === "job") {
+		const all = [...backends];
+		for (const [index, [name, { spec, label }]] of all.entries()) {
+			const same = all
+				.slice(0, index)
+				.find(([, other]) => sameJson(other.spec, spec));
+			if (same === undefined) continue;
+			issues.push(
+				issue(
+					["queues", name],
+					"queue_conflict",
+					`"${same[0]}" and "${name}" are the same queue on ${label}, and each would receive the jobs of the other: give each a queue of its own.`,
+				),
+			);
+		}
+	}
 
 	const holdsEvents = (path: Path, holder: string, queue: string) => {
 		const backend = backends.get(queue);

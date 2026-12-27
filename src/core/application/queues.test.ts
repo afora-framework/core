@@ -16,6 +16,7 @@ import {
 } from "../../index";
 import { Delivery, deliveriesOf } from "../../std/delivery";
 import { testApplicationOf } from "../../testing/index";
+import { memoryTracer } from "../tracing/tracing";
 
 const Nothing = blueprintOf(() => ({}));
 class Idle extends useCaseOf({
@@ -266,6 +267,123 @@ describe("the queues of an application", () => {
 		expect((await App.queues.drain()).rejected).toBe(1);
 		expect(backend.dead.map(({ id }) => id)).toEqual(["a"]);
 		expect(JSON.stringify(log.entries)).not.toContain("4111");
+	});
+
+	test("no text the sender chose is in the log or in a span (#488)", async () => {
+		const backend = memoryQueue({ heldFor: 5 });
+		const trace = memoryTracer();
+		const { App, log } = office(backend, { settings: { trace } });
+		const send = (message: object) =>
+			backend.send({
+				id: "x",
+				body: JSON.stringify({ afora: 1, id: "a", job: "mail", ...message }),
+			});
+		await send({ input: { to: "ana", "hush 4111 \n FORGED": 1 } });
+		await send({ input: { to: ["hush"] } });
+		await send({ input: { to: "ana" }, id: "hush-4111", trace: "hush-4111" });
+		await App.queues.drain();
+		const written = JSON.stringify([
+			log.entries,
+			trace.spans.map(({ parent: _, ...span }) => span),
+		]);
+		expect(written).not.toContain("hush");
+		expect(written).not.toContain("FORGED");
+		expect(written).toContain("* (undeclared_key)");
+		expect(written).toContain("to (invalid_value)");
+		expect(written).toContain("queue-done");
+	});
+
+	test("the id of a job is logged, as it was made here (#488)", async () => {
+		const { App, log } = office(memoryQueue());
+		const { id } = await App.jobs.mail.enqueue({ to: "ana" });
+		await App.queues.drain();
+		const done = log.entries.find((one) => one.event === "queue-done");
+		expect(done).toMatchObject({ fields: { id, target: "mail" } });
+	});
+
+	test("an extend that fails, or does not answer, is tried again before the hold ends (#488)", async () => {
+		for (const broken of ["fails", "hangs"]) {
+			const memory = memoryQueue({ heldFor: 400 });
+			let extended = 0;
+			const backend = queueBackendOf({
+				...memory,
+				extend: async (message) => {
+					if (++extended > 1) return memory.extend(message);
+					if (broken === "fails") throw new Error("no answer");
+					await new Promise(() => {});
+				},
+			});
+			const { App, ran, log } = office(backend as never, {
+				handler: () => Bun.sleep(1000),
+			});
+			await App.jobs.mail.enqueue({ to: "ana" });
+			await App.queues.drain();
+			expect(ran.length).toBe(1);
+			expect(memory.waiting).toEqual([]);
+			expect(JSON.stringify(log.entries)).toContain("queue-extend-failed");
+		}
+	});
+
+	test("a message that comes again while it runs here is not run twice, and is removed once (#488)", async () => {
+		const memory = memoryQueue({ heldFor: 30 });
+		const backend = queueBackendOf({
+			...memory,
+			extend: async () => {
+				throw new Error("down");
+			},
+		});
+		const { App, ran, log } = office(backend as never, {
+			handler: () => Bun.sleep(150),
+		});
+		await App.jobs.mail.enqueue({ to: "ana" });
+		const first = App.queues.drain();
+		await Bun.sleep(60);
+		// Its hold ended, so the queue gives it again.
+		expect(await App.queues.drain()).toEqual({
+			done: 0,
+			failed: 0,
+			rejected: 0,
+		});
+		expect(await first).toEqual({ done: 1, failed: 0, rejected: 0 });
+		expect(ran.length).toBe(1);
+		expect(JSON.stringify(log.entries)).toContain("queue-received-again");
+		expect(memory.waiting).toEqual([]);
+	});
+
+	test("a job that is held for long is told once (#488)", async () => {
+		const { App, log } = office(memoryQueue({ heldFor: 20 }), {
+			handler: () => Bun.sleep(400),
+		});
+		await App.jobs.mail.enqueue({ to: "ana" });
+		await App.queues.drain();
+		const told = log.entries.filter((one) => one.event === "queue-overdue");
+		expect(told.length).toBe(1);
+		expect(told[0]).toMatchObject({
+			level: "warn",
+			fields: { target: "mail" },
+		});
+	});
+
+	test("two queues are never the same one outside (#488)", () => {
+		const backend = memoryQueue();
+		expect(() =>
+			office(backend, {
+				settings: { queues: { mails: { backend }, other: { backend } } },
+			}),
+		).toThrow('"mails" and "other"');
+		const at = (address: string) =>
+			queueBackendOf({ ...memoryQueue(), address });
+		const two = (one: string, other: string) =>
+			office(backend, {
+				settings: {
+					queues: {
+						mails: { backend: at(one) },
+						other: { backend: at(other) },
+					},
+				},
+			});
+		expect(() => two("a", "a")).toThrow('"mails" and "other"');
+		expect(() => two("a", "b")).not.toThrow();
 	});
 
 	test("stop() waits for what runs and gives back what was not started (#488)", async () => {

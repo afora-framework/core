@@ -236,7 +236,7 @@ These are raised on the `implementation.steps` of a use case. The `path` ends at
 | `missing_schedule_input` | The job of a schedule requires an input key that its `input` does not give. |
 | `policy_requires_transaction`         | A command uses `outboxEvents` without `"transaction": true`.                                                              |
 | `queue_backend_limit` | Something asks of a queue with a `backend` what it cannot do: a job sets its attempts, a step gives a `key` or a longer `delay`, an event would wait in it, or `delivery.queues` names it. |
-| `queue_conflict` | A queue is in `queues` and in `delivery.queues` with another `concurrency`. |
+| `queue_conflict` | A queue is in `queues` and in `delivery.queues` with another `concurrency`, or two of `queues` have the same `backend`. |
 | `schedule_conflict` | Two schedules have one name, across the spec and those it extends. |
 | `sensitive_job_input` | A job runs a use case with a sensitive key in its input, which would be stored in clear. |
 | `subscription_conflict` | Two subscriptions have one name, across the spec and those it extends. |

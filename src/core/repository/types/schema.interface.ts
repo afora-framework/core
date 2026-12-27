@@ -80,6 +80,13 @@ export interface SchemaLockEntity {
 export interface SchemaLock {
 	readonly lockVersion: 1;
 	readonly entities: Readonly<Record<string, SchemaLockEntity>>;
+	/**
+	 * What each formula the application applies gave when its version was
+	 * accepted, by name: written by `afora add` and `afora upgrade-formula`, and
+	 * read by `afora check`. `app.migrate` and `app.start` do not read it.
+	 * @experimental
+	 */
+	readonly formulas?: Readonly<Record<string, unknown>>;
 }
 
 /** What `IRepositoryProvider.migrate` gets: the changes of one entity. */

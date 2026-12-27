@@ -19,6 +19,7 @@ import {
 import { errorTextOf, safely } from "./engine";
 import { InvalidDeliveryRequest } from "./engine-exceptions";
 import { DeliveryRejected } from "./exceptions";
+import { isLoggedId } from "./queue";
 import type {
 	QueueBackend,
 	QueueConsumer,
@@ -37,6 +38,8 @@ const GRACE = 25_000;
 /** The wait after a receive that failed, or that gave nothing without waiting: doubled up to the longest. */
 const FIRST_WAIT = 1000;
 const LONGEST_WAIT = 60_000;
+/** After how many holds a message that still runs is told, once. */
+const OVERDUE = 10;
 /** The longest wait a timer takes. */
 const MAX_TIMER = 2 ** 31 - 1;
 
@@ -75,7 +78,19 @@ export interface QueueConsumerSettings {
 	readonly wait?: (ms: number, signal: AbortSignal) => Promise<void>;
 }
 
-type Outcome = "done" | "failed" | "rejected";
+/** `running`: it came again while it runs in this process, which goes on with it. */
+type Outcome = "done" | "failed" | "rejected" | "running";
+
+type Log = (
+	level: LogLevel,
+	event: string,
+	more?: Readonly<Record<string, unknown>>,
+) => void;
+
+/** A message that runs, as it was last received: an older receipt settles nothing. */
+interface Held {
+	message: QueueMessage;
+}
 
 /** A queue, with what runs of it in this process. */
 interface Lane {
@@ -84,6 +99,27 @@ interface Lane {
 	readonly limit: number;
 	/** Shared by every pass, so that the queue never runs more than its limit. */
 	readonly running: Set<Promise<unknown>>;
+	/** Those that run, by the id the backend gives them. */
+	readonly held: Map<string, Held>;
+}
+
+/** The name of `error`, and of what it all came from: nothing of its text. */
+function errorNamesOf(error: unknown): string {
+	const nameOf = (one: unknown) =>
+		safely(() => (one instanceof Error ? `${one.name}` : "Error"), "Error");
+	let origin = error;
+	// Each layer it crossed may have wrapped it; a cycle ends.
+	for (let depth = 0; depth < 20; depth++) {
+		const cause = safely(
+			() => (origin instanceof Error ? origin.cause : undefined),
+			undefined,
+		);
+		if (cause === undefined) break;
+		origin = cause;
+	}
+	return origin === error
+		? nameOf(error)
+		: `${nameOf(error)}: ${nameOf(origin)}`;
 }
 
 /**
@@ -105,6 +141,7 @@ export function queueConsumerOf(
 				backend,
 				limit: concurrency ?? CONCURRENCY,
 				running: new Set(),
+				held: new Map(),
 			},
 		]),
 	);
@@ -150,25 +187,47 @@ export function queueConsumerOf(
 		return work;
 	};
 
-	/** Keeps the message held until `ended`. */
+	/**
+	 * Keeps the message held until `ended`: halfway through each hold, and soon
+	 * again after an extend that failed or did not answer, so that one lost
+	 * request does not end the hold.
+	 */
 	const keepHeld = async (
-		{ name, backend }: Lane,
-		message: QueueMessage,
+		{ backend }: Lane,
+		held: Held,
 		ended: AbortSignal,
+		log: Log,
 	): Promise<void> => {
-		if (!(message.heldFor > 0)) return;
-		const every = Math.min(Math.max(1, message.heldFor / 2), MAX_TIMER);
+		const { heldFor } = held.message;
+		if (!(heldFor > 0)) return;
+		const every = Math.min(Math.max(1, heldFor / 2), MAX_TIMER);
+		const soon = Math.min(Math.max(1, heldFor / 10), MAX_TIMER);
+		const from = clock();
+		let failing = false;
+		let told = false;
 		for (;;) {
-			await wait(every, ended);
+			await wait(failing ? soon : every, ended);
 			if (ended.aborted) return;
+			if (!told && elapsed(from) >= OVERDUE * heldFor) {
+				told = true;
+				log("warn", "queue-overdue");
+			}
+			const answered = new AbortController();
 			try {
-				await backend.extend(message);
+				await Promise.race([
+					backend.extend(held.message),
+					wait(soon, AbortSignal.any([ended, answered.signal])).then(() => {
+						if (!ended.aborted) throw new Error("No answer in time.");
+					}),
+				]);
+				failing = false;
 			} catch (error) {
-				writeLog(logger, "warn", "queue-extend-failed", {
-					queue: name,
-					message: message.id,
-					error: errorTextOf(error),
-				});
+				if (!failing) {
+					log("warn", "queue-extend-failed", { error: errorTextOf(error) });
+				}
+				failing = true;
+			} finally {
+				answered.abort();
 			}
 		}
 	};
@@ -218,16 +277,17 @@ export function queueConsumerOf(
 		const { name, backend } = lane;
 		const from = clock();
 		let work: QueueWork | undefined;
-		const log = (
-			level: LogLevel,
-			event: string,
-			more: Readonly<Record<string, unknown>> = {},
-		) =>
-			// Never the body, nor what an unread message says of itself.
+		const log: Log = (level, event, more = {}) =>
+			// Never the body, nor any text that whoever wrote it chose.
 			writeLog(logger, level, event, {
 				queue: name,
 				message: message.id,
-				...(work === undefined ? {} : { id: work.id, target: work.target }),
+				...(work === undefined
+					? {}
+					: {
+							...(isLoggedId(work.id) ? { id: work.id } : {}),
+							target: work.target,
+						}),
 				attempt: message.attempt,
 				ms: elapsed(from),
 				...more,
@@ -243,39 +303,56 @@ export function queueConsumerOf(
 				return undefined;
 			}
 		};
+		const running = lane.held.get(message.id);
+		if (running !== undefined) {
+			// Its hold ended: what runs is settled by the new receipt.
+			running.message = message;
+			log("warn", "queue-received-again");
+			return "running";
+		}
+		const held: Held = { message };
+		lane.held.set(message.id, held);
 		const ended = new AbortController();
 		const kept = keepHeld(
 			lane,
-			message,
+			held,
 			AbortSignal.any([ended.signal, holding.signal]),
+			log,
 		);
 		try {
-			work = workOf(name, message);
-			if (work === undefined) {
-				log("warn", "queue-unknown-target");
-				return "failed";
+			try {
+				work = workOf(name, message);
+				if (work === undefined) {
+					log("warn", "queue-unknown-target");
+					return "failed";
+				}
+				await runWork(lane, message, work);
+			} catch (error) {
+				const text = errorTextOf(error);
+				const rejected = safely(
+					() => error instanceof Exception && error.is(DeliveryRejected),
+					false,
+				);
+				if (!rejected) {
+					log("warn", "queue-failed", {
+						// The text may quote what another system wrote.
+						error: work?.kind === "message" ? errorNamesOf(error) : text,
+					});
+					return "failed";
+				}
+				const moved = await settle(() => backend.reject(held.message));
+				log("error", "queue-rejected", { error: text, kept: moved === true });
+				return moved === true ? "rejected" : "failed";
+			} finally {
+				ended.abort();
+				await kept;
 			}
-			await runWork(lane, message, work);
-		} catch (error) {
-			const text = errorTextOf(error);
-			const rejected = safely(
-				() => error instanceof Exception && error.is(DeliveryRejected),
-				false,
-			);
-			if (!rejected) {
-				log("warn", "queue-failed", { error: text });
-				return "failed";
-			}
-			const moved = await settle(() => backend.reject(message));
-			log("error", "queue-rejected", { error: text, kept: moved === true });
-			return moved === true ? "rejected" : "failed";
+			if (settles) await settle(() => backend.done(held.message));
+			log("debug", "queue-done");
+			return "done";
 		} finally {
-			ended.abort();
-			await kept;
+			lane.held.delete(message.id);
 		}
-		if (settles) await settle(() => backend.done(message));
-		log("debug", "queue-done");
-		return "done";
 	};
 
 	/** Resolves when a message of `lane` ends, or `signal` aborts. */
@@ -414,7 +491,7 @@ export function queueConsumerOf(
 						}
 						const before = new Set(lane.running);
 						const count = await receive(lane, 0, signal, (outcome) => {
-							report[outcome]++;
+							if (outcome !== "running") report[outcome]++;
 						});
 						for (const one of lane.running) if (!before.has(one)) own.add(one);
 						if (count > 0) continue;
@@ -460,7 +537,8 @@ export function queueConsumerOf(
 					}
 					track(
 						handle(lane, message, false).then((outcome) => {
-							if (outcome === "failed") failed.push(message.id);
+							if (outcome === "failed" || outcome === "running")
+								failed.push(message.id);
 						}),
 						active,
 						lane.running,

@@ -59,6 +59,32 @@ const ATTRIBUTES = {
 const signal = new AbortController().signal;
 
 describe("sqsQueue", () => {
+	test("an empty session token is none (#488)", async () => {
+		const { queue, calls } = queueOver(
+			{},
+			{ credentials: () => ({ ...credentials(), sessionToken: "" }) },
+		);
+		await queue.send({ id: "a", body: "x" });
+		const headers = calls[0]?.init.headers as Record<string, string>;
+		expect(Object.keys(headers)).not.toContain("x-amz-security-token");
+		expect(headers.authorization).not.toContain("x-amz-security-token");
+	});
+
+	test("its address is the queue, however its url names it (#488)", () => {
+		const at = (url: string) =>
+			sqsQueue({ url, region: "us-east-1", credentials }).address;
+		const modern = at("https://sqs.us-east-1.amazonaws.com/123456789012/a");
+		expect(modern).toBe(
+			at("https://us-east-1.queue.amazonaws.com/123456789012/a") as string,
+		);
+		expect(modern).not.toBe(
+			at("https://sqs.us-east-1.amazonaws.com/123456789012/b") as string,
+		);
+		expect(at("http://localhost:9324/000/a")).not.toBe(
+			at("http://localhost:9325/000/a") as string,
+		);
+	});
+
 	test("signs as @afora/storage signs the same request (#488)", async () => {
 		const date = new Date("2026-12-26T10:20:30.456Z");
 		const body = '{"QueueUrl":"é"}';
