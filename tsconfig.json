@@ -35,6 +35,7 @@
 		"examples/blog",
 		"examples/rental",
 		"examples/team",
+		"examples/store",
 		"examples/agent-built",
 		"examples/lambda-deploy",
 		"bench",

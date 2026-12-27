@@ -86,6 +86,37 @@ describe("formulaContract", () => {
 		).toEqual([]);
 	});
 
+	test("takes a formula whose use case holds a row until the transaction ends (#656)", async () => {
+		const hold = useCasePluginOf("hold", {
+			requires: { actions: ["findById"] },
+			compile: (target, options) => ({
+				...options,
+				name: (options.name as string | undefined) ?? "HoldPost",
+				blueprint: blueprintBuilderOf()(() => ({
+					id: target.field("id").field,
+				})),
+				response: blueprintBuilderOf()(() => ({
+					id: target.field("id").field,
+				})),
+				dependencies: { repository: target.repository },
+				steps: [
+					{
+						find: "repository.findById",
+						args: ["$input.id"],
+						lock: true,
+						as: "item",
+					},
+					{ return: { id: "$item.id" } },
+				],
+			}),
+		});
+		expect(
+			await contractOf(
+				formulaOf("held", { useCases: { hold: { plugin: hold } } }),
+			),
+		).toEqual([]);
+	});
+
 	test("catches a package.json that differs from the code, and says where (#654)", async () => {
 		const edited = (edit: (entry: Record<string, unknown>) => void) => {
 			const copy = structuredClone(entries);
