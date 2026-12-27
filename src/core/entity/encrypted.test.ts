@@ -149,6 +149,25 @@ describe("the option encrypted of an entity", () => {
 		).toContain("twice");
 	});
 
+	test("two keys cannot take the value of one previous key (#197)", () => {
+		const two = (encrypted: string[]) => () =>
+			entityOf(
+				blueprintOf((ctx) => ({
+					open: ctx.string.with({ renamedFrom: "doc" }),
+					document: ctx.string.with({ renamedFrom: "doc" }),
+					other: ctx.string,
+				})),
+				{ name: "Patient", encrypted } as never,
+			);
+		for (const key of ["open", "document"]) {
+			expect(two([key])).toThrow(
+				'"open" and "document" both have renamedFrom "doc"',
+			);
+		}
+		// As before, where neither is encrypted.
+		expect(two(["other"])).not.toThrow();
+	});
+
 	test("a copy of a key of an entity it holds has to be encrypted too (#197)", () => {
 		class Patient extends entityOf(
 			blueprintOf((ctx) => ({ document: ctx.string, city: ctx.string })),

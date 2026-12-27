@@ -107,6 +107,22 @@ export function checkEncrypted(
 			),
 		);
 	}
+	const heirs = new Map<string, string>();
+	for (const [key, field] of Object.entries(fields)) {
+		const { renamedFrom } = field as { readonly renamedFrom?: string };
+		if (renamedFrom === undefined) continue;
+		const other = heirs.get(renamedFrom);
+		if (other !== undefined && (keys.includes(key) || keys.includes(other))) {
+			issues.push(
+				issue(
+					[...path, "fields", key, "renamedFrom"],
+					"invalid_encrypted",
+					`"${other}" and "${key}" both have "renamedFrom": "${renamedFrom}", and one of them is encrypted: only one key can take its value.`,
+				),
+			);
+		}
+		if (other === undefined || keys.includes(key)) heirs.set(renamedFrom, key);
+	}
 	for (const { key, copy, from } of copiesIn(decl, fields, keys, scope)) {
 		issues.push(
 			issue(

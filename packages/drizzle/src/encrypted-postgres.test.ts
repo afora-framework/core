@@ -10,6 +10,12 @@ import {
 import { aesGcmCipher } from "@afora/core/experimental";
 import { SQL } from "bun";
 import { drizzle } from "drizzle-orm/bun-sql";
+import { integer, pgTable, text } from "drizzle-orm/pg-core";
+import {
+	COLUMNS,
+	encryptedRowCases,
+	watched,
+} from "../../../tests/support/encrypted-rows";
 import { createStatementsOf, type DdlDialect } from "./create-table";
 import { drizzleProvider, drizzleTableOf } from "./index";
 
@@ -63,6 +69,36 @@ class Correct extends useCaseOf({
 		if (fail) throw new Error("undone");
 		return { was };
 	}
+}
+
+const rowsClient = url === undefined ? undefined : new SQL(url);
+if (rowsClient !== undefined) {
+	let made = 0;
+	const names: string[] = [];
+	afterAll(async () => {
+		for (const name of names) await rowsClient.unsafe(`drop table "${name}"`);
+		await rowsClient.close();
+	});
+	encryptedRowCases("Postgres", async () => {
+		const name = `${schema}_${++made}`;
+		names.push(name);
+		const columns = ["createdAt", "updatedAt", "deletedAt", ...COLUMNS];
+		await rowsClient.unsafe(
+			`create table "${name}" (id text primary key, ${columns.map((column) => `"${column}" text`).join(", ")}, "$v" integer)`,
+		);
+		const Client = pgTable(name, {
+			id: text("id").primaryKey(),
+			...Object.fromEntries(columns.map((column) => [column, text(column)])),
+			$v: integer("$v"),
+		});
+		return watched(
+			drizzleProvider({
+				db: drizzle({ client: rowsClient }),
+				tables: { Client },
+				schemaVersionColumn: "$v",
+			} as never),
+		);
+	});
 }
 
 describe.skipIf(url === undefined)(

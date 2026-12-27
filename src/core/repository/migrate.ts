@@ -10,12 +10,7 @@ import { safeParseStored } from "../parse/stored";
 import type { Issue } from "../parse/types/parse.interface";
 import { recordNameOf } from "../record/name";
 import { hasPlugin } from "../record/plugin";
-import {
-	carriedFrom,
-	isStaleRow,
-	migratingProviderOf,
-	unreadableRow,
-} from "./encrypted";
+import { isStaleRow, migratingProviderOf, unreadableRow } from "./encrypted";
 import {
 	InvalidRepositoryData,
 	InvalidRepositoryDeclaration,
@@ -324,10 +319,9 @@ function writtenOf(
 	destructive: boolean,
 ): RepositoryData {
 	const data = broughtUp(state, plan, row, destructive);
-	return carriedFrom(
-		row,
-		plan.versioned ? { ...data, [SCHEMA_VERSION_KEY]: plan.version } : data,
-	);
+	return plan.versioned
+		? { ...data, [SCHEMA_VERSION_KEY]: plan.version }
+		: data;
 }
 
 /** How many times a row that keeps changing is read again before the run fails. */

@@ -8,7 +8,35 @@ import {
 } from "@afora/core";
 import { aesGcmCipher } from "@afora/core/experimental";
 import { drizzle } from "drizzle-orm/bun-sqlite";
+import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import {
+	COLUMNS,
+	encryptedRowCases,
+	watched,
+} from "../../../tests/support/encrypted-rows";
 import { drizzleProvider, drizzleTableOf } from "./index";
+
+const DATES = ["createdAt", "updatedAt", "deletedAt"];
+
+encryptedRowCases("SQLite", async () => {
+	const client = new Database(":memory:");
+	const columns = [...DATES, ...COLUMNS];
+	client.run(
+		`create table client (id text primary key, ${columns.map((column) => `"${column}" text`).join(", ")}, "$v" integer)`,
+	);
+	const Client = sqliteTable("client", {
+		id: text("id").primaryKey(),
+		...Object.fromEntries(columns.map((column) => [column, text(column)])),
+		$v: integer("$v"),
+	});
+	return watched(
+		drizzleProvider({
+			db: drizzle({ client }),
+			tables: { Client },
+			schemaVersionColumn: "$v",
+		} as never),
+	);
+});
 
 const cipher = aesGcmCipher({
 	keys: { a: Buffer.from(new Uint8Array(32).fill(1)).toString("base64") },
