@@ -22,6 +22,13 @@ export const WsSubscriptionsUnavailable = exceptionOf({
 	message: "Subscriptions need a session with a hub.",
 });
 
+/** A live query that is not one, or past what a session follows (400); `details.reason` says which. */
+export const InvalidLiveQuery = exceptionOf({
+	layer: ExceptionLayers.Output,
+	name: "InvalidLiveQuery",
+	message: ({ reason }: { readonly reason: string }) => reason,
+});
+
 /** A stream asked for with no topic, too many, or one that is too long (400); `details.reason` says which. */
 export const InvalidSseRequest = exceptionOf({
 	layer: ExceptionLayers.Output,

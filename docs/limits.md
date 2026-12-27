@@ -61,6 +61,7 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 - **`wsHub()` reaches the sockets of one process.** For several, use `redisHub` of `@afora/ws/redis` (experimental). See [More than one process](real-time.md#6-more-than-one-process).
 - **What a process misses while Redis is away is not sent to it later,** and events of two processes have no order between them. Send what must arrive through the [outbox](recipes/outbox.md). See [More than one process](real-time.md#6-more-than-one-process).
 - **A stream of `sse` resumes only from an outbox,** and may repeat an event; without one, it starts with `reset` and the client reads the state again. It counts its limits in each process, opens no span, is not in the document of `contracts`, and does not run on `@afora/lambda`. See [Server-sent events](real-time.md#7-without-a-websocket-server-sent-events).
+- **A live query is read again for each client that follows it,** at most once a second each and 10 at once in a process, and the client then reads the answer whole: no part of it is sent. A `list` does not follow a topic with `{id}`. See [Live queries](real-time.md#8-live-queries).
 
 ## Access and accounts
 
@@ -68,6 +69,9 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 - **An access token lives until it expires,** whatever ended its session. Keep it short, or give the sink `auth.check`, which reads the token version on each request and not the sessions. See [Checking the token on each request](auth.md#checking-the-token-on-each-request).
 - **Attempts are counted in the memory of each process** by default. With several instances, give a counter they share. See [Limiting attempts](auth.md#limiting-attempts).
 - **A verified email says who reads the mailbox, not who made the account.** Say in the message what to do about an account the reader did not make. See [A verified email](auth.md#a-verified-email).
+- **A sign-in with an identity provider never joins an account by its email.** Whoever has an account links the provider while signed in. See [An identity provider](auth.md#an-identity-provider).
+- **No standard use case unlinks an identity provider.** The application deletes the row, and keeps the last way in. See [An identity provider](auth.md#an-identity-provider).
+- **afora keeps no token of an identity provider,** so it calls none of its APIs for the person, and a sign-out there does not end the session here. An ID token has to be signed with RS256 or ES256. See [An identity provider](auth.md#an-identity-provider).
 - **The TOTP secret is encrypted only when you ask for it,** with `encrypted: ["secret", "pending"]` in the entity of the factors. See [A second factor](auth.md#a-second-factor).
 - **The signing secret of a stored webhook endpoint is not encrypted.** `WebhookEndpoint` is an entity of afora and takes no `encrypted` yet. Protect that table and its backups as you do other secrets. See [Outgoing webhooks](recipes/outgoing-webhooks.md).
 - **No `access` asks for a second factor, and there are no passkeys.** The second factor is asked at sign-in. See [A second factor](auth.md#a-second-factor).

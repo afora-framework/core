@@ -3380,7 +3380,8 @@ for the authenticatable ones, and `refresh` and `logout` for the tokens of `logi
 `sessionList`, `sessionRevoke` and `sessionRevokeAll` for the sessions of the caller;
 `loginVerify`, `totpStart`, `totpConfirm`, `totpStop` and `totpRecovery` for a second factor;
 `emailLinkStart`, `emailLinkSend` and `emailLinkFinish` for a link sent by
-email; `passwordResetStart`, `passwordResetSend` and `passwordResetFinish`
+email; `oauthStart`, `oauthCallback`, `oauthLinkStart` and `oauthLink` for an
+identity provider; `passwordResetStart`, `passwordResetSend` and `passwordResetFinish`
 for a password that was forgotten; `emailVerifyStart`, `emailVerifySend`,
 `emailVerifyFinish` and `changeEmail` for an email that is proven; `apiKeyCreate` and `apiKeyRevoke` for the keys of an API;
 `teamCreate`, `teamRole` and `teamRemove` for the members of a team, and
@@ -7367,7 +7368,7 @@ name; 400 for invalid input or context (and any exception whose
 `InvalidCommandEnvironment`, a 500); 404 for a missing entity or operation; 409 for
 a unique violation, a concurrency conflict, an entity that already exists
 a delete its children restrict or an idempotency key in use; 401 for
-`UseCaseInvalidCredentials` and `Unauthenticated`; 403 for `Forbidden` and `EmailNotVerified`; 429 for `UseCaseLimitReached`; 422 for `IdempotencyKeyReused` and a class in `operation.errors`; 500 for the
+`UseCaseInvalidCredentials` and `Unauthenticated`; 403 for `Forbidden` and `EmailNotVerified`; 429 for `UseCaseLimitReached`; 502 for `IdentityProviderFailed`; 422 for `IdempotencyKeyReused` and a class in `operation.errors`; 500 for the
 rest, errors that are not exceptions included. Exceptions match by name,
 or by class for `operation.errors`.
 
@@ -7400,7 +7401,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 253 exports.
+Tier: experimental (may change in any release). 261 exports.
 
 ### AbstractProperty
 
@@ -7956,6 +7957,15 @@ An idempotency key was sent before with another input or context. A 422.
 
 The `idempotency` of an application.
 
+### IdentityProviderFailed
+
+*const* · tier: experimental · `import { IdentityProviderFailed } from "@afora/core/experimental"`
+
+An identity provider could not be asked, or answered what cannot be used
+(`oauthStart`, `oauthCallback`, `oauthLinkStart`, `oauthLink`). A 502.
+`details` has its host and why, in words of afora: what the provider said,
+the code, the tokens and the secret are left out, and so is the cause.
+
 ### InvalidDeliveryRequest
 
 *const* · tier: experimental · `import { InvalidDeliveryRequest } from "@afora/core/experimental"`
@@ -8080,6 +8090,28 @@ is rolled back, and its count has to stay.
 *interface* · tier: experimental · `import type { LimitCounterContractOptions } from "@afora/core/experimental"`
 
 What {@link limitCounterContract} takes besides the counter.
+
+### LiveDeclaration
+
+*interface* · tier: experimental · `import type { LiveDeclaration } from "@afora/core/experimental"`
+
+What makes a query live: the topics whose events may change its answer. A
+client that follows the query is told when its own answer changed, and
+reads it again.
+
+### LiveLink
+
+*interface* · tier: experimental · `import type { LiveLink } from "@afora/core/experimental"`
+
+How a client hears that the answer of a live query changed:
+`eventStreamLink` or `webSocketLink` of `@afora/ws/client`, the option `live`
+of `clientOf`.
+
+### LiveLinkRequest
+
+*interface* · tier: experimental · `import type { LiveLinkRequest } from "@afora/core/experimental"`
+
+What `clientOf` asks of a {@link LiveLink}: to follow one live query.
 
 ### MemoryCounterOptions
 
@@ -8558,6 +8590,16 @@ The standard formulas, which `formulas` of `entityOf` picks from, as
 The standard formulas, by name: a written interface, so that one costs a
 type check only when it is used.
 
+### StdOAuthProvider
+
+*type* · tier: experimental · `import type { StdOAuthProvider } from "@afora/core/experimental"`
+
+The identity provider of a sign-in, as data: secrets are named by their
+environment variable. With OpenID Connect its addresses and its keys come
+from the configuration of the `issuer`; without it (GitHub) they are
+given, and the id of the account is the `subject` of its user info.
+Experimental.
+
 ### StdSearchOptions
 
 *interface* · tier: experimental · `import type { StdSearchOptions } from "@afora/core/experimental"`
@@ -8651,6 +8693,12 @@ Reads again what an outbox gave a publisher.
 *interface* · tier: experimental · `import type { StreamCaller } from "@afora/core/experimental"`
 
 Who asked for a stream, as the sink authenticated them.
+
+### StreamOperation
+
+*interface* · tier: experimental · `import type { StreamOperation } from "@afora/core/experimental"`
+
+An operation of the output, called for the caller of a stream.
 
 ### StreamRequest
 
@@ -8867,7 +8915,7 @@ Refuses the repository `source` of an entity whose formulas, those of
 
 `UseCase`, a class written by hand, once it is known to declare what
 `declaration` does: the same `route`, `access`, `input`, `response`,
-`context`, `errors`, `idempotent` and `limits`. The application `@afora/codegen` generates calls it
+`context`, `errors`, `idempotent`, `limits` and `live`. The application `@afora/codegen` generates calls it
 for each use case whose `implementation` is an `import`, with the
 `<Name>Base` of the spec.
 
@@ -9120,6 +9168,13 @@ same count, and what `undo` and `reset` do. Pass the `describe`, `it` and
 `expect` of your runner and a factory of counters, which may share a store:
 every case counts under keys of its own.
 
+### liveTopicsOf
+
+*function* · tier: experimental · `import { liveTopicsOf } from "@afora/core/experimental"`
+
+The topics of a live operation for `input`: its `live.topics`, with the
+values the use case would get. An invalid input throws as the call does.
+
 ### memoryCounter
 
 *function* · tier: experimental · `import { memoryCounter } from "@afora/core/experimental"`
@@ -9283,6 +9338,15 @@ cannot rely on, for an owner that lacks a scope of another role or
 *function* · tier: experimental · `import { tracedDeliveriesOf } from "@afora/core/experimental"`
 
 The repository of `TracedDelivery`, used as the one `deliveriesOf` makes.
+
+### uncountedCallOf
+
+*const* · tier: experimental · `import { uncountedCallOf } from "@afora/core/experimental"`
+
+`options` for a call the server makes on its own of what it already called
+for the same caller, such as the reads of a live query after its first: it
+passes every check of the operation, and is not counted in its `limits`.
+For a sink or a stage, which bounds those calls itself.
 
 ### useCaseOriginOf
 

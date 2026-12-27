@@ -104,6 +104,9 @@ function send(result: HttpResult): Response {
 /** A Hono request, as the route table reads it. A class, so a request costs one object and no closures. */
 class HonoRequest implements HttpRequest {
 	constructor(readonly native: Context) {}
+	get signal() {
+		return this.native.req.raw.signal;
+	}
 	param(name: string) {
 		return this.native.req.param(name);
 	}

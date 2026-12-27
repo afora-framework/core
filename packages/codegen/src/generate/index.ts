@@ -1379,7 +1379,12 @@ function genericUseCaseDoc(
 			props.push([key, listDoc((value as unknown[]).map(exception))]);
 			continue;
 		}
-		if (key === "sessions" || key === "links" || key === "factors") {
+		if (
+			key === "sessions" ||
+			key === "links" ||
+			key === "factors" ||
+			key === "identities"
+		) {
 			props.push([key, e.ref(value as string)]);
 			continue;
 		}
@@ -1427,6 +1432,7 @@ function genericUseCaseDoc(
 	if (spec.access !== undefined) props.push(["access", literal(spec.access)]);
 	if (spec.idempotent === true) props.push(["idempotent", "true"]);
 	if (spec.limits !== undefined) props.push(["limits", literal(spec.limits)]);
+	if (spec.live !== undefined) props.push(["live", literal(spec.live)]);
 	if (from !== undefined) {
 		return [
 			"export const ",
@@ -1538,6 +1544,7 @@ function useCaseDoc(
 	if (spec.access !== undefined) props.push(["access", literal(spec.access)]);
 	if (spec.idempotent === true) props.push(["idempotent", "true"]);
 	if (spec.limits !== undefined) props.push(["limits", literal(spec.limits)]);
+	if (spec.live !== undefined) props.push(["live", literal(spec.live)]);
 	const implementation = spec.implementation as {
 		steps?: Record<string, unknown>[];
 	};
@@ -1588,6 +1595,7 @@ function contractDoc(decl: Decl, e: Emitter, scope: Scope): Doc {
 	if (spec.deprecated === true) props.push(["deprecated", "true"]);
 	if (spec.route !== undefined) props.push(["route", literal(spec.route)]);
 	if (spec.idempotent === true) props.push(["idempotent", "true"]);
+	if (spec.live !== undefined) props.push(["live", literal(spec.live)]);
 	if (spec.versioned === true) props.push(["versioned", "true"]);
 	return [
 		"export const ",

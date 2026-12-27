@@ -61,6 +61,12 @@ export type {
 	SliceMask,
 	ValueMask,
 } from "./core/blueprint/types/slice.interface";
+// promote when: an application has followed live queries in production, over
+// both links of `@afora/ws/client` (#369).
+export type {
+	LiveLink,
+	LiveLinkRequest,
+} from "./core/client/types/live.interface";
 // promote when: with `outboxEvents`, what the `inTransaction` of a policy
 // made by `eventPolicyOf` gets.
 export type { CommandTransactionInfo } from "./core/command/types/command.interface";
@@ -231,11 +237,14 @@ export {
 	IdempotencyKeyReused,
 	InvalidIdempotencyKey,
 } from "./core/output/exceptions";
+// promote when: with `LiveLink`, for a sink that reads a query again.
+export { uncountedCallOf } from "./core/output/output";
 // promote when: with `sse` of `@afora/ws`, what the `stream` of a stage takes
 // and gives.
 export type {
 	StageStream,
 	StreamCaller,
+	StreamOperation,
 	StreamRequest,
 } from "./core/output/types/stream.interface";
 // promote when: with `formulaCatalogOf`: only the declarations (`.d.ts`) of a
@@ -263,12 +272,16 @@ export type {
 	TeamSettings,
 } from "./core/team/types/team.interface";
 // promote when: with `emailLinkSend`, `passwordResetSend` and
-// `emailVerifySend`, what their jobs fail with; and with `access.verified`.
+// `emailVerifySend`, what their jobs fail with; with `access.verified`; and
+// with `oauthStart` and `oauthCallback`, what a provider fails with.
 export {
 	AccountEmailNotSent,
 	EmailLinkNotSent,
 	EmailNotVerified,
+	IdentityProviderFailed,
 } from "./core/use-case/exceptions";
+// promote when: with `LiveLink`.
+export { liveTopicsOf } from "./core/use-case/live";
 // promote when: a package (codegen, mcp) reads the origin of a use case class
 // instead of `app.describe()`.
 export { useCaseOriginOf } from "./core/use-case/plugin";
@@ -295,16 +308,20 @@ export type {
 	UseCaseLimit,
 	UseCaseLimitKey,
 } from "./core/use-case/types/limits.interface";
+// promote when: with `LiveLink`.
+export type { LiveDeclaration } from "./core/use-case/types/live.interface";
 // promote when: with `useCaseOriginOf`, the type of what it gives.
 export type { UseCaseOriginInfo } from "./core/use-case/types/plugin.interface";
 // promote when: the use cases of the email link are promoted, with the option
 // `attempts`, once an application has run on them with limits (#272, #276);
 // `StdSessionDevice` with the use cases of the sessions of a caller, once an
-// application has shown its users where they are signed in (#669).
+// application has shown its users where they are signed in (#669); and
+// `StdOAuthProvider` once the flow has passed against two real providers.
 export type {
 	EmailLinkMailer,
 	StdApiKeyOptions,
 	StdAttemptOptions,
+	StdOAuthProvider,
 	StdSessionDevice,
 } from "./std/use-cases/types";
 

@@ -28,6 +28,7 @@ import { describedJobs, jobDependencyOf } from "./jobs";
 import type { Field, VariantTarget } from "./model";
 import { withLists } from "./nested-steps";
 import { canonicalField, compactSpec } from "./normalize";
+import { isOAuth } from "./oauth";
 import { isPasswordReset } from "./password-reset";
 import { canonicalProbe } from "./probes";
 import { withQueueBackends } from "./queue-backend";
@@ -949,12 +950,16 @@ export function extractSpec(
 			? {}
 			: { message: value.message }),
 	}));
-	/** The route, the access, the `idempotent` and the `limits` a use case declares. */
+	/** The route, the access, the `idempotent`, the `limits` and the `live` a use case declares. */
 	const routing = (value: {
 		readonly route?: unknown;
 		readonly access?: unknown;
 		readonly idempotent?: true;
 		readonly limits?: unknown;
+		readonly live?: {
+			readonly topics: readonly string[];
+			readonly derived?: true;
+		};
 	}) => ({
 		...(value.route === undefined
 			? {}
@@ -966,6 +971,10 @@ export function extractSpec(
 		...(value.limits === undefined
 			? {}
 			: { limits: structuredClone(value.limits) }),
+		// One the application derives is not in a spec.
+		...(value.live === undefined || value.live.derived
+			? {}
+			: { live: { topics: [...value.live.topics] } }),
 	});
 	const useCases = entries(description.useCases, (value, name) => {
 		// A standard use case is given back as it was asked for, not as its steps.
@@ -997,6 +1006,7 @@ export function extractSpec(
 				access: _access,
 				idempotent: _idempotent,
 				limits: _limits,
+				live: _live,
 				...given
 			} = value.generic.options;
 			const generic = structuredClone(given) as Record<string, unknown>;
@@ -1021,11 +1031,12 @@ export function extractSpec(
 					: { description: value.description }),
 				...(value.tags.length > 0 ? { tags: [...value.tags] } : {}),
 				...(value.deprecated ? { deprecated: true } : {}),
-				// The class of an email link has the cookie of the browser in its route
+				// The class of an email link, or of a provider, has the cookie of the browser in its route
 				// too, and those of a link have one when none is declared: the route is
 				// the one it was given.
 				...routing(
 					isEmailLink(value.generic.name) ||
+						isOAuth(value.generic.name) ||
 						isPasswordReset(value.generic.name) ||
 						isEmailVerify(value.generic.name)
 						? { ...value, route: value.generic.options.route }

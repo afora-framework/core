@@ -47,6 +47,11 @@ import {
 	factorsOf,
 	guardDoor,
 } from "./factor-store";
+import {
+	closedByReset,
+	endedIdentitiesOf,
+	endIdentitySteps,
+} from "./identity-store";
 import { deviceOf, type SessionDevice } from "./session-device";
 import {
 	endedSessionsOf,
@@ -85,7 +90,7 @@ import type {
 } from "./types";
 import { checkVerifiable, verifyStepsOf } from "./verify-email";
 
-const TOKEN_KEYS = [
+export const TOKEN_KEYS = [
 	"refresh",
 	"scopes",
 	"scopesFrom",
@@ -182,6 +187,16 @@ function noTokenKeyInInput(
 		own.set(entity, recorded);
 	}
 	for (const key of keys) if (!recorded.has(key)) recorded.set(key, by);
+}
+
+/** Throws `UseCaseUnavailable` when a token is made from one of `keys`, which who calls `by` chooses, or its version is. */
+export function notInTokens(
+	target: UseCaseTargetInfo,
+	keys: readonly string[],
+	by: string,
+): void {
+	noVersionInInput(target, "input", keys, by);
+	noTokenKeyInInput(target, "input", keys, by);
 }
 
 /** The token version of an entity, as `token.versionFrom` and `token.rotate` give it. */
@@ -998,7 +1013,7 @@ export function challengedOf(
 }
 
 /** The option `verified` of login, checked: whether it refuses an account whose email is not proven. */
-function verifiedLoginOf(
+export function verifiedLoginOf(
 	target: UseCaseTargetInfo,
 	{ verified }: Options,
 ): boolean {
@@ -1117,7 +1132,7 @@ export const changePassword = useCasePluginOf<
 	ChangePasswordMaker
 >("changePassword", {
 	description:
-		"Changes the password of the authenticatable entity of an id, when the current password given matches, and stores it; with token.versionFrom, then adds 1 to its token version, so that no refresh token issued before refreshes; with sessions, ends every stored session of the account.",
+		"Changes the password of the authenticatable entity of an id, when the current password given matches, and stores it; with token.versionFrom, then adds 1 to its token version, so that no refresh token issued before refreshes; with sessions, ends every stored session of the account; with identities, removes its accounts of identity providers.",
 	...authenticatable(["findById", "update"]),
 	compile: (target, options) => {
 		checkOptions(target, options, [
@@ -1125,6 +1140,7 @@ export const changePassword = useCasePluginOf<
 			"owner",
 			"token",
 			"sessions",
+			"identities",
 			"attempts",
 			...HOOKS,
 		]);
@@ -1132,7 +1148,12 @@ export const changePassword = useCasePluginOf<
 		const hooks = hooksOf(target, options);
 		const version = versionOptionOf(target, options, "changePassword");
 		const sessions = endedSessionsOf(target, options);
+		const identities = endedIdentitiesOf(target, options);
 		const meta = metaOf(target, options, "ChangePassword");
+		// Without the option the person, who is signed in, keeps them.
+		if (identities) {
+			closedByReset(target, "resets", identities, meta.name as string);
+		}
 		if (options.attempts !== undefined && owner === undefined) {
 			return target.unavailable(
 				'the option attempts counts by account, and the id of the account comes from the input: it needs the option owner (owner: { key: "id", context }), or anyone could use up the attempts of someone else',
@@ -1173,6 +1194,7 @@ export const changePassword = useCasePluginOf<
 				{
 					repository: target.repository,
 					...(sessions ? { sessions } : {}),
+					...(identities ? { identities } : {}),
 					...tries.dependencies,
 				},
 				hooks,
@@ -1207,6 +1229,9 @@ export const changePassword = useCasePluginOf<
 						? "$passwordConverted"
 						: `${hooks.input}.password`,
 				},
+				// Before the write too: a provider would sign in with the new
+				// version until they are removed after it.
+				...(identities ? endIdentitySteps("$item.id", "endIdentities") : []),
 				...(version
 					? [
 							// The write stores the whole entity: it takes the version
@@ -1232,6 +1257,9 @@ export const changePassword = useCasePluginOf<
 						]
 					: [{ update: "repository", value: "$item", as: "saved" }]),
 				...(sessions ? endStoredSteps("$saved.id") : []),
+				...(identities
+					? endIdentitySteps("$saved.id", "endNewIdentities")
+					: []),
 				...hooks.after("$saved"),
 				{ return: { [asOf(target, options)]: "$saved" } },
 			],

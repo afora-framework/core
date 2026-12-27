@@ -222,6 +222,8 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `StdSessionDevice` | type | The option `device` of `login`: what a session keeps of the request. | With `sessionList`, once an application has shown its users where they are signed in (#669). |
 | `EmailNotVerified` | value | What an `access` or a `login` with `verified` refuses with, a 403. | With `access.verified`. |
 | `EmailLinkNotSent` | value | What the job of `emailLinkSend` fails with. | With `EmailLinkMailer`. |
+| `StdOAuthProvider` | type | The option `provider` of `oauthStart` and the others: an identity provider. | An application has signed in with two providers, one of them without OpenID Connect, without a change to it (#340). |
+| `IdentityProviderFailed` | value | What a sign-in fails with, a 502, when the identity provider does not answer as it should. | With `StdOAuthProvider`. |
 | `AccountEmailNotSent` | value | What the jobs of `passwordResetSend` and `emailVerifySend` fail with. | With `EmailLinkMailer`. |
 | `teamOf` | value | Declares a team for the standard use cases of one ([Teams](teams.md)). | The use cases of a team are promoted, once a second application has run on them (#643). |
 | `Team`, `TeamRoles`, `TeamSettings` | type | What `teamOf` takes and gives. | With `teamOf`. |
@@ -262,8 +264,14 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `deliveriesOf` | value | experimental | `@afora/core/experimental` | The repository of `Delivery`. |
 | `EVENT_STREAM_MEDIA_TYPE` | value | experimental | `@afora/core/experimental` | `text/event-stream`. |
 | `eventStreamFrame` | value | experimental | `@afora/core/experimental` | Writes one server-sent event. |
+| `uncountedCallOf` | value | experimental | `@afora/core/experimental` | The options of a call that does not count in the `limits` of its use case. |
 | `eventStreamComment` | value | experimental | `@afora/core/experimental` | Writes a comment of a stream. |
 | `EventStreamFrame` | type | experimental | `@afora/core/experimental` | What `eventStreamFrame` takes. |
+| `LiveDeclaration` | type | experimental | `@afora/core/experimental` | The `live` of a use case. |
+| `LiveLink` | type | experimental | `@afora/core/experimental` | How a client follows live queries. |
+| `LiveLinkRequest` | type | experimental | `@afora/core/experimental` | What a `LiveLink` is asked to follow. |
+| `liveTopicsOf` | value | experimental | `@afora/core/experimental` | The topics of a live query for an input. |
+| `StreamOperation` | type | experimental | `@afora/core/experimental` | An operation as the caller of a stream may read it. |
 | `StageStream` | type | experimental | `@afora/core/experimental` | What the `stream` of a transform gives. |
 | `StreamCaller` | type | experimental | `@afora/core/experimental` | Who asked for a stream. |
 | `StreamRequest` | type | experimental | `@afora/core/experimental` | What a stream is opened with. |
@@ -879,6 +887,12 @@ Every export of the entry (#305), with the condition its `// promote when:` comm
 | `eventStreamFrame` | value | Writes one server-sent event. | `sse` of `@afora/ws` and the use cases that answer in parts (#675) have written streams with it for one minor release without a change. |
 | `eventStreamComment` | value | Writes a comment of a stream. | With `eventStreamFrame`. |
 | `EventStreamFrame` | type | What `eventStreamFrame` takes. | With `eventStreamFrame`. |
+| `LiveDeclaration` | type | The `live` of a use case. | With `LiveLink`. |
+| `LiveLink` | type | How a client follows live queries. | An application has followed live queries in production, over both links of `@afora/ws/client`. |
+| `LiveLinkRequest` | type | What a `LiveLink` is asked to follow. | With `LiveLink`. |
+| `liveTopicsOf` | value | The topics of a live query for an input. | With `LiveLink`. |
+| `uncountedCallOf` | value | The options of a call that does not count in the `limits` of its use case. | With `LiveLink`, for a sink that reads a query again. |
+| `StreamOperation` | type | An operation as the caller of a stream may read it. | With `sse` of `@afora/ws`. |
 | `StageStream` | type | What the `stream` of a transform gives. | With `sse` of `@afora/ws`. |
 | `StreamCaller` | type | Who asked for a stream. | With `sse` of `@afora/ws`. |
 | `StreamRequest` | type | What a stream is opened with. | With `sse` of `@afora/ws`. |

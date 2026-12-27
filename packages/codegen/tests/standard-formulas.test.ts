@@ -134,6 +134,8 @@ describe("the standard formulas in afora.json", () => {
 		search: "a read",
 		changePassword: "the account of the caller: its owner is its own id",
 		changeEmail: "the account of the caller: its owner is its own id",
+		oauthLinkStart: "the account of the caller: its owner is its own id",
+		oauthLink: "the account of the caller: its owner is its own id",
 		logout: "the account of the caller: its owner is its own id",
 		sessionList: "the sessions of the caller: their owner key is `subject`",
 		sessionRevoke: "the sessions of the caller: their owner key is `subject`",
