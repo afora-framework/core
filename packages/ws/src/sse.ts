@@ -568,8 +568,8 @@ function streamOf(
 					throw invalidRequest(`"${name}" is not a live query.`);
 				}
 				const { operation } = asked;
-				const read = () => asked.read(input);
-				const of = await topicsFor(operation, input, read);
+				const read = (again: boolean) => asked.read(input, { again });
+				const of = await topicsFor(operation, input, () => read(false));
 				const query = await followQuery(hub, {
 					operation,
 					topics: of,

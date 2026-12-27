@@ -63,7 +63,7 @@ import {
 	requestIdHeaderOf,
 	routeOptionsIssue,
 } from "./openapi-sink";
-import { tracerOfOperation } from "./output";
+import { tracerOfOperation, uncountedCallOf } from "./output";
 import { outputValueOf, PROBLEM_MEDIA_TYPE, problemOf } from "./problem";
 import { statusOf } from "./status";
 import { compileStreams, type KnownCaller, withStreams } from "./streams";
@@ -681,7 +681,7 @@ export function compileRoutes(
 	/** Each operation as a stream calls it: the call of its route, with an input of its own. */
 	const readers = new Map<
 		string,
-		(request: HttpRequest, input: unknown) => Promise<unknown>
+		(request: HttpRequest, input: unknown, again: boolean) => Promise<unknown>
 	>();
 	const compiled: CompiledRoute[] = operations.map((operation) => {
 		const route = routes.get(operation.id) as OperationRoute;
@@ -775,15 +775,16 @@ export function compileRoutes(
 			return call;
 		};
 		if (added.length > 0) {
-			readers.set(operation.id, async (request, input) => {
+			readers.set(operation.id, async (request, input, again) => {
 				const cookies = cookiesOf(request.header("cookie"));
 				const known = authenticates
 					? await callerOf(request, operation, (name) => cookies.get(name))
 					: undefined;
+				const call = callFor(request, known?.principal);
 				const { body } = takeStatus(
 					respondedWith(
 						operation.response,
-						await operation.invoke(input, callFor(request, known?.principal)),
+						await operation.invoke(input, again ? uncountedCallOf(call) : call),
 					),
 				);
 				return JSON.parse(JSON.stringify(responseJsonOf(body)) ?? "null");

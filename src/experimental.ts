@@ -227,6 +227,8 @@ export {
 	IdempotencyKeyReused,
 	InvalidIdempotencyKey,
 } from "./core/output/exceptions";
+// promote when: with `LiveLink`, for a sink that reads a query again.
+export { uncountedCallOf } from "./core/output/output";
 // promote when: with `sse` of `@afora/ws`, what the `stream` of a stage takes
 // and gives.
 export type {

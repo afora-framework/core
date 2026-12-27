@@ -50,8 +50,11 @@ export function liveProblem(live: unknown, stage: string): string | undefined {
 export interface FollowedQuery {
 	readonly operation: OperationDescriptor;
 	readonly topics: readonly string[];
-	/** The normal call, for this caller: what it answers as JSON, or its rejection. */
-	readonly read: () => Promise<unknown>;
+	/**
+	 * The normal call, for this caller: what it answers as JSON, or its
+	 * rejection. With `again`, one that does not count in its `limits`.
+	 */
+	readonly read: (again: boolean) => Promise<unknown>;
 	/**
 	 * Whether the caller may be sent every event of the topics: an event then
 	 * says no more than they may know, and is told without a read. Asked again
@@ -143,21 +146,24 @@ export function liveQueriesOf(
 				// It may have ended while others were read.
 				if (over) return digest;
 				try {
-					const value = await within(READ_TIMEOUT_MS, read());
+					const value = await within(READ_TIMEOUT_MS, read(started));
 					return await digestOf(JSON.stringify(value) ?? "null");
 				} catch (error) {
+					if (isLost(error)) throw error;
 					const status = statusOf(error, operation, statuses);
 					// "Not found" is an answer, once there was one.
-					if (
-						started &&
-						status < 500 &&
-						![401, 403, 408, 429].includes(status)
-					) {
+					if (started && status < 500 && ![408, 429].includes(status)) {
 						return `${status} ${(error as { readonly name?: string }).name}`;
 					}
 					throw error;
 				}
 			});
+
+		/** Whether `error` says the caller may not call: by what it is, as the output may give it any status. */
+		const isLost = (error: unknown) =>
+			[statusOf(error, operation), statusOf(error, operation, statuses)].some(
+				(status) => status === 401 || status === 403,
+			);
 
 		const stop = () => {
 			if (over) return;
@@ -192,8 +198,7 @@ export function liveQueriesOf(
 				}
 			} catch (error) {
 				if (over) return;
-				const status = statusOf(error, operation, statuses);
-				if (status === 401 || status === 403) return end("forbidden");
+				if (isLost(error)) return end("forbidden");
 				failures += 1;
 				if (failures >= MAX_FAILURES) return end("failed");
 				checks = true;

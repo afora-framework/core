@@ -7,7 +7,7 @@ import { useCaseLiveOf } from "../use-case/live";
 import { liveInputOf } from "../use-case/live-input";
 import { useCaseOriginOf } from "../use-case/plugin";
 import type { LiveDeclaration } from "../use-case/types/live.interface";
-import type { AnyUseCaseClass } from "../use-case/use-case";
+import { type AnyUseCaseClass, isUseCaseClass } from "../use-case/use-case";
 
 /** The policies whose topics are known, and the standard use cases that only read. */
 const PUBLISHING = ["publishEvents", "outboxEvents"];
@@ -16,8 +16,14 @@ const READING = ["list", "get"];
 const entityOfRepository = (repository: unknown): unknown =>
 	inspectRepository(repository)?.entity;
 
-/** Whether an operation of `UseCase` may write `entity`. */
-function mayWrite(UseCase: AnyUseCaseClass, entity: unknown): boolean {
+/** Whether an operation of `UseCase` may write `entity`, itself or by a use case it depends on. */
+function mayWrite(
+	UseCase: AnyUseCaseClass,
+	entity: unknown,
+	seen = new Set<unknown>(),
+): boolean {
+	if (seen.has(UseCase)) return false;
+	seen.add(UseCase);
 	const origin = useCaseOriginOf(UseCase);
 	if (origin !== undefined) {
 		return (
@@ -26,7 +32,9 @@ function mayWrite(UseCase: AnyUseCaseClass, entity: unknown): boolean {
 		);
 	}
 	return Object.values(UseCase.dependencies).some(
-		(dependency) => entityOfRepository(dependency) === entity,
+		(dependency) =>
+			entityOfRepository(dependency) === entity ||
+			(isUseCaseClass(dependency) && mayWrite(dependency, entity, seen)),
 	);
 }
 

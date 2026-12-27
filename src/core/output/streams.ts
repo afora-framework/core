@@ -46,6 +46,7 @@ interface StreamHost {
 				readonly read: (
 					request: HttpRequest,
 					input: unknown,
+					again: boolean,
 				) => Promise<unknown>;
 		  }
 		| undefined;
@@ -134,9 +135,9 @@ export function compileStreams(
 				return (
 					found && {
 						operation: found.operation,
-						async read(input) {
+						async read(input, { again = false } = {}) {
 							try {
-								return await found.read(request, input);
+								return await found.read(request, input, again);
 							} catch (error) {
 								if (opening) failed.set(error, found.operation);
 								throw error;

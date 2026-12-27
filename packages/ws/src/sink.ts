@@ -15,6 +15,7 @@ import {
 	stageCatalogOf,
 	statusOf,
 } from "@afora/core/adapters";
+import { uncountedCallOf } from "@afora/core/experimental";
 import {
 	InvalidLiveQuery,
 	InvalidWsMessage,
@@ -358,6 +359,7 @@ export const websocket = sinkOf<
 			values: WsValues,
 			known: Principal | null | undefined,
 			idempotencyKey?: string,
+			again = false,
 		): Promise<unknown> => {
 			const options_: {
 				context?: unknown;
@@ -384,7 +386,10 @@ export const websocket = sinkOf<
 								})
 							: null;
 			}
-			const response = await operation.invoke(input ?? {}, options_);
+			const response = await operation.invoke(
+				input ?? {},
+				again ? uncountedCallOf(options_) : options_,
+			);
 			return outputValueOf(response) ?? null;
 		};
 
@@ -516,11 +521,12 @@ export const websocket = sinkOf<
 					return send({ id, problem: problem(error, 400) });
 				}
 				const { principal } = sessionOptions;
-				const read = () => run(operation, input, values, principal);
+				const read = (again: boolean) =>
+					run(operation, input, values, principal, undefined, again);
 				const key = String(++keys);
 				queries.set(key, undefined);
 				try {
-					const of = await topicsFor(operation, input ?? {}, read);
+					const of = await topicsFor(operation, input ?? {}, () => read(false));
 					const query = await followQuery(hub, {
 						operation,
 						topics: of,

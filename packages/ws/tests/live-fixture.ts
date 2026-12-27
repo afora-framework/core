@@ -11,7 +11,12 @@ import {
 	StdUseCases,
 } from "@afora/core";
 import { type HttpOptions, jwtOf, type SinkStage } from "@afora/core/adapters";
-import { Delivery, deliveriesOf, outboxEvents } from "@afora/core/experimental";
+import {
+	Delivery,
+	deliveriesOf,
+	outboxEvents,
+	type UseCaseLimit,
+} from "@afora/core/experimental";
 import {
 	type SseHooks,
 	type SseOptions,
@@ -72,6 +77,8 @@ export function shop(
 		hooks,
 		readMs = 0,
 		socket = true,
+		limits,
+		statuses = {},
 	}: {
 		hub?: WsHub;
 		provider?: ReturnType<typeof inMemoryProvider>;
@@ -81,6 +88,10 @@ export function shop(
 		readMs?: number;
 		/** Whether the WebSocket serves live queries. */
 		socket?: boolean;
+		/** The `limits` of `ListShop`. */
+		limits?: readonly UseCaseLimit[];
+		/** The `statuses` of the outputs. */
+		statuses?: Record<string, number>;
 	} = {},
 ) {
 	let reads = 0;
@@ -139,6 +150,7 @@ export function shop(
 		}),
 		ListShop: std.list(ShopOrders, {
 			name: "ListShop",
+			...(limits ? { limits } : {}),
 			route: { method: "get", path: "/shop" },
 			access: {
 				scopes: ["orders:read"],
@@ -169,6 +181,7 @@ export function shop(
 	const Api = outputOf({
 		name: "Api",
 		commands: [Reading],
+		statuses,
 		pipe: [
 			sse(
 				{
@@ -187,6 +200,7 @@ export function shop(
 	const Socket = outputOf({
 		name: "Socket",
 		commands: [Reading],
+		statuses,
 		pipe: [
 			websocket((socket ? { live: LIVE } : {}) satisfies WebSocketOptions, {
 				authenticator: jwt.authenticator(),
