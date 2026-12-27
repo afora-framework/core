@@ -1,6 +1,6 @@
 # A store
 
-`@afora/store` is a store as [formulas](formulas.md): a product with a price and a stock, a cart, and an order paid through [`@afora/payments`](payments.md). You declare the entities and who may do what. The use cases come from the formulas, and hold what a store cannot get wrong: the last unit is sold once, a total is never taken from the request, and an order is paid once.
+`@afora/store` gives an application what it needs to sell: products with a price and a stock, a cart, and orders paid through [`@afora/payments`](payments.md). It is made of [formulas](formulas.md): you declare the entities and who may do what, and the use cases come with them. They hold what a store cannot get wrong: the last unit is sold once, a total is never taken from the request, and an order is paid once.
 
 It is experimental, and so are formulas: it may change in any release.
 
@@ -209,4 +209,4 @@ Give the repositories of products, carts and orders the same [`scope`](repositor
 
 ## What it does not do
 
-Shipping, taxes, coupons and pages are yours. See also [the limits](limits.md#the-store).
+Shipping, taxes, coupons and pages are yours. Its tests pay through a gateway in memory and a local server that answers as Stripe does, not through Stripe itself: try your gateway in its test mode before you sell. See also [the limits](limits.md#the-store).

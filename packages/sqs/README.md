@@ -1,6 +1,6 @@
 # @afora/sqs
 
-The jobs of an [`@afora/core`](../../README.md) application on Amazon SQS. A queue of the application names it as its `backend`; the use cases and what they enqueue stay as they are. It speaks to SQS over `fetch`, signed with SigV4, with no AWS SDK. Experimental. The guide is in [A queue outside the database](../../docs/jobs.md#a-queue-outside-the-database).
+Runs the jobs of an [`@afora/core`](../../README.md) application on Amazon SQS, in place of the database. A queue of the application takes `sqsQueue` as its `backend`; the use cases and what they enqueue stay as they are. It speaks to SQS over `fetch`, signed with SigV4, with no AWS SDK. Experimental. The guide is in [A queue outside the database](../../docs/jobs.md#a-queue-outside-the-database).
 
 ```bash
 bun add @afora/core @afora/sqs
@@ -87,4 +87,4 @@ They need `sqs:SendMessage` to enqueue. To run jobs they need `sqs:ReceiveMessag
 - **The visibility timeout is the wait between attempts,** and how soon the job of a process that stopped runs elsewhere. A job may take longer: its message is held again while it runs. 30 seconds or more suits most queues.
 - **A standard queue keeps no order and has no unique keys,** and holds a message back for 15 minutes at most. A job that asks for more is refused. FIFO queues are not supported.
 
-The package is tested against ElasticMQ, which speaks the protocol of SQS.
+The package is tested against ElasticMQ, a local server that speaks the protocol of SQS, not against AWS itself.

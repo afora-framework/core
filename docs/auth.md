@@ -986,13 +986,15 @@ It holds the email and not a yes or no, so an account that changes its email is 
 
 ### An identity provider
 
-**Experimental.** Four standard use cases sign a person in with an account of an identity provider, by the authorization code flow of OpenID Connect:
+**Experimental.** People sign in with an account they already have at an identity provider, such as Google. Four standard use cases do it, by the authorization code flow of OpenID Connect:
 
 1. **`oauthStart`** answers `{ url }`, the page of the provider, and sets a cookie in the browser.
 2. The provider sends the browser back to `redirectUri`, **a page of yours**, with a `code` and a `state`.
 3. **`oauthCallback`** takes both from that page, with the cookie, and answers `{ item, token, refreshToken? }`, as `login` does.
 
 **`oauthLinkStart`** and **`oauthLink`** are the same two steps for a caller that is signed in, to add a provider to its account.
+
+The tests run the flow against a provider of their own, not against Google or GitHub: try yours before you release.
 
 ```ts
 import {

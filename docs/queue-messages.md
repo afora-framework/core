@@ -70,7 +70,7 @@ export const App = applicationOf({
 | `context` | The context of the operation, in the same way, when its command declares one. |
 | `principal` | Who the messages run as: `{ subject, scopes?, tenants?, emailVerified?, claims? }`. |
 
-What cannot work is refused when the application is declared: an operation or a queue that is not there, a key the operation does not take or requires and is not given, a constant of the wrong type, in `input` and in `context`, and a principal its [`access`](auth.md) would let in for no message. A constant for a [sensitive](records.md) key is refused too, at any depth, since `app.describe()` would show it. In an `afora.json`, the same is [a sink of the pipe](afora-json.md#messages-from-another-system).
+What cannot work is refused when the application is declared: an operation or a queue that is not there, a key the operation does not take or requires and is not given, a constant of the wrong type, in `input` and in `context`, and a principal that its [`access`](auth.md) would refuse for every message. A constant for a [sensitive](records.md) key is refused too, at any depth, since `app.describe()` would show it. In an `afora.json`, the same is [a sink of the pipe](afora-json.md#messages-from-another-system).
 
 An application that only receives needs no `delivery`: nothing is stored.
 

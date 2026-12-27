@@ -1,6 +1,6 @@
 # Uploading from the browser straight to the storage
 
-You want a browser to send a photo or a video to your bucket without it passing through your application, which would hold it in memory, and which some platforms do not allow: AWS Lambda takes about 6 MB in a request.
+You want a browser to send a photo or a video to your bucket without it passing through your application. The application would hold the whole file in memory, and some platforms limit a request: AWS Lambda takes about 6 MB.
 
 For small files, [the upload through the application](file-upload.md) is simpler, and it checks the first bytes of a PNG or a JPEG, which this one does not.
 
@@ -229,7 +229,7 @@ export const appWith = (storage: StorageService) =>
 ```
 
 - **The server decides everything.** The caller names a type of the list and a size under the limit. The key is new, and the row belongs to who asked: another user who confirms it gets a 404.
-- **The storage refuses the rest.** Another type or size, a URL that expired, and a second object under the same key are refused by the storage itself. What was confirmed cannot be replaced, though the URL may still be valid.
+- **The storage refuses the rest.** Another type or size, a URL that expired, and a second object under the same key are refused by the storage itself, which is tested on MinIO ([what is known of S3 and R2](../storage.md#uploads-from-the-browser)). What was confirmed cannot be replaced, though the URL may still be valid.
 - **Two confirmations at once** give the same answer. A confirmation and the cleanup at once: one of them gets the row.
 - **Mind how much one user may ask for.** Give `RequestUpload` [`limits`](../auth.md#limiting-calls).
 
