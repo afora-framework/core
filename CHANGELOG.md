@@ -55,6 +55,7 @@
 - **A team can take a number of people.** `limitsTeam` lets a record plugin of the tenant say its seats, and scopes its members hold. Past the seats, `teamInvite` and `teamJoin` throw `TeamSeatsTaken`, a 409. Experimental. See [Seats and scopes of the team](docs/teams.md#seats-and-scopes-of-the-team) (#658).
 - `teamCreate` leaves out of its input the keys that the formulas of the entity leave out of `create` (#658).
 - A payment gateway can declare `changeSubscription`, which moves a subscription to another plan (#658).
+- A `Subscription` that is `past_due` may say `retriesEnded`: the gateway tries its payment no more. The Stripe adapter says it of `unpaid` (#658).
 - `formulaContract` takes a formula that requires another beside it, and the `access` its use cases ask for (#658).
 
 ### A store

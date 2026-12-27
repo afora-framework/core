@@ -17,6 +17,7 @@ It is experimental, and so are formulas: it may change in any release. `bun add 
 	"entities": {
 		"Workspace": {
 			"fields": { "name": "text" },
+			"versioned": true,
 			"change": ["name"],
 			"formulas": [
 				{
@@ -54,6 +55,8 @@ It is experimental, and so are formulas: it may change in any release. `bun add 
 
 It adds the key `plan`, which no input takes: `create` and `teamCreate` leave it out, and it is not in `change`. **A tenant without a plan, or with one that is not declared any more, has the free one. What a plan does not declare is not allowed:** no `seats` takes nobody more, and a limit that is missing is refused.
 
+**A plan your own code gives.** With `billable`, the gateway alone says the plan. With `planned` alone, a method of yours may call `moveTo("pro")` and save the tenant. Declare the entity `versioned: true` then, or read the tenant with its row held (`lock: true` in a transaction) in every use case that updates it. Otherwise an update that read the tenant before yours, such as a rename, writes the old plan back.
+
 **In a step,** read the tenant and use its getters: `$tenant.currentPlan`, `$tenant.planSeats`, `$tenant.planFlags` and `$tenant.planLimits`. In code there is `tenant.planLimit("exports")` too.
 
 **In an access,** each flag is a scope `plan:<flag>` that every member of the team holds while the plan has it:
@@ -77,12 +80,12 @@ It is a rule of the use cases of a [team](teams.md). A member written by hand is
 
 ## `billable`
 
-Requires `planned`. The entity gets `customerId`, `subscriptionId`, `subscriptionStatus`, `currentPeriodEnd`, `cancelAtPeriodEnd` and `billingIssue`. No input takes them, and the ids and the issue are masked in every answer.
+Requires `planned`, and an entity that is [`versioned`](entities.md#versioned-entities): an update made from a tenant read before an event is then a 409, and never writes the old plan back. The use cases are refused without it. The entity gets `customerId`, `subscriptionId`, `subscriptionStatus`, `currentPeriodEnd`, `cancelAtPeriodEnd` and `billingIssue`. No input takes them, and the ids and the issue are masked in every answer.
 
 | Use case        | Route                     | Does                                                                              |
 | --------------- | ------------------------- | --------------------------------------------------------------------------------- |
-| `subscribe`     | `POST /billing/subscribe` | Opens the page of the gateway for a `plan`, and gives its `redirectUrl`. A 409 with a subscription in force. |
-| `changePlan`    | `POST /billing/plan`      | Moves the subscription to another `plan` that has a price.                        |
+| `subscribe`     | `POST /billing/subscribe` | Opens the page of the gateway for a `plan`, and gives its `redirectUrl`. A 409 while the gateway has the subscription of the tenant in force. |
+| `changePlan`    | `POST /billing/plan`      | Moves the subscription to another `plan` that has a price. A 409 while a renewal is late: it is paid first, in the page of the bills. |
 | `manageBilling` | `POST /billing/portal`    | Opens the page with the bills, the card and the cancellation.                     |
 | `billingEvent`  | `POST /billing/webhook`   | The webhook of the gateway.                                                       |
 
@@ -112,11 +115,20 @@ The return from the page proves nothing: the plan starts with the webhook. `bill
 
 | The subscription is                     | The plan is                                                    |
 | --------------------------------------- | -------------------------------------------------------------- |
-| `active`, or `past_due`                 | The one with its price. A renewal that is late keeps it until the gateway gives up. |
+| `active`, or `past_due`                 | The one with its price. A late renewal keeps it while the gateway tries again. |
+| `unpaid`                                | The free one. The gateway tries no more, and the plan is back once the renewal is paid. |
 | `incomplete`, or `cancelled`            | The free one.                                                  |
 | in force with a price no plan has       | The free one, and `billingIssue` says so.                      |
 
 **One subscription counts.** Two pages opened at once can both be paid. The first in force stays, and `billingIssue` names the other for you to cancel at the gateway. That stays written until one of the two ends. When the first does, the other takes its place, with its plan.
+
+**When a late renewal ends is a setting of the gateway.** Set the account to cancel the subscription, or to mark it unpaid, once its retries are over. An account that leaves it past due keeps the plan without end. `unpaid` comes from `retriesEnded` of the [subscription](payments.md), which a gateway of your own may give too.
+
+**A subscription the gateway does not have** counts as ended when a new one is paid, as after you change the account of the gateway. Only a clear answer that it does not exist counts. An error, or no answer in 10 seconds, changes nothing, and the gateway sends the event again.
+
+**What the webhook answers.** `outcomes` has one text for each subscription it settled: `changed`, `none`, `other` for a second subscription, or `unmatched`. The last is for a `reference` that is no id of a tenant, a tenant that is not there, or a subscription of the tenant that the gateway does not have. The log then gets a warning, `billing-event-unmatched`, with the `reason` and no id: look at the event in the gateway, since someone may have paid for nothing. A subscription without a `reference` is of another application, and is left out.
+
+**Cancel the subscription before you delete its tenant,** and never give a chosen id, such as a slug, to a second tenant. An event finds its tenant by that id, so the new one would get the plan, the customer and the bills of the old one. Ids that afora makes do not repeat.
 
 `billingIssue` is for who runs the application: read it in code, since answers mask it. Have the output verify the signature of the webhook, as in [the webhooks of a store](store.md#the-webhook).
 
