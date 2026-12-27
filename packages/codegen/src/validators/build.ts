@@ -2,6 +2,7 @@ import * as core from "@afora/core";
 import { type FormulaEntry, opaqueFormulaKey } from "@afora/core/experimental";
 import { Type } from "typebox";
 import { stdProperty } from "../catalog";
+import { installedFormulas } from "../formula-installed";
 import { fieldsOfDecl } from "../graph";
 import type { Field } from "../model";
 import { canonicalDerive } from "../record-derive";
@@ -109,7 +110,11 @@ export class DeclarationBuilder {
 				const plugins = spec.plugins;
 				if (Array.isArray(plugins) && plugins.length > 0) {
 					options.plugins = (ctx: Record<string, unknown>) =>
-						plugins.map((plugin) => ctx[plugin as string]);
+						plugins.map(
+							(plugin) =>
+								ctx[plugin as string] ??
+								installedFormulas().recordPlugins.get(plugin as string)?.plugin,
+						);
 				}
 				if (formulas.length > 0) options.formulas = formulas;
 				if (decl.kind === "record") {

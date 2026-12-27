@@ -4,9 +4,14 @@
  * complete spec, the one the code is generated from, so that what is shown is
  * what `describe()` says once it is applied.
  */
-import { catalog, requiredPluginKeys } from "./catalog";
+import {
+	knownRecordPlugins,
+	recordPlugin,
+	requiredPluginKeys,
+} from "./catalog";
 import { type CheckedSpec, checkSpec } from "./check";
 import { type ApiChange, diffApi } from "./diff";
+import { visible } from "./formula-data";
 import {
 	entityOfRepository,
 	type GivenPart,
@@ -93,6 +98,14 @@ function accessText(access: unknown): string {
 	].join(" ");
 }
 
+/** When an event is raised, in words. */
+const RAISED: Readonly<Record<string, string>> = {
+	onCreate: "an event of each one created",
+	onUpdate: "an event of each one changed",
+	onDelete: "an event of each one deleted",
+	emits: "an event its methods may raise",
+};
+
 /** `value` of an option in one line. */
 const optionText = (value: Json): string =>
 	Object.entries(value)
@@ -118,7 +131,9 @@ function partText(
 			case "key":
 				return required ? "a required key" : "an optional key";
 			case "event":
-				return "the events of the formula";
+				return typeof value?.raised === "string"
+					? (RAISED[value.raised] ?? "an event")
+					: "the events of the formula";
 			case "view":
 				return "a view of the entity";
 			default:
@@ -159,7 +174,7 @@ function rowsOf(
 	before: CheckedSpec,
 	after: CheckedSpec,
 ): readonly string[] {
-	const infos = catalog().recordPlugins.filter((plugin) =>
+	const infos = knownRecordPlugins().filter((plugin) =>
 		added.includes(plugin.name),
 	);
 	const keys = infos.flatMap((plugin) => plugin.keys);
@@ -379,7 +394,7 @@ export function previewText({
 			),
 		);
 	}
-	return `${lines.join("\n")}\n`;
+	return `${lines.map(visible).join("\n")}\n`;
 }
 
 /** A part of an entity or of what serves it, and where it comes from. */
@@ -417,7 +432,7 @@ export function explainEntity(
 			(key): ExplainedPart => ({ kind: "key", name: key, from: here }),
 		),
 		...[...plugins].flatMap((plugin) =>
-			(catalog().recordPlugins.find((each) => each.name === plugin)?.keys ?? [])
+			(recordPlugin(plugin)?.keys ?? [])
 				.filter((key) => !keys.some((part) => part.name === key))
 				.map(
 					(key): ExplainedPart => ({
@@ -516,10 +531,11 @@ export function explainText(
 	parts: readonly ExplainedPart[],
 ): string {
 	return `${[
-		`"${name}":`,
-		...parts.map(
-			({ kind, name: part, from, detail }) =>
+		visible(`"${name}":`),
+		...parts.map(({ kind, name: part, from, detail }) =>
+			visible(
 				`  ${(kind === "useCase" ? "use case" : kind).padEnd(12)} ${part}: ${from}${detail === undefined ? "" : ` (${detail})`}`,
+			),
 		),
 	].join("\n")}\n`;
 }
