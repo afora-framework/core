@@ -1,6 +1,6 @@
 # Plans, seats and meters
 
-`@afora/payments/plans` sells an application by the team: which plan a tenant has, how many people it takes, how much it may use in a month, and the subscription that pays for it. They are four [formulas](formulas.md), and each works without the others that it does not name.
+`@afora/payments/plans` sells an application by the team: which plan a tenant has, how many people it takes, how much it may use in a month, and the subscription that pays for it. It is made of four [formulas](formulas.md). `seated`, `billable` and `metered` need `planned`, and none of the three needs the other two.
 
 | Formula    | On                          | Gives                                                                |
 | ---------- | --------------------------- | -------------------------------------------------------------------- |

@@ -2,6 +2,8 @@
 
 This guide serves a small task board over a WebSocket: clients call the same operations an HTTP API would, and every client subscribed to a topic receives the change once it is committed. It uses [`@afora/ws`](../packages/ws/README.md), which depends on no runtime, so the same endpoint runs on Bun, Node and Workers; only the few lines that accept a socket change.
 
+Sections 6 to 9 go further, and are experimental: [several processes](#6-more-than-one-process) over Redis, [server-sent events](#7-without-a-websocket-server-sent-events) for a page that only listens, [live queries](#8-live-queries) that give a list again when it changes, and [rooms](#9-rooms-and-presence) that know who is in them.
+
 ```bash
 bun add @afora/core @afora/ws typebox
 # or: npm install @afora/core @afora/ws typebox
@@ -179,7 +181,7 @@ import { redisHub } from "@afora/ws/redis";
 const hub = redisHub({ client }); // instead of wsHub()
 ```
 
-`client` is two functions, `publish` and `subscribe`, over the Redis library you already use: the [package README](../packages/ws/README.md#redis) has them for node-redis, ioredis and Bun, with the options.
+`client` is two functions, `publish` and `subscribe`, over the Redis library you already use: the [package README](../packages/ws/README.md#redis) has them for node-redis, ioredis and Bun, with the options. The tests run it on a Redis in a container, with the client of Bun.
 
 An event reaches the sockets of its own process at once, and those of the others through Redis, once each. The events of a topic published by one process arrive in that order everywhere; between two processes there is no order.
 
@@ -222,7 +224,7 @@ In an application with tenants, the `access.scopes` of a stream count only the s
 
 **When it ends.** The server ends a stream with an event `end` whose data is `{ "reason": … }`: `expired` at the date of the token or the API key, `forbidden` when the caller no longer holds (`auth.check`, a revoked key) or may no longer follow one of the topics, which is asked again every `checkSeconds` (60), and `slow` when what waits for the reader passes `maxQueueBytes` (1 MiB) or nothing is read for two `keepAliveSeconds` (15). An `EventSource` then connects again by itself, and stops at a 401 or a 403. An authenticator written by hand gives no date: its streams end by the check.
 
-**What was missed.** Each event has an id, which the browser sends back when it reconnects. With `resume: true` and [`outboxEvents`](recipes/outbox.md) in the command, the stream first sends what the outbox kept since then, of the topics it asks for and may follow. It can go over the events of the last seconds again, in order and with the same ids, and then ends on the last one the client had or a newer one. In every other case the stream starts with an event `reset`: something may be missing, so read the state again. It never says which case it was:
+**What was missed.** Each event has an id, which the browser sends back when it reconnects. With `resume: true` and [`outboxEvents`](recipes/outbox.md) in the command, the stream first sends what the outbox kept since then, of the topics it asks for and may follow. Events of the last seconds may come twice, in order and with the same ids; the last one sent is the last the client had, or a newer one. When the stream cannot tell that nothing is missing, it starts with an event `reset`: read the state again. It never says which of these cases it was:
 
 - there is no outbox, the id is unknown, or its delivery is no longer kept;
 - a delivery of those topics was given up on since then;
@@ -255,7 +257,7 @@ pipe: [
 // or, over a socket: websocket({ live: true })
 ```
 
-**Which topics.** A standard `list` or `get` follows the topics that the commands publish the events of its entity to, with `publishEvents` or `outboxEvents`. A `list` cannot follow a topic with `{id}`, since it does not know the ids to come: publish to `tasks` too, or instead. Nothing is added to an application no output of which has `live`, or whose commands publish nothing. Any other use case that reads declares its own, and so does a `list` or `get` that needs others:
+**Which topics.** A standard `list` or `get` follows the topics that the commands publish the events of its entity to, with `publishEvents` or `outboxEvents`. A `list` cannot follow a topic with `{id}`, since it does not know the ids to come: publish to `tasks` too, or instead. An application where no output has `live`, or whose commands publish nothing, stays as it was. Any other use case that reads declares its own, and so does a `list` or `get` that needs others:
 
 <!-- docs:code skip: a setting of useCaseOf -->
 ```ts
@@ -297,7 +299,7 @@ A stream calls the query itself, not its route. A middleware of your server on t
 
 An answer that differs at each call, such as one with the current time, sends a signal at each event. Leave that out of a live query.
 
-**What it costs.** One read for each client that follows, after an event, and no more than one each second for each query: the events that come meanwhile share the next read (`live: { everyMs: 1000 }`). At most 10 are read at once in each process, and the others wait (`maxReads: 10`), those of one stream or session in half of the places. A read, an `authorize` or an authenticator that takes over 30 seconds has failed, and a query that fails five times in a row ends. Its place goes to the next one then, so that a store that hangs does not stop the queries of everyone; as the read itself may still run, give your store a time limit of its own. Between two events, each is read once a minute (`checkSeconds` of `sse`) to notice access that was lost. An event of one tenant makes the server read the queries of the others on the same topic too, though they are sent nothing. For many tenants or very busy topics, give the query a narrower topic. Of these reads, only the one that opens the query counts in the [`limits`](auth.md#limiting-calls) of the use case, and so does each call of the client.
+**What it costs.** One read for each client that follows, after an event, and no more than one each second for each query: the events that come meanwhile share the next read (`live: { everyMs: 1000 }`). At most 10 are read at once in each process, and the others wait (`maxReads: 10`), those of one stream or session in half of the places. A read, an `authorize` or an authenticator that takes over 30 seconds has failed, and a query that fails five times in a row ends. The place of a read that failed goes to the next one, so a store that hangs does not stop the queries of everyone. The read itself may still run: give your store a time limit of its own. Between two events, each is read once a minute (`checkSeconds` of `sse`) to notice access that was lost. An event of one tenant makes the server read the queries of the others on the same topic too, though they are sent nothing. For many tenants or very busy topics, give the query a narrower topic. Of these reads, only the one that opens the query counts in the [`limits`](auth.md#limiting-calls) of the use case, and so does each call of the client.
 
 **With several processes,** use `redisHub` and `outboxEvents`: the signal follows the commit, in every process. An event that is lost is found by the read of each minute.
 

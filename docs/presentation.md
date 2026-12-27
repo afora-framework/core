@@ -54,7 +54,7 @@ A standard use case takes `label` alone, since its factory makes its input: say 
 
 ## What is checked
 
-`entityOf`, `useCaseOf`, `presented` and `validateSpec` refuse a key there is not, with the nearest name when one is close. The validator of `afora.json` reports each case with its own code:
+`entityOf`, `useCaseOf`, `presented` and `validateSpec` refuse a key that does not exist, and give the nearest name when one is close. The validator of `afora.json` reports each case with its own code:
 
 | Code | When |
 | --- | --- |
@@ -64,7 +64,7 @@ A standard use case takes `label` alone, since its factory makes its input: say 
 | `presentation_unfilterable` | A filter on a path, an object or a list, or on a key no index serves when every repository of the entity has `scans: "reject"`. |
 | `invalid_presentation` | A wrong shape, a key that does not apply there, or a text too long or empty. |
 
-A sensitive key may still be in `order` and have a `label`, which is what a form calls the input a person types. It never gets a value, a default or an example by it. What it holds is not named at all: with `bank` sensitive, `bank` may have a label and `bank.iban` is refused. A path is sensitive when any step of it is, through blueprints, lists, variants, entities held and the keys an input takes from a record.
+A sensitive key may still be in `order` and have a `label`, which is what a form calls the input a person types. Its presentation never has a value, a default or an example. What the key holds is not named at all: with `bank` sensitive, `bank` may have a label and `bank.iban` is refused. A path is sensitive when any step of it is, through blueprints, lists, variants, entities held and the keys an input takes from a record.
 
 ## With its defaults
 

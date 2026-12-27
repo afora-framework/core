@@ -259,7 +259,7 @@ A backend declares what it can do, and the rest is refused, not ignored:
 
 ### A backend of your own
 
-`queueBackendOf` makes one from functions that `send`, `receive`, `extend`, `release`, `reject` and say that a message is `done`; it carries text and knows nothing of jobs. `queueContract` checks it, with the same cases the database and SQS pass:
+`queueBackendOf` makes one from functions that `send`, `receive`, `extend`, `release`, `reject` and say that a message is `done`; it carries text and knows nothing of jobs. `queueContract` checks it, with the same cases the database and `sqsQueue` pass (the latter on ElasticMQ, a local server that speaks the protocol of SQS):
 
 <!-- docs:code skip: the test of a backend that does not exist -->
 ```ts
