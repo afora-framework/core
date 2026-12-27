@@ -290,6 +290,8 @@ export type {
 	Callable,
 	StoredFields,
 } from "./core/property/types/property-options.interface";
+// promote when: with `LiveLink`, for a sink that sends what a blueprint describes.
+export { sensitivePathOf } from "./core/record/sensitive";
 // promote when: the use cases of a team are promoted, once a second application
 // has run on them (#643).
 export {

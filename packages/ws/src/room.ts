@@ -1,7 +1,6 @@
 import type { PublishedEvent } from "@afora/core";
 import { hears, type WsHub, type WsSocket } from "./hub";
 import { after } from "./timer";
-import { ROOM_TOPIC } from "./topics";
 
 /** Who is in a room: an id of its own, what the view of the room gives, and its state. */
 export interface RoomMember {
@@ -117,7 +116,7 @@ export interface Room {
 export function openRoom({
 	hub,
 	self,
-	tenant,
+	topic,
 	name,
 	leaveAfterMs,
 	maxMembers,
@@ -126,13 +125,13 @@ export function openRoom({
 	readonly hub: WsHub;
 	/** What tells this process from the others. */
 	readonly self: string;
-	readonly tenant: string | null;
+	/** What its messages go through: one for each room of each declaration. */
+	readonly topic: string;
 	readonly name: string;
 	readonly leaveAfterMs: number;
 	readonly maxMembers: number;
 	readonly closed: () => void;
 }): Room {
-	const topic = `${ROOM_TOPIC}${JSON.stringify([tenant, name])}`;
 	const partMs = leaveAfterMs / PARTS;
 	const locals = new Map<string, Known & { readonly seat: Seat }>();
 	const peers = new Map<string, { at: number; members: Map<string, Known> }>();

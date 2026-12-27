@@ -310,6 +310,7 @@ A topic does not know who follows it. A room (experimental) does: who is in it, 
 import { roomsOf, websocket } from "@afora/ws";
 
 export const rooms = roomsOf({
+	name: "desk", // of this declaration, the same in every process
 	hub,
 	rooms: {
 		"docs/{id}": {
@@ -341,7 +342,7 @@ A push has what happened in a moment, in `joined`, `changed` and `left`, with th
 
 **Tenants.** Rooms of one name in two tenants are two rooms, by the `tenant` of the access of the operation. An operation with a context that does not declare one makes you say it in the room: `tenant: "shopId"`, the key of the context that holds it, or `tenant: false` when a name is never of two tenants, as with an id. A public room has no tenant.
 
-**What the others see.** A member is an id and what `member.of` gives, which `view` has to allow: never the principal, unless you put it there. Neither a view nor a state may hold a sensitive key. A state that does not fit its blueprint is a 400 with its `issues`, and is sent to nobody.
+**What the others see.** A member is an id and what `member.of` gives, which `view` has to allow: never the principal, unless you put it there. Neither a view nor a state may hold a key that is sensitive or encrypted, by its property or by the options of the entity it comes from. A state that does not fit its blueprint is a 400 with its `issues`, and is sent to nobody.
 
 **Leaving.** A client leaves with `{ leave }` or when its socket closes. A socket that dies says nothing, so a member whose client is silent is out within `leaveAfterSeconds` (30), with `{ room, end: "silent" }`. To keep within that time the server puts it out a little before, so a client gives a sign of life at least every half of it, 15 seconds by default. Any message counts. With nothing to say, send `{ "stay": "docs/42" }`, or ping from the server and call `session.alive()` when the pong comes:
 
@@ -358,7 +359,9 @@ Bun pings on its own (`sendPings`), but only a socket that has been idle for a g
 
 **Limits,** each refused past it with a 429: `maxMembers` (100) of a room, `updatesPerSecond` (20) that a session sends to the rooms of one kind, joins and reads (`presence`, `count`) included, and `maxRooms` (20) of a session. A state holds at most `maxStateBytes` (4096), else it is a 400.
 
-**With several processes,** the rooms are those of the hub: with `redisHub`, each process sees the members of the others, and no store is needed. Each says who it has a few times in `leaveAfterSeconds`, so the members of a process that died are gone within that time, and those of one that was cut off come back with it. Two processes that admit a member at the same moment may pass `maxMembers` by a few.
+**Two declarations.** A declaration has a `name`, and rooms of two of them are never the same rooms, even with one name for both rooms: a public page and an office that both have `docs/{id}` do not see the members of each other. Over one hub a name is taken once. For two outputs to share rooms, give both what one `roomsOf` returns: its `access` must then ask the same operation in each.
+
+**With several processes,** the rooms are those of the hub: with `redisHub`, each process sees the members of the others, and no store is needed. Each says who it has a few times in `leaveAfterSeconds`, so the members of a process that died are gone within that time, and those of one that was cut off come back with it. Two processes that admit a member at the same moment may pass `maxMembers` by a few. Give the declaration the same `name` in every process, and another to one of a different application. Processes whose pattern, `access`, `tenant`, `state` or `view` differ do not share members, so while a new version that changes one of these rolls out, the members on the old one and on the new one do not see each other.
 
 A room holds only what is true now. Text that several people edit together, and anything that must outlive the last member, belong in your entities.
 

@@ -272,6 +272,7 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `LiveLink` | type | experimental | `@afora/core/experimental` | How a client follows live queries. |
 | `LiveLinkRequest` | type | experimental | `@afora/core/experimental` | What a `LiveLink` is asked to follow. |
 | `liveTopicsOf` | value | experimental | `@afora/core/experimental` | The topics of a live query for an input. |
+| `sensitivePathOf` | value | experimental | `@afora/core/experimental` | The path of the first sensitive or encrypted key of a blueprint, at any depth. |
 | `StreamOperation` | type | experimental | `@afora/core/experimental` | An operation as the caller of a stream may read it. |
 | `StageStream` | type | experimental | `@afora/core/experimental` | What the `stream` of a transform gives. |
 | `StreamCaller` | type | experimental | `@afora/core/experimental` | Who asked for a stream. |
@@ -910,6 +911,7 @@ Every export of the entry (#305), with the condition its `// promote when:` comm
 | `LiveLink` | type | How a client follows live queries. | An application has followed live queries in production, over both links of `@afora/ws/client`. |
 | `LiveLinkRequest` | type | What a `LiveLink` is asked to follow. | With `LiveLink`. |
 | `liveTopicsOf` | value | The topics of a live query for an input. | With `LiveLink`. |
+| `sensitivePathOf` | value | The path of the first sensitive or encrypted key of a blueprint, at any depth. | With `LiveLink`, for a sink that sends what a blueprint describes. |
 | `uncountedCallOf` | value | The options of a call that does not count in the `limits` of its use case. | With `LiveLink`, for a sink that reads a query again. |
 | `StreamOperation` | type | An operation as the caller of a stream may read it. | With `sse` of `@afora/ws`. |
 | `StageStream` | type | What the `stream` of a transform gives. | With `sse` of `@afora/ws`. |
