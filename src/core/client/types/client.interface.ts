@@ -169,9 +169,10 @@ export type ClientCall<Contract extends AnyContract> =
  * is aborted or the reader stops. It needs the option `live` of `clientOf`.
  * @internal
  */
-export type LiveCallOf<Contract extends AnyContract> = Contract extends {
-	readonly live: LiveDeclaration;
-}
+export type LiveCallOf<Contract extends AnyContract> = [Contract] extends [
+	// Not over each member: of `never`, the call stays as it is.
+	{ readonly live: LiveDeclaration },
+]
 	? {
 			readonly live: (
 				...call: Parameters<ClientCall<Contract>> extends [

@@ -907,7 +907,7 @@ exports[`exports of the package and their declarations 1`] = `
     "type ListShape<Item, Mode extends FieldMode, Optional extends boolean> = Optional extends true ? FieldValue<Item, Mode>[] | undefined : FieldValue<Item, Mode>[];",
   ],
   "(internal) LiveCallOf": [
-    "export type LiveCallOf<Contract extends AnyContract> = Contract extends { readonly live: LiveDeclaration; } ? { readonly live: (...call: Parameters<ClientCall<Contract>> extends [ (infer Input)?, unknown? ] ? object extends ContractInput<Contract> ? [ input?: Input, options?: LiveCallOptions ] : [ input: Input, options?: LiveCallOptions ] : never) => AsyncIterableIterator<ClientResult<Contract>>; } : unknown;",
+    "export type LiveCallOf<Contract extends AnyContract> = [ Contract ] extends [ { readonly live: LiveDeclaration; } ] ? { readonly live: (...call: Parameters<ClientCall<Contract>> extends [ (infer Input)?, unknown? ] ? object extends ContractInput<Contract> ? [ input?: Input, options?: LiveCallOptions ] : [ input: Input, options?: LiveCallOptions ] : never) => AsyncIterableIterator<ClientResult<Contract>>; } : unknown;",
   ],
   "(internal) LiveCallOptions": [
     "export type LiveCallOptions = Pick<ClientCallOptions, "signal">;",
@@ -4402,7 +4402,7 @@ exports[`client entry (contract) 1`] = `
     "type ListShape<Item, Mode extends FieldMode, Optional extends boolean> = Optional extends true ? FieldValue<Item, Mode>[] | undefined : FieldValue<Item, Mode>[];",
   ],
   "(internal) LiveCallOf": [
-    "export type LiveCallOf<Contract extends AnyContract> = Contract extends { readonly live: LiveDeclaration; } ? { readonly live: (...call: Parameters<ClientCall<Contract>> extends [ (infer Input)?, unknown? ] ? object extends ContractInput<Contract> ? [ input?: Input, options?: LiveCallOptions ] : [ input: Input, options?: LiveCallOptions ] : never) => AsyncIterableIterator<ClientResult<Contract>>; } : unknown;",
+    "export type LiveCallOf<Contract extends AnyContract> = [ Contract ] extends [ { readonly live: LiveDeclaration; } ] ? { readonly live: (...call: Parameters<ClientCall<Contract>> extends [ (infer Input)?, unknown? ] ? object extends ContractInput<Contract> ? [ input?: Input, options?: LiveCallOptions ] : [ input: Input, options?: LiveCallOptions ] : never) => AsyncIterableIterator<ClientResult<Contract>>; } : unknown;",
   ],
   "(internal) LiveCallOptions": [
     "export type LiveCallOptions = Pick<ClientCallOptions, "signal">;",
