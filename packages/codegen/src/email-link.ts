@@ -3,6 +3,7 @@
  * job answers with `emailLinkSend`, and `emailLinkFinish`. The rules are
  * those the core holds at declaration, told before anything is generated.
  */
+import { recordPlugin } from "./catalog";
 import { maskedKeysOf } from "./encrypted";
 import { fieldsOfDecl } from "./graph";
 import { derivedFromInput, keptOut, makesEntity } from "./input-keys";
@@ -207,8 +208,16 @@ export function checkCreate(
 			const values =
 				isObject(create) && isObject(create.values) ? create.values : {};
 			const fields = fieldsOfDecl(entity) ?? {};
+			// Those of its plugins too, which its formulas bring as well.
+			const plugins = Array.isArray(entity.spec.plugins)
+				? entity.spec.plugins
+				: [];
+			const known = new Set([
+				...Object.keys(fields),
+				...plugins.flatMap((name) => recordPlugin(String(name))?.keys ?? []),
+			]);
 			for (const key of Object.keys(values)) {
-				if (key !== "email" && Object.hasOwn(fields, key)) continue;
+				if (key !== "email" && known.has(key)) continue;
 				invalid(
 					"create",
 					key === "email"
