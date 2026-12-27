@@ -148,7 +148,7 @@ const readsByCursor = (target: UseCaseTargetInfo): void => {
 /** The listing of `list` as a CSV or JSON Lines file. */
 export const export_ = useCasePluginOf<"export", ExportMaker>("export", {
 	description:
-		"Gives the entities of a listing as a CSV or JSON Lines file, with the filters of list; past inlineRows, stores it by a job. Experimental.",
+		"A listing as a CSV or JSON Lines file; a job past inlineRows. Experimental.",
 	requires: { actions: ["findCursor"] },
 	compile: (target, options) => {
 		readsByCursor(target);
@@ -312,7 +312,7 @@ export const exportRun = useCasePluginOf<"exportRun", ExportRunMaker>(
 	"exportRun",
 	{
 		description:
-			"Makes the file of an export that was too large to answer, and stores it: the run of its job, refused when called otherwise. Experimental.",
+			"The run of the job of export. Experimental.",
 		requires: { actions: ["findCursor"] },
 		compile: (target, options) => {
 			readsByCursor(target);

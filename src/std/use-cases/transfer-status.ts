@@ -31,7 +31,7 @@ export const transferStatus = useCasePluginOf<
 	TransferStatusMaker
 >("transferStatus", {
 	description:
-		"Gives the state of an export or an import that a job runs, to who asked for it: the rows done, the refused ones, and a link to the file that expires. Experimental.",
+		"The state and file of an export or import job, for who asked. Experimental.",
 	compile: (target, options) => {
 		checkOptions(target, options, ["owner", "requester", "storage"]);
 		const owner = ownerOf(target, options);

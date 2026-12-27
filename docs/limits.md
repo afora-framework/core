@@ -99,6 +99,14 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 - **`afora eject` does not write out jobs, subscriptions, events or views.** Leave those parts out with `without` first, and write them by hand; views and events are code. See [afora eject](cli.md#afora-eject).
 - **Ejecting a formula goes one way:** a newer version of it no longer changes what was written out. Keep the spec under version control. See [afora eject](cli.md#afora-eject).
 
+## Files
+
+- **An export answers JSON, not a `text/csv` body:** the client saves `content`, or follows the `url` of a job. See [Export](std-use-cases.md#export).
+- **The file of an export and of an import is held in memory** while it is made or read; `maxBytes` bounds it. Rows are read by cursor. See [Files](std-use-cases.md#files-export-and-import).
+- **A large import without transactions is not atomic** in `mode: "all"`, and one with ids assigned by the database may store rows twice when its job is retried. See [Import](std-use-cases.md#import).
+- **A long transfer can pass the lease of its job** and run twice at once. Lower `maxRows`, or split the file. See [the lease of a job](jobs.md).
+- **Expired files nobody asks about stay in the storage** until a lifecycle rule removes them. See [Who reads a transfer](std-use-cases.md#who-reads-a-transfer-and-what-it-holds).
+
 ## Running it
 
 - **`/ready` asks the providers of the data only,** not queues, publishers or remote services. See [Health and readiness](recipes/container.md#health-and-readiness).

@@ -607,6 +607,89 @@ No index serves a search: it reads every entity that `where` and `owner` leave, 
 
 It is not the option [`search`](#search) of `list`, which finds a part of a word in rows it reads one by one, in the order you ask.
 
+## Files: export and import
+
+A listing leaves as a file, and a file comes back as rows. Five use cases do it (experimental):
+
+| Use case         | What it does                                              | The repository needs |
+| ---------------- | --------------------------------------------------------- | -------------------- |
+| `export`         | the listing as CSV or JSON Lines                          | `findCursor`         |
+| `import`         | creates an entity for each row of a file                  | `create`             |
+| `exportRun`      | the run of the job of `export`, which has no route        | `findCursor`         |
+| `importRun`      | the run of the job of `import`, which has no route        | `create`, `findById` |
+| `transferStatus` | the state of such a job and the file, for who asked       |                      |
+
+```ts
+const Storage = serviceOf<StorageService>("storage"); // of @afora/storage
+
+const Posts = commandOf({
+	name: "Posts",
+	useCases: ctx => ({
+		export: ctx.export(PostRepository, {
+			owner: { context: "userId" },
+			columns: ["title", "views", "authorId"],
+			filter: ["status"],
+			orderBy: [{ key: "createdAt", direction: "desc" }],
+			job: "exportPosts",
+			storage: Storage,
+		}),
+		exportRun: ctx.exportRun(PostRepository, {
+			storage: Storage,
+			orderBy: [{ key: "createdAt", direction: "desc" }],
+		}),
+		exportStatus: ctx.transferStatus(PostRepository, {
+			owner: { context: "userId" },
+			storage: Storage,
+		}),
+		import: ctx.import(PostRepository, {
+			owner: { context: "userId" },
+			columns: ["title", "views"],
+			mode: "all",
+		}),
+	}),
+	useCasePlugins: StdUseCases,
+});
+```
+
+The application declares the job, `jobs: { exportPosts: { run: "Posts.exportRun" } }`, with [delivery](jobs.md). The context of a job run is read from its input: give `context: { tenantId: "$input.tenantId" }` to the job of a repository with a `scope`, and `context: { userId: "$input.userId" }` to the job of an `import` with `owner`.
+
+### Export
+
+It gives what the listing gives: the same `owner`, `scope`, `where`, `filter`, `search` and `orderBy`, read by cursor, never a row nor a key the listing would not. `columns` are declared; the caller chooses none. A column is a key of the entity, or `<key>Id` for a key that holds an entity, which gives its id. A sensitive or encrypted key, nested ones included, is refused at declaration.
+
+The answer is JSON: `{ status: "ready", filename, contentType, content, rows }`. To send it as a download, the client saves `content` under `filename`; a use case does not answer a raw `text/csv` body. Past `inlineRows` (1000) rows the answer is `{ status: "queued", id }`, a job stores the file, and `transferStatus` with `{ id }` answers `queued`, `running` with the rows so far, `done`, `failed` or `expired`. When done it gives a `url` of the storage that expires after `expiresIn` seconds of `exportRun` (3600, at most 604800), or `content` when the storage gives no URL, as `localStorage`. Without `job`, more than `inlineRows` rows is refused. The job stops with an error past `maxRows` (100000) or `maxBytes` (50 MB).
+
+### CSV and JSON Lines
+
+`format` is `"csv"` (the default) or `"jsonl"`. CSV is UTF-8 with a byte order mark, lines end in CRLF, and cells are quoted by RFC 4180. `delimiter` is `","` (the default), `";"`, a tab or `"|"`.
+
+A text that starts with `=`, `+`, `-`, `@`, a tab or a line break, or their full width forms, headers included, is written with an apostrophe before it, so a spreadsheet reads it as text. A number stays a number, so `-5` of a numeric key is `-5`. `import` takes that one apostrophe off, so a cell that afora wrote comes back as it was; a text that itself starts with apostrophes before such a character gets one more, and loses one. In a file written by another program, `'=x` is read as `=x`.
+
+An empty cell is an absent key, and `""` is the empty text. A list or an object is a cell of JSON. In JSON Lines each line is an object by column, and `null` is an absent key.
+
+### Import
+
+The input is `{ content }`, the text of the file. Every row passes the blueprint and the rules of `create`: `owner`, the tenant of the scope, `omit`, `values`, `relations`, `computed`, derived keys, sequences, uniqueness, `before` and `errors`. A column that is not in `columns` is refused. `after` is not taken. What `create` refuses at declaration, `import` refuses too.
+
+The file is refused while it is read, before anything is stored, when it passes `maxBytes` (1 MB), `maxRows` (10000) or `maxCellLength` (10000), has a header that is empty, repeated or not a column, or a quote that is not closed. A byte order mark is dropped; CRLF, LF and CR end a line; a quoted cell may hold line breaks; blank lines, the last one included, are skipped. A row with more or fewer cells than the header is an issue of that row.
+
+The answer is `{ status: "done", rows, stored, failed, issues, truncated }`. Each issue has the `row`, counted as a person counts it in the file (the header is row 1), the `column` when there is one, a `code` and a `message`; the message of a sensitive column is "is not valid". At most `maxIssues` (100) come back, and `truncated` says when there were more.
+
+`mode: "all"` (the default) stores nothing when a row fails; `"valid"` stores the good rows. How "all" holds depends on the provider:
+
+- **With transactions** (in memory, SQLite and Postgres with `drizzleProvider`): the rows are stored in one transaction, or in a savepoint of the transaction of the command, and rolled back together.
+- **Without them** (DynamoDB, or a provider of yours with no `transaction`): every row is checked first, `before` included, and then stored. This is not atomic: a unique value taken in between, or a failing store, leaves the rows stored before it.
+
+Past `inlineRows` (1000) rows, `import` with `job` answers `{ status: "queued", id, rows }` and `importRun` stores them; `transferStatus` gives the progress and, when done, the same report. An import with a sensitive column takes no `job`, so no file holds it. The file of a job is deleted when it ends.
+
+A retry of the job stores no row twice: the id of each row is decided before any is stored. This does not hold for ids the database assigns (`Serial`), whose rows a retry may store again unless a unique key refuses them. Two calls with the same file are two imports: to keep a double click from storing twice, declare `idempotent` and send an `Idempotency-Key`.
+
+### Who reads a transfer, and what it holds
+
+A transfer belongs to who asked for it, the `owner` of the use case or `requester: { context: "userId" }`, and to the tenant of a scoped repository. Anyone else gets the `UseCaseEntityNotFound` of an unknown id. The job reads with the filters, scope and owner of the call that asked, and does not ask for access again: when the access of that caller ends meanwhile, the file is still made, the `access` of `transferStatus` keeps it from being read, and a link already given works until it expires.
+
+The state, the input and the file are objects of the `storage` under `transfers/<id>/`. Keep that storage private. An expired file is deleted when its status is read; set a lifecycle rule on `transfers/` to delete the ones nobody reads.
+
 ## The version a change expects
 
 Two people open the same page, and both save. To keep the second from writing over the first, let each change say which version it was made from.

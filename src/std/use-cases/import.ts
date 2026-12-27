@@ -511,7 +511,7 @@ const reportFields = () => ({
 /** Creates an entity for each row of a file. */
 export const import_ = useCasePluginOf<"import", ImportMaker>("import", {
 	description:
-		"Creates an entity for each row of a CSV or JSON Lines file, by the rules of create, and tells the refused ones by row and column; past inlineRows, by a job. Experimental.",
+		"An entity per row of a file, by the rules of create. Experimental.",
 	requires: { actions: ["create"] },
 	compile: (target, options) => {
 		const plan = planOf(target, options, "Import");
@@ -637,7 +637,7 @@ export const importRun = useCasePluginOf<"importRun", ImportRunMaker>(
 	"importRun",
 	{
 		description:
-			"Stores the rows of an import that was too large to store at once: the run of its job, refused when called otherwise. Experimental.",
+			"The run of the job of import. Experimental.",
 		requires: { actions: ["create"] },
 		compile: (target, options) => {
 			noRoute(target, options);

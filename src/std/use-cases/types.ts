@@ -76,7 +76,7 @@ import type {
 	Text,
 } from "../properties/primitives";
 import type { DateTime } from "../properties/time";
-import type { issuesField, TransferStorage } from "./transfer";
+import type { TransferStorage } from "./transfer";
 
 type EntityOf<Repository> = Repository extends {
 	readonly entity: infer Entity extends AnyRepositoryEntity;
@@ -2681,13 +2681,24 @@ export type StdImportOptions<Repository> = Omit<
 		readonly requester?: { readonly context: string };
 	};
 
+/** The issues of an import, one per row and column. */
+type TransferIssuesField = IBlueprintList<
+	IBlueprint<{
+		readonly row: typeof Integer;
+		readonly column: OptionalProperty<typeof StringProperty>;
+		readonly code: typeof StringProperty;
+		readonly message: typeof StringProperty;
+	}>,
+	true
+>;
+
 type TransferReportFields = {
 	readonly status: typeof StringProperty;
 	readonly id: OptionalProperty<typeof StringProperty>;
 	readonly rows: OptionalProperty<typeof Integer>;
 	readonly stored: OptionalProperty<typeof Integer>;
 	readonly failed: OptionalProperty<typeof Integer>;
-	readonly issues: ReturnType<typeof issuesField>;
+	readonly issues: TransferIssuesField;
 	readonly truncated: OptionalProperty<typeof BooleanProperty>;
 };
 
@@ -2732,6 +2743,14 @@ export type TransferStatusMaker = <
 		readonly kind: typeof StringProperty;
 		readonly status: typeof StringProperty;
 		readonly rows: typeof Integer;
+		readonly total: OptionalProperty<typeof Integer>;
+		readonly stored: OptionalProperty<typeof Integer>;
+		readonly failed: OptionalProperty<typeof Integer>;
+		readonly issues: TransferIssuesField;
+		readonly truncated: OptionalProperty<typeof BooleanProperty>;
+		readonly error: OptionalProperty<typeof StringProperty>;
+		readonly filename: OptionalProperty<typeof StringProperty>;
+		readonly contentType: OptionalProperty<typeof StringProperty>;
 		readonly url: OptionalProperty<typeof StringProperty>;
 		readonly content: OptionalProperty<typeof StringProperty>;
 		readonly expiresAt: OptionalProperty<typeof StringProperty>;

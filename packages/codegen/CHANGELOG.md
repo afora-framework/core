@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `export`, `exportRun`, `import`, `importRun` and `transferStatus`, experimental: validated, generated and extracted back, with `storage` as a key of `services` (#665).
 - `oauthStart`, `oauthCallback`, `oauthLinkStart` and `oauthLink`, with `provider` as data and `identities` as the name of a repository, are validated, generated and extracted back (#340).
 - The formulas of packages, experimental: the option and the flag `formulas`, read from the `"afora"` field of the packages of the project, for every command, `extract` included. A bad entry is `invalid_formula_catalog`. `catalogOf(options)` gives the catalog with them, and `diagramOf` takes `formulas` (#654).
 - The data of a formula of a package is refused when a name in it is not an identifier, when its `module` is another package, or when two formulas describe one plugin differently. The code writes the access it gives, and `extract` names one only when it is what the package tells. Its jobs, subscriptions and events are checked as those of the spec, and are no longer extracted as written by hand (#654).
