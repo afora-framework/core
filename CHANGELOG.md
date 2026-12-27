@@ -58,6 +58,9 @@
 - **A part of a formula can be replaced, or have code around it,** experimental (#690). `{ use: ctx.publishable, replace: { publish: MyPublish } }` serves your use case in the place of the one of the formula, and `before` and `after` run a function or a use case around it, in its transaction. A replacement declares what the part does, or each difference is said in the entry; one with a wider access is marked in `describe()`, `afora explain` and `afora_project`. In `afora.json` too, for standard formulas and those of a package. See [Replacing a part](docs/formulas.md#replacing-a-part).
 - `keeps` of `formulaOf` also takes the reason of each part, `{ login: "..." }`: such a part cannot be replaced. `authenticatable` protects `register`, `login`, `refresh` and `changePassword`, which can still be left out (#690).
 - `accessChangesOf(before, after)`, experimental: whether an access lets more callers through than another, as `afora diff` and `afora upgrade-formula` tell it. What it cannot compare is `unknown`, never nothing (#689).
+- `formulaEntriesOf` tells the default of an enum declared as a class, and `formulaChangesOf` says when one starts a key with another value, so `afora check` refuses it. A lock recorded before is not refused for that alone: `check` warns, and `afora upgrade-formula` records the default. Such a change has `untold: true` in `formulaChangesOf` (#689).
+- `afora add` and `afora explain` show the options of each use case a formula gives, and `add` puts first those that give rights or write a value the caller does not choose (#687).
+- The tools of `@afora/mcp` hold a spec to the formulas `afora.lock.json` accepted, as `afora check` does, before they write or generate (#689).
 
 ### Plans and seats
 

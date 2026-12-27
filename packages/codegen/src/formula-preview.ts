@@ -46,7 +46,7 @@ export interface FormulaPreview {
 	readonly entity: string;
 	readonly formula: string;
 	readonly version: string;
-	/** To read first: the operations anyone may call, and those that need an access before anything is written. */
+	/** To read first: the operations anyone may call, those that give rights or write a value of their own, and those that need an access before anything is written. */
 	readonly attention: readonly string[];
 	readonly gives: readonly PreviewPart[];
 	/** What it asks of the rows already stored, and what `migrate` does. */
@@ -107,12 +107,96 @@ const RAISED: Readonly<Record<string, string>> = {
 	emits: "an event its methods may raise",
 };
 
-/** `value` of an option in one line. */
+/** The options that decide what a caller may do, or who one becomes, the first to read first. */
+const OPENS = [
+	"values",
+	"set",
+	"scopes",
+	"scopesFrom",
+	"roles",
+	"role",
+	"permissions",
+	"claims",
+	"takesTokenKeys",
+	"token",
+	"owner",
+	"scope",
+	"factors",
+	"attempts",
+	"limits",
+];
+/** Those that give a caller rights, wherever they are among the options. */
+const GRANTS = OPENS.slice(OPENS.indexOf("scopes"), OPENS.indexOf("token"));
+/** Those that write a value the caller does not choose. */
+const SETS = ["values", "set"];
+
+/** `value` with what opens something first, at any depth. */
+function opensFirst(value: unknown): unknown {
+	if (Array.isArray(value)) return value.map(opensFirst);
+	if (!isObject(value)) return value;
+	const rank = (key: string) =>
+		OPENS.includes(key) ? OPENS.indexOf(key) : OPENS.length;
+	return Object.fromEntries(
+		Object.entries(value)
+			.sort(([a], [b]) => rank(a) - rank(b))
+			.map(([key, held]) => [key, opensFirst(held)]),
+	);
+}
+
+/** `value` of an option in one line, what opens something first. */
 const optionText = (value: Json): string =>
-	Object.entries(value)
+	Object.entries(plain(opensFirst(value)))
 		.filter(([option]) => option !== "access")
 		.map(([option, given]) => `${option} ${JSON.stringify(given)}`)
 		.join(", ");
+
+/** What makes the use case `part`, when its name does not say it, and its options. */
+function madeLines({ name, by, value }: GivenPart): readonly string[] {
+	const options = value === undefined ? "" : optionText(value);
+	const made = by === undefined || by === name.split(".").at(-1);
+	return made && options === ""
+		? []
+		: [
+				[
+					...(made ? [] : [`made by ${by}`]),
+					...(options === "" ? [] : [`with ${options}`]),
+				].join(" "),
+			];
+}
+
+/** The options of `value` that give rights, by their path. */
+function grantsIn(value: unknown, path = ""): readonly string[] {
+	if (!isObject(value)) return [];
+	return Object.entries(value).flatMap(([key, held]) => {
+		const at = path === "" ? key : `${path}.${key}`;
+		if (path === "" && SETS.includes(key)) return [];
+		if (!GRANTS.includes(key)) return grantsIn(held, at);
+		const none =
+			held === false ||
+			(typeof held === "object" && Object.keys(held ?? {}).length === 0);
+		return none ? [] : [`${at} ${JSON.stringify(held)}`];
+	});
+}
+
+/** What to read first of the options of the use case called by `at`. */
+function optionAttention(at: string, value: Json = {}): readonly string[] {
+	const granted = grantsIn(value);
+	const written = SETS.flatMap((option) =>
+		Object.entries(plain(value[option])).map(
+			([key, held]) => `"${key}" ${JSON.stringify(held)}`,
+		),
+	);
+	return [
+		...(granted.length === 0
+			? []
+			: [`GRANTS: ${at} gives rights by ${granted.join(", ")}.`]),
+		...(written.length === 0
+			? []
+			: [
+					`SETS: ${at} writes ${written.join(", ")}, whatever the caller sends.`,
+				]),
+	];
+}
 
 function partText(
 	part: GivenPart,
@@ -124,12 +208,13 @@ function partText(
 	const detail = (): string => {
 		switch (kind) {
 			case "useCase":
-				return part.unserved
-					? "no command of this spec serves it"
-					: [
-							`${route ?? "no route"}, ${accessText(access)}`,
-							...aroundLines(part.around),
-						].join("; ");
+				return [
+					part.unserved
+						? "no command of this spec serves it"
+						: `${route ?? "no route"}, ${accessText(access)}`,
+					...madeLines(part),
+					...aroundLines(part.around),
+				].join("; ");
 			case "operation":
 				return `${route === undefined ? "" : `${route}, `}now with ${optionText(value ?? {}) || "its access"}; ${accessText(access)}`;
 			case "key":
@@ -212,6 +297,19 @@ function rowsOf(
 	];
 }
 
+/** The order of what to read first, by its first word. */
+const FIRST = [
+	"WIDER",
+	"OPEN",
+	"GRANTS",
+	"SETS",
+	"NO OWNER",
+	"NEEDS",
+	"REPLACED",
+	"SENSITIVE",
+	"NOT",
+];
+
 const formulaIn = (spec: Json, entity: string, formula: string): unknown => {
 	const { formulas } = plain(plain(spec.entities)[entity]);
 	return Array.isArray(formulas)
@@ -263,6 +361,17 @@ export function previewFormulas(
 			.filter((entity) => Object.hasOwn(known, String(entity))),
 	);
 
+	const ownerless = new Set(
+		next.notes
+			.filter(({ code }) => code === "owner_not_declared")
+			.map(({ path }) => path.at(-1)),
+	);
+	const unowned = new Set(
+		served
+			.filter(({ useCase }) => ownerless.has(useCase))
+			.map(({ command, operation }) => `${command}.${operation}`),
+	);
+
 	const formulas: FormulaPreview[] = [];
 	const told = new Set<string>();
 	for (const [entity, plan] of expansionOf(next.spec)?.plans ?? []) {
@@ -279,7 +388,8 @@ export function previewFormulas(
 				Object.keys(plan.plugins).flatMap(requiredPluginKeys),
 			);
 			const attention: string[] = [];
-			for (const { kind, name, route, access, unserved, around } of own) {
+			for (const part of own) {
+				const { kind, name, route, access, unserved, around } = part;
 				if (kind !== "useCase" && kind !== "operation") continue;
 				const at = `${route ?? "a call"} (${name})`;
 				if (unserved) {
@@ -289,7 +399,15 @@ export function previewFormulas(
 					continue;
 				}
 				if (kind === "useCase") told.add(name);
-				attention.push(...aroundAttention(at, around));
+				attention.push(
+					...aroundAttention(at, around),
+					...optionAttention(at, part.value),
+				);
+				if (unowned.has(name)) {
+					attention.push(
+						`NO OWNER: ${at} lets any signed in caller reach the rows of another.`,
+					);
+				}
 				if (needing.has(name)) {
 					attention.push(
 						`NEEDS AN ACCESS: ${at}. Say who may call it: nothing is written until then.`,
@@ -301,9 +419,7 @@ export function previewFormulas(
 				}
 			}
 			const rank = (line: string) =>
-				["WIDER", "OPEN", "NEEDS", "REPLACED", "SENSITIVE", "NOT"].findIndex(
-					(word) => line.startsWith(word),
-				);
+				FIRST.findIndex((word) => line.startsWith(word));
 			formulas.push({
 				entity,
 				formula,
@@ -514,6 +630,7 @@ export function explainEntity(
 				].join("; "),
 				detail: [
 					`${routeText(useCase.spec.route) ?? "no route"}, ${accessText(useCase.spec.access)}`,
+					...(made === undefined ? [] : madeLines(made)),
 					...aroundLines(made?.around),
 					...(made?.around?.replace?.wider ?? []).map(
 						(wider) => `wider than the part: ${wider}`,
@@ -532,7 +649,14 @@ export function explainEntity(
 			kind: part.kind,
 			name: part.name,
 			from: byFormula(part),
-			...(part.unserved ? { detail: "no command of this spec serves it" } : {}),
+			...(part.unserved
+				? {
+						detail: [
+							"no command of this spec serves it",
+							...madeLines(part),
+						].join("; "),
+					}
+				: {}),
 		});
 	}
 	return explained;
