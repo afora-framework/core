@@ -17,9 +17,11 @@ import type { StepHost } from "./host";
 import { includeOptionsOf, lacksIncludes } from "./includes";
 import { isStepOf } from "./kind";
 import type { StepOutput, StepPosition } from "./list";
+import { manyKindOf, runManyStep } from "./many";
 import { orderPathOf, sensitiveOrder } from "./order";
 import { runPatchStep } from "./patch";
 import type { StepExpression } from "./types/expression.interface";
+import { resolvedArgs, type WhereResolver } from "./where";
 
 /** A step as `useCaseOf` checked it. */
 export type Step = Readonly<Record<string, unknown>>;
@@ -222,6 +224,10 @@ export async function runStep(
 		if (!Array.isArray(resolved)) invalid("args must resolve to a list.");
 		return resolved as unknown[];
 	};
+	const resolver: WhereResolver = {
+		value,
+		refuse: (issues) => invalidUseCaseValue(issues, useCaseName, "input"),
+	};
 	const target = (field: string): Record<string, unknown> => {
 		const resolved = value(step[field]);
 		if (!isRecordInstance(resolved)) {
@@ -231,7 +237,11 @@ export async function runStep(
 	};
 
 	if (Object.hasOwn(step, "patch")) {
-		return { result: await runPatchStep(step, dependencies, value) };
+		return { result: await runPatchStep(step, dependencies, resolver) };
+	}
+	const many = manyKindOf(step);
+	if (many !== undefined) {
+		return { result: await runManyStep(many, step, dependencies, resolver) };
 	}
 	if (Object.hasOwn(step, "find")) {
 		const [repository, action] = (step.find as string).split(".") as [
@@ -239,26 +249,24 @@ export async function runStep(
 			string,
 		];
 		const methods = dependencies[repository] as Record<string, Method>;
-		const args = list(step.args);
+		const args = Array.isArray(step.args)
+			? resolvedArgs(methods, action, step.args, resolver)
+			: list(step.args);
 		const ordered = sensitiveOrder(declared?.[repository], args[0], action);
 		if (ordered !== undefined) {
-			invalidUseCaseValue(
-				[
-					{
-						code: "invalid_type",
-						path: orderPathOf(step.args, ordered.index),
-						message: "cannot order by a sensitive key",
-						source: "orderBy",
-					},
-				],
-				useCaseName,
-				"input",
-			);
+			resolver.refuse([
+				{
+					code: "invalid_type",
+					path: orderPathOf(step.args, ordered.index),
+					message: "cannot order by a sensitive key",
+					source: "orderBy",
+				},
+			]);
 		}
 		if (step.include !== undefined) {
 			const [query] = args;
 			const result = await (methods[action] as Method).call(methods, query, {
-				...includeOptionsOf(step.include, dependencies, value),
+				...includeOptionsOf(step.include, dependencies, resolver),
 				...(step.lock === true ? { lock: true } : {}),
 			});
 			if (lacksIncludes(result)) {

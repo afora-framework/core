@@ -709,7 +709,7 @@ class HashOnly extends useCaseOf({
 
 | Step                                                   | Does                                                                                                                                                                               | Result (`as`) |
 | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
-| `{ find: "<repo>.<action>", args?, include?, lock?, as? }`       | a read action: `findBy*`, `findManyBy*`, `findMany`, `exists`, `findPage`, `findCursor`, `count` (not `forEachPage`); with `lock: true`, on `findBy*` only, it [holds the row](repositories.md#lock-a-row); `include` loads [children](#children-with-a-find) with what it finds (experimental)                                                               | its result    |
+| `{ find: "<repo>.<action>", args?, include?, lock?, as? }`       | a read action: `findBy*`, `findManyBy*`, `findMany`, `exists`, `findPage`, `findCursor`, `count`, [`aggregate`](#aggregates-in-a-step) (not `forEachPage`); with `lock: true`, on `findBy*` only, it [holds the row](repositories.md#lock-a-row); `include` loads [children](#children-with-a-find) with what it finds (experimental)                                                               | its result    |
 | `{ ensure, value, other?, error, details? }`           | `ensure` is `exists`, `absent`, `true`, `false`, `equals`, `notEquals` (structural equality as in queries), `lessThan`, `atMost`, `atLeast` or `greaterThan` (order; see below), or `holds` (a [scope of the caller](#a-scope-of-the-caller)); the six comparisons require `other`, the rest refuse it; on failure throws `new error({ source, details })` | none          |
 | `{ ensure: <expression>, error, details? }`            | throws the same way unless the [expression](#expressions) is `true` (experimental)                                                                                                 | none          |
 | `{ build: Class, values, as }`                         | `new Class(values)`, a record or entity                                                                                                                                            | the instance  |
@@ -718,6 +718,7 @@ class HashOnly extends useCaseOf({
 | `{ invoke: "$ref", method, args?, as? }`               | a public method of a record or entity (`publish`, `verifyPassword`...), awaited                                                                                                    | its result    |
 | `{ create \| update \| delete: "<repo>", value, as? }` | the repository action of that name                                                                                                                                                 | its result    |
 | `{ patch: "<repo>", id, set, where?, as? }` | the `patch` action of a repository, experimental: stores the change keys of `set` in one atomic write when the stored entity matches `where` ([Patch](repositories.md#repositories)). A value that resolves to none is left out of `set`, and `null` clears an optional key; in `where`, a written `null` asks for a key with no value, and a reference that resolves to none matches nothing | the entity as stored, or `undefined` when none matched |
+| `{ patchMany: "<repo>", where, set, limit, as? }`, `{ incrementMany: "<repo>", where, by, limit, as? }`, `{ deleteMany: "<repo>", where, limit, as? }` | write every entity that matches, or none when more than `limit` do ([Writes over many rows](#writes-over-many-rows), experimental) | `{ count }` |
 | `{ restore: "<repo>", value, as? }`                    | the `restore` action of a repository with soft deletion: `value` is the deleted entity or its id                                                                                   | the entity    |
 | `{ increment: "<repo>", id, by, create?, as? }` | adds to number keys of a stored entity in one atomic write ([Counters](#counters), experimental) | the entity as stored |
 | `{ call: "<useCase>", input, as? }`                    | the use case dependency: validated child, inherited context, events moved up                                                                                                       | its response  |
@@ -767,6 +768,48 @@ Experimental. `include` loads the children of each entity a `find` gives, or the
 - `as` is `{ entity, languages, versions }`, or a list of those for a read that gives a list (in `items` for `findPage` and `findCursor`). With `strictSteps`, TypeScript knows both.
 - The options are `where`, `orderBy`, `limit` (per entity), `count` and `by`, whose values take references. What each does, and what the provider needs, is in [Include](repositories.md#include).
 - A repository is included once in a step: for its children and their number, use two steps.
+
+#### Aggregates in a step
+
+Experimental. A `find` of [`aggregate`](repositories.md#aggregate) counts and adds up by group, and binds the list of its rows:
+
+<!-- docs:code skip: two steps of a steps array, shown alone -->
+```ts
+{
+	find: "orders.aggregate",
+	args: [{
+		where: { paidAt: { gte: "$input.from" } },
+		by: ["shop"],
+		give: { orders: "count", revenue: { sum: "total" } },
+	}],
+	as: "shops",
+},
+{ return: { shops: "$shops" } },
+```
+
+The values of `where` take references. Write `by` and `give` out: with `strictSteps`, TypeScript reads the type of the rows from them. A key of `by` can come from the input in a step written in TypeScript, and the caller then chooses what to group by: list the keys you allow, with an enum in the input. The response declares the rows as a list of a blueprint, which is what OpenAPI and the typed client describe.
+
+#### Writes over many rows
+
+Experimental. `patchMany`, `incrementMany` and `deleteMany` run the [actions of those names](repositories.md#writes-over-many-rows), and bind how many entities they wrote:
+
+<!-- docs:code skip: two steps of a steps array, shown alone -->
+```ts
+{
+	patchMany: "tasks",
+	where: { listId: "$input.listId", ownerId: "$context.userId" },
+	set: { status: "done" },
+	limit: 500,
+	as: "written",
+	catch: { RepositoryLimitExceeded: TooManyTasks },
+},
+{ return: { done: "$written.count" } },
+```
+
+- The keys of `where`, the branches of its `or` and the `limit` are written in the step: a reference gives the value of a key, never the keys nor how many rows. A `where` that is empty, or a reference as a whole, is an `InvalidUseCaseStep`.
+- A reference that gives no value matches nothing, under `not` too, so an optional input that is left out writes no row.
+- The tenant of a scoped repository always applies. The owner is a condition as any other: write it, as above.
+- Without the `catch`, past the limit the use case throws `RepositoryLimitExceeded`, which is among its errors: an output answers 409.
 
 #### A scope of the caller
 
@@ -924,7 +967,7 @@ The items are those the list has when the step starts. There is no concurrency.
 
 #### Errors and retries
 
-Experimental. `find`, `create`, `update`, `delete`, `restore`, `increment`, `patch`, `call`, `service` and `run` may say what an error becomes, with `catch`, and when to run again, with `retry`:
+Experimental. `find`, `create`, `update`, `delete`, `restore`, `increment`, `patch`, `patchMany`, `incrementMany`, `deleteMany`, `call`, `service` and `run` may say what an error becomes, with `catch`, and when to run again, with `retry`:
 
 <!-- docs:code skip: steps of a steps array, shown alone -->
 ```ts

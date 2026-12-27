@@ -30,10 +30,14 @@ const accessOf = (name: string): object => {
 	if (["teamInvitations", "teamJoin", "teamCreate"].includes(name)) {
 		return { access: { context: { userId: "subject" } } };
 	}
+	if (isSessions(name) || isTotp(name) || name === "changeEmail") {
+		return { access: { context: { userId: "subject" } } };
+	}
 	return name === "apiKeyCreate" || name.startsWith("team") ? { access } : {};
 };
 const PLUGINS = [
 	"authenticatable",
+	"verifiable",
 	"publishable",
 	"archivable",
 	"taggable",
@@ -52,7 +56,11 @@ const FIELDS = {
 	browser: "string",
 	requestedAt: "string",
 	verifiedEmail: "email?",
+	sessionVersion: "integer",
 } as const;
+/** The keys an application keeps out of every input. */
+const KEPT = ["verifiedEmail", "sessionVersion"];
+const attempts = { max: 5, window: { minutes: 15 }, by: "email" };
 const ACTIONS = [
 	"create",
 	"findById",
@@ -68,9 +76,17 @@ const ACTIONS = [
 	"increment",
 ] as const;
 
+const mine = { key: "subject", context: "userId" };
+const { by: _by, ...tries } = attempts;
+const ofCaller = {
+	factors: "Factors",
+	attempts: tries,
+	owner: { key: "id", context: "userId" },
+};
+
 /** The options of each use case, as a spec gives them; names stand for declarations. */
 const OPTIONS: Record<string, Any> = {
-	create: {},
+	create: { omit: ["emailVerifiedAt"] },
 	get: {},
 	list: { where: ["note"] },
 	update: {},
@@ -82,7 +98,7 @@ const OPTIONS: Record<string, Any> = {
 	unarchive: {},
 	tag: {},
 	untag: {},
-	register: {},
+	register: { omit: ["emailVerifiedAt"] },
 	login: {},
 	changePassword: {},
 	refresh: { token },
@@ -96,9 +112,40 @@ const OPTIONS: Record<string, Any> = {
 		verified: "verifiedEmail",
 	},
 	emailLinkFinish: { links: "Links", token, verified: "verifiedEmail" },
+	passwordResetStart: { job: "work", attempts },
+	passwordResetSend: {
+		links: "AccountLinks",
+		mail: "mail",
+		url: "https://app.example/reset",
+	},
+	passwordResetFinish: {
+		links: "AccountLinks",
+		token: { versionFrom: "sessionVersion" },
+		job: "work",
+	},
+	emailVerifyStart: { job: "work", attempts },
+	emailVerifySend: {
+		links: "AccountLinks",
+		mail: "mail",
+		url: "https://app.example/verify",
+	},
+	emailVerifyFinish: { links: "AccountLinks" },
+	changeEmail: {
+		job: "work",
+		attempts,
+		owner: { key: "id", context: "userId" },
+	},
+	loginVerify: { factors: "Factors", attempts: tries },
+	totpStart: { ...ofCaller, issuer: "Shop" },
+	totpConfirm: ofCaller,
+	totpStop: ofCaller,
+	totpRecovery: ofCaller,
+	sessionList: { owner: mine },
+	sessionRevoke: { owner: mine },
+	sessionRevokeAll: { owner: mine },
 	apiKeyCreate: { scopes: ["read"] },
 	apiKeyRevoke: {},
-	teamCreate: { team: "Crew" },
+	teamCreate: { team: "Crew", omit: ["emailVerifiedAt"] },
 	teamInvite: { team: "Crew", job: "work" },
 	teamInviteSend: {
 		team: "Crew",
@@ -113,11 +160,24 @@ const OPTIONS: Record<string, Any> = {
 const ROUTES: Record<string, object> = {
 	emailLinkStart: { method: "post", path: "/link" },
 	emailLinkFinish: { method: "post", path: "/enter" },
+	passwordResetStart: { method: "post", path: "/reset" },
+	passwordResetFinish: { method: "post", path: "/reset/finish" },
+	emailVerifyStart: { method: "post", path: "/verify" },
+	emailVerifyFinish: { method: "post", path: "/verify/finish" },
+	changeEmail: { method: "post", path: "/email" },
+	loginVerify: { method: "post", path: "/login/verify" },
+	totpStart: { method: "post", path: "/totp" },
+	totpConfirm: { method: "post", path: "/totp/confirm" },
+	totpStop: { method: "post", path: "/totp/stop" },
+	totpRecovery: { method: "post", path: "/totp/codes" },
 };
 /** The keys of an input that are not the entity's, and hold no secret. */
 const OWN: Record<string, readonly string[]> = {
 	list: ["limit", "offset"],
+	sessionList: ["limit", "offset"],
 	emailLinkSend: ["email", "browser", "requestedAt"],
+	passwordResetSend: ["email", "requestedAt"],
+	emailVerifySend: ["email", "account", "requestedAt", "expiresAt", "noticeAt"],
 	teamInvite: ["email", "role"],
 	teamInviteSend: ["invitationId"],
 	teamInvitations: ["limit", "after"],
@@ -126,6 +186,12 @@ const OWN: Record<string, readonly string[]> = {
 	teamRemove: ["memberId"],
 };
 const isKeys = (name: string) => name.startsWith("apiKey");
+const isTotp = (name: string) => name.startsWith("totp");
+const isSessions = (name: string) => name.startsWith("session");
+const pluginsOf = (name: string): readonly string[] =>
+	isKeys(name) ? ["apiKey"] : isSessions(name) ? ["session"] : PLUGINS;
+const expiresOf = (name: string): object =>
+	isSessions(name) ? { expires: { after: { days: 30 } } } : {};
 
 /** The sensitive keys the class has in its input, and every key of it. */
 function inCore(
@@ -157,10 +223,10 @@ function inCore(
 			{
 				name: "Thing",
 				versioned: true,
-				sensitive: [key, "verifiedEmail"],
-				change: ["title", "note", "verifiedEmail"],
-				plugins: (ctx: Any) =>
-					(isKeys(name) ? ["apiKey"] : PLUGINS).map((plugin) => ctx[plugin]),
+				sensitive: [key, ...KEPT],
+				change: ["title", "note", ...KEPT],
+				plugins: (ctx: Any) => pluginsOf(name).map((plugin) => ctx[plugin]),
+				...expiresOf(name),
 			},
 		) {}
 		return Thing;
@@ -185,11 +251,22 @@ function inCore(
 			actions: ACTIONS.filter((action) => !without.includes(action)),
 			deletion: "soft",
 		});
-	const Things = repository(Thing, isKeys(name) ? ["findByEmail"] : []);
+	const Things = repository(
+		Thing,
+		isKeys(name) || isSessions(name) ? ["findByEmail"] : [],
+	);
 	const Sessions = repository(Session, ["findByEmail"]);
 	const Links = (repositoryOf as Any)({
 		entity: Link,
 		actions: ["findByEmail", "findByDigest", "create", "update"],
+	});
+	const AccountLinks = (repositoryOf as Any)({
+		entity: entity("AccountLink", ["accountLink"]),
+		actions: ["findBySlot", "findByDigest", "create", "update"],
+	});
+	const Factors = (repositoryOf as Any)({
+		entity: entity("Factor", ["secondFactor"]),
+		actions: ["findBySubject", "findByChallenge", "create", "update"],
 	});
 	const People = repository(Person, []);
 	const Members = (repositoryOf as Any)({
@@ -208,7 +285,13 @@ function inCore(
 		],
 	});
 	const mail = serviceOf<{ send(message: unknown): Promise<void> }>("mail");
-	const named: Record<string, unknown> = { Sessions, Links, mail };
+	const named: Record<string, unknown> = {
+		Sessions,
+		Links,
+		AccountLinks,
+		Factors,
+		mail,
+	};
 	if (name.startsWith("team")) {
 		named.Crew = (teamOf as Any)({
 			name: "Crew",
@@ -254,9 +337,10 @@ function inSpec(name: string, key: string): string[] {
 			Thing: {
 				fields: FIELDS,
 				versioned: true,
-				sensitive: [key, "verifiedEmail"],
-				change: ["title", "note", "verifiedEmail"],
-				plugins: isKeys(name) ? ["apiKey"] : PLUGINS,
+				sensitive: [key, ...KEPT],
+				change: ["title", "note", ...KEPT],
+				plugins: pluginsOf(name),
+				...expiresOf(name),
 			},
 		},
 		repositories: { Things: { entity: "Thing", actions: ACTIONS } },
@@ -288,7 +372,11 @@ describe("SEC-96: the core and the validator find the same in a standard input",
 	test.each(Object.keys(OPTIONS))("SEC-96: %s", (name) => {
 		const keys = [
 			...KEYS,
-			...(isKeys(name) ? ["scopes", "expiresAt"] : ["email", "tags"]),
+			...(isKeys(name)
+				? ["scopes", "expiresAt"]
+				: isSessions(name)
+					? ["subject"]
+					: ["email", "tags"]),
 		];
 		for (const key of keys) {
 			const core = inCore(name, key);

@@ -1,5 +1,7 @@
 import type { IdValue } from "../entity/types/id.interface";
 import { declaredRecordNameOf, recordNameOf } from "../record/name";
+import { aggregateRows } from "./aggregate";
+import type { QueryOperator } from "./conditions";
 import {
 	InvalidRepositoryDeclaration,
 	RepositoryConcurrencyConflict,
@@ -7,10 +9,12 @@ import {
 	RepositoryUniqueViolation,
 	TenantMismatch,
 } from "./exceptions";
+import { keyOutsideOf } from "./many";
 import { providerOf } from "./provider";
-import { matchesQuery, nowOf, sameValue, selectRows } from "./query";
+import { matchesQuery, rowMatcherOf, sameValue, selectRows } from "./query";
 import { sequenceCounterOf, sequenceNumberOf } from "./sequence";
 import { ExpectedRow, expectedRowOf, sameStored } from "./stored-row";
+import type { ProviderManyWrite } from "./types/many.interface";
 import type {
 	AnyRepositoryEntity,
 	IRepositoryProvider,
@@ -26,7 +30,7 @@ import type {
  * The provider of `inMemoryProvider`: it runs transactions, reads by cursor
  * and by group,
  * honors expected versions, increments atomically, leaves expired records
- * out, assigns `Serial` ids and the numbers of sequences, and keeps the
+ * out, serves ranges, assigns `Serial` ids and the numbers of sequences, and keeps the
  * tenants of scoped repositories apart.
  */
 export type InMemoryProvider = IRepositoryProvider & {
@@ -50,8 +54,20 @@ export type InMemoryProvider = IRepositoryProvider & {
 		readonly generatedIds: true;
 		readonly scopes: true;
 		readonly sequences: true;
+		readonly operators: readonly string[];
 	};
 };
+
+const OPERATORS: readonly QueryOperator[] = Object.freeze([
+	"gt",
+	"gte",
+	"lt",
+	"lte",
+	"not",
+	"or",
+	"startsWith",
+	"contains",
+]);
 
 type Table = Map<IdValue, RepositoryData>;
 /** By declared name (a string), or by entity class for an entity without one. */
@@ -98,6 +114,23 @@ function snapshotOf({ tables, sequences }: Store): Store {
 			[...sequences].map(([key, counters]) => [key, new Map(counters)]),
 		),
 	};
+}
+
+/** `row` as `writeMany` leaves it. */
+function writtenRow(
+	row: RepositoryData,
+	{ clear = [], deltas = {}, set, versioned }: ProviderManyWrite,
+): RepositoryData {
+	const next: Record<string, unknown> = { ...row, ...copy(set ?? {}) };
+	for (const [key, delta] of Object.entries(deltas)) {
+		const value = row[key];
+		next[key] = (typeof value === "number" ? value : 0) + delta;
+	}
+	for (const key of clear) delete next[key];
+	if (versioned) {
+		next.version = (typeof row.version === "number" ? row.version : 1) + 1;
+	}
+	return next;
 }
 
 const copy = (data: RepositoryData): RepositoryData => structuredClone(data);
@@ -232,10 +265,13 @@ function scopeOf(
 			versioning: true,
 			atomic: true,
 			patch: true,
+			aggregates: true,
+			many: true,
 			expiry: true,
 			generatedIds: true,
 			scopes: true,
 			sequences: true,
+			operators: OPERATORS,
 			// Transactions run one at a time: what one read, no other changes.
 			locks: true,
 			[ExpectedRow]: true,
@@ -246,14 +282,18 @@ function scopeOf(
 					tableOf(context).values(),
 					{ ...query, limit: Math.min(query.limit ?? 1, 1) },
 					context.expiry?.key,
+					context.entity,
 				);
 				return first === undefined ? undefined : copy(first);
 			}),
 		findMany: (context, query = {}) =>
 			whenIdle(() =>
-				selectRows(tableOf(context).values(), query, context.expiry?.key).map(
-					copy,
-				),
+				selectRows(
+					tableOf(context).values(),
+					query,
+					context.expiry?.key,
+					context.entity,
+				).map(copy),
 			),
 		insert: (context, given) =>
 			whenIdle(() => {
@@ -399,6 +439,28 @@ function scopeOf(
 				table.set(id, copy(next));
 				return copy(next);
 			}),
+		writeMany: (context, query, write) =>
+			whenIdle(() => {
+				const table = tableOf(context);
+				const matches = rowMatcherOf(context, query);
+				const rows = [...table].filter(
+					([, row]) =>
+						matches(row) &&
+						(context.scope?.value === undefined ||
+							row[context.scope.key] === context.scope.value),
+				);
+				if (rows.length > write.limit) return undefined;
+				const written = write.remove
+					? []
+					: rows.map(([id, row]) => [id, writtenRow(row, write)] as const);
+				for (const [, row] of written) {
+					const key = keyOutsideOf(row, write.bounds);
+					if (key !== undefined) return { count: 0, outside: [key] };
+				}
+				if (write.remove) for (const [id] of rows) table.delete(id);
+				for (const [id, row] of written) table.set(id, row);
+				return { count: rows.length };
+			}),
 		remove: (context, id, options = {}) =>
 			whenIdle(() => {
 				const table = tableOf(context);
@@ -427,13 +489,18 @@ function scopeOf(
 			}),
 		count: (context, query = {}) =>
 			whenIdle(() => {
-				const expiry = context.expiry?.key;
-				const now = expiry === undefined ? 0 : nowOf(query);
+				const matches = rowMatcherOf(context, query);
 				let total = 0;
 				for (const data of tableOf(context).values()) {
-					if (matchesQuery(data, query, expiry, now)) total++;
+					if (matches(data)) total++;
 				}
 				return total;
+			}),
+		aggregate: (context, query, aggregation) =>
+			whenIdle(() => {
+				const matches = rowMatcherOf(context, query);
+				const rows = [...tableOf(context).values()].filter(matches);
+				return aggregateRows(rows, aggregation);
 			}),
 		async transaction(run) {
 			let release!: () => void;

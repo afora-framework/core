@@ -2,12 +2,12 @@ import type { BlueprintField } from "../blueprint/types/blueprint.interface";
 import { isIdValue } from "../entity/id";
 import type { IdValue } from "../entity/types/id.interface";
 import { type ExecutionScope, scopedProvider } from "../use-case/scope";
+import { holds, parseWhere } from "./conditions";
 import {
 	InvalidRepositoryDeclaration,
 	RepositoryScopeRequired,
 	TenantMismatch,
 } from "./exceptions";
-import { isMembership } from "./query";
 import {
 	assertScopes,
 	contextOf,
@@ -16,6 +16,7 @@ import {
 } from "./state";
 import type { ProviderQuery } from "./types/query.interface";
 import type {
+	AnyRepositoryEntity,
 	IRepositoryProvider,
 	RepositoryContext,
 	RepositoryData,
@@ -111,17 +112,18 @@ export function assertTenant(
 	});
 }
 
-/** `where` with the condition of `tenant`; `undefined` when it asks for another one, which matches nothing. */
+/**
+ * `where`, of a query of `entity`, with the condition of `tenant`; `undefined`
+ * when its own condition on that key leaves the tenant out, which matches nothing.
+ */
 export function tenantWhere(
+	entity: AnyRepositoryEntity,
 	where: ProviderQuery["where"],
 	{ key, value }: Tenant,
 ): NonNullable<ProviderQuery["where"]> | undefined {
 	if (where !== undefined && Object.hasOwn(where, key)) {
-		const given: unknown = where[key];
-		const held = isMembership(given)
-			? given.in.includes(value)
-			: given === value;
-		if (!held) return undefined;
+		const given = parseWhere(entity, { [key]: where[key] }).all.get(key);
+		if (given === undefined || !holds(given, value)) return undefined;
 	}
 	return { ...where, [key]: value };
 }
@@ -206,25 +208,40 @@ function tenantProvider(
 			? context
 			: Object.freeze({ ...context, scope: tenant });
 	const narrowed = <Query extends ProviderQuery>(
+		{ entity }: RepositoryContext,
 		query: Query | undefined,
 	): Query | undefined => {
-		const where = tenantWhere(query?.where, tenant);
+		const where = tenantWhere(entity, query?.where, tenant);
 		return where === undefined ? undefined : ({ ...query, where } as Query);
 	};
-	const { increment, patch, transaction } = provider;
+	const { aggregate, increment, patch, transaction, writeMany } = provider;
 	const target: Partial<IRepositoryProvider> = {
 		async findOne(context, query) {
-			const own = narrowed(query);
+			const own = narrowed(context, query);
 			return own && provider.findOne(scoped(context), own);
 		},
 		async findMany(context, query) {
-			const own = narrowed(query);
+			const own = narrowed(context, query);
 			return own ? provider.findMany(scoped(context), own) : [];
 		},
 		async count(context, query) {
-			const own = narrowed(query);
+			const own = narrowed(context, query);
 			return own ? provider.count(scoped(context), own) : 0;
 		},
+		...(typeof aggregate === "function"
+			? {
+					async aggregate(context, query, aggregation) {
+						const own = narrowed(context, query);
+						// Of no tenant, there are no rows: what a query that matches none gives.
+						return aggregate.call(
+							provider,
+							scoped(context),
+							own ?? { ...query, where: { [tenant.key]: { in: [] } } },
+							aggregation,
+						);
+					},
+				}
+			: {}),
 		async insert(context, data) {
 			assertTenant(name, tenant, data);
 			return provider.insert(scoped(context), data);
@@ -270,12 +287,32 @@ function tenantProvider(
 								details: { key: tenant.key, id },
 							});
 						}
-						const where = tenantWhere(options?.where, tenant);
+						const where = tenantWhere(context.entity, options?.where, tenant);
 						if (where === undefined) return undefined;
 						return patch.call(provider, scoped(context), id, set, {
 							...options,
 							where,
 						});
+					},
+				}
+			: {}),
+		...(typeof writeMany === "function"
+			? {
+					async writeMany(context, query, write) {
+						const { clear, deltas = {}, set = {} } = write;
+						if (
+							clear?.includes(tenant.key) ||
+							Object.hasOwn(set, tenant.key) ||
+							Object.hasOwn(deltas, tenant.key)
+						) {
+							throw new TenantMismatch({
+								source: name,
+								details: { key: tenant.key },
+							});
+						}
+						const own = narrowed(context, query);
+						if (own === undefined) return { count: 0 };
+						return writeMany.call(provider, scoped(context), own, write);
 					},
 				}
 			: {}),

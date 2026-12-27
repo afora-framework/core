@@ -16,6 +16,7 @@ import {
 	type DdlDialect,
 	declaredIndexesOf,
 	defaultOf,
+	indexStatementsOf,
 	isPostgresTable,
 	labelOf,
 	quote,
@@ -24,6 +25,7 @@ import {
 	type TableIndex,
 } from "./create-table";
 import { driverFailure, shielded } from "./driver-error";
+import { foldedColumnsOf } from "./folded";
 import { distinctUniqueNameOf, storedNameOf, uniqueNameOf } from "./names";
 import {
 	type DrizzleProviderOptions,
@@ -34,6 +36,7 @@ import {
 	tableOf,
 	versionPropertyOf,
 } from "./provider";
+import { textOfTable } from "./scope-registry";
 import {
 	drizzleSequencesTable,
 	SEQUENCES_TABLE,
@@ -573,7 +576,7 @@ const INDEX_INFO = ["seqno", "cid", "name"];
  * The SQL names of the columns `table` has in the database: on Postgres in
  * `schema`, or in the current one.
  */
-async function existingColumns(
+export async function existingColumns(
 	// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
 	db: any,
 	table: string,
@@ -852,8 +855,8 @@ const JOURNAL_COLUMNS = {
  * cannot migrate itself through the plans it records.
  *
  * `lacks` says whether the database lacks a table `context` reads, with
- * `createTables`: `migrate` is then to be called for a plan that is recorded,
- * only to create the table.
+ * `createTables`, or a column or an index of folded text: `migrate` is then to
+ * be called for a plan that is recorded, only to create them.
  */
 function journalOf(
 	// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
@@ -1027,6 +1030,60 @@ function tablesRead(
 	];
 }
 
+/** The columns of folded text of the table of `context`, by data key. */
+const foldedOfTable = (
+	settings: Settings,
+	context: RepositoryContext,
+	table: DrizzleTable,
+) => foldedColumnsOf(table, context.entity, columnsOf(table), settings);
+
+/**
+ * The DDL of the columns of folded text the table of `context` lacks, and of
+ * the indexes `drizzleTableOf` gave them. No plan has them, since the text of
+ * a repository is not in the lock of its entity; none for a table that does
+ * not exist.
+ */
+async function foldedStatementsOf(
+	settings: Settings,
+	// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
+	db: any,
+	context: RepositoryContext,
+): Promise<{ readonly columns: string[]; readonly indexes: string[] }> {
+	const table = tableOf(settings, context);
+	const folded = Object.values(foldedOfTable(settings, context, table));
+	if (folded.length === 0) return { columns: [], indexes: [] };
+	const postgres = isPostgres(table);
+	const name = getTableName(table);
+	const existing = new Set(
+		(await existingColumns(db, name, postgres)).map((each) =>
+			foldOf(each, postgres),
+		),
+	);
+	if (existing.size === 0) return { columns: [], indexes: [] };
+	const { dialect } = settings;
+	const columns = folded
+		.map(({ column }) => columnNameOf(column, dialect))
+		.filter((column) => !existing.has(foldOf(column, postgres)))
+		.map(
+			(column) =>
+				`ALTER TABLE ${quote(name)} ADD COLUMN ${quote(column)} text;`,
+		);
+	const has = new Set(
+		(await existingIndexes(db, name, postgres)).map((index) =>
+			foldOf(index.name, postgres),
+		),
+	);
+	const indexes = new Set(
+		[...(textOfTable.get(table)?.indexes ?? [])].filter(
+			(index) => !has.has(foldOf(index, postgres)),
+		),
+	);
+	return {
+		columns,
+		indexes: indexStatementsOf(table, indexes, dialect, postgres),
+	};
+}
+
 /**
  * What a provider with `migrations` has: its `migrate` and, with `"apply"`,
  * its `journal`. A file is applied later by drizzle-kit, which keeps its own
@@ -1043,20 +1100,25 @@ export function evolutionOf(
 	readonly migrate: ReturnType<typeof migrateOf>;
 	readonly journal?: MigrationJournal;
 } {
-	/** The entities whose recorded plan comes again for a missing table alone. */
+	/** The entities whose recorded plan comes again for what is missing alone. */
 	const recorded = new Set<string>();
 	const bring = migrateOf(settings, db, migrations, createTables, recorded);
 	const migrate: typeof bring = (...given) =>
 		turn("alone", () => bring(...given));
 	if (migrations !== "apply") return { migrate };
-	if (!createTables) return { migrate, journal: journalOf(db, turn) };
 	const lacks = async (entity: string, context: RepositoryContext) => {
 		recorded.delete(entity);
-		const { tables } = await shielded(context.name, "migrate", () =>
-			lackingOf(settings, db, tablesRead(settings, context), new Set()),
-		);
-		if (tables.length > 0) recorded.add(entity);
-		return tables.length > 0;
+		const lacking = await shielded(context.name, "migrate", async () => {
+			if (createTables) {
+				const roots = tablesRead(settings, context);
+				const { tables } = await lackingOf(settings, db, roots, new Set());
+				if (tables.length > 0) return true;
+			}
+			const folded = await foldedStatementsOf(settings, db, context);
+			return folded.columns.length > 0 || folded.indexes.length > 0;
+		});
+		if (lacking) recorded.add(entity);
+		return lacking;
 	};
 	return { migrate, journal: journalOf(db, turn, lacks) };
 }
@@ -1177,7 +1239,15 @@ function migrateOf(
 		run.add(plan.entity);
 		const applied = recorded.delete(plan.entity);
 		const table = tableOf(settings, context);
-		const columns = columnsOf(table);
+		const kept = new Set(
+			Object.values(foldedOfTable(settings, context, table)).map(
+				({ property }) => property,
+			),
+		);
+		// Those of folded text are of no key, so no change of the plan has them.
+		const columns = Object.fromEntries(
+			Object.entries(columnsOf(table)).filter(([key]) => !kept.has(key)),
+		);
 		const postgres = isPostgres(table);
 		const name = getTableName(table);
 		const label = labelOf(table, postgres);
@@ -1288,6 +1358,15 @@ function migrateOf(
 			undone.push(...changes.undone);
 			for (const each of changes.created) indexed.add(each);
 		}
+		// The indexes over the folded text, which take as long as the table is big.
+		const slow: string[] = [];
+		if (!fresh.has(label)) {
+			const folded = await shielded(context.name, "migrate", () =>
+				foldedStatementsOf(settings, db, context),
+			);
+			statements.push(...folded.columns);
+			slow.push(...folded.indexes);
+		}
 		const result = (deferred: boolean): MigrationResult =>
 			deferred || undone.length > 0
 				? {
@@ -1296,10 +1375,14 @@ function migrateOf(
 					}
 				: undefined;
 		if (migrations === "apply") {
-			if (statements.length > 0)
-				await apply(context.name, db, statements, postgres);
+			// Apart: a new column locks its table, for reads too, until its
+			// transaction ends. A run stopped between the two brings the indexes
+			// the next time, as the database lacks them.
+			for (const each of [statements, slow])
+				if (each.length > 0) await apply(context.name, db, each, postgres);
 			return result(false);
 		}
+		statements.push(...slow);
 		if (statements.length === 0) {
 			// Its table is in the file already, for the foreign key of another.
 			if (existing.length === 0) return result(true);

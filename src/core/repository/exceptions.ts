@@ -206,6 +206,23 @@ export const RepositoryDeadlock = exceptionOf({
 });
 
 /**
+ * `patchMany`, `incrementMany` or `deleteMany` found more entities than its
+ * `limit`, so it wrote none. `source` is the repository name.
+ */
+export const RepositoryLimitExceeded = exceptionOf({
+	layer: ExceptionLayers.Repository,
+	name: "RepositoryLimitExceeded",
+	message: ({
+		action,
+		limit,
+	}: {
+		readonly action: string;
+		readonly limit: number;
+	}) =>
+		`"${action}" would write more than ${limit} rows, its limit, so it wrote none.`,
+});
+
+/**
  * `delete` found entities of a repository that declares the deleted entity
  * its parent with `onDelete: "restrict"` (directly, or under a parent it
  * cascades to), so it deleted nothing. `id` is the parent they hold,
@@ -233,7 +250,8 @@ export const RepositoryDeleteRestricted = exceptionOf({
 
 /**
  * `increment` got deltas it cannot apply: a key that is not a number in the
- * `change` list of the entity, or a value that is not a finite number. Its
+ * `change` list of the entity, or a value that is not a finite number; or
+ * `incrementMany` would take an entity out of the bounds of a key. Its
  * `issues` name each, so an output answers it as invalid input.
  */
 export const InvalidRepositoryIncrement = exceptionOf({

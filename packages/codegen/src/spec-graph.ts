@@ -8,7 +8,9 @@
 import { repositoriesOfAuth } from "./api-key";
 import { catalog } from "./catalog";
 import { completeSpec } from "./complete";
-import { sendsLinks } from "./email-link";
+import { linkJobOf, sendsLinks } from "./email-link";
+import { eventEntriesOf } from "./entity-events";
+import { payloadTypesOf } from "./event-payload";
 import {
 	fieldsOfDecl,
 	parentRepositoriesOf,
@@ -17,6 +19,7 @@ import {
 } from "./graph";
 import { includesOfStep } from "./include";
 import { jobDependencyOf } from "./jobs";
+import { MANY_KINDS } from "./many-kinds";
 import { type Field, parseField, parseFields } from "./model";
 import { everyStepOf, isStepOf } from "./nested-steps";
 import { type Decl, type Scope, scopeOf } from "./scope";
@@ -204,7 +207,15 @@ function usesOfUseCase(decl: Decl, scope: Scope): string[] {
 			...includesOfStep(step).map(
 				({ action }) => `repositoryActions.${action}`,
 			),
-			...["create", "update", "delete", "restore", "increment", "patch"]
+			...[
+				"create",
+				"update",
+				"delete",
+				"restore",
+				"increment",
+				"patch",
+				...MANY_KINDS,
+			]
 				.filter((kind) => isStepOf(step, kind))
 				.map((kind) => `repositoryActions.${kind}`),
 			...core(step.error),
@@ -240,7 +251,14 @@ function usesOf(decl: Decl, scope: Scope): string[] {
 		case "environment":
 			return [
 				...usesOfFields(fieldsOfDecl(decl) ?? {}),
+				...(decl.kind === "entity" ? eventEntriesOf(spec.events) : []).flatMap(
+					({ payload }) =>
+						isObject(payload) ? usesOfFields(fieldsInPlace(payload)) : [],
+				),
 				...strings(spec.plugins).map((name) => `recordPlugins.${name}`),
+				...(Array.isArray(spec.formulas) ? spec.formulas : [])
+					.flatMap((entry) => strings(isObject(entry) ? entry.use : entry))
+					.map((name) => `formulas.${name}`),
 				...(typeof spec.id === "string" ? [`idStrategies.${spec.id}`] : []),
 			];
 		case "repository":
@@ -296,6 +314,7 @@ function referencesOf(decl: Decl, scope: Scope): string[] {
 			return [
 				...(decl.view === undefined ? [] : viewNamesOf(decl.view)),
 				...typesIn(fieldsOfDecl(decl) ?? {}),
+				...(decl.kind === "entity" ? payloadTypesOf(own) : []),
 			];
 		case "repository":
 			return [
@@ -322,7 +341,7 @@ function referencesOf(decl: Decl, scope: Scope): string[] {
 				]),
 				...(isObject(own.options) && sendsLinks(own.generic)
 					? [
-							...strings(own.options.job).map(jobDependencyOf),
+							...strings(linkJobOf(own)).map(jobDependencyOf),
 							...strings(own.options.mail).map((name) => `services.${name}`),
 						]
 					: []),
@@ -345,6 +364,7 @@ function referencesOf(decl: Decl, scope: Scope): string[] {
 				...typesOf(own.context),
 				...strings(own.environments),
 				...valuesOf(own.useCases),
+				...Object.keys(isObject(own.resources) ? own.resources : {}),
 				...strings(options.publisher).map((key) => `publishers.${key}`),
 				...(events.policy === "outboxEvents" ? ["delivery"] : []),
 			];

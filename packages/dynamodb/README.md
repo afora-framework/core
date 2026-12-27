@@ -1,6 +1,6 @@
 # @afora/dynamodb
 
-A repository provider for [`@afora/core`](../../README.md) on one [DynamoDB](https://aws.amazon.com/dynamodb/) table. It implements the provider v2 contract (queries with `where` equality and `in`, `orderBy`, `limit` / `offset`, `withDeleted`, `count`, unique keys) plus reads by cursor, declared indexes served from GSIs, expected versions, atomic increments, records that expire and [tenants](#tenants), and passes the `providerContract` kit of `@afora/core/testing` against DynamoDB Local. The contract and the kit are described in [docs/repositories.md](../../docs/repositories.md) and [Testing a provider](../../docs/repositories.md#testing-a-provider).
+A repository provider for [`@afora/core`](../../README.md) on one [DynamoDB](https://aws.amazon.com/dynamodb/) table. It implements the provider v2 contract (queries with `where` equality, `in` [ranges](#ranges) and [`startsWith`](#text), `orderBy`, `limit` / `offset`, `withDeleted`, `count`, unique keys) plus reads by cursor, declared indexes served from GSIs, expected versions, atomic increments, records that expire and [tenants](#tenants), and passes the `providerContract` kit of `@afora/core/testing` against DynamoDB Local. The contract and the kit are described in [docs/repositories.md](../../docs/repositories.md) and [Testing a provider](../../docs/repositories.md#testing-a-provider).
 
 ```bash
 bun add @afora/core typebox @afora/dynamodb @aws-sdk/client-dynamodb @aws-sdk/lib-dynamodb
@@ -85,12 +85,14 @@ A read through a declared index queries its GSI instead of the partition (see [I
 - `indexes`: declared indexes are served from GSIs, unless the option `indexes` is `false`. See [Indexes](#indexes).
 - `versioning`: `update` with an expected version conditions the `Put` on `data.version`; a stale one is `RepositoryConcurrencyConflict`.
 - `atomic`: `increment` is one `UpdateItem` (`SET data.views = if_not_exists(data.views, 0) + :d`), conditioned on the item existing, not soft-deleted and not expired. With `create`, a missing id is inserted (a concurrent insert of the same id gets the deltas added instead), an expired item is replaced, and a soft-deleted one is `RepositoryUniqueViolation` on `id`. An increment cannot change a unique key (`InvalidRepositoryQuery`). With declared indexes, the GSI keys of the item are written by a second request once the increment is applied: a conflict on it repeats that request only, never the increment, and if it still fails the call resolves with the incremented value, warns through `logger` (`dynamodb.indexes`) and leaves the keys for `app.migrate` to repair. The AWS SDK itself sends a request again (3 attempts by default) after a timeout or a connection reset (`ECONNRESET`, `ETIMEDOUT`...), so an `UpdateItem` whose response was lost can be applied twice: an increment is not exactly-once against the network.
-- `patch`: one `UpdateItem` with every condition in it: the item exists, is not soft-deleted, not expired, of the tenant, and matches `where`. An item that does not is `undefined`. The keys of the GSIs follow in a second write: a conflict there repeats only that write, and when it keeps failing the patch stands, `dynamodb.indexes` is logged and `app.migrate` repairs the keys. A patch cannot change a unique key, whose marker is another item (`InvalidRepositoryQuery`).
+- `patch`: one `UpdateItem` with every condition in it: the item exists, is not soft-deleted, not expired, of the tenant, and matches `where`. An item that does not is `undefined`. The keys of the GSIs follow in a second write: a conflict there repeats only that write, and when it keeps failing the patch stands, `dynamodb.indexes` is logged and `app.migrate` repairs the keys. A patch cannot change a unique key, whose marker is another item (`InvalidRepositoryQuery`): give the accounts of [`changeEmail`](../../docs/auth.md#a-verified-email) the action `update` too.
 - `expiry`: reads leave out records whose date is at or before `query.now`, unless `withExpired`. Expired items stay in the table and keep their unique values; the `UpdateItem` of `increment` compares the dates as strings, so keep them in UTC ISO 8601 (`toISOString()`, as the entity writes them).
 - `scopes`: a repository can declare a `scope`, which keeps its tenants apart. See [Tenants](#tenants).
 - `sequences`: `create` assigns the numbers of a `ctx.sequence`. See [Sequences](#sequences).
 - `transactions` is **not** a capability: DynamoDB writes up to 100 items at once, without reads in between, so `commandOf({ transaction: true })` cannot run on it.
 - `groups` is **not** a capability: the children of many parents are a query for each here, so a read with [`include`](../../docs/repositories.md#include) throws `InvalidRepositoryDeclaration`, and a step with it is refused when the application is declared or starts. Read the children with a query of their own, over an index that starts with the key of the parent.
+- `aggregates` is **not** a capability: DynamoDB adds up no rows, so a repository with the action [`aggregate`](../../docs/repositories.md#aggregate) throws `InvalidRepositoryDeclaration` when it is declared, before any request. Keep the number where it is read, in an entity of its own that `increment` changes as the rows are written: one with an id of its own by day, with `{ orders: 1, revenue: order.total }` and `create` for the first of the day.
+- `many` is **not** a capability: DynamoDB writes by key, and a transaction holds 100 items and no query, so a repository with the action [`patchMany`, `incrementMany` or `deleteMany`](../../docs/repositories.md#writes-over-many-rows) throws `InvalidRepositoryDeclaration` when it is declared, before any request. Read a page with `findMany` and a `limit`, and `patch`, `increment` or `delete` each entity: each write is atomic, and the page as a whole is not.
 - `generatedIds` is **not** a capability: DynamoDB has no auto-increment, so an entity declared with `Serial` ids cannot be created through it (`repositoryOf` with `create` throws `UnsupportedIdentity`). Use UUIDs (the default), `Uuid` or a natural `Key`.
 
 ## Tenants
@@ -178,6 +180,25 @@ const Entries = repositoryOf({
 - **The cap.** A repository declares at most as many indexes as there are GSIs, five by default. One more throws `InvalidRepositoryDeclaration` on its first read or write.
 - **The option.** `indexes: ["byA", "byB"]` names the GSIs, by position (keys `byApk`, `byAsk`...); the number of names is the cap. `indexes: false` is for a table without GSIs: reads by an index query the partition as before, nothing is written for them, and `capabilities.indexes` is `false`.
 - **Costs.** Each GSI an item is in costs a write of its own on every `Put` that changes its keys, and the storage of a copy of the item (projection `ALL`). A read costs what it reads in its index partition, not in the whole repository.
+
+### Ranges
+
+A [range](../../docs/repositories.md#ranges) (`gt`, `gte`, `lt`, `lte`) is served where the table can answer it:
+
+- **On the `orderBy` of the index that serves the query**, as a `BETWEEN` on the sort key of the GSI, so only the items in the range are read. An index with an empty `where` serves ranges alone, `{ where: [], orderBy: "createdAt" }`: all its items share one partition key of the GSI, which takes up to 1,000 writes a second.
+- **Beside `id` or a unique key**, on any key: the range filters the items they find.
+
+Any other range throws `InvalidRepositoryQuery` before a request is sent, with the index to declare in its message. That includes a range of a second key beside an index: read the range of the index and filter the rest in your code.
+
+### Or and not
+
+[`or` and `not`](../../docs/repositories.md#or-and-not) filter the items that `id`, a unique key or a declared index finds by the other conditions, so a page may read more items than it gives. Alone they throw `InvalidRepositoryQuery` before a request is sent: the branches of an `or` are not read one by one, so make one query for each and merge them in your code.
+
+### Text
+
+[`startsWith`](../../docs/repositories.md#text) is served by an index declared for it, `{ where: ["country"], startsWith: "name" }`: the sort key of its GSI holds the start of the folded text (200 characters), then the id. A search reads the items whose text starts so, in the partition of the `where` values, and orders and pages them in memory; one of few letters over many items reads them all. With `exact: true` it is a range of the `orderBy` of an index. Beside `id` or a unique key it filters what they find. Anything else, and `contains` anywhere, throws `InvalidRepositoryQuery` before a request is sent.
+
+An item written before the index was declared would be missed, so the first search of a table reads the partition of the repository until it finds one, and throws `InvalidRepositoryQuery` that names `app.migrate`. When there is none, or once `app.migrate({ mode: "apply" })` has written them, an item of its own says so (`S#["<repository name>",["text",...]]`), and no search reads the partition again. So run `app.migrate` after declaring the index, and again after the last instance of a version without it has stopped, or when it comes back after a version without it.
 
 ### Backfill
 

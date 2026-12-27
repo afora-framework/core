@@ -584,6 +584,13 @@ export async function migrateRepository(
 		});
 	}
 
+	// As below: a provider that keeps the folded text of `context.text`.
+	const fill = (provider as { readonly fillText?: unknown }).fillText;
+	const filled =
+		typeof fill === "function"
+			? await fill.call(provider, context, { apply, pageSize })
+			: undefined;
+
 	// Not a member of IRepositoryProvider (whose operations a wrapper's
 	// exhaustive switch lists): a provider that adopted a table may have it.
 	const counting = (provider as { readonly legacyRemaining?: unknown })
@@ -597,6 +604,7 @@ export async function migrateRepository(
 		deferred: false,
 		alreadyApplied,
 		...notes,
+		...(typeof filled === "number" ? { textFilled: filled } : {}),
 		...(typeof remaining === "number" ? { legacyRemaining: remaining } : {}),
 	};
 }

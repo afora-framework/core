@@ -9,6 +9,7 @@ import {
 	recordOf,
 	repositoryOf,
 } from "../../index";
+import { spyProvider } from "../../testing";
 
 class Address extends recordOf(
 	blueprintOf((ctx) => ({ city: ctx.string, zip: ctx.string })),
@@ -223,4 +224,40 @@ describe("query types", () => {
 		const _c: RepositoryQuery<typeof Person> = wrongOrder;
 		void [_a, _b, _c];
 	});
+});
+
+test("a NUL in the value of a key is refused before the provider is asked", async () => {
+	const spy = spyProvider(inMemoryProvider());
+	class Memo extends entityOf(
+		blueprintOf((ctx) => ({
+			title: ctx.string,
+			slug: ctx.string,
+			data: ctx.optional.json,
+		})),
+		{ name: "Memo", unique: ["slug"] },
+	) {}
+	const Memos = repositoryOf({
+		entity: Memo,
+		provider: spy,
+		actions: ["findMany", "findBySlug", "findManyByTitle", "count"],
+	});
+	const text = "a\0b";
+	for (const where of [
+		{ title: text },
+		{ title: { in: ["a", text] } },
+		{ title: { gte: text } },
+		{ title: { not: text } },
+		{ or: [{ title: "a" }, { title: text }] },
+		{ data: { list: [text] } },
+	]) {
+		for (const read of ["findMany", "count"] as const) {
+			await expect(Memos[read]({ where } as never)).rejects.toThrow(
+				"without a NUL",
+			);
+		}
+	}
+	await expect(Memos.findBySlug(text)).rejects.toThrow("without a NUL");
+	await expect(Memos.findManyByTitle(text)).rejects.toThrow("without a NUL");
+	expect(spy.calls("Memo")).toEqual([]);
+	expect(await Memos.findMany({ where: { title: "a\\0" } })).toEqual([]);
 });

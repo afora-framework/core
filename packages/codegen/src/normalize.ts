@@ -4,12 +4,19 @@ import { canonicalDelivery } from "./delivery";
 import { eventListsOf } from "./entity-events";
 import { canonicalExpires } from "./entity-expires";
 import { canonicalEntitySchema } from "./entity-schema";
+import {
+	canonicalFormulas,
+	canonicalResources,
+	compactResources,
+	foldFormulas,
+} from "./formulas";
 import { flagOf } from "./graph";
 import { canonicalIdempotency } from "./idempotency";
 import { canonicalJobs } from "./jobs";
 import { canonicalLimits } from "./limits";
 import { type Field, parseField } from "./model";
 import { everyStepOf, withLists } from "./nested-steps";
+import { canonicalProbe, isProbeKind } from "./probes";
 import { canonicalDerive } from "./record-derive";
 import { canonicalSchedules } from "./schedules";
 import { type Scope, scopeOf } from "./scope";
@@ -154,22 +161,24 @@ function keep(list: unknown): string[] | undefined {
 	return unique.length > 0 ? unique : undefined;
 }
 
-/** The indexes of a repository, by name in order, each with its `where` and `orderBy`; none when empty. */
+/** The indexes of a repository, by name in order, each with its `where` and its `orderBy` or `startsWith`; none when empty. */
 function canonicalIndexes(indexes: unknown): { indexes?: unknown } {
 	if (typeof indexes !== "object" || indexes === null || Array.isArray(indexes))
 		return {};
 	const entries = Object.entries(indexes as Record<string, unknown>)
 		.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
 		.map(([name, index]) => {
-			const { where, orderBy } = (index ?? {}) as {
+			const { where, orderBy, startsWith } = (index ?? {}) as {
 				where?: unknown;
 				orderBy?: unknown;
+				startsWith?: unknown;
 			};
 			return [
 				name,
 				{
 					where: Array.isArray(where) ? [...where] : where,
 					...(orderBy === undefined ? {} : { orderBy }),
+					...(startsWith === undefined ? {} : { startsWith }),
 				},
 			];
 		});
@@ -239,9 +248,18 @@ function canonicalRecord(
 			.map(([cycle, list]) => [
 				cycle,
 				list.map((entry) =>
-					entry.handler === undefined
+					entry.handler === undefined && entry.payload === undefined
 						? entry.name
-						: { name: entry.name, handler: { import: entry.handler } },
+						: {
+								name: entry.name,
+								...(entry.handler === undefined
+									? {}
+									: { handler: { import: entry.handler } }),
+								...(entry.payload === undefined
+									? {}
+									: { payload: canonicalBlueprintRef(entry.payload) }),
+								...(entry.from === undefined ? {} : { from: entry.from }),
+							},
 				),
 			]),
 	);
@@ -252,6 +270,7 @@ function canonicalRecord(
 		...(change ? { change } : {}),
 		...canonicalDerive(value),
 		...(plugins ? { plugins } : {}),
+		...(entity ? canonicalFormulas(value.formulas) : {}),
 		...(Object.keys(events).length > 0 ? { events } : {}),
 		...(entity &&
 		(value.id === "uuid" || value.id === "key" || value.id === "serial")
@@ -437,6 +456,9 @@ function canonicalRouting(value: Json): Json {
 							? {}
 							: { context: access.context }),
 						...(access.tenant === undefined ? {} : { tenant: access.tenant }),
+						...(access.verified === undefined
+							? {}
+							: { verified: access.verified }),
 					};
 	} else if (access !== undefined) out.access = access;
 	if (value.idempotent !== undefined && value.idempotent !== false) {
@@ -451,6 +473,7 @@ function canonicalRouting(value: Json): Json {
 
 function canonicalUseCase(value: Json): Json {
 	const tags = keep(value.tags);
+	if (isProbeKind(value.generic)) return canonicalProbe(value) as Json;
 	if (typeof value.generic === "string") {
 		const options = isObject(value.options)
 			? canonicalGenericOptions(value.options)
@@ -495,7 +518,7 @@ function canonicalUseCase(value: Json): Json {
 	};
 }
 
-function canonicalCommand(value: Json): Json {
+function canonicalCommand(value: Json, scope: Scope): Json {
 	const tags = keep(value.tags);
 	return {
 		...(typeof value.description === "string"
@@ -505,6 +528,7 @@ function canonicalCommand(value: Json): Json {
 		...(value.context === undefined
 			? {}
 			: { context: canonicalBlueprintRef(value.context) }),
+		...canonicalResources(value.resources, scope),
 		useCases: isObject(value.useCases) ? { ...value.useCases } : value.useCases,
 		...(value.transaction === true ? { transaction: true } : {}),
 		...(Array.isArray(value.environments) && value.environments.length > 0
@@ -575,8 +599,18 @@ export function normalizeSpec(
 	options: CodegenOptions = {},
 ): Spec {
 	const complete = completeSpec(input, extended, options);
-	return normalizeComplete(complete.spec as Spec, complete.extended);
+	return writtenForm(complete.spec as Spec, complete.extended);
 }
+
+/** The canonical form of a complete spec as its author writes it: what formulas give is theirs. */
+export const writtenForm = (
+	complete: Spec,
+	extended: Readonly<Record<string, ResolvedSpec>>,
+): Spec =>
+	foldFormulas(
+		normalizeComplete(complete, extended) as unknown as Json,
+		complete,
+	) as unknown as Spec;
 
 /** The canonical form of a spec already complete. */
 export function normalizeComplete(
@@ -693,12 +727,13 @@ export function normalizeComplete(
 					case "useCases":
 						return [name, canonicalUseCase(value)];
 					case "commands":
-						return [name, canonicalCommand(value)];
+						return [name, canonicalCommand(value, scope)];
 					case "outputs":
 						return [name, canonicalOutput(value)];
 					default: {
 						const relations = keep(value.relations);
 						const environments = keep(value.environments);
+						const text = keep(value.text);
 						return [
 							name,
 							{
@@ -708,6 +743,7 @@ export function normalizeComplete(
 								...(value.deletion === "soft" ? { deletion: "soft" } : {}),
 								...(relations ? { relations } : {}),
 								...(environments ? { environments } : {}),
+								...(text ? { text } : {}),
 								...canonicalIndexes(value.indexes),
 								...(value.scans === "warn" || value.scans === "reject"
 									? { scans: value.scans }
@@ -810,7 +846,14 @@ export function compactSpec(normalized: Spec): Spec {
 		const declared = spec[collection];
 		if (!isObject(declared)) continue;
 		for (const value of Object.values(declared)) {
-			if (isObject(value)) value.fields = compactFields(value.fields);
+			if (!isObject(value)) continue;
+			value.fields = compactFields(value.fields);
+			if (collection !== "entities" || !isObject(value.events)) continue;
+			for (const event of Object.values(value.events).flat()) {
+				if (isObject(event) && isObject(event.payload)) {
+					event.payload.fields = compactFields(event.payload.fields);
+				}
+			}
 		}
 	}
 	for (const view of Object.values(isObject(spec.views) ? spec.views : {})) {
@@ -825,6 +868,7 @@ export function compactSpec(normalized: Spec): Spec {
 	}
 	if (isObject(spec.commands)) {
 		for (const value of Object.values(spec.commands)) {
+			if (isObject(value)) compactResources(value);
 			if (isObject(value) && isObject(value.context)) {
 				value.context.fields = compactFields(value.context.fields);
 			}

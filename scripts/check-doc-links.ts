@@ -3,7 +3,8 @@
  * README, the docs, the package READMEs and the example READMEs resolves,
  * and that docs/nav.json (the navigation of the site, see docs/site.md) is
  * complete: each path exists, is listed once and has a known type, and every
- * page of docs/ (apart from docs/plans/) is listed.
+ * page of docs/ (apart from docs/plans/) is listed. Each entry of
+ * docs/limits.md links to a page.
  * Run: `bun scripts/check-doc-links.ts`.
  */
 import { existsSync, readFileSync } from "node:fs";
@@ -100,6 +101,12 @@ for (const section of nav.sections) {
 for (const page of new Bun.Glob("docs/**/*.md").scanSync(root))
 	if (!page.startsWith("docs/plans/") && !listed.has(page))
 		problems.push(`${page} (not in ${navFile}: add it to a section)`);
+
+// Each entry of the page of limits says where the behavior is documented.
+const limitsFile = "docs/limits.md";
+for (const line of readFileSync(resolve(root, limitsFile), "utf8").split("\n"))
+	if (line.startsWith("- ") && !/\]\((?![a-z]+:)[^)\s]+\)/.test(line))
+		problems.push(`${limitsFile}: no link to a page: ${line.slice(0, 60)}`);
 
 if (problems.length > 0) {
 	console.error(problems.join("\n"));

@@ -130,6 +130,57 @@ post./*@hover*/reviewer;
 `,
 	},
 	{
+		name: "entity with formulas",
+		perf: true,
+		code: `import { blueprintOf, entityOf, repositoryOf, resourceOf, StdUseCases } from "@afora/core";
+
+class Post extends entityOf(
+	blueprintOf((ctx) => ({ title: ctx.text, body: ctx.text })),
+	{
+		change: ["title"],
+		formulas: (ctx) => [{ use: ctx./*@complete*/publishable, without: ["unpublish"] }],
+	},
+) {}
+
+const /*@hover*/post = new Post({ title: "Hi", body: "..." });
+post.publish()./*@hover*/publishedAt;
+
+const Posts = repositoryOf({ entity: Post, actions: ["findById", "create", "update"] });
+const useCases = resourceOf(Posts, {
+	path: "/posts",
+	actions: ["create"],
+	access: { publish: { scopes: ["posts:publish"] } },
+})(StdUseCases.context);
+useCases./*@complete*/publish;
+`,
+	},
+	{
+		name: "standard formula with options",
+		perf: true,
+		code: `import { blueprintOf, entityOf, repositoryOf, resourceOf, StdUseCases } from "@afora/core";
+
+class User extends entityOf(
+	blueprintOf((ctx) => ({ name: ctx.text })),
+	{
+		formulas: (ctx) => [
+			ctx.authenticatable({
+				token: { secret: { env: "JWT_SECRET" }, /*@complete*/refresh: { expiresIn: 3600 } },
+			}),
+		],
+	},
+) {}
+
+const Users = repositoryOf({ entity: User, actions: ["findById", "findByEmail", "create", "update"] });
+const open = { public: true } as const;
+const useCases = resourceOf(Users, {
+	path: "/users",
+	actions: ["get"],
+	access: { register: open, login: open, refresh: open, logout: open },
+})(StdUseCases.context);
+useCases./*@complete*/login;
+`,
+	},
+	{
 		name: "repository",
 		perf: true,
 		code: `import { blueprintOf, entityOf, repositoryOf } from "@afora/core";
@@ -365,6 +416,58 @@ const /*@hover*/adults = await Users.findMany({
 });
 const /*@hover*/page = await Users.findPage({ where: { name: "Ana" } });
 await Users.exists({ where: { email: "ana@example.com" } });
+`,
+	},
+	{
+		name: "queries with ranges",
+		perf: true,
+		code: `import { blueprintOf, entityOf, repositoryOf } from "@afora/core";
+
+class Reading extends entityOf(
+	blueprintOf((ctx) => ({
+		n0: ctx.integer,
+		n1: ctx.string,
+		n2: ctx.optional.dateTime,
+		n3: ctx.boolean,
+		n4: ctx.optional.number,
+		n5: ctx.email,
+		n6: ctx.integer,
+		n7: ctx.string,
+		n8: ctx.optional.dateTime,
+		n9: ctx.boolean,
+		n10: ctx.optional.number,
+		n11: ctx.email,
+		n12: ctx.integer,
+		n13: ctx.string,
+		n14: ctx.optional.dateTime,
+		n15: ctx.boolean,
+		n16: ctx.optional.number,
+		n17: ctx.email,
+		n18: ctx.integer,
+		n19: ctx.string,
+		n20: ctx.optional.dateTime,
+		n21: ctx.boolean,
+		n22: ctx.optional.number,
+		n23: ctx.email,
+		n24: ctx.integer,
+		n25: ctx.string,
+		n26: ctx.optional.dateTime,
+		n27: ctx.boolean,
+		n28: ctx.optional.number,
+		n29: ctx.email,
+	})),
+) {}
+
+const Readings = repositoryOf({
+	entity: Reading,
+	actions: ["findMany", "count", "create"],
+});
+
+const /*@hover*/recent = await Readings.findMany({
+	where: { n0: { gte: 18, lt: 65 }, n1: "a", n2: { gt: "2027-01-01T00:00:00Z" } },
+	orderBy: [{ key: "n2" }],
+});
+await Readings.count({ where: { n4: { lte: 0.5 }, createdAt: { gte: "2027-01-01T00:00:00Z" } } });
 `,
 	},
 	{

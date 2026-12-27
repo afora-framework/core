@@ -1,3 +1,4 @@
+import { MANY_KINDS, manyOf } from "./many-kinds";
 import { everyStepOf, listsOf, MAX_LISTS } from "./nested-steps";
 import { isObject } from "./spec/field";
 
@@ -133,7 +134,13 @@ interface Ran {
 const NOTHING_RAN: Ran = { written: [], given: [], entities: new Set() };
 
 /** The kinds of step that reach the rows of a repository. */
-const REACHING = ["find", "update", "patch", "increment"] as const;
+const REACHING = [
+	"find",
+	"update",
+	"patch",
+	"increment",
+	...MANY_KINDS,
+] as const;
 
 /** The values told of one key, and the places told with their whole path, before they are told as one. A key is always told. */
 const MAX_VALUES = 8;
@@ -338,14 +345,16 @@ function changesOf(
 				written.push({ ...change, at, to: entityNamed(step.update) });
 			}
 		}
-		if (typeof step.patch === "string" && isObject(step.set)) {
+		const patched =
+			typeof step.patch === "string" ? step.patch : manyOf(step)?.repository;
+		if (patched !== undefined && isObject(step.set)) {
 			for (const [key, value] of Object.entries(step.set)) {
 				written.push({
 					at: [key],
-					key: `${step.patch}.${key}`,
+					key: `${patched}.${key}`,
 					value,
 					under,
-					to: entityNamed(step.patch),
+					to: entityNamed(patched),
 				});
 			}
 		}

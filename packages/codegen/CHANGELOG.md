@@ -1,5 +1,40 @@
 # Changelog
 
+## 27.2.0-beta.5 — 2026-12-25
+
+- **Behavior change:** a key of type `json` or a file in the `where` or the `filter` of the standard `list` is `invalid_generic_option`, as the use case refuses it when it is declared.
+- `owner_not_declared` tells a write over many rows whose `where` holds the owner, or what ties its rows to the caller, only in some branches of an `or` or under a `not` (SEC-125).
+- A `find` step takes the action `aggregate`: `validateSpec` checks its `by`, `give` and `maxGroups` (`invalid_aggregate`), and the type of its rows against what reads them (#663).
+- The steps `patchMany`, `incrementMany` and `deleteMany`, and the actions of those names, are checked, generated and extracted back. `many_unavailable` reports an action that would leave an event or the children of a parent behind (#664).
+The [root CHANGELOG](../../CHANGELOG.md) has the details.
+
+- The `where` of a `find` step takes a range (`gt`, `gte`, `lt`, `lte`), and the standard `list` the option `filter`: both are validated, generated and extracted back. New issue `invalid_where` and warning `optional_bound` (#659).
+- The `where` of a `find` step takes `or` and `not`: both are validated, generated and extracted back (#661).
+- `text` of a repository, `startsWith` of an index, `startsWith` and `contains` in the `where` of a `find` step, and the option `search` of the standard `list` are validated, generated and extracted back; the generated tables of `@afora/drizzle` get the `text` of their repositories. New warning `search_reads_all`: a `search` that no `where`, `owner` or scope narrows (#660).
+- **Behavior change:** a `json` of the input, or something inside one, compared in a `where`, or by a `findBy<Key>`, with a key that holds scalars is a `type_mismatch`. A spec that does so was valid before: give the input the type of the key (#659).
+- New warning `json_in_where`: a `where`, or the `args` of a `find`, that is itself one `json`, and a `json` of the context, of the result of a step or in an `in` compared with a key that holds scalars (#661).
+- An event of an entity takes `payload` and `from` in `afora.json`: checked (`invalid_event_payload`), generated and extracted back. `$event` of a subscription is checked against the payload (#417).
+- **`formulas` of an entity and `resources` of a command,** experimental: validated (`unknown_formula`, `invalid_formula`, `invalid_formula_option`, `invalid_resource`, `formula_conflict`, `formula_use_case`), generated as `formulas` and `resourceOf`, and extracted back. The warning `formula_not_served` tells of use cases of a formula that no command serves. `catalog()` lists the `formulas`, and a `DerivedValue` has the `origin` of what a formula gives. `names` of a resource calls an operation something else, for a command that serves two entities with the same formula. `writableSpec` gives a derived spec without what its formulas give (#652).
+- What a formula asks of an entity is checked, experimental: `formula_requirement_missing`, with a `fix` to review where one exists, `formula_sensitive_key`, `formula_opaque_key` for a formula that reads the kind of an opaque key, and the warning `formula_key_unchecked` (#653).
+- `afora-codegen add` and `explain`, `previewFormulas`, `previewText` and `explainEntity`, experimental: what a formula gives an entity, before and after it is applied. The generated code has a comment with what each formula gives, so code generated from a spec with formulas changes once (#687).
+- `afora-codegen eject`, experimental: writes what a formula gives an entity as declarations of the spec (#688).
+- `check` compares a standard operation written by hand with what the formulas of its entity add also when the entity, or the use case, comes from a spec that this one extends.
+- `extractSpec` refuses a formula of your own that has the name of a standard one.
+- `previewFormulas` gives `notCompared`, and `add` says it, when the API was not compared because a spec is not valid (#687).
+- **Type change:** `CommandSpec.useCases` is optional, for a command that has only `resources`. Code that reads it has to take `undefined` (#652).
+- `extendedIssues`, experimental: what makes each spec that another one extends invalid, at any depth (#687).
+- `afora-codegen diff` and `diffApi`: what changed in the API between two specs or two `describe()` outputs, and whether each change weakens access (#273).
+- The standard use cases `passwordResetStart`, `passwordResetSend` and `passwordResetFinish`, and the record plugin `accountLink`, all experimental, are validated (`invalid_generic_option`), generated and extracted back (#666).
+- The standard use cases `emailVerifyStart`, `emailVerifySend`, `emailVerifyFinish` and `changeEmail`, the record plugin `verifiable`, `verify` of `register`, `verified` of `login`, `access.verified` and `auth.verified` of a sink, all experimental, are validated, generated and extracted back. The warning `verified_without_accounts` tells of an output that asks for a verified email and does not say who has one (#667).
+- `changePassword` takes `attempts: { max, window }`, experimental: validated, generated and extracted back (#667).
+- The standard use cases `sessionList`, `sessionRevoke` and `sessionRevokeAll`, the record plugin `sessionDevice`, `device` of `login` and `emailLinkFinish`, and `sessions` of `changePassword` and `passwordResetFinish`, all experimental, are validated (`invalid_generic_option`), generated and extracted back. `changeEmail`, and `changePassword` with `attempts`, need `owner` (#669).
+- The standard use cases `loginVerify`, `totpStart`, `totpConfirm`, `totpStop` and `totpRecovery`, the record plugin `secondFactor`, and `factors` of `login` and `emailLinkFinish`, all experimental, are validated (`invalid_generic_option`), generated and extracted back (#668).
+- **Refused now** (`invalid_generic_option`): two entities of accounts with one entity of second factors, also through two repositories, and two that share one entity of sessions when their ids may be the same (`serial` or `key`).
+- `"generic": "health"` and `"ready"`: the standard use cases made for no repository, checked, generated and extracted back (#680).
+- `afora-codegen env` and `environmentVariablesOf`: the environment variables a spec declares, never their values (#680).
+- Remote documents are asked for without encoding, and one that comes compressed is refused, so `--max-bytes` bounds what is held on every runtime (SEC-117).
+- The generated validators of a URL with `hosts: "public"` refuse names under `.svc`, `.lan` and `.corp`.
+
 ## 27.2.0-beta.4 — 2026-12-22
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.

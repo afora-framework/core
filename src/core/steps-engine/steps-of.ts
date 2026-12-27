@@ -14,6 +14,9 @@ type DependencyField =
 	| "restore"
 	| "increment"
 	| "patch"
+	| "patchMany"
+	| "incrementMany"
+	| "deleteMany"
 	| "call"
 	| "service";
 

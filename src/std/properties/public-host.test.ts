@@ -101,6 +101,9 @@ describe('Url.with({ hosts: "public" })', () => {
 			"http://home.arpa/",
 			"http://nas.home.arpa/",
 			"http://default.service.arpa/",
+			"http://app.default.svc/",
+			"http://nas.LAN./",
+			"http://db.corp/",
 		);
 		accepts(
 			"http://internal.example.com",
@@ -112,6 +115,10 @@ describe('Url.with({ hosts: "public" })', () => {
 			"http://foo.myinternal",
 			"http://myhome.arpa",
 			"http://home.arpa.example.com",
+			"http://svc.example.com",
+			"http://lan.example.com",
+			"http://corp.example.com",
+			"http://example.mycorp",
 		);
 	});
 

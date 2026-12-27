@@ -5,6 +5,7 @@ import { type Scope, scopeOf } from "./scope";
 import { isListResponseSpec, isObject } from "./spec/field";
 import type { Spec, SpecIssue } from "./spec/types";
 import { viewFieldsOf } from "./views";
+import { filterKeysOf } from "./where-operators";
 
 /**
  * The ids on the wire of a use case, by path, each with its wire type. A path
@@ -233,7 +234,12 @@ function genericIdsOf(walk: IdWalk, spec: Json, value: Json): UseCaseIds {
 	}
 	const options = isObject(value.options) ? value.options : {};
 	const as = typeof options.as === "string" ? options.as : "item";
-	for (const path of ids.input) walk.add(input, path, idWireTypeOf(entity));
+	const taken = [
+		...ids.input,
+		// A code of `changeEmail` is used with the account it moves.
+		...(generic === "emailVerifyFinish" && options.code === true ? ["id"] : []),
+	];
+	for (const path of taken) walk.add(input, path, idWireTypeOf(entity));
 	const fields = walk.fieldsOf(name) ?? {};
 	const owner = isObject(options.owner)
 		? typeof options.owner.key === "string"
@@ -270,7 +276,12 @@ function genericIdsOf(walk: IdWalk, spec: Json, value: Json): UseCaseIds {
 			generic === "update"
 				? strings(entity.change)
 				: generic === "list"
-					? strings(options.where)
+					? [
+							...strings(options.where),
+							...filterKeysOf(options.filter).flatMap(({ key, range }) =>
+								range ? [] : [key],
+							),
+						]
 					: [];
 		for (const key of keys) {
 			if (key === scopeKey) continue;

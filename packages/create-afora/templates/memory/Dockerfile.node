@@ -1,0 +1,17 @@
+# The application on Node, built by Bun into one file; see the recipe "Run in a container" of afora.
+FROM oven/bun:1.4.4-alpine AS build
+WORKDIR /app
+COPY package.json bun.loc[k] ./
+RUN if [ -f bun.lock ]; then bun install --frozen-lockfile; else bun install; fi
+COPY tsconfig.json ./
+COPY src ./src
+# --env disable: NODE_ENV is read when the server runs, not written into it here.
+RUN bun build src/server.node.ts --env disable --target node --outfile dist/server.mjs
+
+FROM node:24.24.0-alpine
+WORKDIR /app
+ENV NODE_ENV=production
+COPY --from=build /app/dist ./dist
+USER node
+EXPOSE 3000
+CMD ["node", "dist/server.mjs"]

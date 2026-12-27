@@ -164,6 +164,15 @@ export interface EntityMigrationReport {
 	 */
 	readonly notes?: readonly string[];
 	/**
+	 * The rows whose folded text, which the provider keeps for the option
+	 * `text` of the repository, was missing or was not that of their value: in
+	 * `check`, those `apply` would write; in `apply`, those it wrote. Absent
+	 * for a provider that keeps none for the entity.
+	 *
+	 * @experimental
+	 */
+	readonly textFilled?: number;
+	/**
 	 * The rows the provider still holds in a layout it adopted and has not
 	 * moved yet (a `legacyRemaining(context)` method
 	 * of the provider, e.g. `@afora/dynamodb` with its `legacy` option): in `check`, those `apply` would move; in

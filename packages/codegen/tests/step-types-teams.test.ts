@@ -252,6 +252,8 @@ describe("the ids of another entity in the steps", () => {
 				password: "$argon2id$v=19$m=65536,t=2,p=1$c2FsdHNhbHQ$aGFzaGhhc2g",
 				generation: 0,
 				uses: 0,
+				step: 0,
+				recovery: [],
 				scopes: [],
 				tags: [],
 			};
@@ -259,7 +261,7 @@ describe("the ids of another entity in the steps", () => {
 				Object.keys(properties).map((key) => [
 					key,
 					samples[key] ??
-						(key.endsWith("At") ? "2026-01-01T00:00:00.000Z" : "text"),
+						(/(?:At|Until)$/.test(key) ? "2026-01-01T00:00:00.000Z" : "text"),
 				]),
 			);
 			expect([plugin.name, Holder.safeParse(all).issues]).toEqual([

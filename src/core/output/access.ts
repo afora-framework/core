@@ -9,6 +9,7 @@ import {
 	isPublicAccess,
 	isTenantValue,
 } from "../use-case/access";
+import { EmailNotVerified } from "../use-case/exceptions";
 import type { CheckedTenant } from "../use-case/scope";
 import { tenantAccessIssue } from "../use-case/tenant";
 import type {
@@ -267,6 +268,10 @@ export function accessGuardOf(
 			if (!isOwner(canonical, expected)) {
 				throw new Forbidden({ source: id, details: { reason: "owner" } });
 			}
+		}
+		// Last: whoever may not do this at all is not told to verify an email.
+		if (access.verified === true && principal.emailVerified !== true) {
+			throw new EmailNotVerified({ source: id });
 		}
 		if (filled !== undefined) {
 			return { options: { context: filled }, ...(tenant ? { tenant } : {}) };

@@ -21,13 +21,14 @@ export function newSecret(): string {
  * says what it is for, so that the digest of one is never that of another.
  * A slow hash is for what a person chose, which can be guessed. @internal
  */
-export async function digestOfSecret(
-	use: string,
-	secret: string,
-): Promise<string> {
+export const digestOfSecret = (use: string, secret: string): Promise<string> =>
+	sha256Of(`${use}:${secret}`);
+
+/** The SHA-256 of `text`, in hex. @internal */
+export async function sha256Of(text: string): Promise<string> {
 	const digest = await crypto.subtle.digest(
 		"SHA-256",
-		new TextEncoder().encode(`${use}:${secret}`),
+		new TextEncoder().encode(text),
 	);
 	return [...new Uint8Array(digest)]
 		.map((byte) => byte.toString(16).padStart(2, "0"))

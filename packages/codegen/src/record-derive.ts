@@ -47,7 +47,7 @@ interface Held {
 }
 
 /** What `field` holds by name; `undefined` for a value, a list or a variant. */
-function heldBy(field: Field, scope: Scope): Held | undefined {
+export function heldBy(field: Field, scope: Scope): Held | undefined {
 	if (field.list !== undefined) return undefined;
 	if (field.kind === "inline") {
 		return { fields: field.fields, others: [], sensitive: [] };

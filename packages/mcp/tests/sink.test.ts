@@ -205,6 +205,14 @@ describe("mcpTools sink", () => {
 			mcpTools({ name: "a", version: "1", extra: 1 } as never),
 		).toThrow();
 		expect(() => build({ include: ["Nope.x"] })).toThrow();
+		// So is auth.verified: an authenticator says emailVerified (#667).
+		expect(() =>
+			mcpTools({
+				name: "a",
+				version: "1",
+				auth: { verified: { repository: "Users" } },
+			} as never),
+		).toThrow("emailVerified");
 		// So is auth.apiKey: apiKeysOf gives an authenticator (#642).
 		expect(() =>
 			mcpTools({

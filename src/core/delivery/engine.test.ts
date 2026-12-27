@@ -808,6 +808,7 @@ describe("publishTargetOf", () => {
 	const message: DeliveryMessage = {
 		id: "d1",
 		kind: "publish",
+		queue: "events",
 		target: "realtime",
 		payload: { topic: "posts", event: { name: "created" } },
 		attempt: 2,

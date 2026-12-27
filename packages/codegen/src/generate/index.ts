@@ -12,14 +12,16 @@ import {
 } from "../entity-events";
 import { canonicalExpires } from "../entity-expires";
 import { canonicalEntitySchema } from "../entity-schema";
+import { type FormulaComments, formulaCommentsOf } from "../formula-parts";
 import { fieldsOfDecl, orderOf } from "../graph";
 import { IDEMPOTENCY_KEY, IDEMPOTENCY_KEYS } from "../idempotency";
 import { declaredBy, jobNameOf } from "../jobs";
 import { type Field, parseField, parseFields } from "../model";
 import { listsOf } from "../nested-steps";
-import { defaultMessageOf, normalizeComplete } from "../normalize";
+import { defaultMessageOf, writtenForm } from "../normalize";
 import { pipeKindOf } from "../output";
 import { POLICY_MODULES } from "../policy";
+import { isProbeKind, PROBE_FACTORIES } from "../probes";
 import { dialectsOf, isImportObject, parseImportRef } from "../provider";
 import { canonicalDerive } from "../record-derive";
 import {
@@ -159,12 +161,22 @@ export function literal(
 	return JSON.stringify(value) ?? "undefined";
 }
 
+/** Comments, each on a line of its own. */
+const commentsDoc = (comments: readonly string[]): Doc[] =>
+	comments.map((comment) => [`// ${comment}`, hardline]);
+
 export function objectDoc(
-	props: readonly (readonly [key: string, value: Doc])[],
+	props: readonly (readonly [
+		key: string,
+		value: Doc,
+		comments?: readonly string[],
+	])[],
 	expand = false,
 	shorthand = false,
+	/** What is spread before them, each with its `...`. */
+	spread: readonly Doc[] = [],
 ): Doc {
-	if (props.length === 0) return "{}";
+	if (props.length + spread.length === 0) return "{}";
 	return group(
 		[
 			"{",
@@ -172,11 +184,14 @@ export function objectDoc(
 				line,
 				join(
 					[",", line],
-					props.map(([key, value]) =>
-						shorthand && value === key && isShorthand(key)
-							? key
-							: [keyDoc(key), ": ", value],
-					),
+					[
+						...spread,
+						...props.map(([key, value, comments = []]) =>
+							shorthand && value === key && isShorthand(key)
+								? key
+								: [...commentsDoc(comments), keyDoc(key), ": ", value],
+						),
+					],
 				),
 			]),
 			ifBreak(","),
@@ -576,7 +591,9 @@ function recordDoc(decl: Decl, e: Emitter, providers: Providers): Doc {
 	const holder = eventsConstOf(decl.name);
 	const fields = fieldsOfDecl(decl) as Record<string, Field>;
 	// The declared name, so the class can be renamed by a bundler.
-	const options: [string, Doc][] = [["name", literal(decl.name)]];
+	const options: [string, Doc, (readonly string[])?][] = [
+		["name", literal(decl.name)],
+	];
 	for (const key of ["unique", "change", "sensitive"] as const) {
 		const list = decl.spec[key];
 		if (Array.isArray(list) && list.length > 0) {
@@ -606,6 +623,11 @@ function recordDoc(decl: Decl, e: Emitter, providers: Providers): Doc {
 				]),
 			],
 		]);
+	}
+	if (entity) {
+		for (const [key, value] of formulasDoc(decl.spec.formulas)) {
+			options.push([key, value, providers.comments.entities.get(decl.name)]);
+		}
 	}
 	const id = entity ? decl.spec.id : undefined;
 	if (id === "uuid" || id === "key" || id === "serial") {
@@ -682,6 +704,42 @@ function recordDoc(decl: Decl, e: Emitter, providers: Providers): Doc {
 	];
 }
 
+/** The `formulas` option of an entity: `(ctx) => [ctx.publishable]`. */
+function formulasDoc(formulas: unknown): [string, Doc][] {
+	if (!Array.isArray(formulas) || formulas.length === 0) return [];
+	const entries = (formulas as (string | Record<string, unknown>)[]).map(
+		(entry): Doc => {
+			if (typeof entry === "string") return `ctx.${entry}`;
+			const { use, without, ...options } = entry;
+			const formula: Doc =
+				Object.keys(options).length === 0
+					? `ctx.${use}`
+					: callWithObject(`ctx.${use}`, literal(options));
+			return without === undefined
+				? formula
+				: objectDoc([
+						["use", formula],
+						["without", literal(without)],
+					]);
+		},
+	);
+	return [
+		[
+			"formulas",
+			[
+				"(ctx) => ",
+				group([
+					"[",
+					indent([softline, join([",", line], entries)]),
+					ifBreak(","),
+					softline,
+					"]",
+				]),
+			],
+		],
+	];
+}
+
 /**
  * `export const PostEvents: { readonly created: EventDefinition } = { created: eventOf("created", Post) };`
  * after an entity whose spec names events (bound to `PostBase` when the class is written by hand); the type breaks the circle between the class and its events.
@@ -694,17 +752,26 @@ function eventsDoc(decl: Decl, e: Emitter, providers: Providers): Doc[] {
 	const eventOf = e.use("eventOf");
 	const members = entries.map((entry): readonly [string, Doc] => {
 		// An entity with a class written by hand: its base, which that class extends.
-		const args = [
+		const args: Doc[] = [
 			literal(entry.name),
 			isImportedClass(decl) ? `${decl.name}Base` : decl.name,
 		];
+		let handler: string | undefined;
 		if (entry.handler !== undefined) {
 			const { module, name } = parseImportRef(entry.handler) as {
 				module: string;
 				name: string;
 			};
-			args.push(e.bind(module, name, providers.taken));
+			handler = e.bind(module, name, providers.taken);
 		}
+		if (entry.payload !== undefined) {
+			const options: [string, Doc][] = [
+				["payload", blueprintRefDoc(entry.payload, e)],
+			];
+			if (entry.from !== undefined) options.push(["from", literal(entry.from)]);
+			if (handler !== undefined) options.push(["handler", handler]);
+			args.push(objectDoc(options, true));
+		} else if (handler !== undefined) args.push(handler);
 		return [entry.name, call(eventOf, args)];
 	});
 	return [
@@ -752,6 +819,8 @@ function environmentDoc(decl: Decl, e: Emitter): Doc {
 
 /** What provider expressions need: the catalog and the names an import must not take. */
 interface Providers {
+	/** What the formulas give, for the comments of the code. */
+	readonly comments: FormulaComments;
 	readonly catalog: ReadonlyMap<string, ProviderCatalogEntry>;
 	/** The stage factories supplied to codegen, by name. */
 	readonly stages: ReadonlyMap<string, StageCatalogEntry>;
@@ -888,6 +957,8 @@ function repositoryDoc(decl: Decl, e: Emitter, providers: Providers): Doc {
 	if (environments.length > 0) {
 		props.push(["environmentDependencies", listDoc(environments)]);
 	}
+	const text = names(spec.text);
+	if (text.length > 0) props.push(["text", literal(text)]);
 	const indexes = spec.indexes;
 	if (
 		typeof indexes === "object" &&
@@ -1212,6 +1283,32 @@ function genericUseCaseDoc(
 ): Doc {
 	const { spec } = decl;
 	const options = (spec.options as Record<string, Json> | undefined) ?? {};
+	if (isProbeKind(spec.generic)) {
+		return [
+			"export const ",
+			decl.name,
+			" = ",
+			callWithObject(
+				e.use(PROBE_FACTORIES[spec.generic]),
+				objectDoc(
+					[
+						["name", literal(decl.name)],
+						...Object.entries(options).map(
+							([key, value]) => [key, literal(value)] as [string, Doc],
+						),
+						...["description", "tags", "deprecated", "route", "access"].flatMap(
+							(key) =>
+								spec[key] === undefined
+									? []
+									: [[key, literal(spec[key] as Json)] as [string, Doc]],
+						),
+					],
+					true,
+				),
+			),
+			";",
+		];
+	}
 	const exception = (error: unknown): Doc => {
 		const name = errorNameOf(error) as string;
 		return scope.decls.get(name)?.kind === "exception"
@@ -1230,7 +1327,7 @@ function genericUseCaseDoc(
 			props.push([key, listDoc((value as unknown[]).map(exception))]);
 			continue;
 		}
-		if (key === "sessions" || key === "links") {
+		if (key === "sessions" || key === "links" || key === "factors") {
 			props.push([key, e.ref(value as string)]);
 			continue;
 		}
@@ -1681,14 +1778,31 @@ function commandDoc(
 	if (spec.context !== undefined) {
 		props.push(["context", blueprintRefDoc(spec.context, e)]);
 	}
+	const resources = Object.entries(
+		(spec.resources ?? {}) as Record<string, Record<string, unknown>>,
+	).map(
+		([repository, resource]): Doc => [
+			...commentsDoc(
+				providers.comments.resources.get(`${decl.name}.${repository}`) ?? [],
+			),
+			"...",
+			callHuggingLast(
+				e.use("resourceOf"),
+				[e.ref(repository)],
+				Object.entries(resource).map(([key, value]) => [key, literal(value)]),
+			),
+			`(${e.use("StdUseCases")}.context)`,
+		],
+	);
 	props.push([
 		"useCases",
 		objectDoc(
-			Object.entries(spec.useCases as Record<string, string>).map(
+			Object.entries((spec.useCases ?? {}) as Record<string, string>).map(
 				([op, name]) => [op, useCaseRefDoc(name, e, scope, providers)] as const,
 			),
-			false,
+			resources.length > 0,
 			true,
+			resources,
 		),
 	]);
 	if (spec.transaction === true) props.push(["transaction", "true"]);
@@ -1873,7 +1987,7 @@ export function generate(
 	if (issues.length > 0) throw new InvalidSpecError(issues);
 	const { extended } = complete;
 	// The canonical form leaves out what a property or plugin already implies.
-	const spec = normalizeComplete(complete.spec as Spec, extended);
+	const spec = writtenForm(complete.spec as Spec, extended);
 	const input = spec as unknown as Record<string, unknown>;
 	// Each remote from its pinned document: generate reads nothing itself.
 	const remotes = remotesOf(spec);
@@ -1950,6 +2064,7 @@ export function generate(
 	}
 
 	const providers: Providers = {
+		comments: formulaCommentsOf(complete.spec as object),
 		catalog: new Map(
 			(options.providers ?? []).map((entry) => [entry.name, entry]),
 		),
@@ -2135,12 +2250,16 @@ export function generate(
 		// The key of their scope: one per entity, also when only some of its
 		// repositories have one.
 		const scopeKeys = new Map<string, string>();
+		// The keys any of its repositories searches.
+		const texts = new Map<string, Set<string>>();
 		for (const decl of repositoriesDecls) {
 			if (tablesEntryOf(decl.spec.provider ?? spec.provider) !== entry)
 				continue;
 			const entity = decl.spec.entity as string;
 			const indexes = isObject(decl.spec.indexes) ? decl.spec.indexes : {};
 			stored.set(entity, { ...stored.get(entity), ...indexes });
+			for (const key of Array.isArray(decl.spec.text) ? decl.spec.text : [])
+				texts.set(entity, (texts.get(entity) ?? new Set()).add(String(key)));
 			const scopeKey = scopeOfRepository(decl)?.key;
 			if (scopeKey !== undefined) scopeKeys.set(entity, scopeKey);
 		}
@@ -2180,6 +2299,8 @@ export function generate(
 				if (Object.keys(indexes).length > 0) {
 					props.push(["indexes", literal(indexes as Json)]);
 				}
+				const text = texts.get(entity);
+				if (text !== undefined) props.push(["text", literal([...text])]);
 				const scopeKey = scopeKeys.get(entity);
 				if (scopeKey !== undefined) props.push(["scope", literal(scopeKey)]);
 				body.push([

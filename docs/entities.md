@@ -104,6 +104,34 @@ The events the methods raise can be declared with `emits`, beside `onCreate`, `o
 
 Each lifecycle option accepts a definition, a readonly list, or a function returning either. Functions are resolved only during their cycle, so definitions may follow the entity class but must exist before constructing instances. `onCreate` queues after base construction and validation only when **both** input `id` and `createdAt` are `undefined`. Supplying either identity field, as when loading persisted data, suppresses creation; parsing plain input follows the same rule. `onUpdate` queues after each valid `set` (including `change.<key>` and equal values) stores the value and `updatedAt`, before `onSetAll` and `onSet`. `onDelete` queues after `deletedAt` is stored, before `onDestroy`. Invalid operations and repeated deletion do not queue lifecycle events. If an existing hook throws after a mutation, its queued events remain.
 
+### The payload of an event
+
+An event carries its entity whole. With a `payload`, it carries only the keys you name, so a consumer gets a stable shape and not every column:
+
+<!-- docs:code continue -->
+```ts
+class Article extends entityOf(
+	blueprintOf((ctx) => ({ title: ctx.text, body: ctx.text })),
+	{ onCreate: () => ArticlePublished },
+) {}
+
+const ArticlePublished: EventDefinition = eventOf("published", Article, {
+	payload: blueprintOf((ctx) => ({ articleId: ctx.id, title: ctx.text })),
+	from: { articleId: "id" }, // title takes the key of its own name
+	handler: async (article, { payload }) => {},
+});
+```
+
+`from` gives the key of the entity each key of the payload is copied from, or a path inside an object (`"address.city"`). It can also be a function of the entity: `from: ({ id, title }) => ({ articleId: id, title: title.trim() })`. The handler gets the `payload` beside the `logger`, and each occurrence of `pullEvents()` has it.
+
+- **It is a snapshot.** The payload is made when the event is emitted, as frozen JSON, and a later change of the entity does not reach it. An event without a payload still references the entity.
+- **It is validated then.** One that does not fit its blueprint throws `InvalidEventPayload` (`Entity` layer), with the issues, from the call that raised the event: a construction, a `set` or a `destroy` fails and changes nothing. `increment` and `patch` raise `onUpdate` after their write, and so does the `create` of an entity whose id the database assigns with `onCreate`: run them in a transaction. An event emitted before the database gave the entity its id cannot require it; `onCreate` waits for the id.
+- **It holds no secret.** A key that the blueprint of the payload marks as sensitive is masked. A path that copies a sensitive value into a key that is not is refused with a `TypeError` when the event is declared. A function is not checked, so do not return a sensitive value from it under another key.
+- **Deploy first, then declare.** A process on a version before payloads rejects an event stored with one, whose `entity` is `null`. In a rolling deploy, update the processes that run deliveries before an event declares a payload, or retry the dead deliveries afterwards.
+- **Policies and subscriptions use it** in place of the entity: see [Event policies](commands.md#event-policies) and [Subscriptions](subscriptions.md#declaring-one).
+
+`app.describe()` gives the payload of each event, and [`afora.json`](afora-json.md#events-of-an-entity) declares it with the same keys.
+
 The consuming layer decides when to drain and execute events. `handle()` propagates handler failures and can be called more than once. There is no automatic execution, dispatcher, retry, or execution-once guarantee.
 
 <!-- card: relations | keywords: relation, relations, nested entity, belongs to, foreign key, reference, parent, child, holds an entity, missing_relation, comment, join, id reference | names: Comment=entity, Comments=repository, Post=entity, CreateComment=useCase -->

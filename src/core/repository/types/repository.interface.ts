@@ -13,13 +13,29 @@ import type { CountedSequence } from "../../property/types/property-type.interfa
 import type { RecordSettings } from "../../record/types/record.interface";
 import type { AbstractRepository } from "../repository";
 import type {
+	AggregateGroup,
+	AggregateOptions,
+	AggregateRow,
+	AggregateValue,
+	ProviderAggregate,
+	ProviderAggregation,
+} from "./aggregate.interface";
+import type {
 	ReadWithIncludes,
 	RepositoryIncludeOptions,
 	RepositoryIncludes,
 } from "./include.interface";
 import type {
+	ProviderManyResult,
+	ProviderManyWrite,
+	RepositoryDeleteMany,
+	RepositoryIncrementMany,
+	RepositoryPatchMany,
+} from "./many.interface";
+import type {
 	ProviderCapabilities,
 	ProviderQuery,
+	RepositoryEquality,
 	RepositoryExists,
 	RepositoryExplain,
 	RepositoryFindCursor,
@@ -28,7 +44,6 @@ import type {
 	RepositoryForEachPage,
 	RepositoryIndex,
 	RepositoryQuery,
-	RepositoryWhere,
 } from "./query.interface";
 import type { MigrationJournal, SchemaPlan } from "./schema.interface";
 
@@ -190,8 +205,8 @@ export interface RepositoryPatchOptions<Entity> {
 	 * have no value.
 	 */
 	readonly where?: {
-		readonly [Key in keyof RepositoryWhere<Entity>]?:
-			| RepositoryWhere<Entity>[Key]
+		readonly [Key in keyof RepositoryEquality<Entity>]?:
+			| RepositoryEquality<Entity>[Key]
 			| null
 			| undefined;
 	};
@@ -242,6 +257,24 @@ export interface RepositoryRestore<Entity> {
 /** `count`: how many entities it holds. */
 export interface RepositoryCount<Entity = unknown> {
 	count(query?: RepositoryQuery<Entity>): Promise<number>;
+}
+
+/**
+ * `aggregate`: counts and adds up the entities that match, by group, as plain
+ * values and not entities. It reads what `findMany` would: the tenant, soft
+ * deletion and expiry apply. Sums are exact: one larger than a number holds
+ * exactly is refused, and so is a sum of amounts in two currencies.
+ *
+ * @throws {@link InvalidRepositoryQuery} for a key it cannot group by or add up, for more groups than `maxGroups`, and for amounts in two currencies
+ * @experimental
+ */
+export interface RepositoryAggregate<Entity = unknown> {
+	aggregate<
+		const Give extends Readonly<Record<string, AggregateValue<Entity>>>,
+		const By extends readonly AggregateGroup<Entity>[] = readonly [],
+	>(
+		options: AggregateOptions<Entity, By, Give>,
+	): Promise<AggregateRow<Entity, By, Give>[]>;
 }
 
 /** The options of `findBy<Key>`. */
@@ -315,6 +348,12 @@ export type RepositoryMethods<
 	("increment" extends Actions ? RepositoryIncrement<Entity> : unknown) &
 	("patch" extends Actions ? RepositoryPatch<Entity> : unknown) &
 	("count" extends Actions ? RepositoryCount<Entity> : unknown) &
+	("patchMany" extends Actions ? RepositoryPatchMany<Entity> : unknown) &
+	("incrementMany" extends Actions
+		? RepositoryIncrementMany<Entity>
+		: unknown) &
+	("deleteMany" extends Actions ? RepositoryDeleteMany<Entity> : unknown) &
+	("aggregate" extends Actions ? RepositoryAggregate<Entity> : unknown) &
 	("findMany" extends Actions ? RepositoryFindMany<Entity> : unknown) &
 	("exists" extends Actions ? RepositoryExists<Entity> : unknown) &
 	("findPage" extends Actions ? RepositoryFindPage<Entity> : unknown) &
@@ -332,7 +371,11 @@ export type RepositoryAction<Entity> =
 	| "restore"
 	| "increment"
 	| "patch"
+	| "patchMany"
+	| "incrementMany"
+	| "deleteMany"
 	| "count"
+	| "aggregate"
 	| "findMany"
 	| "exists"
 	| "findPage"
@@ -531,6 +574,18 @@ export interface RepositoryContext<Environment = unknown> {
 	 */
 	readonly indexes?: Readonly<Record<string, RepositoryIndex>>;
 	/**
+	 * For a repository declared with `text`, the keys a query may search by
+	 * `startsWith` and `contains` regardless of case and accents. A provider
+	 * that serves them by its store keeps `foldText` of each value beside it,
+	 * in every write, never gives it back, and refuses a search while a row
+	 * has a value and no folded one. A `fillText(context, { apply })` method of
+	 * its own then writes those that differ, for `app.migrate`, and gives how
+	 * many they are.
+	 *
+	 * @experimental
+	 */
+	readonly text?: readonly string[];
+	/**
 	 * For an entity declared with `expires`, the key holding the date at which
 	 * a record expires (`expiresAt`, or the key of `at`): reads leave out the
 	 * records whose date is at or before `query.now`, unless
@@ -686,14 +741,48 @@ export interface IRepositoryProvider<Environment = unknown> {
 		set: RepositoryData,
 		options?: ProviderPatchOptions,
 	): Promise<RepositoryData | undefined>;
+	/**
+	 * Writes every row that matches `query`, in one atomic write, and gives how
+	 * many they are. When more than `write.limit` match it writes none and
+	 * gives `undefined`; when a row would leave `write.bounds` it writes none
+	 * and gives `{ count: 0, outside: [key] }`. A call at once that changes the rows never makes it
+	 * write more, nor a row that no longer matches. The rows it reaches are
+	 * those `count` counts, of the tenant of `context.scope`. No unique key is
+	 * ever in `write`. Advertised by `capabilities.many`.
+	 */
+	writeMany?(
+		context: RepositoryContext<Environment>,
+		query: ProviderQuery,
+		write: ProviderManyWrite,
+	): Promise<ProviderManyResult | undefined>;
 	count(
 		context: RepositoryContext<Environment>,
 		query?: ProviderQuery,
 	): Promise<number>;
+	/**
+	 * The rows that match `query`, counted and added up by group, in one read:
+	 * at most `aggregation.limit` groups, in any order, and always one when it
+	 * groups by nothing. A sum is given as the text of its exact decimal, so
+	 * that no store rounds it; the text of a group is told apart byte by byte,
+	 * and `min` and `max` compare as `orderBy` does. The rows it reads are
+	 * those `count` counts. Advertised by `capabilities.aggregates`; a provider
+	 * that holds its rows in memory leaves it to `aggregateRows`.
+	 */
+	aggregate?(
+		context: RepositoryContext<Environment>,
+		query: ProviderQuery,
+		aggregation: ProviderAggregation,
+	): Promise<readonly ProviderAggregate[]>;
 	readonly capabilities?: ProviderCapabilities;
 	transaction?<Result>(
 		run: (provider: IRepositoryProvider<Environment>) => Promise<Result>,
 	): Promise<Result>;
+	/**
+	 * Resolves when the store answers and rejects when it does not, with the
+	 * cheapest request it takes. A readiness check (`readinessCheckOf`) calls
+	 * it, with a time limit of its own; a provider without it is not asked.
+	 */
+	ping?(): Promise<void>;
 	/** Releases what the provider holds (connections, files); `app.stop()` calls it. */
 	close?(): void | Promise<void>;
 	/**

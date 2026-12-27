@@ -8,14 +8,16 @@ export type EventSource =
 			pullEvents(): readonly {
 				readonly name: string;
 				readonly entity: unknown;
+				readonly payload?: unknown;
 			}[];
 	  }
 	| Pick<MemoryPublisher, "published" | "clear">;
 
 /**
  * An event as {@link eventsOf} gives it: its `name`, the `topic` it was
- * published to (only for a publisher), and the entity it carries as its
- * `payload` (the instance for an entity, its JSON for a publisher).
+ * published to (only for a publisher), and as its `payload` the one it
+ * declares, else the entity it carries (the instance for an entity, its JSON
+ * for a publisher).
  */
 export interface RaisedEvent {
 	readonly name: string;
@@ -52,7 +54,7 @@ export function eventsOf(source: EventSource): RaisedEvent[] {
 		const events = source.published.map(({ topic, event }) => ({
 			name: event.name,
 			topic,
-			payload: event.entity,
+			payload: event.payload ?? event.entity,
 		}));
 		source.clear();
 		return events;
@@ -68,7 +70,7 @@ export function eventsOf(source: EventSource): RaisedEvent[] {
 	}
 	return source
 		.pullEvents()
-		.map(({ name, entity }) => ({ name, payload: entity }));
+		.map(({ name, entity, payload }) => ({ name, payload: payload ?? entity }));
 }
 
 /**

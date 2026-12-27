@@ -31,6 +31,7 @@ export function checkPatchAction(
 	entity: Decl,
 	path: Path,
 	issues: SpecIssue[],
+	kind = "patch",
 ): void {
 	const tenant = scopeOfRepository(repository)?.key;
 	const reason = !changeKeysOf(entity).some((key) => key !== tenant)
@@ -40,12 +41,52 @@ export function checkPatchAction(
 			? `writes without reading the entity, and a row of an older version of ${entity.name} needs its "upgrade" first: use findById, change and update`
 			: undefined;
 	if (reason === undefined) return;
-	issues.push(issue(path, "patch_unavailable", `"patch" ${reason}.`));
+	issues.push(
+		issue(
+			path,
+			kind === "patch" ? "patch_unavailable" : "many_unavailable",
+			`"${kind}" ${reason}.`,
+		),
+	);
 }
 
 const isWrittenNull = (value: unknown): boolean =>
 	value === null ||
 	(isLiteralEscape(value) && (value as { literal: unknown }).literal === null);
+
+/** Checks the `set` of a step that stores keys of `entity`, when it is known. */
+export function checkPatchSet(
+	set: unknown,
+	repository: Decl | undefined,
+	entity: Decl | undefined,
+	scope: Scope,
+	fail: Fail,
+	kind = "patch",
+): void {
+	if (!isObject(set) || isLiteralEscape(set) || Object.keys(set).length === 0) {
+		fail("invalid_step", `${kind}.set must map change keys to values.`, "set");
+		return;
+	}
+	if (entity === undefined) return;
+	const tenant = scopeOfRepository(repository)?.key;
+	const keys = changeKeysOf(entity).filter((key) => key !== tenant);
+	for (const [key, value] of Object.entries(set)) {
+		if (!keys.includes(key)) {
+			fail(
+				"invalid_change_key",
+				`"${key}" is not a key a patch of ${entity.name} may change.`,
+				["set", key],
+				{ name: key, among: keys },
+			);
+		} else if (isWrittenNull(value) && !isOptionalKey(entity, key, scope)) {
+			fail(
+				"invalid_step",
+				`"${key}" is required in ${entity.name}, and null clears it.`,
+				["set", key],
+			);
+		}
+	}
+}
 
 /** Checks the `id`, `set` and `where` of a `patch` step on `repository`, when it is known; `keysOf` gives the keys of its entity. */
 export function checkPatchStep(
@@ -63,31 +104,8 @@ export function checkPatchStep(
 			: undefined;
 	const entity = found?.kind === "entity" ? found : undefined;
 	checkValue(id, "id");
-	if (!isObject(set) || isLiteralEscape(set) || Object.keys(set).length === 0) {
-		fail("invalid_step", "patch.set must map change keys to values.", "set");
-	} else {
-		const tenant = scopeOfRepository(repository)?.key;
-		const keys =
-			entity === undefined
-				? []
-				: changeKeysOf(entity).filter((key) => key !== tenant);
-		for (const [key, value] of Object.entries(set)) {
-			if (entity === undefined) break;
-			if (!keys.includes(key)) {
-				fail(
-					"invalid_change_key",
-					`"${key}" is not a key a patch of ${entity.name} may change.`,
-					["set", key],
-					{ name: key, among: keys },
-				);
-			} else if (isWrittenNull(value) && !isOptionalKey(entity, key, scope)) {
-				fail(
-					"invalid_step",
-					`"${key}" is required in ${entity.name}, and null clears it.`,
-					["set", key],
-				);
-			}
-		}
+	checkPatchSet(set, repository, entity, scope, fail);
+	if (isObject(set) && !isLiteralEscape(set) && Object.keys(set).length > 0) {
 		checkValue(set, "set");
 	}
 	if (where === undefined) return;

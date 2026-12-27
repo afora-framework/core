@@ -587,10 +587,9 @@ describe("subscriptions: declaration", () => {
 	});
 
 	test("a use case context the command cannot give is refused (#202)", () => {
-		const declared = refused(
-			one({ context: { region: "$event.shopId" } }),
-			{ deskContext: blueprintOf((ctx) => ({ region: ctx.string })) },
-		);
+		const declared = refused(one({ context: { region: "$event.shopId" } }), {
+			deskContext: blueprintOf((ctx) => ({ region: ctx.string })),
+		});
 		expect(declared).toContain("requires context.shopId");
 		expect(declared).toContain('command "Receipts" does not declare');
 		expect(

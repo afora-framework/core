@@ -66,6 +66,44 @@ hover L21:6 post.‸reviewer;
 diagnostics (0)"
 `;
 
+exports[`source mode experience entity with formulas 1`] = `
+"complete L7:34 formulas: (ctx) => [{ use: ctx.‸publishable, without: ["unpublish"] }],
+  archivable (property)
+  authenticatable (property)
+  ownable (property)
+  publishable (property)
+  softDeletable (property)
+  taggable (property)
+hover L11:7 const ‸post = new Post({ title: "Hi", body: "..." });
+  const post: Post
+hover L12:16 post.publish().‸publishedAt;
+  (property) publishedAt?: string | undefined
+complete L20:10 useCases.‸publish;
+  create (property)
+  publish (property)
+diagnostics (0)"
+`;
+
+exports[`source mode experience standard formula with options 1`] = `
+"complete L8:45 token: { secret: { env: "JWT_SECRET" }, ‸refresh: { expiresIn: 3600 } },
+  refresh (property)
+  algorithm (property)
+  audience (property)
+  claims (property)
+  expiresIn (property)
+  issuer (property)
+  scopes (property)
+  scopesFrom (property)
+complete L21:10 useCases.‸login;
+  changePassword (property)
+  get (property)
+  login (property)
+  logout (property)
+  refresh (property)
+  register (property)
+diagnostics (0)"
+`;
+
 exports[`source mode experience repository 1`] = `
 "hover L8:7 const ‸Users = repositoryOf({
   const Users: RepositoryOf<typeof User, readonly ["findById", "findByEmail", "findBySlug", "findManyByName", "create", "update", "delete", "count"], Readonly<Record<never, never>>>
@@ -211,6 +249,12 @@ exports[`source mode experience queries 1`] = `
   const adults: User[]
 hover L19:7 const ‸page = await Users.findPage({ where: { name: "Ana" } });
   const page: RepositoryPage<typeof User>
+diagnostics (0)"
+`;
+
+exports[`source mode experience queries with ranges 1`] = `
+"hover L43:7 const ‸recent = await Readings.findMany({
+  const recent: Reading[]
 diagnostics (0)"
 `;
 
@@ -415,9 +459,11 @@ complete L9:6 User.‸;
   safeParse (method)
   toString (method)
 complete L10:55 const Users = repositoryOf({ entity: User, actions: ["‸"] });
+  aggregate (string)
   count (string)
   create (string)
   delete (string)
+  deleteMany (string)
   exists (string)
   explain (string)
   findByEmail (string)
@@ -432,7 +478,9 @@ complete L10:55 const Users = repositoryOf({ entity: User, actions: ["‸"] });
   findPage (string)
   forEachPage (string)
   increment (string)
+  incrementMany (string)
   patch (string)
+  patchMany (string)
   restore (string)
   update (string)
 diagnostics (4)
@@ -629,6 +677,44 @@ hover L21:6 post.‸reviewer;
 diagnostics (0)"
 `;
 
+exports[`package mode experience entity with formulas 1`] = `
+"complete L7:34 formulas: (ctx) => [{ use: ctx.‸publishable, without: ["unpublish"] }],
+  archivable (property)
+  authenticatable (property)
+  ownable (property)
+  publishable (property)
+  softDeletable (property)
+  taggable (property)
+hover L11:7 const ‸post = new Post({ title: "Hi", body: "..." });
+  const post: Post
+hover L12:16 post.publish().‸publishedAt;
+  (property) publishedAt?: string | undefined
+complete L20:10 useCases.‸publish;
+  create (property)
+  publish (property)
+diagnostics (0)"
+`;
+
+exports[`package mode experience standard formula with options 1`] = `
+"complete L8:45 token: { secret: { env: "JWT_SECRET" }, ‸refresh: { expiresIn: 3600 } },
+  refresh (property)
+  algorithm (property)
+  audience (property)
+  claims (property)
+  expiresIn (property)
+  issuer (property)
+  scopes (property)
+  scopesFrom (property)
+complete L21:10 useCases.‸login;
+  changePassword (property)
+  get (property)
+  login (property)
+  logout (property)
+  refresh (property)
+  register (property)
+diagnostics (0)"
+`;
+
 exports[`package mode experience repository 1`] = `
 "hover L8:7 const ‸Users = repositoryOf({
   const Users: RepositoryOf<typeof User, readonly ["findById", "findByEmail", "findBySlug", "findManyByName", "create", "update", "delete", "count"], Readonly<Record<never, never>>>
@@ -774,6 +860,12 @@ exports[`package mode experience queries 1`] = `
   const adults: User[]
 hover L19:7 const ‸page = await Users.findPage({ where: { name: "Ana" } });
   const page: RepositoryPage<typeof User>
+diagnostics (0)"
+`;
+
+exports[`package mode experience queries with ranges 1`] = `
+"hover L43:7 const ‸recent = await Readings.findMany({
+  const recent: Reading[]
 diagnostics (0)"
 `;
 
@@ -974,9 +1066,11 @@ complete L9:6 User.‸;
   safeParse (method)
   toString (method)
 complete L10:55 const Users = repositoryOf({ entity: User, actions: ["‸"] });
+  aggregate (string)
   count (string)
   create (string)
   delete (string)
+  deleteMany (string)
   exists (string)
   explain (string)
   findByEmail (string)
@@ -991,7 +1085,9 @@ complete L10:55 const Users = repositoryOf({ entity: User, actions: ["‸"] });
   findPage (string)
   forEachPage (string)
   increment (string)
+  incrementMany (string)
   patch (string)
+  patchMany (string)
   restore (string)
   update (string)
 diagnostics (4)

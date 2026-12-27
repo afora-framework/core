@@ -515,7 +515,7 @@ describe("jobs: derivation", () => {
 			}),
 		);
 		const served = Object.values(spec.commands ?? {}).flatMap((command) =>
-			Object.values(command.useCases),
+			Object.values(command.useCases ?? {}),
 		);
 		expect(served).not.toContain("SendReceipt");
 		expect(served).toContain("Remind");

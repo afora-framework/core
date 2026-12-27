@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
+	applicationOf,
 	blueprintOf,
 	commandOf,
 	entityOf,
@@ -34,6 +35,8 @@ describe.skipIf(url === undefined)("increment on a Postgres server", () => {
 	const provider = drizzleProvider({
 		db: drizzle({ client }),
 		tables,
+		migrations: "apply",
+		createTables: true,
 	});
 	const Meters = repositoryOf({
 		entity: Meter,
@@ -43,9 +46,11 @@ describe.skipIf(url === undefined)("increment on a Postgres server", () => {
 
 	beforeAll(async () => {
 		await client.unsafe(`CREATE SCHEMA ${schema}`);
-		await client.unsafe(
-			`CREATE TABLE ${schema}.meter (id text PRIMARY KEY, "createdAt" text NOT NULL, "updatedAt" text, "deletedAt" text, code text NOT NULL UNIQUE, total integer NOT NULL)`,
-		);
+		await applicationOf({
+			name: "increment",
+			entities: { Meter },
+			repositories: { Meters },
+		}).migrate({ mode: "apply" });
 	});
 	afterAll(async () => {
 		await client.unsafe(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
@@ -54,7 +59,7 @@ describe.skipIf(url === undefined)("increment on a Postgres server", () => {
 
 	const idOf = (code: string) => new Meter({ code, total: 0 }).id;
 
-	test("calls that create the same row at once are all counted, with another unique key", async () => {
+	test("calls that create the same row at once are all counted, with another unique key (#691)", async () => {
 		for (let round = 0; round < ROUNDS; round += 1) {
 			const code = `round-${round}`;
 			const id = idOf(code);
@@ -67,7 +72,7 @@ describe.skipIf(url === undefined)("increment on a Postgres server", () => {
 		}
 	});
 
-	test("and so are those of transactions", async () => {
+	test("and so are those of transactions (#691)", async () => {
 		class Count extends useCaseOf({
 			name: "Count",
 			blueprint: blueprintOf((ctx) => ({ id: ctx.string, code: ctx.string })),
@@ -101,7 +106,7 @@ describe.skipIf(url === undefined)("increment on a Postgres server", () => {
 		}
 	});
 
-	test("a row that exists takes one statement", async () => {
+	test("a row that exists takes one statement (#691)", async () => {
 		const sent: string[] = [];
 		const Logged = repositoryOf({
 			entity: Meter,
@@ -127,7 +132,7 @@ describe.skipIf(url === undefined)("increment on a Postgres server", () => {
 		expect(sent.map((query) => query.split(" ")[0])).toEqual(["update"]);
 	});
 
-	test("on a deferrable unique constraint only a row that exists is counted", async () => {
+	test("on a deferrable unique constraint only a row that exists is counted (#691)", async () => {
 		await client.unsafe(
 			"ALTER TABLE meter ADD CONSTRAINT late UNIQUE (code) DEFERRABLE",
 		);
@@ -148,7 +153,7 @@ describe.skipIf(url === undefined)("increment on a Postgres server", () => {
 		}
 	});
 
-	test("a unique value that another row holds is still refused", async () => {
+	test("a unique value that another row holds is still refused (#691)", async () => {
 		await Meters.create({ code: "taken", total: 5 });
 		const call = Meters.increment(
 			idOf("other"),

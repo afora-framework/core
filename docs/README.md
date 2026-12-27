@@ -81,6 +81,8 @@ A property validates one value, a blueprint is a shape made of properties, a rec
 | [File storage](storage.md)                          | Storing uploaded files in memory, on a disk or on S3, with `@afora/storage`.       |
 | [Testing an application](testing.md)                | Testing records, use cases, an application and its HTTP API, without a database.   |
 | [Conformance suite](conformance.md)                 | Cases, as data, for what a spec gives: values and issues, readable by any runner.  |
+| [Guarantees by provider](guarantees.md)            | What holds on each provider with calls at once, and when a process stops halfway. |
+| [Known limits](limits.md)                          | What afora does not do or guarantee, and what to do instead.                      |
 
 ## Concepts
 
@@ -98,6 +100,7 @@ One page per concept, the spec of its behavior. Reading them in this order works
 | [Use cases](use-cases.md)                            | Method injection, context and metadata, the steps DSL and its tables, use case plugins.                    |
 | [Commands](commands.md)                              | Operations, use case plugins by catalog, transactions, event policies and `publishEvents`.                 |
 | [Standard use cases](std-use-cases.md)               | `ctx.create(Posts)` and the others: what each needs, takes and does, their options, ownership.             |
+| [Formulas](formulas.md)                              | One declaration that gives an entity its keys, use cases, routes, indexes, events and jobs. Experimental.  |
 | [Outputs](outputs.md)                                | Stages, the `select` and `openapi` ones, `statusOf` and `problemOf`, catalogs of stages.                   |
 | [HTTP providers](providers.md)                       | Hono, Fastify, Express, Elysia: the same options and hooks, one behavior; writing a provider.              |
 | [Access](auth.md)                                    | `access` and `@Access`: scopes, owner, context from the caller; `Unauthenticated` and `Forbidden`; limits and API keys, experimental. |
@@ -124,11 +127,14 @@ Short answers to common tasks, each with code that `bun run test:interop` runs.
 - [Uniqueness across tenants](recipes/tenant-uniqueness.md)
 - [Publishing domain events](recipes/domain-events.md)
 - [Events that survive a crash](recipes/outbox.md)
+- [Sending webhooks](recipes/outgoing-webhooks.md)
 - [A custom property](recipes/custom-property.md)
 - [A custom provider](recipes/custom-provider.md)
 - [A custom stage and sink](recipes/custom-sink-or-stage.md)
 - [Uploading a file to a storage](recipes/file-upload.md)
 - [Running on AWS Lambda](recipes/lambda.md) (its code is type-checked by `bun run docs:code` and the handler tested in `packages/lambda`)
+- [Refuse weaker access in CI](recipes/api-diff.md): `afora diff` against the base branch
+- [Run in a container](recipes/container.md): the images of `create-afora`, `/health` and `/ready`, the termination signal and migrations
 - [Overriding a repository method in a test](recipes/override-repository-method.md)
 
 [From a hand-written application to the current core](recipes/from-hand-written.md) is a longer page, for an application that wrote some features by hand before afora had them: a DynamoDB provider, updates that overwrite, listings that read everything, clients passed beside the application, renames applied on read, an OpenAPI document and MCP tools. For each one, it gives what replaces it, how to move without downtime and what to delete. Its code is type-checked by `bun run docs:code`, not run.

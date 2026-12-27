@@ -76,7 +76,7 @@ const ID_SPECS: Readonly<Record<string, string>> = {
  * (`reservedDeclarationNames` of the codegen catalog, kept equal by a test).
  */
 export const RESERVED_NAMES: ReadonlySet<string> = new Set(
-	"Access App ApplicationAlreadyStarted ApplicationConflict ApplicationNotStarted Archivable Authenticatable BooleanProperty CommandEventFailed ContractCallFailed CreatedAt DateProperty DateTime DeletedAt DeletedEntity DuplicateApplicationDeclaration DuplicateOperation Email EntityHoldsFile EntityIdStrategy EntitySettings EntityUniqueKeys EntityVersion EventDefinition Exception ExceptionLayers ExpiresAt FileProperty Forbidden Id ImmutableEntityKey IncompatibleRecordPlugin IncompatibleUseCasePlugin Integer InvalidApplicationDeclaration InvalidApplicationEnvironment InvalidBlueprintValue InvalidBlueprintVariant InvalidClientDeclaration InvalidCommandContext InvalidCommandDeclaration InvalidCommandEnvironment InvalidContractDeclaration InvalidEntityExpiry InvalidEntitySchemaVersion InvalidEnvironment InvalidEventPolicy InvalidFile InvalidFileOptions InvalidIdStrategy InvalidJsonData InvalidJsonSchema InvalidLogDeclaration InvalidMoneyAmount InvalidMoneyOptions InvalidOpenAPIModel InvalidOutputStage InvalidPropertyValue InvalidRecordDeclaration InvalidRecordJson InvalidRecordPlugin InvalidRecordValue InvalidRepositoryCursor InvalidRepositoryData InvalidRepositoryDeclaration InvalidRepositoryEntity InvalidRepositoryIncrement InvalidRepositoryPatch InvalidRepositoryQuery InvalidSchemaMigration InvalidSequence InvalidStoredSchemaVersion InvalidTraceDeclaration InvalidUrlOptions InvalidUseCaseDeclaration InvalidUseCaseDependencies InvalidUseCasePlugin InvalidUseCaseStep InvalidViewDeclaration InvalidViewValue InvalidWebhookSignature Ip JsonProperty Key LogLevels Logger MASK Meta NumberProperty Ownable OwnerId Password PasswordHasherRequired Phone PlainPassword PropertyInput PropertyRequired ProviderNotBound Providers Publishable PublisherNotBound RandomSourceRequired RecordPluginConflict RepositoryConcurrencyConflict RepositoryDeadlock RepositoryDeleteRestricted RepositoryEntityNotFound RepositoryIsFrozen RepositoryOf RepositoryScopeRequired RepositoryUniqueViolation RepositoryUsedOutsideApplication RepositoryWrittenOutsideApplication ReservedBlueprintKey ReservedEntityKey ReservedRecordKey Route SchemaLockMismatch SchemaProperty Serial SerialKey ServiceNotBound ServiceOf ServiceOutsideExecution Slug State Std StdEventPolicies StdRecordPlugins StdStages StdUseCases StringProperty SyncVerifyUnsupported Taggable TenantMismatch Text TextKey Unauthenticated UndeclaredBlueprintProperty UndeclaredRecordProperty UndeclaredStatus UnknownCommandOperation UnknownRecordPlugin UnknownUseCasePlugin UnregisteredApplicationReference UnregisteredRepositoryDependency UnregisteredUseCaseDependency UnstoredEntity UnsupportedIdentity UnsupportedSequence UnusedUseCaseReplacement UpdatedAt Url UseCaseAlreadyExecuted UseCaseEntityConflict UseCaseEntityNotFound UseCaseInvalidCredentials UseCaseLimitReached UseCaseUnavailable Uuid UuidKey WebhookSecretMissing".split(
+	"Access App ApplicationAlreadyStarted ApplicationConflict ApplicationNotStarted Archivable Authenticatable BooleanProperty CommandEventFailed ContractCallFailed CreatedAt DateProperty DateTime DeletedAt DeletedEntity DuplicateApplicationDeclaration DuplicateOperation Email EntityHoldsFile EntityIdStrategy EntitySettings EntityUniqueKeys EntityVersion EventDefinition Exception ExceptionLayers ExpiresAt FileProperty Forbidden Id ImmutableEntityKey IncompatibleRecordPlugin IncompatibleUseCasePlugin Integer InvalidApplicationDeclaration InvalidApplicationEnvironment InvalidBlueprintValue InvalidBlueprintVariant InvalidClientDeclaration InvalidCommandContext InvalidCommandDeclaration InvalidCommandEnvironment InvalidContractDeclaration InvalidEntityExpiry InvalidEntitySchemaVersion InvalidEnvironment InvalidEventPayload InvalidEventPolicy InvalidFile InvalidFileOptions InvalidIdStrategy InvalidJsonData InvalidJsonSchema InvalidLogDeclaration InvalidMoneyAmount InvalidMoneyOptions InvalidOpenAPIModel InvalidOutputStage InvalidPropertyValue InvalidRecordDeclaration InvalidRecordJson InvalidRecordPlugin InvalidRecordValue InvalidRepositoryCursor InvalidRepositoryData InvalidRepositoryDeclaration InvalidRepositoryEntity InvalidRepositoryIncrement InvalidRepositoryPatch InvalidRepositoryQuery InvalidSchemaMigration InvalidSequence InvalidStoredSchemaVersion InvalidTraceDeclaration InvalidUrlOptions InvalidUseCaseDeclaration InvalidUseCaseDependencies InvalidUseCasePlugin InvalidUseCaseStep InvalidViewDeclaration InvalidViewValue InvalidWebhookSignature Ip JsonProperty Key LogLevels Logger MASK Meta NumberProperty Ownable OwnerId Password PasswordHasherRequired Phone PlainPassword PropertyInput PropertyRequired ProviderNotBound Providers Publishable PublisherNotBound RandomSourceRequired RecordPluginConflict RepositoryConcurrencyConflict RepositoryDeadlock RepositoryDeleteRestricted RepositoryEntityNotFound RepositoryIsFrozen RepositoryLimitExceeded RepositoryOf RepositoryScopeRequired RepositoryUniqueViolation RepositoryUsedOutsideApplication RepositoryWrittenOutsideApplication ReservedBlueprintKey ReservedEntityKey ReservedRecordKey Route SchemaLockMismatch SchemaProperty Serial SerialKey ServiceNotBound ServiceOf ServiceOutsideExecution Slug State Std StdEventPolicies StdRecordPlugins StdStages StdUseCases StringProperty SyncVerifyUnsupported Taggable TenantMismatch Text TextKey Unauthenticated UndeclaredBlueprintProperty UndeclaredRecordProperty UndeclaredStatus UnknownCommandOperation UnknownRecordPlugin UnknownUseCasePlugin UnregisteredApplicationReference UnregisteredRepositoryDependency UnregisteredUseCaseDependency UnstoredEntity UnsupportedIdentity UnsupportedSequence UnusedUseCaseReplacement UpdatedAt Url UseCaseAlreadyExecuted UseCaseEntityConflict UseCaseEntityNotFound UseCaseInvalidCredentials UseCaseLimitReached UseCaseUnavailable Uuid UuidKey WebhookSecretMissing".split(
 		" ",
 	),
 );
@@ -85,6 +85,8 @@ export const RESERVED_NAMES: ReadonlySet<string> = new Set(
 const DECLARATION_NAME = /^[A-Z][A-Za-z0-9]*$/;
 /** A key a spec can write unquoted. */
 const KEY = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
+/** An end of a range in the input of a `list` with `filter`: `"total.gte"`. */
+const RANGE_END = /\.(?:gte?|lte?)$/;
 
 /** `value` as JSON: a `RegExp` as its source, what JSON cannot hold left out. */
 function jsonOf(value: unknown): JsonValue {
@@ -410,10 +412,10 @@ class ContractsWriter {
 		});
 	}
 
-	fields(properties: IBlueprintCollection): Json {
+	fields(properties: IBlueprintCollection, input = false): Json {
 		return Object.fromEntries(
 			Object.entries(properties).map(([key, field]) => {
-				this.key(key);
+				this.key(input ? key.replace(RANGE_END, "") : key);
 				return [key, this.field(field)];
 			}),
 		);
@@ -609,6 +611,7 @@ export function contractsDocumentFrom(
 			input: {
 				fields: writer.fields(
 					operation.input.properties as IBlueprintCollection,
+					true,
 				),
 			},
 			response: isBlueprintList(response)

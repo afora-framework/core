@@ -6,6 +6,7 @@ import {
 	recordPlugin,
 	stdProperty,
 } from "./catalog";
+import { payloadTypesOf } from "./event-payload";
 import { fieldsOfDecl, flagOf, rootOf, typesIn } from "./graph";
 import { PROTOTYPE_KEYS } from "./json-patch";
 import { type Field, parseField, parseFields } from "./model";
@@ -68,10 +69,16 @@ export function viewNamesOf(view: Json): string[] {
 	return names.filter((name): name is string => typeof name === "string");
 }
 
-/** The names the fields of a declaration use; for a view, those of what it is made from. */
+/**
+ * The names the fields of a declaration use, and those of the payloads of the
+ * events of an entity; for a view, those of what it is made from.
+ */
 export const typesOfDecl = (decl: Decl): string[] =>
 	decl.view === undefined
-		? typesIn(fieldsOfDecl(decl) ?? {})
+		? [
+				...typesIn(fieldsOfDecl(decl) ?? {}),
+				...(decl.kind === "entity" ? payloadTypesOf(decl.spec) : []),
+			]
 		: viewNamesOf(decl.view);
 
 // ---------------------------------------------------------------- the source

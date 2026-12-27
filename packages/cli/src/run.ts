@@ -23,7 +23,11 @@ import { ownManifest, versionReport } from "./version";
 export interface PackageCli {
 	main(
 		argv: string[],
-		options?: { readonly bin?: string; readonly reporter?: Reporter },
+		options?: {
+			readonly bin?: string;
+			readonly reporter?: Reporter;
+			readonly confirm?: (question: string) => Promise<boolean>;
+		},
 	): Promise<number>;
 	/** The lines plain mode prints for an event (`@afora/codegen`). */
 	readonly linesOf?: LinesOf;
@@ -436,6 +440,23 @@ async function runCodegen(
 		await cli.main(forward, {
 			bin: "afora",
 			reporter: statusReporter(s, cli.linesOf),
+			...(mode === "rich" ? { confirm: (question) => ask(question) } : {}),
 		}),
 	);
+}
+
+/** Asks a yes or no question at the terminal; anything but a yes is a no. */
+async function ask(question: string): Promise<boolean> {
+	const { createInterface } = await import("node:readline/promises");
+	const lines = createInterface({
+		input: process.stdin,
+		output: process.stderr,
+	});
+	try {
+		return /^(y|yes|s|sim)$/i.test(
+			(await lines.question(`${question} [y/N] `)).trim(),
+		);
+	} finally {
+		lines.close();
+	}
 }

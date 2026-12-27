@@ -234,6 +234,55 @@ const indexNameOf = (
 ): string =>
 	`${table}_${columns.map((column) => column ?? "expression").join("_")}_index`;
 
+/** The statement that creates `index`, one of `config`. */
+function indexStatementOf(
+	config: TableConfig,
+	index: TableConfig["indexes"][number]["config"],
+	dialect: DdlDialect,
+	postgres: boolean,
+): string {
+	const { name } = config;
+	const keys = index.columns.map((key) =>
+		is(key, SQL)
+			? expressionOf(key, dialect)
+			: `${quote(keyNameOf(key, config.columns, dialect))}${postgres ? orderOf(key) : ""}`,
+	);
+	const label =
+		index.name ??
+		indexNameOf(
+			name,
+			index.columns.map((key) =>
+				is(key, SQL) ? null : keyNameOf(key, config.columns, dialect),
+			),
+		);
+	const using = postgres ? ` USING ${index.method ?? "btree"}` : "";
+	const settings = Object.entries(index.with ?? {});
+	const storage =
+		settings.length === 0
+			? ""
+			: ` WITH (${settings.map(([key, value]) => `${key}=${value}`).join(", ")})`;
+	const where =
+		index.where === undefined
+			? ""
+			: ` WHERE ${expressionOf(index.where, dialect)}`;
+	return `CREATE ${index.unique ? "UNIQUE " : ""}INDEX ${quote(label)} ON ${quote(name)}${using} (${keys.join(", ")})${storage}${where};`;
+}
+
+/** The statements that create the indexes of `table` with one of `names`. */
+export function indexStatementsOf(
+	table: DrizzleTable,
+	names: ReadonlySet<string>,
+	dialect: DdlDialect,
+	postgres: boolean,
+): string[] {
+	const config = configOf(table, postgres);
+	return config.indexes
+		.filter(({ config: { name } }) => name !== undefined && names.has(name))
+		.map(({ config: index }) =>
+			indexStatementOf(config, index, dialect, postgres),
+		);
+}
+
 /**
  * The DDL that creates `tables` (of one dialect) as Drizzle declares them:
  * each table with its columns, primary key, unique and check constraints,
@@ -371,32 +420,8 @@ export function createStatementsOf(
 		}
 		created.push(`CREATE TABLE ${own} (\n\t${lines.join(",\n\t")}\n);`);
 
-		for (const { config: index } of config.indexes) {
-			const keys = index.columns.map((key) =>
-				is(key, SQL)
-					? expression(key)
-					: `${quote(keyNameOf(key, config.columns, dialect))}${postgres ? orderOf(key) : ""}`,
-			);
-			const label =
-				index.name ??
-				indexNameOf(
-					name,
-					index.columns.map((key) =>
-						is(key, SQL) ? null : keyNameOf(key, config.columns, dialect),
-					),
-				);
-			const using = postgres ? ` USING ${index.method ?? "btree"}` : "";
-			const settings = Object.entries(index.with ?? {});
-			const storage =
-				settings.length === 0
-					? ""
-					: ` WITH (${settings.map(([key, value]) => `${key}=${value}`).join(", ")})`;
-			const where =
-				index.where === undefined ? "" : ` WHERE ${expression(index.where)}`;
-			indexes.push(
-				`CREATE ${index.unique ? "UNIQUE " : ""}INDEX ${quote(label)} ON ${own}${using} (${keys.join(", ")})${storage}${where};`,
-			);
-		}
+		for (const { config: index } of config.indexes)
+			indexes.push(indexStatementOf(config, index, dialect, postgres));
 	}
 	return [...created, ...indexes, ...foreignKeys];
 }

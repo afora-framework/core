@@ -1,5 +1,6 @@
 import type { JobHandle } from "../../delivery/job";
 import type { EntityDuration } from "../../entity/types/entity.interface";
+import type { FormulaOrigin } from "../../formula/types/formula.interface";
 import type { AnyUseCaseClass, UseCaseInput } from "../../use-case/use-case";
 
 /** A queue: how many of its deliveries run at once in each process. @experimental */
@@ -70,6 +71,8 @@ export interface JobDescription extends Omit<JobSettings, "run"> {
 	readonly from: string;
 	/** The name of a use case, or `"<Command>.<operation>"`. */
 	readonly run: string;
+	/** The formula it comes from; present only for one of a formula. */
+	readonly origin?: FormulaOrigin;
 }
 
 /** The input of what a job runs, `Commands` being those of its application. */

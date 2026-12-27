@@ -3,12 +3,12 @@
 import { applicationOf } from "@afora/core";
 import { dynamoDbProvider } from "@afora/dynamodb";
 import { client, table } from "../dynamodb.ts";
-import { Accounts } from "./commands";
+import { Accounts, Probes } from "./commands";
 import { User } from "./entities";
 import { UserAlreadyExists } from "./exceptions";
-import { Api } from "./outputs";
+import { Api, ProbeApi } from "./outputs";
 import { Users } from "./repositories";
-import { Register } from "./use-cases";
+import { Health, Ready, Register } from "./use-cases";
 
 export const App = applicationOf({
 	name: "accounts",
@@ -16,7 +16,7 @@ export const App = applicationOf({
 	entities: { User },
 	repositories: { Users },
 	exceptions: { UserAlreadyExists },
-	useCases: { Register },
-	commands: { Accounts },
-	outputs: { Api },
+	useCases: { Health, Ready, Register },
+	commands: { Accounts, Probes },
+	outputs: { Api, ProbeApi },
 });

@@ -52,6 +52,7 @@ const AUTH_READS = {
 	check: "findById",
 	apiKey: "findById",
 	team: "findMany",
+	verified: "findById",
 } as const;
 
 /** Each option of the `auth` of a sink that names a repository it reads, and that name. */
@@ -62,12 +63,14 @@ export function repositoriesOfAuth(auth: unknown): {
 	readonly action: "findById" | "findMany";
 }[] {
 	if (!isObject(auth)) return [];
-	return (["check", "apiKey", "team"] as const).flatMap((option) => {
-		const held = auth[option];
-		return isObject(held) && typeof held.repository === "string"
-			? [{ option, repository: held.repository, action: AUTH_READS[option] }]
-			: [];
-	});
+	return (["check", "apiKey", "team", "verified"] as const).flatMap(
+		(option) => {
+			const held = auth[option];
+			return isObject(held) && typeof held.repository === "string"
+				? [{ option, repository: held.repository, action: AUTH_READS[option] }]
+				: [];
+		},
+	);
 }
 
 /** Checks the use cases of an entity with the plugin `apiKey`. */
@@ -210,6 +213,7 @@ export function checkAuthShape(
 		["apiKey", { apiKey: given.apiKey }],
 		["check", { jwt, check: given.check }],
 		["team", { team: given.team }],
+		["verified", { verified: given.verified }],
 	] as const;
 	const wrong = parts.filter(
 		([key, part]) => given[key] !== undefined && refused(part, key),

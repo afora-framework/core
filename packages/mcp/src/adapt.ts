@@ -293,13 +293,40 @@ function ownerKeyOf(useCase: unknown): string | undefined {
 	return undefined;
 }
 
-/** The keys a use case of the card takes from the entity: the owner and the `where` of a list. */
+/** The keys the branches of the `or` of `where` name. */
+function branchesAskedBy(where: Readonly<Record<string, unknown>>): string[] {
+	return Array.isArray(where.or)
+		? where.or.flatMap((branch) =>
+				isObject(branch) ? Object.keys(branch) : [],
+			)
+		: [];
+}
+
+/** The keys the caller of a list chooses the rows by: those of its `where`, `filter` and `search`. */
+const keysChosen = (options: unknown): unknown[] => {
+	const where = at(options, "where");
+	const filter = at(options, "filter");
+	const search = at(options, "search");
+	return [
+		...(Array.isArray(where) ? where : []),
+		...(Array.isArray(filter) ? filter : []).map((given) =>
+			isObject(given) ? given.key : given,
+		),
+		...(Array.isArray(search) ? search : []),
+	];
+};
+
+/** The keys a use case of the card takes from the entity: the owner, and those a list is asked by. */
 function keysAsked(useCase: unknown): string[] {
-	const where = at(useCase, "options", "where");
-	return [ownerKeyOf(useCase), ...(Array.isArray(where) ? where : [])].filter(
+	return [ownerKeyOf(useCase), ...keysChosen(at(useCase, "options"))].filter(
 		(key): key is string => isText(key) && key !== "id",
 	);
 }
+
+/** The steps that write every row their `where` matches (#664). */
+const MANY = ["patchMany", "incrementMany", "deleteMany"] as const;
+const manyOf = (step: Json): unknown =>
+	step.patchMany ?? step.incrementMany ?? step.deleteMany;
 
 /** The repositories a use case of a card writes to or answers from: those its names follow. */
 function repositoriesOf(
@@ -314,7 +341,7 @@ function repositoriesOf(
 		.filter(isText)
 		.map((type) => type.replace(/[[\]?]+$/, ""));
 	const written = stepsOf(useCase).flatMap((step) =>
-		["create", "update", "delete", "save", "increment", "patch"].map(
+		["create", "update", "delete", "save", "increment", "patch", ...MANY].map(
 			(verb) => step[verb],
 		),
 	);
@@ -377,7 +404,8 @@ function guardOf(useCase: Json, repository: string, entity: unknown): Guard {
 						step.create ??
 						step.update ??
 						step.delete ??
-						step.patch,
+						step.patch ??
+						manyOf(step),
 				);
 		if (isText(step.as)) bound.set(step.as, here);
 		// What it answers is not a check; the `when` it answers under may be one.
@@ -395,7 +423,9 @@ function guardOf(useCase: Json, repository: string, entity: unknown): Guard {
 			? [step.values]
 			: isText(step.find) && Array.isArray(step.args)
 				? step.args.map((arg) => at(arg, "where"))
-				: [];
+				: manyOf(step) !== undefined
+					? [step.where]
+					: [];
 		const keys = matched.flatMap((where) =>
 			Object.entries(isObject(where) ? where : {})
 				.filter(([, value]) => ofCaller(value))
@@ -663,6 +693,7 @@ export function adaptCard(given: Card, input: AdaptInput): Adapted {
 			useCase.repository,
 			at(useCase, "options", "sessions"),
 			at(useCase, "options", "links"),
+			at(useCase, "options", "factors"),
 			...Object.values(objectAt(useCase, "dependencies")),
 		]) {
 			const found = scope.get(String(name));
@@ -989,9 +1020,8 @@ export function adaptCard(given: Card, input: AdaptInput): Adapted {
 					const owners = owned
 						.map(({ other }) => at(other, "options", "owner"))
 						.filter(isObject);
-					const where = at(useCase, "options", "where");
 					const [ownerKey] = keys;
-					if (Array.isArray(where) && where.includes(ownerKey)) {
+					if (keysChosen(at(useCase, "options")).includes(ownerKey)) {
 						refuse(
 							`"${String(ownerKey)}" is the owner, which a caller does not choose`,
 						);
@@ -1045,10 +1075,15 @@ export function adaptCard(given: Card, input: AdaptInput): Adapted {
 			if (isText(step.find)) {
 				const entity = entityHeld(step.find);
 				const args = Array.isArray(step.args) ? step.args : [];
-				for (const key of args.flatMap((arg) =>
-					Object.keys(objectAt(arg, "where")),
-				)) {
-					if (!shape(entity).keys.has(key)) refuseField(entity, key);
+				for (const where of args.map((arg) => objectAt(arg, "where"))) {
+					for (const key of [
+						...Object.keys(where),
+						...branchesAskedBy(where),
+					]) {
+						// An entity with a key named "or" has no operator of that name.
+						if (key === "or" && Array.isArray(where.or)) continue;
+						if (!shape(entity).keys.has(key)) refuseField(entity, key);
+					}
 				}
 				if (bound && /\.findBy/.test(step.find)) held.set(bound, entity);
 			}
@@ -1068,6 +1103,20 @@ export function adaptCard(given: Card, input: AdaptInput): Adapted {
 					...Object.keys(objectAt(step, "set")),
 					...Object.keys(objectAt(step, "where")),
 				]) {
+					if (!shape(entity).keys.has(key)) refuseField(entity, key);
+				}
+			}
+			const many = manyOf(step);
+			if (isText(many)) {
+				const entity = entityHeld(many);
+				const where = objectAt(step, "where");
+				for (const key of [
+					...Object.keys(objectAt(step, "set")),
+					...Object.keys(objectAt(step, "by")),
+					...Object.keys(where),
+					...branchesAskedBy(where),
+				]) {
+					if (key === "or" && Array.isArray(where.or)) continue;
 					if (!shape(entity).keys.has(key)) refuseField(entity, key);
 				}
 			}
@@ -1156,9 +1205,8 @@ export function adaptCard(given: Card, input: AdaptInput): Adapted {
 				refuse(`who may call "${name}" is for the spec to say`);
 			}
 			const { as: _as, owner: _owner, ...options } = objectAt(given, "options");
-			const where = Array.isArray(options.where) ? options.where : [];
 			const owner = ownerKeyOf(mine);
-			if (owner !== undefined && where.includes(owner)) {
+			if (owner !== undefined && keysChosen(options).includes(owner)) {
 				refuse(`"${owner}" is the owner, which a caller does not choose`);
 			}
 			if (Object.keys(options).length > 0) {

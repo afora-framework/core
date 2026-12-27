@@ -9,19 +9,20 @@
 		"generate": "afora generate",
 		"typecheck": "bun --check",
 		"test": "bun test",
-		"db:generate": "drizzle-kit generate"
+		"db:generate": "drizzle-kit generate",
+		"db:migrate": "bun src/migrate.ts"
 	},
 	"dependencies": {
-		"@afora/core": "27.2.0-beta.4",
-		"@afora/drizzle": "27.2.0-beta.4",
-		"@afora/hono": "27.2.0-beta.4",
+		"@afora/core": "27.2.0-beta.5",
+		"@afora/drizzle": "27.2.0-beta.5",
+		"@afora/hono": "27.2.0-beta.5",
 		"drizzle-orm": "^0.45.4",
 		"hono": "^4.13.23",
 		"typebox": "^1.4.7"
 	},
 	"devDependencies": {
-		"@afora/cli": "27.2.0-beta.4",
-		"@afora/codegen": "27.2.0-beta.4",
+		"@afora/cli": "27.2.0-beta.5",
+		"@afora/codegen": "27.2.0-beta.5",
 		"@types/bun": "^1.4.5",
 		"drizzle-kit": "^0.31.11"
 	},

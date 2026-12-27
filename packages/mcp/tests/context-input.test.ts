@@ -149,6 +149,7 @@ describe("afora_schema", () => {
 		expect(data.title).toBe("afora.json");
 		expect(Object.keys(data.$defs)).toEqual([
 			"Field",
+			"EntityEvent",
 			"Step",
 			"StepExpression",
 			"StepCatch",

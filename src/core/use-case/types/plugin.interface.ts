@@ -1,4 +1,5 @@
 import type { BlueprintField } from "../../blueprint/types/blueprint.interface";
+import type { FormulaOrigin } from "../../formula/types/formula.interface";
 import type {
 	AnyRepository,
 	AnyRepositoryEntity,
@@ -178,6 +179,11 @@ export interface IUseCasePlugin<
 // biome-ignore lint/suspicious/noExplicitAny: heterogeneous plugins
 export type AnyUseCasePlugin = IUseCasePlugin<string, any>;
 
+/** The formula a use case class comes from, and the name it has in it. @experimental */
+export interface FormulaUseCaseOrigin extends FormulaOrigin {
+	readonly useCase: string;
+}
+
 /** Where a use case class made by a plugin comes from, as `useCaseOriginOf` gives it. */
 export interface UseCaseOriginInfo {
 	readonly plugin: AnyUseCasePlugin;
@@ -189,6 +195,8 @@ export interface UseCaseOriginInfo {
 	readonly versioned?: true;
 	/** Present when only a `post`, with the input in the body, may serve it. */
 	readonly postOnly?: true;
+	/** The formula of the entity that gives it; absent for one written by hand. */
+	readonly formula?: FormulaUseCaseOrigin;
 }
 
 /** @internal */

@@ -289,6 +289,29 @@ describe("providerFrom", () => {
 		expect(app.started).toBe(false);
 	});
 
+	test("start fails when the provider does not add up and a repository declares aggregate (#663)", async () => {
+		const Counted = repositoryOf({ entity: Note, actions: ["aggregate"] });
+		const given = inMemoryProvider();
+		const app = applicationOf({
+			name: "counted",
+			entities: { Note },
+			environments: { Database },
+			repositories: { Counted },
+			provider: providerFrom(
+				Database,
+				() =>
+					({
+						...given,
+						capabilities: { ...given.capabilities, aggregates: false },
+					}) as IRepositoryProvider,
+			),
+		});
+		await expect(app.start()).rejects.toThrow(
+			"The provider made on start does not add up its rows (capabilities.aggregates), which the aggregate of Counted needs.",
+		);
+		expect(app.started).toBe(false);
+	});
+
 	test("start fails when the provider does not read by cursor and a repository declares findCursor", async () => {
 		const Paged = repositoryOf({
 			entity: Note,

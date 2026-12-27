@@ -17,6 +17,7 @@ const COMMAND_KEYS = [
 	"tags",
 	"context",
 	"useCases",
+	"resources",
 	"transaction",
 	"environments",
 	"events",
@@ -112,7 +113,13 @@ export function checkCommand(
 	}
 
 	const operations = spec.useCases;
-	if (!isObject(operations) || Object.keys(operations).length === 0) {
+	if (
+		operations === undefined &&
+		isObject(spec.resources) &&
+		Object.keys(spec.resources).length > 0
+	) {
+		// Its resources give none only when something is wrong with them, which is told.
+	} else if (!isObject(operations) || Object.keys(operations).length === 0) {
 		issues.push(
 			issue(
 				[...path, "useCases"],

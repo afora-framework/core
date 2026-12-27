@@ -20,6 +20,8 @@ import { instanceFieldsOf } from "./views";
 export type StepType = Field & {
 	/** Known to be there, whatever its declaration says. */
 	readonly found?: true;
+	/** What `UNKNOWN` is, and a `json` the spec declares is not. */
+	readonly untold?: true;
 	/** A list whose items may be `null`. */
 	readonly nullItems?: true;
 };
@@ -31,7 +33,7 @@ export function typeOfName(type: string, optional = false): StepType {
 	return { kind: "type", type, optional };
 }
 const UNKNOWN_NAME = "json";
-export const UNKNOWN: StepType = typeOfName(UNKNOWN_NAME);
+export const UNKNOWN: StepType = { ...typeOfName(UNKNOWN_NAME), untold: true };
 /** What the keys of a plugin that hold the id of another entity are: a text or a number, by its strategy. */
 const OWNER_ID = "ownerId";
 export function listOfType(type: StepType): StepType {
@@ -331,6 +333,7 @@ const sameAs = (type: StepType): string =>
 		optional: false,
 		clearable: undefined,
 		found: undefined,
+		untold: undefined,
 	});
 
 /** The type of a value that has one of `types`: `UNKNOWN` when they differ in more than what they hold. */

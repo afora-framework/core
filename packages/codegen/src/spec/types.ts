@@ -156,6 +156,34 @@ export type PropertySpec =
 			readonly import: string;
 	  };
 
+/** One of the `formulas` of an entity: its name, or with the parts it leaves out and its options. @experimental */
+export type FormulaEntrySpec =
+	| string
+	| {
+			readonly use: string;
+			/** The names of the parts to leave out. */
+			readonly without?: readonly string[];
+			readonly [option: string]: unknown;
+	  };
+
+/** A resource of a command: `resourceOf` over a repository. @experimental */
+export interface ResourceSpec {
+	/** The path of the collection: `"/posts"`. */
+	readonly path: string;
+	/** The standard operations to give; all five by default. */
+	readonly actions?: readonly (
+		| "create"
+		| "get"
+		| "list"
+		| "update"
+		| "delete"
+	)[];
+	/** Who may call them: one declaration for every operation, or one by operation. */
+	readonly access?: AccessSpec | Readonly<Record<string, AccessSpec>>;
+	/** What the command calls an operation, by operation: `{ publish: "publishPage" }`. */
+	readonly names?: Readonly<Record<string, string>>;
+}
+
 export interface BlueprintSpec {
 	readonly fields: FieldsSpec;
 }
@@ -172,6 +200,14 @@ export interface RecordSpec {
 	readonly derive?: Readonly<Record<string, string>>;
 	/** Names of the Std record plugins (`authenticatable`...). */
 	readonly plugins?: readonly string[];
+	/**
+	 * Entities only: the formulas it has, each a name or
+	 * `{ use, without?, ...options }`. Their record plugins are not listed in
+	 * `plugins`.
+	 *
+	 * @experimental
+	 */
+	readonly formulas?: readonly FormulaEntrySpec[];
 	/** Entities only: the events each lifecycle cycle raises, and those its methods raise (`emits`). */
 	readonly events?: EntityEventsSpec;
 	/**
@@ -217,10 +253,21 @@ export type EntityExpiresSpec =
 	  }
 	| { readonly at: string };
 
-/** An event of an entity: its name, with the handler written by hand when it has one. */
+/** An event of an entity: its name, with the handler written by hand and the payload when it has them. */
 export type EntityEventSpec =
 	| string
-	| { readonly name: string; readonly handler?: ImportRef };
+	| {
+			readonly name: string;
+			readonly handler?: ImportRef;
+			/** What the event carries in place of the entity whole: a blueprint, by name or in place. */
+			readonly payload?: BlueprintRefSpec;
+			/**
+			 * The key of the entity each key of the payload is copied from, or a
+			 * path inside an object: `{ postId: "id" }`. A key left out takes the
+			 * one of its own name.
+			 */
+			readonly from?: Readonly<Record<string, string>>;
+	  };
 
 /**
  * The events of an entity: those of each lifecycle cycle and, in `emits`,
@@ -415,6 +462,8 @@ export interface RepositorySpec {
 	readonly relations?: readonly string[];
 	/** The environments it depends on. */
 	readonly environments?: readonly string[];
+	/** The keys a text is searched in regardless of case and accents, e.g. `["name"]`. */
+	readonly text?: readonly string[];
 	/** Its access patterns by name, e.g. `{ "byOwner": { "where": ["owner"] } }`. */
 	readonly indexes?: Readonly<Record<string, RepositoryIndexSpec>>;
 	/** What a query only a scan serves does (default `"allow"`). */
@@ -446,8 +495,11 @@ export interface RepositoryParentSpec {
 
 /** An index of a repository: the keys matched by equality, and the order. */
 export interface RepositoryIndexSpec {
+	/** The keys matched by equality; `[]` when it only takes a range of `orderBy`. */
 	readonly where: readonly string[];
 	readonly orderBy?: string;
+	/** In the place of `orderBy`: the key of `text` whose start it finds. */
+	readonly startsWith?: string;
 }
 
 /** A declared exception (`exceptionOf`). */
@@ -673,6 +725,46 @@ export type StepSpec =
 			readonly when?: StepExpressionSpec;
 	  }
 	| {
+			/** Stores the same values in every entity that matches, in one atomic write. Experimental. */
+			readonly patchMany: string;
+			/** Which entities, as in `findMany`: a condition at least. */
+			readonly where: { readonly [key: string]: StepValueSpec };
+			/** The value of each change key it stores; `null` clears an optional one. */
+			readonly set: { readonly [key: string]: StepValueSpec };
+			/** The most rows it may write, from 1 to 10000: when more match, none is written. */
+			readonly limit: number;
+			readonly as?: string;
+			readonly catch?: StepCatchSpec;
+			readonly retry?: StepRetrySpec;
+			readonly when?: StepExpressionSpec;
+	  }
+	| {
+			/** Adds to number keys of every entity that matches, in one atomic write. Experimental. */
+			readonly incrementMany: string;
+			/** Which entities, as in `findMany`: a condition at least. */
+			readonly where: { readonly [key: string]: StepValueSpec };
+			/** What to add to each key: a number, or a reference to one. */
+			readonly by: { readonly [key: string]: StepValueSpec };
+			/** The most rows it may write, from 1 to 10000: when more match, none is written. */
+			readonly limit: number;
+			readonly as?: string;
+			readonly catch?: StepCatchSpec;
+			readonly retry?: StepRetrySpec;
+			readonly when?: StepExpressionSpec;
+	  }
+	| {
+			/** Deletes every entity that matches, in one atomic write. Experimental. */
+			readonly deleteMany: string;
+			/** Which entities, as in `findMany`: a condition at least. */
+			readonly where: { readonly [key: string]: StepValueSpec };
+			/** The most rows it may write, from 1 to 10000: when more match, none is written. */
+			readonly limit: number;
+			readonly as?: string;
+			readonly catch?: StepCatchSpec;
+			readonly retry?: StepRetrySpec;
+			readonly when?: StepExpressionSpec;
+	  }
+	| {
 			readonly call: string;
 			readonly input: StepValueSpec;
 			readonly as?: string;
@@ -783,6 +875,8 @@ export type AccessSpec =
 			readonly context?: Readonly<Record<string, string>>;
 			/** The scopes are those the caller holds in the tenant this context key names, or everywhere. */
 			readonly tenant?: { readonly context: string };
+			/** The caller has a verified email. Experimental. */
+			readonly verified?: true;
 	  };
 
 /** One of the `limits` of a use case, as the core declares it. */
@@ -832,6 +926,32 @@ export interface UseCaseSpec {
 }
 
 /**
+ * A standard use case a platform calls, made for no repository:
+ * `"health"` says the process is up (`GET /health`) and `"ready"` asks the
+ * providers of the application (`GET /ready`, 503 when one does not answer).
+ * Both are public unless `access` says otherwise.
+ */
+export interface ProbeUseCaseSpec {
+	readonly generic: "health" | "ready";
+	/** Of `"ready"` only: how long each provider gets to answer, 2000 by default. */
+	readonly options?: { readonly timeoutMs?: number };
+	readonly description?: string;
+	readonly tags?: readonly string[];
+	readonly deprecated?: boolean;
+	readonly route?: RouteSpec;
+	readonly access?: AccessSpec;
+	readonly repository?: undefined;
+	readonly idempotent?: undefined;
+	readonly limits?: undefined;
+	readonly input?: undefined;
+	readonly response?: undefined;
+	readonly context?: undefined;
+	readonly dependencies?: undefined;
+	readonly errors?: undefined;
+	readonly implementation?: undefined;
+}
+
+/**
  * A standard use case made for a repository (`StdUseCases`): what it takes,
  * returns and does follows the repository and its entity.
  */
@@ -844,6 +964,7 @@ export interface GenericUseCaseSpec {
 	 * Its options, as JSON; exceptions in `errors` by name, or `{ "core": "Name" }`.
 	 * Among them `owner` (`{ key?, context }`, `key: "id"` for an entity that is
 	 * the caller), `relations` (`create`, `register`: `{ <key>: { shared: true } }`)
+	 * `filter` (`list`: optional keys of the input, by equality or `{ key, range: true }`)
 	 * and `maxLimit` (`list`, 100 by default).
 	 */
 	readonly options?: Readonly<Record<string, unknown>>;
@@ -981,8 +1102,15 @@ export interface CommandSpec {
 	readonly description?: string;
 	readonly tags?: readonly string[];
 	readonly context?: BlueprintRefSpec;
-	/** Operation name -> name of a use case. */
-	readonly useCases: Readonly<Record<string, string>>;
+	/** Operation name -> name of a use case; required without `resources`. */
+	readonly useCases?: Readonly<Record<string, string>>;
+	/**
+	 * The resources it serves, by repository: the standard operations over
+	 * each, with the use cases of the formulas of its entity.
+	 *
+	 * @experimental
+	 */
+	readonly resources?: Readonly<Record<string, ResourceSpec>>;
 	/** `false` by default. */
 	readonly transaction?: boolean;
 	/** The environments it depends on, given to its use cases and event handlers. */
@@ -1129,7 +1257,7 @@ export interface Spec {
 	readonly repositories?: Readonly<Record<string, RepositorySpec>>;
 	readonly exceptions?: Readonly<Record<string, ExceptionSpec>>;
 	readonly useCases?: Readonly<
-		Record<string, UseCaseSpec | GenericUseCaseSpec>
+		Record<string, UseCaseSpec | GenericUseCaseSpec | ProbeUseCaseSpec>
 	>;
 	readonly commands?: Readonly<Record<string, CommandSpec>>;
 	readonly outputs?: Readonly<Record<string, OutputSpec>>;
@@ -1190,6 +1318,12 @@ export interface DerivedValue {
 	readonly value: unknown;
 	/** The paths of the declarations it was derived from. */
 	readonly from: readonly (readonly (string | number)[])[];
+	/** The formula it comes from, when one gives it. */
+	readonly origin?: {
+		readonly formula: string;
+		readonly version: string;
+		readonly option?: string;
+	};
 }
 
 /** A spec with what it leaves out filled in, and what was filled in. */

@@ -362,6 +362,57 @@ describe("guarantees", () => {
 		]);
 	});
 
+	test("a write over many rows tells what it takes of the caller (#664)", () => {
+		const of = (where: object, kind = "deleteMany", more: object = {}) => ({
+			spec: {
+				version: 1,
+				exceptions: { TooMany: { layer: "use-case", status: 409 } },
+				useCases: {
+					Clear: {
+						implementation: {
+							steps: [
+								{
+									[kind]: "jobs",
+									where,
+									limit: 100,
+									catch: { RepositoryLimitExceeded: "TooMany" },
+									...more,
+								},
+							],
+						},
+					},
+				},
+			} as unknown as Spec,
+			extended: {},
+		});
+		const mine = { worker: "$context.userId", list: "$input.list" };
+		for (const [kind, more] of [
+			["deleteMany", {}],
+			["patchMany", { set: { status: "done" } }],
+			["incrementMany", { by: { tries: 1 } }],
+		] as const) {
+			const line = `owner: Clear runs ${kind} on jobs with where.worker = $context.userId`;
+			expect(guaranteesOf(undefined, of(mine, kind, more)).added).toEqual([
+				"409: TooMany",
+				"409: Clear catches RepositoryLimitExceeded, TooMany",
+				line,
+			]);
+			// Without the caller it reaches the rows of everyone.
+			expect(
+				guaranteesOf(
+					of(mine, kind, more),
+					of({ list: "$input.list" }, kind, more),
+				).lost,
+			).toEqual([line]);
+			expect(
+				guaranteesOf(
+					of(mine, kind, more),
+					of({ or: [mine, { list: "$input.list" }] }, kind, more),
+				).lost,
+			).toEqual([line]);
+		}
+	});
+
 	/** What a spec of one use case loses when `before` becomes `after`. */
 	const lost = (before: object, after: object, more: object = {}) => {
 		const of = (useCase: object) => ({
@@ -1714,6 +1765,17 @@ describe("guarantees", () => {
 		});
 	}
 
+	for (const generic of ["changePassword", "passwordResetFinish"]) {
+		test(`the sessions ${generic} ends are a guarantee (#669)`, () => {
+			expect(
+				lost(
+					standard(generic, { sessions: "Sessions" }),
+					standard(generic, {}),
+				),
+			).toEqual(["session: Edit ends every one in Sessions"]);
+		});
+	}
+
 	test("a link that lives longer is a loss, and a shorter one is not (#468)", () => {
 		const link = (options: object) => standard("emailLinkStart", options);
 		expect(lost(link({ expiresIn: 300 }), link({ expiresIn: 600 }))).toEqual([
@@ -1729,6 +1791,47 @@ describe("guarantees", () => {
 		expect(lost(link({}), link({ expiresIn: 900 }))).toEqual([]);
 	});
 
+	test("a link of a password reset that lives longer is a loss (#666)", () => {
+		const start = (expiresIn?: object) =>
+			standard("passwordResetStart", expiresIn ? { expiresIn } : {});
+		const line = ["session: Edit gives a link of 900 s at most"];
+		expect(lost(start(), start({ minutes: 30 }))).toEqual(line);
+		expect(lost(start({ minutes: 15 }), start({ hours: 1 }))).toEqual(line);
+		expect(lost(start({ minutes: 15 }), start())).toEqual([]);
+		expect(lost(start({ hours: 1 }), start())).toEqual([]);
+	});
+
+	test("a link of a verification or of a change that lives longer is a loss (#667)", () => {
+		for (const [generic, usual, longer] of [
+			["emailVerifyStart", 86_400, { days: 2 }],
+			["changeEmail", 3_600, { hours: 2 }],
+		] as const) {
+			const line = [`session: Edit gives a link of ${usual} s at most`];
+			const start = (options = {}) => standard(generic, options);
+			expect(lost(start(), start({ expiresIn: longer }))).toEqual(line);
+			expect(lost(start({ expiresIn: longer }), start())).toEqual([]);
+		}
+		const register = (expiresIn: object) =>
+			standard("register", { verify: { job: "send", expiresIn } });
+		expect(lost(register({ hours: 1 }), register({ hours: 2 }))).toEqual([
+			"session: Edit gives a link of 3600 s at most",
+		]);
+	});
+
+	test("a login and an access that ask for a verified email are a guarantee (#667)", () => {
+		expect(
+			lost(standard("login", { verified: true }), standard("login", {})),
+		).toEqual(["session: Edit needs a verified email"]);
+		const get = (access: object) => ({
+			generic: "get",
+			repository: "Users",
+			access,
+		});
+		expect(lost(get({ verified: true }), get({}))).toEqual([
+			"access: Edit needs a verified email",
+		]);
+	});
+
 	test("an API key that lives longer, or with no end, is a loss (#642)", () => {
 		const key = (maxLife?: object) =>
 			standard("apiKeyCreate", { scopes: ["a"], ...(maxLife && { maxLife }) });
@@ -1739,7 +1842,12 @@ describe("guarantees", () => {
 		expect(lost(key(), key({ days: 1 }))).toEqual([]);
 	});
 
-	for (const generic of ["login", "emailLinkStart"]) {
+	for (const generic of [
+		"login",
+		"emailLinkStart",
+		"passwordResetStart",
+		"emailVerifyStart",
+	]) {
 		test(`the attempts of ${generic} are a guarantee, and looser ones a loss (#272)`, () => {
 			const limited = (max: number, minutes: number, by: unknown = "email") =>
 				standard(generic, { attempts: { max, window: { minutes }, by } });
@@ -1754,6 +1862,43 @@ describe("guarantees", () => {
 			]);
 		});
 	}
+
+	test("the wrong passwords an account may be given are a guarantee, and more of them a loss (#667)", () => {
+		const limited = (max: number) =>
+			standard("changePassword", { attempts: { max, window: { hours: 1 } } });
+		const line = ["limit: Edit by account, 5 in 3600 s"];
+		expect(lost(limited(5), standard("changePassword", {}))).toEqual(line);
+		expect(lost(limited(5), limited(6))).toEqual(line);
+		expect(lost(limited(5), limited(4))).toEqual([]);
+		const change = (max: number) =>
+			standard("changeEmail", {
+				attempts: { max, window: { hours: 1 }, by: "email" },
+			});
+		expect(lost(change(5), change(6))).toEqual([
+			"limit: Edit by email, 5 in 3600 s",
+			"limit: Edit by account, 5 in 3600 s",
+		]);
+	});
+
+	test("a sign-in that asks for a second factor is a guarantee, and its attempts (#668)", () => {
+		const factors = "Factors";
+		for (const generic of ["login", "emailLinkFinish"]) {
+			expect(
+				lost(standard(generic, { factors }), standard(generic, {})),
+			).toEqual(["session: Edit asks for a second factor in Factors"]);
+		}
+		const verify = (max: number, expiresIn = 60) =>
+			standard("loginVerify", {
+				factors,
+				token: { secret: { env: "JWT_SECRET" }, expiresIn },
+				attempts: { max, window: { minutes: 15 } },
+			});
+		expect(lost(verify(5), verify(6, 90))).toEqual([
+			"session: Edit gives a token of 60 s at most",
+			"limit: Edit by account, 5 in 900 s",
+		]);
+		expect(lost(verify(5), verify(4))).toEqual([]);
+	});
 
 	test("the limits of a use case are a guarantee, and looser ones a loss (#276)", () => {
 		const limited = (...limits: object[]) => ({

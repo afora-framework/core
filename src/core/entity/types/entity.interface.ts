@@ -7,6 +7,14 @@ import type {
 	IBlueprintCollection,
 	JoinedProperties,
 } from "../../blueprint/types/blueprint.interface";
+import type {
+	EntityFormulaContext,
+	FormulaEntry,
+	FormulasOption,
+	IFormulaCatalog,
+	WithFormulaPlugins,
+	WithFormulas,
+} from "../../formula/types/formula.interface";
 import type { ParseResult } from "../../parse/types/parse.interface";
 import type { PropertyClass } from "../../property/property";
 import type {
@@ -67,6 +75,7 @@ export type VersionedIdentity<
 export interface EntityBuilderSettings<
 	Identity extends IEntityIdentity,
 	Catalogs extends readonly IRecordPluginCatalog[] = [],
+	Formulas = Record<never, never>,
 > {
 	/** The blueprint of `id`, `createdAt`, `updatedAt` and `deletedAt`. */
 	readonly identity: IBlueprint<Identity>;
@@ -87,6 +96,13 @@ export interface EntityBuilderSettings<
 	 * `options.plugins` picks from, as `(ctx) => [ctx.publishable]`.
 	 */
 	readonly plugins?: Catalogs;
+	/**
+	 * The catalog of formulas, made by `formulaCatalogOf`, that
+	 * `options.formulas` picks from, as `(ctx) => [ctx.publishable]`.
+	 *
+	 * @experimental
+	 */
+	readonly formulas?: IFormulaCatalog<Formulas>;
 }
 
 /** The fields of an entity: those of its identity, then those of its blueprint. */
@@ -128,6 +144,23 @@ export type EntityOptions<
 	EntityEvents &
 	EntityStorageOptions<RecordKey<Properties>, Expires> &
 	EntityIdOptions;
+
+/** The formulas of an entity. */
+export interface EntityFormulasOption<
+	Applied extends readonly FormulaEntry[],
+	Context,
+> {
+	/**
+	 * Formulas made by `formulaOf`, or a function picking them from those of
+	 * the builder's catalog, as `(ctx) => [ctx.publishable]`: each gives the
+	 * entity its record plugins, and `resourceOf`, the repositories and the
+	 * application the rest of what the behavior needs. `{ use, without }`
+	 * leaves parts out.
+	 *
+	 * @experimental
+	 */
+	readonly formulas?: FormulasOption<Applied, Context>;
+}
 
 /** How an entity gets its id. */
 export interface EntityIdOptions<
@@ -377,6 +410,7 @@ export type EntityConstructorWithId<
 export type EntityBuilder<
 	Identity extends IEntityIdentity,
 	Context = Record<never, never>,
+	Formulas = Record<never, never>,
 > = <
 	Properties extends IBlueprintCollection &
 		Partial<Record<EntityIdentityKey, never>>,
@@ -390,6 +424,7 @@ export type EntityBuilder<
 		| undefined = undefined,
 	const Id extends IdStrategy | undefined = undefined,
 	Derived extends RecordKey<Properties> = never,
+	const Applied extends readonly FormulaEntry[] = [],
 >(
 	blueprint: IBlueprint<Properties, boolean>,
 	options?: EntityOptions<
@@ -403,38 +438,54 @@ export type EntityBuilder<
 	> & { readonly versioned?: Versioned; readonly id?: Id } & RecordDeriveOption<
 			NoInfer<Properties>,
 			Derived
+		> &
+		EntityFormulasOption<
+			Applied,
+			EntityFormulaContext<Formulas, NoInfer<Properties>>
 		>,
-) => [Id] extends [IdStrategy]
-	? EntityConstructorWithId<
-			VersionedIdentity<
-				ExpiringIdentity<IdentityWithId<Identity, Id>, Expires>,
-				Versioned
-			>,
-			WithPluginProperties<Properties, Plugins>,
-			Change,
-			readonly (Unique[number] | PluginUniqueKey<Plugins>)[],
-			PluginMembers<Plugins>,
-			Sensitive[number] | PluginSensitiveKey<Plugins>,
-			Id,
-			DerivedInput<
-				EntityInput<
-					VersionedIdentity<
-						ExpiringIdentity<IdentityWithId<Identity, Id>, Expires>,
-						Versioned
-					>,
-					WithPluginProperties<Properties, Plugins>
-				> &
-					RequiredIdInput<Id>,
-				Derived | PluginDerivedKey<Plugins>
-			>,
-			Derived | PluginDerivedKey<Plugins>
-		>
-	: EntityConstructor<
-			VersionedIdentity<ExpiringIdentity<Identity, Expires>, Versioned>,
-			WithPluginProperties<Properties, Plugins>,
-			Change,
-			readonly (Unique[number] | PluginUniqueKey<Plugins>)[],
-			PluginMembers<Plugins>,
-			Sensitive[number] | PluginSensitiveKey<Plugins>,
-			Derived | PluginDerivedKey<Plugins>
-		>;
+) => WithFormulas<Applied> &
+	([Id] extends [IdStrategy]
+		? EntityConstructorWithId<
+				VersionedIdentity<
+					ExpiringIdentity<IdentityWithId<Identity, Id>, Expires>,
+					Versioned
+				>,
+				WithPluginProperties<Properties, WithFormulaPlugins<Plugins, Applied>>,
+				Change,
+				readonly (
+					| Unique[number]
+					| PluginUniqueKey<WithFormulaPlugins<Plugins, Applied>>
+				)[],
+				PluginMembers<WithFormulaPlugins<Plugins, Applied>>,
+				| Sensitive[number]
+				| PluginSensitiveKey<WithFormulaPlugins<Plugins, Applied>>,
+				Id,
+				DerivedInput<
+					EntityInput<
+						VersionedIdentity<
+							ExpiringIdentity<IdentityWithId<Identity, Id>, Expires>,
+							Versioned
+						>,
+						WithPluginProperties<
+							Properties,
+							WithFormulaPlugins<Plugins, Applied>
+						>
+					> &
+						RequiredIdInput<Id>,
+					Derived | PluginDerivedKey<WithFormulaPlugins<Plugins, Applied>>
+				>,
+				Derived | PluginDerivedKey<WithFormulaPlugins<Plugins, Applied>>
+			>
+		: EntityConstructor<
+				VersionedIdentity<ExpiringIdentity<Identity, Expires>, Versioned>,
+				WithPluginProperties<Properties, WithFormulaPlugins<Plugins, Applied>>,
+				Change,
+				readonly (
+					| Unique[number]
+					| PluginUniqueKey<WithFormulaPlugins<Plugins, Applied>>
+				)[],
+				PluginMembers<WithFormulaPlugins<Plugins, Applied>>,
+				| Sensitive[number]
+				| PluginSensitiveKey<WithFormulaPlugins<Plugins, Applied>>,
+				Derived | PluginDerivedKey<WithFormulaPlugins<Plugins, Applied>>
+			>);

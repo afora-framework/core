@@ -82,9 +82,10 @@ export interface DeliveryTarget {
 	readonly backoff: (attempt: number) => number;
 	/**
 	 * Resolves: done. Rejects: failed; with `DeliveryRejected`, dead at once.
-	 * `span` is that of the attempt, the parent of what it runs.
+	 * `span` is that of the attempt, the parent of what it runs. `"stored"`
+	 * says that it stored other deliveries that are due, for the same pass.
 	 */
-	handle(message: DeliveryMessage, span?: ITraceSpan): Promise<void>;
+	handle(message: DeliveryMessage, span?: ITraceSpan): Promise<unknown>;
 }
 
 /** How many deliveries of a queue run at once, in one process. */

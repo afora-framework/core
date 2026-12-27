@@ -1,19 +1,27 @@
+import { canonicalFrom, checkEventPayload } from "./event-payload";
 import { checkImport, isImportObject } from "./provider";
-import { issue, type Scope } from "./scope";
+import { type Decl, issue, type Scope } from "./scope";
 import { isIdentifier, isObject } from "./spec/field";
 import type { SpecIssue } from "./spec/types";
+import type { InlineChecker } from "./use-case";
 
 /** The lifecycle cycles an entity spec can name events for, in order. */
 const CYCLES = ["onCreate", "onUpdate", "onDelete"] as const;
 
 /** The keys of `events`: the cycles, then `emits`, the events the methods raise. */
 export const EVENT_KEYS = [...CYCLES, "emits"] as const;
+/** The keys of an event written as an object. */
+const EVENT_ENTRY_KEYS = ["name", "handler", "payload", "from"];
 export type EventKey = (typeof EVENT_KEYS)[number];
 
-/** One event of an entity: its name and, when it has one, the import of its handler. */
+/** One event of an entity: its name and, when it has them, the import of its handler and its payload. */
 export interface EntityEventEntry {
 	readonly name: string;
 	readonly handler?: string;
+	/** The payload as written: a blueprint by name, or `{ fields }`. */
+	readonly payload?: unknown;
+	/** The key of the entity each key of the payload is copied from, for those whose name differs. */
+	readonly from?: Readonly<Record<string, string>>;
 }
 
 /** The name of the object the events of entity `name` are generated in: `PostEvents`. */
@@ -23,9 +31,16 @@ export const eventsConstOf = (name: string): string => `${name}Events`;
 function entryOf(value: unknown): EntityEventEntry | undefined {
 	if (typeof value === "string") return { name: value };
 	if (isObject(value) && typeof value.name === "string") {
-		return isImportObject(value.handler)
-			? { name: value.name, handler: String(value.handler.import) }
-			: { name: value.name };
+		const from =
+			value.payload === undefined ? undefined : canonicalFrom(value.from);
+		return {
+			name: value.name,
+			...(isImportObject(value.handler)
+				? { handler: String(value.handler.import) }
+				: {}),
+			...(value.payload === undefined ? {} : { payload: value.payload }),
+			...(from === undefined ? {} : { from }),
+		};
 	}
 	return undefined;
 }
@@ -61,17 +76,20 @@ export function eventEntriesOf(events: unknown): EntityEventEntry[] {
  * Checks the `events` of an entity: an object of `onCreate`, `onUpdate`,
  * `onDelete` and `emits` (the events its methods raise), each one event or a
  * non-empty list of them; an event is
- * an identifier, or `{ name, handler: { import } }`. One name is one event,
- * so naming it twice with different handlers is `event_conflict`. The
+ * an identifier, or `{ name, handler: { import }, payload, from }`. One name
+ * is one event, so naming it twice with different handlers or payloads is
+ * `event_conflict`. The
  * events are generated in `<Name>Events`, which no declaration may take.
  */
 export function checkEntityEvents(
-	name: string,
-	events: unknown,
+	entity: Decl,
 	path: readonly (string | number)[],
 	scope: Scope,
+	inline: InlineChecker,
 	issues: SpecIssue[],
 ): void {
+	const { name } = entity;
+	const { events } = entity.spec;
 	if (!isObject(events)) {
 		issues.push(
 			issue(
@@ -94,7 +112,7 @@ export function checkEntityEvents(
 			);
 		}
 	}
-	const handlers = new Map<string, string | undefined>();
+	const known = new Map<string, string>();
 	for (const cycle of EVENT_KEYS) {
 		const value = events[cycle];
 		if (value === undefined) continue;
@@ -115,12 +133,13 @@ export function checkEntityEvents(
 			const object = isObject(item);
 			if (object) {
 				for (const key of Object.keys(item)) {
-					if (key !== "name" && key !== "handler") {
+					if (!EVENT_ENTRY_KEYS.includes(key)) {
 						issues.push(
 							issue(
 								[...here, key],
 								"unknown_key",
-								`"${key}" is not a key of an event: { "name", "handler"? }.`,
+								`"${key}" is not a key of an event: { "name", "handler"?, "payload"?, "from"? }.`,
+								{ name: key, among: EVENT_ENTRY_KEYS },
 							),
 						);
 					}
@@ -137,11 +156,9 @@ export function checkEntityEvents(
 				);
 				continue;
 			}
-			let handler: string | undefined;
 			if (object && item.handler !== undefined) {
 				if (isImportObject(item.handler)) {
 					checkImport(item.handler, [...here, "handler"], issues);
-					handler = String(item.handler.import);
 				} else {
 					issues.push(
 						issue(
@@ -152,19 +169,25 @@ export function checkEntityEvents(
 					);
 				}
 			}
-			if (handlers.has(eventName) && handlers.get(eventName) !== handler) {
+			const entry = JSON.stringify(entryOf(item));
+			const other = known.get(eventName);
+			if (other === entry) continue;
+			if (object) {
+				checkEventPayload(entity, eventName, item, here, scope, inline, issues);
+			}
+			if (other !== undefined) {
 				issues.push(
 					issue(
 						here,
 						"event_conflict",
-						`The event "${eventName}" is named again with another handler; one name is one event.`,
+						`The event "${eventName}" is named again with another handler or payload; one name is one event.`,
 					),
 				);
-			} else handlers.set(eventName, handler);
+			} else known.set(eventName, entry);
 		}
 	}
 	const holder = eventsConstOf(name);
-	if (handlers.size > 0 && scope.decls.has(holder)) {
+	if (known.size > 0 && scope.decls.has(holder)) {
 		issues.push(
 			issue(
 				path,

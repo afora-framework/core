@@ -9,6 +9,8 @@
 - You need a framework with years of stable releases behind it. 27.0 is afora's first stable release (27.0.0, December 2026): its contract is frozen, but it has no track record yet. See [Stability](#stability-and-versioning) below.
 - You need a framework that also does views and sessions. afora models the domain, serves it and runs its [jobs](jobs.md) and [schedules](schedules.md) (experimental, on the database you already have); the rest is yours to pick.
 
+[Known limits](limits.md) has, by concept, what afora does not do and what to do instead.
+
 **What is it good at?**
 
 Domain rules that must hold wherever the code runs: a unique email, a password that never leaves in a response, a body that may not carry undeclared keys, a business error that is a 409 and not a 500. Each is a mechanism of the runtime, not a convention. The [README](../README.md#why-afora) has the table.

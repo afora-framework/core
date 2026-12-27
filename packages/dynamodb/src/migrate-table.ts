@@ -101,6 +101,8 @@ export async function migrateTable(
 			);
 			for (const item of page.Items ?? []) {
 				if (!String(item.pk).startsWith(prefix)) continue;
+				// What it says is of the rows of the table it is in.
+				if (item.filled !== undefined) continue;
 				try {
 					await db.send(
 						new PutCommand({

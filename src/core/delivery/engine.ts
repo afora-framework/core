@@ -7,6 +7,7 @@ import { endSpan, failSpan, runInSpan, startSpan } from "../tracing/tracing";
 import { scheduleOf } from "./cron";
 import { InvalidDeliveryRequest } from "./engine-exceptions";
 import { DeliveryRejected } from "./exceptions";
+import { lastErrorNoteOf } from "./note";
 import { deliveryReaderOf, type UnreadableDelivery } from "./read";
 import type {
 	DeliveryMessage,
@@ -63,11 +64,12 @@ function safely<Value>(read: () => Value, otherwise: Value): Value {
 }
 
 /**
- * The name and message of `error`, as text any store takes: no NUL, which
+ * The name and message of `error`, and `note` after them, as text any store
+ * takes: no NUL, which
  * Postgres refuses, no broken character, and at most `MAX_ERROR` bytes. Never
  * throws, whatever `error` is.
  */
-function errorTextOf(error: unknown): string {
+function errorTextOf(error: unknown, note?: string): string {
 	const name = safely(
 		() => `${error instanceof Error ? error.name : "Error"}`,
 		"Error",
@@ -77,7 +79,10 @@ function errorTextOf(error: unknown): string {
 		"a value that has no text",
 	);
 	const bytes = new TextEncoder().encode(
-		`${name}: ${message}`.replaceAll("\0", ""),
+		(note === undefined
+			? `${name}: ${message}`
+			: `${name}: ${message.replace(/\.$/, "")}: ${note}`
+		).replaceAll("\0", ""),
 	);
 	if (bytes.length <= MAX_ERROR) return new TextDecoder().decode(bytes);
 	let end = MAX_ERROR;
@@ -372,14 +377,15 @@ export function deliveryEngineOf(
 		}
 	};
 
-	/** Gives up on `row`; `false` when another worker wrote it first. */
+	/** Gives up on `row`, which keeps `kept`; `false` when another worker wrote it first. */
 	const bury = async (
 		pass: Pass,
 		row: DeliveryRow,
 		started: number,
 		error: string,
+		kept = error,
 	): Promise<boolean> => {
-		row.change.lastError(error);
+		row.change.lastError(kept);
 		if (!(await end(pass, row, "dead", () => iso(currentTime())))) return false;
 		pass.report.dead++;
 		log("error", "delivery-dead", row, started, { error });
@@ -443,7 +449,7 @@ export function deliveryEngineOf(
 			schedule: string | undefined;
 			trace: string | undefined;
 		},
-	): Promise<void> => {
+	): Promise<unknown> => {
 		const span =
 			tracer === undefined
 				? undefined
@@ -464,10 +470,11 @@ export function deliveryEngineOf(
 					);
 		const run = async () => target.handle(message, span);
 		try {
-			await (tracer === undefined || span === undefined
+			const outcome = await (tracer === undefined || span === undefined
 				? run()
 				: runInSpan(tracer, span, run));
 			endSpan(span);
+			return outcome;
 		} catch (error) {
 			failSpan(span, error, ExceptionLayers.Event);
 			throw error;
@@ -494,12 +501,14 @@ export function deliveryEngineOf(
 			log("warn", "delivery-lease-lost", row, started);
 		};
 		let failure: { readonly error: unknown } | undefined;
+		let outcome: unknown;
 		try {
-			await handle(
+			outcome = await handle(
 				target,
 				{
 					id: row.id,
 					kind: row.kind,
+					queue: row.queue,
 					target: row.target,
 					payload: row.payload,
 					attempt: row.attempts,
@@ -515,6 +524,10 @@ export function deliveryEngineOf(
 		} catch (error) {
 			failure = { error };
 		}
+		if (outcome === "stored") {
+			slotsOf(row.queue).opened++;
+			worker?.wake();
+		}
 		if (failure === undefined) {
 			if (!(await end(pass, row, "done", removableAt))) return lost();
 			warnOverdue(claimed);
@@ -524,18 +537,20 @@ export function deliveryEngineOf(
 		}
 		const { error } = failure;
 		const text = errorTextOf(error);
+		const note = lastErrorNoteOf(error);
+		const kept = note === undefined ? text : errorTextOf(error, note);
 		const rejected = safely(
 			() => error instanceof Exception && error.is(DeliveryRejected),
 			false,
 		);
 		if (rejected || row.attempts >= target.maxAttempts) {
-			if (!(await bury(pass, row, started, text))) lost();
+			if (!(await bury(pass, row, started, text, kept))) lost();
 			return;
 		}
 		const nextAt = nextAttempt(pass, delay);
 		row.change.dueAt(nextAt);
 		row.change.claimedBy(undefined);
-		row.change.lastError(text);
+		row.change.lastError(kept);
 		if (!(await store(row))) return lost();
 		warnOverdue(claimed);
 		report.failed++;

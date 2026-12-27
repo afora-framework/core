@@ -98,6 +98,13 @@ export interface HttpOptions extends RouteOptions {
 	 * A deleted
 	 * team gives none. It costs two reads of one row, sent together, per call of
 	 * such an operation. Experimental.
+	 *
+	 * `verified` reads whether the caller proved to have their email, for the
+	 * operations whose `access` has `verified`: `repository` names one with
+	 * `findById` of the entity the tokens are for, which has the `verifiable`
+	 * plugin. Without it, or an `authenticator` in the hooks, such an operation
+	 * is refused when the sink is made. An API key is never verified. It costs
+	 * one read per call of such an operation. Experimental.
 	 */
 	readonly auth?: {
 		readonly jwt?: DescribedJwtOptions & {
@@ -130,6 +137,10 @@ export interface HttpOptions extends RouteOptions {
 		};
 		readonly team?: {
 			/** The name of the repository of the members, as the application registers it. */
+			readonly repository: string;
+		};
+		readonly verified?: {
+			/** The name of the repository of the accounts, as the application registers it. */
 			readonly repository: string;
 		};
 	};

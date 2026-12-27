@@ -1,6 +1,6 @@
 {
 	"name": "@afora/storage",
-	"version": "27.2.0-beta.4",
+	"version": "27.2.0-beta.5",
 	"description": "File storage for afora: one contract for put, get, delete, exists and url, keys checked before any backend sees them, memory and a contract test kit, and experimental local disk and S3-compatible backends.",
 	"keywords": [
 		"afora",
@@ -147,7 +147,7 @@
 		"typebox": "^1.4.3"
 	},
 	"peerDependencies": {
-		"@afora/core": ">=27.2.0-beta.4",
+		"@afora/core": ">=27.2.0-beta.5",
 		"typebox": "^1"
 	}
 }

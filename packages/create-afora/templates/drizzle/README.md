@@ -33,6 +33,10 @@ bun run start       # the API on http://localhost:3000, data in data.sqlite
 | `bun run test`        | the tests                                                                                        |
 | `bun run start`       | the server                                                                                       |
 
+## In a container
+
+`docker build -t app .`, then `docker run -p 3000:3000 app`: the image runs on Bun, as a user that is not root. It runs on Bun only: the template opens its database with `bun:sqlite`. Mount a volume at `/app/data`; `docker run … bun src/migrate.ts` applies the migrations before the new version takes traffic. `GET /health` says the process is up and `GET /ready` that its providers answer; on SIGTERM the server ends the open requests, stops the application and exits (`SHUTDOWN_TIMEOUT_MS`, 9000 by default). See [Run in a container](https://github.com/afora-framework/core/blob/main/docs/recipes/container.md).
+
 ## Next
 
 The format of `afora.json` is in [afora.json](https://github.com/afora-framework/core/blob/main/docs/afora-json.md), the provider in [@afora/drizzle](https://github.com/afora-framework/core/tree/main/packages/drizzle#readme), and the command line in [Command line](https://github.com/afora-framework/core/blob/main/docs/cli.md). For Postgres, change the `dialect` of the `"afora"` field and of `drizzle.config.ts`, and the driver of `src/db.ts`.

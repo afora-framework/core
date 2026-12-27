@@ -35,3 +35,13 @@ export const UnexpectedEvents = exceptionOf({
 	}) =>
 		`Expected the events ${JSON.stringify(expected)}, but ${JSON.stringify(raised)} were raised.`,
 });
+
+/**
+ * What a check of `guarantees` found stored does not hold what the guarantee
+ * says. `reason` gives what it expected and what it found.
+ */
+export const GuaranteeBroken = exceptionOf({
+	layer: ExceptionLayers.Repository,
+	name: "GuaranteeBroken",
+	message: ({ reason }: { readonly reason: string }) => reason,
+});

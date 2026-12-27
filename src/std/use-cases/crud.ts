@@ -6,9 +6,12 @@ import {
 	generatesIds,
 	isVersionedEntityClass,
 } from "../../core/entity/abstract-entity";
+import type { AnyPropertyConstructor } from "../../core/property/types/property-collection.type";
 import { derivedFrom, derivedSourcesOf } from "../../core/record/derived-keys";
+import { isScalarProperty } from "../../core/record/json-blueprint";
 import { ownInputOf } from "../../core/record/mask";
 import { hasPlugin } from "../../core/record/plugin";
+import type { Condition } from "../../core/repository/conditions";
 import { ShowsCurrent } from "../../core/repository/current";
 import { planQuery } from "../../core/repository/plan";
 import { entityClassesOf } from "../../core/repository/references";
@@ -28,6 +31,8 @@ import type {
 import { Integer } from "../properties/primitives";
 import { builtFrom } from "./derived";
 import { heldChecks, ownerReferenceOf } from "./held";
+import { listFiltersOf, matchedOf } from "./list-filter";
+import { listSearchOf } from "./list-search";
 import {
 	asOf,
 	capitalize,
@@ -116,6 +121,11 @@ export function createCompilation(
 	const omitted = keysOf(target, options, "omit");
 	const computed = keysOf(target, options, "computed");
 	const constants = valuesOf(target, options, "values");
+	if (owner && Object.hasOwn(constants, owner.plan.key)) {
+		target.unavailable(
+			`"${owner.plan.key}" is the owner key, which the option owner fills from the context; leave it out of values`,
+		);
+	}
 	const path = String(
 		(options.route as { readonly path?: unknown } | undefined)?.path ?? "",
 	);
@@ -320,6 +330,14 @@ export function createCompilation(
 		...derivedFrom(target.entity, inputKeys, fixed),
 	];
 	noVerifiedInInput(target, "input", chosen, meta.name);
+	if (
+		chosen.includes("emailVerifiedAt") &&
+		hasPlugin(target.entity, "verifiable")
+	) {
+		target.unavailable(
+			'"emailVerifiedAt" says that the email is proven, which no input does: leave it out with omit: ["emailVerifiedAt"]',
+		);
+	}
 	taken?.(chosen);
 	const checkHeld = heldChecks(target, owner, shared, notFound).after(
 		"$built",
@@ -472,19 +490,22 @@ function indexOf(
 	if (indexes === undefined || Object.keys(indexes).length === 0) {
 		return undefined;
 	}
-	const where: Record<string, unknown> = {};
+	const all = new Map<string, Condition>();
 	for (const key of [
 		target.scope?.key,
 		owner?.plan.key,
 		...filters.map((plan) => plan.key),
 	]) {
-		if (key !== undefined) where[key] = true;
+		if (key !== undefined) all.set(key, { kind: "equal", value: true });
 	}
-	if (Object.keys(where).length === 0) return undefined;
+	if (all.size === 0) return undefined;
 	const first = (orderBy as readonly { readonly key: string }[])[0]?.key;
 	const plan = planQuery(
 		{ unique: [], indexes },
-		{ where, ...(first === undefined ? {} : { orderBy: [{ key: first }] }) },
+		{
+			where: { all },
+			...(first === undefined ? {} : { orderBy: [{ key: first }] }),
+		},
 	);
 	return plan.access === "index" ? plan.index : undefined;
 }
@@ -494,7 +515,14 @@ export const list = useCasePluginOf<"list", ListMaker>("list", {
 	description: "Gives a page of entities: { items, total, limit, offset }.",
 	requires: { actions: ["findPage"] },
 	compile: (target, options) => {
-		checkOptions(target, options, ["owner", "where", "orderBy", "maxLimit"]);
+		checkOptions(target, options, [
+			"owner",
+			"where",
+			"filter",
+			"search",
+			"orderBy",
+			"maxLimit",
+		]);
 		const owner = ownerOf(target, options);
 		const filters = keysOf(target, options, "where");
 		const filtered = new Set<string>();
@@ -503,7 +531,11 @@ export const list = useCasePluginOf<"list", ListMaker>("list", {
 				target.unavailable(`where names "${plan.key}" twice`);
 			}
 			filtered.add(plan.key);
-			if (plan.kind !== "property" || plan.sensitive) {
+			if (
+				plan.kind !== "property" ||
+				plan.sensitive ||
+				!isScalarProperty(plan.field as AnyPropertyConstructor)
+			) {
 				target.unavailable(
 					`where "${plan.key}" must be a key that holds a scalar value, which the input can match by equality`,
 				);
@@ -529,6 +561,23 @@ export const list = useCasePluginOf<"list", ListMaker>("list", {
 				);
 			}
 		}
+		const meta = metaOf(target, options, "List");
+		const optional = listFiltersOf(
+			target,
+			options,
+			owner,
+			filtered,
+			String(meta.name),
+		);
+		const search = listSearchOf(
+			target,
+			options,
+			owner,
+			filtered,
+			Object.keys(optional?.input ?? {}),
+			String(meta.name),
+		);
+		const chosen = optional !== undefined || search !== undefined;
 		const {
 			orderBy = [{ key: "createdAt", direction: "desc" }],
 			maxLimit = MAX_LIMIT,
@@ -552,7 +601,7 @@ export const list = useCasePluginOf<"list", ListMaker>("list", {
 		}
 		const index = indexOf(target, owner, filters, orderBy);
 		return {
-			...metaOf(target, options, "List"),
+			...meta,
 			...(index === undefined ? {} : { index }),
 			// The keys of `where` are the entity's, and none is sensitive.
 			blueprint: ownInputOf(
@@ -560,6 +609,8 @@ export const list = useCasePluginOf<"list", ListMaker>("list", {
 					...Object.fromEntries(
 						filters.map((plan) => [plan.input.key, plan.input.field]),
 					),
+					...optional?.input,
+					...search?.input,
 					limit: optionalOf(Limit),
 					offset: optionalOf(Offset),
 				})),
@@ -573,25 +624,54 @@ export const list = useCasePluginOf<"list", ListMaker>("list", {
 			...contextOf(owner),
 			dependencies: { repository: target.repository },
 			steps: [
+				...(!chosen
+					? []
+					: [
+							{
+								run: "filterPage",
+								// What the use case matches itself comes last: no filter replaces it.
+								fn: (
+									input: Readonly<Record<string, unknown>>,
+									caller?: unknown,
+								) => ({
+									...optional?.whereOf(input),
+									...search?.whereOf(input),
+									...Object.fromEntries(
+										filters.map((plan) => [
+											plan.key,
+											matchedOf(String(meta.name), input, plan.input.key),
+										]),
+									),
+									...(owner ? { [owner.plan.key]: caller } : {}),
+								}),
+								args: [
+									"$input",
+									...(owner ? [`$context.${owner.context}`] : []),
+								],
+								as: "where",
+							},
+						]),
 				{
 					find: "repository.findPage",
 					args: [
 						{
-							...(owner || filters.length > 0
-								? {
-										where: {
-											...(owner
-												? { [owner.plan.key]: `$context.${owner.context}` }
-												: {}),
-											...Object.fromEntries(
-												filters.map((plan) => [
-													plan.key,
-													`$input.${plan.input.key}`,
-												]),
-											),
-										},
-									}
-								: {}),
+							...(chosen
+								? { where: "$where" }
+								: owner || filters.length > 0
+									? {
+											where: {
+												...(owner
+													? { [owner.plan.key]: `$context.${owner.context}` }
+													: {}),
+												...Object.fromEntries(
+													filters.map((plan) => [
+														plan.key,
+														`$input.${plan.input.key}`,
+													]),
+												),
+											},
+										}
+									: {}),
 							orderBy: literal(orderBy),
 							limit: "$input.limit",
 							offset: "$input.offset",

@@ -3,13 +3,13 @@
 import { applicationOf } from "@afora/core";
 import { drizzleProvider } from "@afora/drizzle";
 import { db } from "../db.ts";
-import { Accounts } from "./commands";
+import { Accounts, Probes } from "./commands";
 import { User } from "./entities";
 import { UserAlreadyExists } from "./exceptions";
-import { Api } from "./outputs";
+import { Api, ProbeApi } from "./outputs";
 import { Users } from "./repositories";
 import { tables } from "./schema";
-import { Register } from "./use-cases";
+import { Health, Ready, Register } from "./use-cases";
 
 export const App = applicationOf({
 	name: "accounts",
@@ -17,7 +17,7 @@ export const App = applicationOf({
 	entities: { User },
 	repositories: { Users },
 	exceptions: { UserAlreadyExists },
-	useCases: { Register },
-	commands: { Accounts },
-	outputs: { Api },
+	useCases: { Health, Ready, Register },
+	commands: { Accounts, Probes },
+	outputs: { Api, ProbeApi },
 });

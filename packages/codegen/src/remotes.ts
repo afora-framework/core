@@ -793,17 +793,18 @@ function serviceModule(
 }
 
 /**
- * The lines that differ between `before` (on disk) and `after` (from the
- * pin), as one hunk: the common start and end left out. Linear, for a
+ * The lines that differ between `before` (on disk) and `after`, as one hunk: the common start and end left out. Linear, for a
  * readable message, not a patch.
  */
 export function lineDiff(
 	path: string,
 	before: string | undefined,
 	after: string,
+	/** Where `after` comes from. */
+	source = "from the pin",
 ): string {
 	if (before === undefined)
-		return `--- ${path} (missing)\n+++ ${path} (from the pin)\n`;
+		return `--- ${path} (missing)\n+++ ${path} (${source})\n`;
 	const a = before.split("\n");
 	const b = after.split("\n");
 	let start = 0;
@@ -825,7 +826,7 @@ export function lineDiff(
 	];
 	return [
 		`--- ${path} (on disk)`,
-		`+++ ${path} (from the pin)`,
+		`+++ ${path} (${source})`,
 		`@@ line ${start + 1} @@`,
 		...shown(removed, "-"),
 		...shown(added, "+"),

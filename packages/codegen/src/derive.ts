@@ -8,15 +8,20 @@
 import { repositoriesOfAuth } from "./api-key";
 import { genericUseCase, KEYLESS_REPOSITORY_ACTIONS } from "./catalog";
 import { LINK_ACTIONS } from "./email-link";
+import { expandFormulas, isExpanded, keepExpansion } from "./formulas";
 import { entitiesIn, fieldsOfDecl, parentRepositoriesOf } from "./graph";
 import { includesOfStep } from "./include";
 import { enqueuesJobs, useCasesOfJobs } from "./jobs";
+import { MANY_KINDS } from "./many-kinds";
 import { everyStepOf, isStepOf } from "./nested-steps";
+import { isProbeKind } from "./probes";
 import { isImportObject } from "./provider";
 import { lockOf } from "./read-lock";
 import { scopeOfRepository } from "./repository-scope";
 import { type Decl, issue, type Scope, scopeOf } from "./scope";
+import { factorActionsOf } from "./second-factor";
 import { serviceCallOf } from "./service-step";
+import { sessionActionsOf } from "./sessions";
 import { isObject } from "./spec/field";
 import type {
 	CodegenOptions,
@@ -47,6 +52,11 @@ const stringsOf = (value: unknown): string[] =>
 function withValue(target: unknown, path: Path, value: unknown): unknown {
 	const [key, ...rest] = path;
 	if (key === undefined) return value;
+	if (typeof key === "number") {
+		const list = Array.isArray(target) ? [...target] : [];
+		list[key] = withValue(list[key], rest, value);
+		return list;
+	}
 	const base = isObject(target) ? target : {};
 	const held = Object.hasOwn(base, key) ? base[key] : undefined;
 	return { ...base, [key]: withValue(held, rest, value) };
@@ -62,9 +72,41 @@ class Draft {
 		private readonly extended: Readonly<Record<string, ResolvedSpec>>,
 	) {}
 
-	set(path: Path, value: unknown, from: readonly Path[]): void {
-		this.spec = withValue(this.spec, path, value) as Json;
-		this.derived.push({ path, value, from });
+	set(
+		path: Path,
+		value: unknown,
+		from: readonly Path[],
+		origin?: DerivedValue["origin"],
+	): void {
+		const before = this.spec;
+		this.spec = withValue(before, path, value) as Json;
+		keepExpansion(before, this.spec);
+		this.derived.push({
+			path,
+			value,
+			from: this.resources ? this.written(from) : from,
+			...(origin === undefined ? {} : { origin }),
+		});
+	}
+
+	/** Whether a resource made declarations, which others may be derived from. */
+	resources = false;
+
+	/** `from` with what a resource made in the place of its own declarations. */
+	private written(from: readonly Path[]): readonly Path[] {
+		const paths = from.flatMap((path) => {
+			const made = this.derived.find(
+				(value) =>
+					value.path[0] === "useCases" &&
+					value.path.length === 2 &&
+					value.path[0] === path[0] &&
+					value.path[1] === path[1],
+			);
+			return made === undefined ? [path] : made.from;
+		});
+		return [
+			...new Map(paths.map((path) => [JSON.stringify(path), path])).values(),
+		];
 	}
 
 	/** The declarations in scope, with what was filled in so far. */
@@ -159,6 +201,7 @@ const NOT_FOUND_BY_STEPS: ReadonlySet<string> = new Set([
 	"restore",
 	"increment",
 	"patch",
+	...MANY_KINDS,
 	"forEachPage",
 ]);
 const WRITE_STEPS = [
@@ -168,9 +211,8 @@ const WRITE_STEPS = [
 	"restore",
 	"increment",
 	"patch",
+	...MANY_KINDS,
 ] as const;
-/** What the option `sessions` of a standard use case calls, as the validator asks. */
-const SESSION_ACTIONS = ["create", "findById", "increment", "delete"];
 
 const isFindAction = (action: string): boolean =>
 	/^find(?:Many)?By./.test(action) ||
@@ -240,7 +282,7 @@ function usesOfGeneric(spec: Json, path: Path, uses: Uses, scope: Scope): void {
 				token.versionFrom !== undefined;
 	if (raises) own("increment", [...path, "options", "token"]);
 	if (sessions !== undefined && info.options.includes("sessions")) {
-		for (const action of SESSION_ACTIONS) {
+		for (const action of sessionActionsOf(info.name)) {
 			uses.add(sessions, action, [...path, "options", "sessions"]);
 		}
 	}
@@ -248,12 +290,21 @@ function usesOfGeneric(spec: Json, path: Path, uses: Uses, scope: Scope): void {
 	for (const action of linked) {
 		uses.add(options.links, action, [...path, "options", "links"]);
 	}
+	for (const action of factorActionsOf(info.name)) {
+		uses.add(options.factors, action, [...path, "options", "factors"]);
+	}
 	if (
 		info.name === "emailLinkFinish" &&
 		options.create !== undefined &&
 		options.create !== false
 	) {
 		own("create", [...path, "options", "create"]);
+	}
+	if (
+		info.name === "passwordResetFinish" ||
+		info.name === "emailVerifyFinish"
+	) {
+		own("update");
 	}
 	// Its `show` reads the teams of the invitations.
 	if (info.name === "teamInvitations" && stringsOf(options.show).length > 0) {
@@ -368,7 +419,7 @@ function usesIn(scope: Scope): Uses {
 		uses.add(team.invitations, "findCursor", ["useCases", name]);
 	}
 	// `auth.check` of a sink reads the entity of each token, `auth.apiKey` each
-	// key and `auth.team` each member.
+	// key, `auth.team` each member and `auth.verified` the account.
 	for (const output of declsOf(scope, "output").filter(isOwn)) {
 		for (const { auth, path } of authsOf(output)) {
 			for (const { option, repository, action } of repositoriesOfAuth(auth)) {
@@ -571,7 +622,9 @@ export function repositoriesReached(
 			pending.push(...calledBy(decl));
 			if (typeof repository === "string") pending.push(repository);
 			if (isObject(options)) {
-				pending.push(...stringsOf([options.sessions, options.links]));
+				pending.push(
+					...stringsOf([options.sessions, options.links, options.factors]),
+				);
 			}
 		} else if (decl?.kind === "repository") {
 			found.add(decl);
@@ -964,7 +1017,9 @@ function noteAccessDecidedInCode(
 			served.push({
 				id: `${name}.${operation}`,
 				tags: [...tagsOf(command.spec), ...tagsOf(useCase.spec)],
-				open: useCase.spec.access === undefined,
+				open:
+					useCase.spec.access === undefined &&
+					!isProbeKind(useCase.spec.generic),
 			});
 		}
 	}
@@ -1022,6 +1077,8 @@ function deriveStatuses(draft: Draft): void {
  * `spec` with what it leaves out and its declarations already say filled in,
  * and each value filled in with the paths it comes from:
  *
+ * - what the `formulas` of the entities and the `resources` of the commands
+ *   give, as the plugins, indexes, use cases and operations they stand for;
  * - the `relations` of a repository whose entity holds others, when each has
  *   one repository;
  * - its `actions`, from the standard use cases, the steps and the
@@ -1049,6 +1106,8 @@ export function deriveSpec(
 	if (!isObject(spec)) return { spec, derived: [], notes: [] };
 	try {
 		const draft = new Draft(spec as unknown as Json, extended);
+		if (!isExpanded(spec)) expandFormulas(draft, extended);
+		draft.resources = isExpanded(draft.spec);
 		deriveServiceDependencies(draft);
 		deriveRelations(draft);
 		deriveActions(draft);

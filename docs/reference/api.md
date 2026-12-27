@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 659 exports.
+Tier: stable. 674 exports.
 
 ### Access
 
@@ -40,7 +40,9 @@ an authenticated caller (`{}` asks for nothing more), and may add:
   whatever the request sent;
 - `tenant`: the `scopes` may be held in the tenant the context key
   `tenant.context` names in the call, or everywhere. A call that names no
-  tenant is refused. Needs `scopes`.
+  tenant is refused. Needs `scopes`;
+- `verified`: the caller proved to have the email of their account, else a
+  403 `EmailNotVerified`. Experimental.
 
 ### AnyApplication
 
@@ -987,6 +989,25 @@ An immutable event declaration; only `eventOf` creates definitions.
 
 What the handler of an event gets next to the entity.
 
+### EventPayload
+
+*type* · tier: stable · `import type { EventPayload } from "@afora/core"`
+
+The payload of an occurrence: frozen JSON, built from the entity as the
+event was emitted, with the values its blueprint marks sensitive masked.
+
+### EventPayloadHandlerContext
+
+*interface* · tier: stable · `import type { EventPayloadHandlerContext } from "@afora/core"`
+
+What the handler of an event with a payload gets next to the entity.
+
+### EventPayloadOptions
+
+*interface* · tier: stable · `import type { EventPayloadOptions } from "@afora/core"`
+
+The payload {@link eventOf } declares an event with, in place of the entity whole.
+
 ### EventPolicyFactory
 
 *type* · tier: stable · `import type { EventPolicyFactory } from "@afora/core"`
@@ -1127,7 +1148,8 @@ scope the `access` of the operation asks for (`details.reason` is
 in, or a use case it runs would work in another one than the one checked
 (`"tenant"`), or is not the owner (`"owner"`), or
 nothing says whose count a `limits` of the operation is (`"limit"`), or is
-an API key that asks for another one (`"apiKey"`). A 403.
+an API key that asks for another one, or for the sessions of a person
+(`"apiKey"`), or calls with no session to keep (`"session"`). A 403.
 
 ### GetMaker
 
@@ -1140,6 +1162,18 @@ an API key that asks for another one (`"apiKey"`). A 403.
 *interface* · tier: stable · `import type { HandlerTransportOptions } from "@afora/core"`
 
 The options of `handlerTransport`.
+
+### HealthCheckClass
+
+*type* · tier: stable · `import type { HealthCheckClass } from "@afora/core"`
+
+The class `healthCheckOf` makes.
+
+### HealthCheckOptions
+
+*interface* · tier: stable · `import type { HealthCheckOptions } from "@afora/core"`
+
+What `healthCheckOf` takes; every option has a default.
 
 ### IApplication
 
@@ -1388,7 +1422,7 @@ A key of the identity of an entity is changed by `set`, or listed in
 The provider of `inMemoryProvider`: it runs transactions, reads by cursor
 and by group,
 honors expected versions, increments atomically, leaves expired records
-out, assigns `Serial` ids and the numbers of sequences, and keeps the
+out, serves ranges, assigns `Serial` ids and the numbers of sequences, and keeps the
 tenants of scoped repositories apart.
 
 ### IncompatibleRecordPlugin
@@ -1504,6 +1538,14 @@ that cannot name a record, or its own name; `source` is the entity name.
 *const* · tier: stable · `import { InvalidEnvironment } from "@afora/core"`
 
 A variable of the environment is missing or rejected by its blueprint.
+
+### InvalidEventPayload
+
+*const* · tier: stable · `import { InvalidEventPayload } from "@afora/core"`
+
+What the `from` of an event gives does not fit its `payload`, as the event
+is emitted; `source` is the name of the event, `key` and `errors` are those
+of the first issue, and `issues` has all of them (not enumerable).
 
 ### InvalidEventPolicy
 
@@ -1647,7 +1689,8 @@ A method of a repository got a value that is not an entity of it.
 *const* · tier: stable · `import { InvalidRepositoryIncrement } from "@afora/core"`
 
 `increment` got deltas it cannot apply: a key that is not a number in the
-`change` list of the entity, or a value that is not a finite number. Its
+`change` list of the entity, or a value that is not a finite number; or
+`incrementMany` would take an entity out of the bounds of a key. Its
 `issues` name each, so an output answers it as invalid input.
 
 ### InvalidRepositoryPatch
@@ -2322,7 +2365,8 @@ A `publishedAt`, with `publish`, `unpublish` and `isPublished`.
 
 *interface* · tier: stable · `import type { PublishedEvent } from "@afora/core"`
 
-An event as a publisher receives it: JSON, the entity masked by its `toJSON`.
+An event as a publisher receives it: JSON, with the entity masked by its
+`toJSON`, or the payload the event declares.
 
 ### PublisherNotBound
 
@@ -2349,6 +2393,18 @@ Fills `bytes` with random values; `crypto.getRandomValues` is one.
 *const* · tier: stable · `import { RandomSourceRequired } from "@afora/core"`
 
 No source of random bytes is available: the runtime has no `crypto.getRandomValues`.
+
+### ReadinessCheckClass
+
+*type* · tier: stable · `import type { ReadinessCheckClass } from "@afora/core"`
+
+The class `readinessCheckOf` makes.
+
+### ReadinessCheckOptions
+
+*interface* · tier: stable · `import type { ReadinessCheckOptions } from "@afora/core"`
+
+What `readinessCheckOf` takes.
 
 ### RecordBuilder
 
@@ -2643,7 +2699,8 @@ The options of `increment`.
 *interface* · tier: stable · `import type { RepositoryIndex } from "@afora/core"`
 
 An access pattern a repository declares: queries whose `where` holds every
-key of `where` by equality, and whose first order (if any) is `orderBy`.
+key of `where` by equality, and whose first order (if any) is `orderBy`. It
+serves a range of `orderBy` too, and the start of `startsWith`.
 
 ### RepositoryInstance
 
@@ -2659,6 +2716,19 @@ can take the repository as a parameter without restating its actions.
 *const* · tier: stable · `import { RepositoryIsFrozen } from "@afora/core"`
 
 A method of a repository was assigned or redefined, as `spyOn` does.
+
+### RepositoryLimitExceeded
+
+*const* · tier: stable · `import { RepositoryLimitExceeded } from "@afora/core"`
+
+`patchMany`, `incrementMany` or `deleteMany` found more entities than its
+`limit`, so it wrote none. `source` is the repository name.
+
+### RepositoryNot
+
+*interface* · tier: stable · `import type { RepositoryNot } from "@afora/core"`
+
+Any value of a key but the one given, or those of the list; never a missing one.
 
 ### RepositoryOf
 
@@ -2720,6 +2790,13 @@ declared index (named by `index`), or by reading every row (`scan`).
 
 The v2 query shared by providers and typed repository reads.
 
+### RepositoryRange
+
+*interface* · tier: stable · `import type { RepositoryRange } from "@afora/core"`
+
+A range of the values of a key: at most one lower end (`gt` or `gte`) and
+one upper end (`lt` or `lte`). An end given as `undefined` matches nothing.
+
 ### RepositoryScans
 
 *type* · tier: stable · `import type { RepositoryScans } from "@afora/core"`
@@ -2753,6 +2830,14 @@ the repository name.
 *interface* · tier: stable · `import type { RepositorySettings } from "@afora/core"`
 
 What `repositoryOf` takes.
+
+### RepositoryText
+
+*type* · tier: stable · `import type { RepositoryText } from "@afora/core"`
+
+A text the value starts with, or holds anywhere, regardless of case and
+accents, for a key in the option `text` of the repository. With `exact` it is
+compared as it is stored, on any key.
 
 ### RepositoryUniqueViolation
 
@@ -2791,7 +2876,9 @@ What `forEachPage` did.
 
 *type* · tier: stable · `import type { RepositoryWhere } from "@afora/core"`
 
-Equality, or membership in a list. Conditions on different keys are ANDed.
+The conditions an entity must all hold and, in `or`, a list of others of
+which it must hold one. An entity with a key named `or` has no such operator:
+there `or` is the key.
 
 ### RepositoryWrittenOutsideApplication
 
@@ -3243,6 +3330,15 @@ descriptors.
 
 The built-in stages by name; adapters add their own with `stageCatalogOf`.
 
+### StdTokenOptions
+
+*interface* · tier: stable · `import type { StdTokenOptions } from "@afora/core"`
+
+The tokens `login` and `refresh` issue: the options of `jwtOf`, plus what
+a token says of the entity. JSON, so it lives in an `afora.json`: the
+secret is named by its environment variable (`{ env: "JWT_SECRET" }`).
+Experimental: it may change in any release.
+
 ### StdUseCaseContext
 
 *interface* · tier: stable · `import type { StdUseCaseContext } from "@afora/core"`
@@ -3278,8 +3374,12 @@ pick from, as `(ctx) => ({ create: ctx.create(Posts) })`: `create`, `get`,
 `unpublish`, `archive`, `unarchive`, `tag` and `untag` for the entities
 with those record plugins; `register`, `login` and `changePassword`
 for the authenticatable ones, and `refresh` and `logout` for the tokens of `login`;
+`sessionList`, `sessionRevoke` and `sessionRevokeAll` for the sessions of the caller;
+`loginVerify`, `totpStart`, `totpConfirm`, `totpStop` and `totpRecovery` for a second factor;
 `emailLinkStart`, `emailLinkSend` and `emailLinkFinish` for a link sent by
-email; `apiKeyCreate` and `apiKeyRevoke` for the keys of an API;
+email; `passwordResetStart`, `passwordResetSend` and `passwordResetFinish`
+for a password that was forgotten; `emailVerifyStart`, `emailVerifySend`,
+`emailVerifyFinish` and `changeEmail` for an email that is proven; `apiKeyCreate` and `apiKeyRevoke` for the keys of an API;
 `teamCreate`, `teamRole` and `teamRemove` for the members of a team, and
 `teamInvite`, `teamInviteSend`, `teamInvitations` and `teamJoin` for who is
 invited to one.
@@ -4319,7 +4419,13 @@ Defines an event without executing its handler. Without a handler, the
 event only carries the entity, for a policy such as `publishEvents`, and
 `handle()` does nothing.
 
-**Throws** {TypeError} when `entityClass` is not an entity class, or `handler` is given and is not a function.
+Given `{ payload, from, handler }` in place of a handler, the event carries
+a payload of its own, which policies and subscriptions give in place of the
+entity: `from` takes it from the entity as the event is emitted, and
+`payload`, a blueprint, validates it. One it rejects throws
+{@link InvalidEventPayload } at `emit`.
+
+**Throws** {TypeError} when `entityClass` is not an entity class, `handler` is given and is not a function, or the payload cannot be taken from the entity.
 
 **Example**
 
@@ -4342,6 +4448,12 @@ const PostPublished: EventDefinition = eventOf(
 const post = new Post({ title: "Hi" });
 post.publish();
 for (const event of post.pullEvents()) await event.handle();
+
+// With a payload: what leaves the process is this, not the whole entity.
+const PostRenamed: EventDefinition = eventOf("post.renamed", Post, {
+	payload: blueprintOf((ctx) => ({ id: ctx.id, name: ctx.string })),
+	from: (post) => ({ id: post.id, name: post.title }), // or { name: "title" }
+});
 ```
 
 ### eventPolicyOf
@@ -4483,6 +4595,25 @@ const transport = handlerTransport(app, { baseUrl: "http://localhost/api" });
 Whether `value`, a record, an entity or a class of them, has `plugin`
 (given or by name), applied to it or required by one of its plugins; a
 record of the plugin's own class has it too.
+
+### healthCheckOf
+
+*function* · tier: stable · `import { healthCheckOf } from "@afora/core"`
+
+The use case that says the process is up: `GET /health` answers
+`{ status: "ok" }` and asks nothing of anything, so a database that is away
+does not make the platform restart the process.
+
+**Example**
+
+```ts
+import { commandOf, healthCheckOf, readinessCheckOf } from "@afora/core";
+
+const Probes = commandOf({
+	name: "Probes",
+	useCases: { health: healthCheckOf(), ready: readinessCheckOf() },
+});
+```
 
 ### idOf
 
@@ -4943,6 +5074,17 @@ A handler that fails stops the call with `CommandEventFailed`, as with
 publisher the application does not declare fails the call, caused by
 `PublisherNotBound`.
 
+### readinessCheckOf
+
+*function* · tier: stable · `import { readinessCheckOf } from "@afora/core"`
+
+The use case that says the application can take requests: `GET /ready` asks
+each provider the application declares (its `ping`), each with a time
+limit, and answers 200 `{ status: "ready", failed: [] }` or 503
+`{ status: "unavailable", failed: [name, …] }`, with the name of each that
+did not answer and never its error. It answers 503 before `app.start()` and
+after `app.stop()`, naming `"application"`.
+
 ### recordBuilderOf
 
 *function* · tier: stable · `import { recordBuilderOf } from "@afora/core"`
@@ -5196,6 +5338,12 @@ call them. A repository that lacks the action of an operation throws
 `UseCaseUnavailable` when the command is declared. For anything else an
 operation needs (`omit`, `owner`, hooks), write that one with `ctx` and
 spread the rest: `(ctx) => ({ ...resourceOf(Posts, options)(ctx), create: ctx.create(Posts, { ... }) })`.
+
+The use cases the formulas of the entity give (`formulas` of `entityOf`)
+come with them, under `path` and with their access; `actions: []` gives only
+those. One whose access neither the formula nor `access` says is refused.
+`names` calls an operation something else in the command, for two resources
+that have it.
 
 ### select
 
@@ -6066,7 +6214,7 @@ stored.
 
 ## @afora/core/adapters
 
-Tier: adapters. 114 exports.
+Tier: adapters. 141 exports.
 
 ### ApplicationDescription
 
@@ -6107,6 +6255,13 @@ What `compileRoutes` takes besides the operations and the options.
 
 One operation, ready to serve: the server routes `method` and `path` to `handle`.
 
+### Condition
+
+*type* · tier: adapters · `import type { Condition } from "@afora/core/adapters"`
+
+What a `where` asks of the value of one key. A row without a value for the
+key meets none of them.
+
 ### Demo
 
 *const* · tier: adapters · `import { Demo } from "@afora/core/adapters"`
@@ -6126,6 +6281,12 @@ The options of `jwtOf` where they are described (`describe()`,
 *const* · tier: adapters · `import { ENTITY_IDENTITY_KEYS } from "@afora/core/adapters"`
 
 The keys every entity has, which only the entity itself changes.
+
+### EventPayloadDescription
+
+*interface* · tier: adapters · `import type { EventPayloadDescription } from "@afora/core/adapters"`
+
+The payload an event declares, in place of the entity whole.
 
 ### EventPolicyDescription
 
@@ -6277,6 +6438,13 @@ a copy with `operationOf`.
 
 Where an operation is served, and how it answers.
 
+### OrderKind
+
+*type* · tier: adapters · `import type { OrderKind } from "@afora/core/adapters"`
+
+How the values of a key are ordered: by number, by code point, or as the ISO
+8601 text of a date or of a date and time.
+
 ### OutputDescription
 
 *interface* · tier: adapters · `import type { OutputDescription } from "@afora/core/adapters"`
@@ -6288,6 +6456,12 @@ An output: its commands, statuses and pipe.
 *const* · tier: adapters · `import { PROBLEM_MEDIA_TYPE } from "@afora/core/adapters"`
 
 The media type of a problem response.
+
+### ParsedWhere
+
+*interface* · tier: adapters · `import type { ParsedWhere } from "@afora/core/adapters"`
+
+A `where` read: every condition of `all` must hold, and one branch of `any`.
 
 ### Problem
 
@@ -6332,6 +6506,18 @@ How a property was made, as `describe` gives it.
 
 A registered property by name, or described in full.
 
+### ProviderAggregate
+
+*interface* · tier: adapters · `import type { ProviderAggregate } from "@afora/core/adapters"`
+
+A group, as `IRepositoryProvider.aggregate` gives it.
+
+### ProviderAggregation
+
+*interface* · tier: adapters · `import type { ProviderAggregation } from "@afora/core/adapters"`
+
+What `IRepositoryProvider.aggregate` gets after the query.
+
 ### ProviderCapabilities
 
 *interface* · tier: adapters · `import type { ProviderCapabilities } from "@afora/core/adapters"`
@@ -6343,6 +6529,12 @@ Equality and `in` are mandatory; additional operators are advertised here.
 *type* · tier: adapters · `import type { ProviderDescription } from "@afora/core/adapters"`
 
 A named provider can be reconstructed; opaque providers require an import mapping.
+
+### ProviderGroup
+
+*interface* · tier: adapters · `import type { ProviderGroup } from "@afora/core/adapters"`
+
+One of the groupings `IRepositoryProvider.aggregate` is given, checked.
 
 ### ProviderIncrementOptions
 
@@ -6361,6 +6553,26 @@ with no provider (the default in-memory one reads by cursor). `repositoryOf`
 infers only the `capabilities` of a provider: one without them keeps
 `findCursor` in the type and is rejected at declaration.
 
+### ProviderManyResult
+
+*interface* · tier: adapters · `import type { ProviderManyResult } from "@afora/core/adapters"`
+
+What `IRepositoryProvider.writeMany` gives: how many rows it wrote, or, with
+`outside`, that it wrote none since one would leave the `bounds` of those
+keys.
+
+### ProviderManyWrite
+
+*interface* · tier: adapters · `import type { ProviderManyWrite } from "@afora/core/adapters"`
+
+What `IRepositoryProvider.writeMany` does to each row that matches, checked.
+
+### ProviderMeasure
+
+*interface* · tier: adapters · `import type { ProviderMeasure } from "@afora/core/adapters"`
+
+One of the values `IRepositoryProvider.aggregate` is asked for, checked.
+
 ### ProviderMigrationResult
 
 *type* · tier: adapters · `import type { ProviderMigrationResult } from "@afora/core/adapters"`
@@ -6369,6 +6581,13 @@ What `IRepositoryProvider.migrate` may give. With `deferred` it did not
 apply the plan to the store (it wrote it to a file to be run later):
 `app.migrate` skips the backfill of the entity and reports it `deferred`.
 `notes` says what of the plan it left undone, for the report.
+
+### ProviderNumberBounds
+
+*interface* · tier: adapters · `import type { ProviderNumberBounds } from "@afora/core/adapters"`
+
+What a number may be once `IRepositoryProvider.writeMany` added to it, by
+the names of JSON Schema.
 
 ### ProviderPatchOptions
 
@@ -6406,6 +6625,14 @@ What `remove` of a provider gets after the id.
 
 What `update` of a provider gets after the data.
 
+### QueryOperator
+
+*type* · tier: adapters · `import type { QueryOperator } from "@afora/core/adapters"`
+
+An operator of a `where`, as a provider lists those it serves in
+`capabilities.operators`. Equality and `in` are not listed: every provider
+serves them.
+
 ### RESERVED_ENTITY_KEYS
 
 *const* · tier: adapters · `import { RESERVED_ENTITY_KEYS } from "@afora/core/adapters"`
@@ -6424,6 +6651,18 @@ The names of the record's own members, and of those every object inherits
 *const* · tier: adapters · `import { ROUTE_OPTION_KEYS } from "@afora/core/adapters"`
 
 The option names of {@link RouteOptions}, for sinks that list their options.
+
+### RangeBound
+
+*interface* · tier: adapters · `import type { RangeBound } from "@afora/core/adapters"`
+
+One end of a range.
+
+### RangeCondition
+
+*interface* · tier: adapters · `import type { RangeCondition } from "@afora/core/adapters"`
+
+A range of the values of a key: at least one end is given.
 
 ### RecordDescription
 
@@ -6562,6 +6801,12 @@ The last stage: builds something concrete out of the operations.
 What a stage is, out of band: a name and JSON options, or opaque. `hooks`
 is `true` on a sink given hooks (code, which the description leaves out).
 
+### TextCondition
+
+*interface* · tier: adapters · `import type { TextCondition } from "@afora/core/adapters"`
+
+A text a value starts with, or holds anywhere.
+
 ### UseCaseDependencyDescription
 
 *interface* · tier: adapters · `import type { UseCaseDependencyDescription } from "@afora/core/adapters"`
@@ -6613,6 +6858,25 @@ What `verifyWebhook` reads of a request.
 *type* · tier: adapters · `import type { WebhookScheme } from "@afora/core/adapters"`
 
 One of {@link WEBHOOK_SCHEMES}: how a webhook request is signed.
+
+### WhereReading
+
+*interface* · tier: adapters · `import type { WhereReading } from "@afora/core/adapters"`
+
+How a `where` is read, besides what the entity says.
+
+### ZoneOffset
+
+*interface* · tier: adapters · `import type { ZoneOffset } from "@afora/core/adapters"`
+
+An offset of a time zone, and the second (since 1970) it holds from.
+
+### aggregateRows
+
+*function* · tier: adapters · `import { aggregateRows } from "@afora/core/adapters"`
+
+The groups of `rows`, for a provider that holds them in memory: the rows
+must match the query already (`rowMatcherOf`).
 
 ### chosenStatusOf
 
@@ -6753,6 +7017,23 @@ A catalog of event policy factories, by name: what resolves
 `InvalidEventPolicy` for a function that is not a factory made by
 `eventPolicyOf` or for two with the same name.
 
+### exactSumOf
+
+*function* · tier: adapters · `import { exactSumOf } from "@afora/core/adapters"`
+
+The exact sum of `numbers`, as text: `"NaN"` when one of them is no decimal.
+
+### foldText
+
+*const* · tier: adapters · `import { foldText } from "@afora/core/adapters"`
+
+`text` as a search compares it: lower case, without the accents of the
+Latin, Greek and Cyrillic letters (`"São João"` is `"sao joao"`), the same on
+every store since no database computes it. Every other mark stays, as it
+tells letters apart (`"が"` is not `"か"`), and so do digits, spaces and
+signs. A provider that keeps it beside a value (`RepositoryContext.text`)
+writes what this gives.
+
 ### httpOptionsIssue
 
 *function* · tier: adapters · `import { httpOptionsIssue } from "@afora/core/adapters"`
@@ -6782,6 +7063,12 @@ no space or control character). Throws `InvalidJwtOptions` for options
 it cannot use, and when the secret of `{ env }` is missing or shorter than
 32 characters, on the first token.
 
+### keyOutsideOf
+
+*function* · tier: adapters · `import { keyOutsideOf } from "@afora/core/adapters"`
+
+The first key of `bounds` whose value in `row` leaves them, for a provider with `writeMany`.
+
 ### matchesQuery
 
 *function* · tier: adapters · `import { matchesQuery } from "@afora/core/adapters"`
@@ -6789,7 +7076,14 @@ it cannot use, and when the secret of `{ env }` is missing or shorter than
 Whether `data` is a row of `query`: alive unless `withDeleted`, not expired
 by `expiry` (the key of `context.expiry`) unless `withExpired`, and matching
 `where`, where a missing value (`undefined` or `null`), also inside `in`,
-matches no row.
+matches no row. It reads equality and `in` only: a provider that lists
+`capabilities.operators` uses `rowMatcherOf`.
+
+### offsetTextOf
+
+*function* · tier: adapters · `import { offsetTextOf } from "@afora/core/adapters"`
+
+An offset as a date and time writes it: `-03:00`, with seconds only when it has them.
 
 ### operationRoutes
 
@@ -6803,6 +7097,13 @@ and, over it, per operation id with `route` and `responses`. Throws
 scalar key of the input, or two operations share a method and path. The
 routing of the `openapi` sink and of the sinks that serve HTTP.
 
+### orderKindOf
+
+*const* · tier: adapters · `import { orderKindOf } from "@afora/core/adapters"`
+
+How the values of `key` are ordered in the store; `undefined` for a key
+without an order: a boolean, an enum, or any value that is not a scalar.
+
 ### outputValueOf
 
 *function* · tier: adapters · `import { outputValueOf } from "@afora/core/adapters"`
@@ -6813,11 +7114,40 @@ masked by it, so sensitive values are always masked. A
 status chosen with `withStatus` is not part of the value: a sink that does
 not speak HTTP ignores it.
 
+### parseWhere
+
+*function* · tier: adapters · `import { parseWhere } from "@afora/core/adapters"`
+
+The conditions `where` holds, by key. A value given for a key that holds
+scalars is an operator when it is an object; for any other key an object is
+the value itself.
+
+**Throws** {
+
+### periodOf
+
+*function* · tier: adapters · `import { periodOf } from "@afora/core/adapters"`
+
+The period of `every` that holds `value`, a date or a date and time as it is
+stored, in the zone of `offsets`: `2027-01-03` for a day and for a week (its
+Monday), `2027-01`, `2027`, and `2027-01-03T10:00:00-03:00` for an hour,
+whose offset tells apart the two of a day that repeats one. `undefined` for
+a value that is no date.
+
+### prefixRangeOf
+
+*function* · tier: adapters · `import { prefixRangeOf } from "@afora/core/adapters"`
+
+The texts that start with `prefix`, as a range by code point: from it to the
+first text after all of them, which has its last character raised. It has no
+upper end when no character can be.
+
 ### prepareQuery
 
 *function* · tier: adapters · `import { prepareQuery } from "@afora/core/adapters"`
 
-Validates query structure and optionally normalizes domain values for storage.
+Validates query structure and optionally normalizes domain values for
+storage; `reading` says what of its `where` is not taken as usual.
 
 ### problemOf
 
@@ -6877,6 +7207,14 @@ Why the {@link RouteOptions} (`basePath`, `route`, `responses`,
 `requestId`, `security`) are not valid, naming them `where.<option>`;
 `undefined` when they are. Other keys of `options` are not looked at.
 
+### rowMatcherOf
+
+*function* · tier: adapters · `import { rowMatcherOf } from "@afora/core/adapters"`
+
+Whether a row is one of `query`, as `matchesQuery` says it, with the
+operators of `capabilities.operators` too. The query is read once, for any
+number of rows.
+
 ### sameValue
 
 *function* · tier: adapters · `import { sameValue } from "@afora/core/adapters"`
@@ -6907,7 +7245,8 @@ entity whose `schemaVersion` is lower than the lock's. Empty when it can.
 
 *function* · tier: adapters · `import { selectRows } from "@afora/core/adapters"`
 
-The rows of `query` after ordering, `after`, offset and limit.
+The rows of `query` after ordering, `after`, offset and limit. Without
+`entity`, its `where` is read as `matchesQuery` does: equality and `in` only.
 
 ### sequenceCounterOf
 
@@ -6998,7 +7337,7 @@ name; 400 for invalid input or context (and any exception whose
 `InvalidCommandEnvironment`, a 500); 404 for a missing entity or operation; 409 for
 a unique violation, a concurrency conflict, an entity that already exists
 a delete its children restrict or an idempotency key in use; 401 for
-`UseCaseInvalidCredentials` and `Unauthenticated`; 403 for `Forbidden`; 429 for `UseCaseLimitReached`; 422 for `IdempotencyKeyReused` and a class in `operation.errors`; 500 for the
+`UseCaseInvalidCredentials` and `Unauthenticated`; 403 for `Forbidden` and `EmailNotVerified`; 429 for `UseCaseLimitReached`; 422 for `IdempotencyKeyReused` and a class in `operation.errors`; 500 for the
 rest, errors that are not exceptions included. Exceptions match by name,
 or by class for `operation.errors`.
 
@@ -7031,7 +7370,60 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 116 exports.
+Tier: experimental (may change in any release). 190 exports.
+
+### AccountEmailNotSent
+
+*const* · tier: experimental · `import { AccountEmailNotSent } from "@afora/core/experimental"`
+
+The mail service failed to send a message about an account
+(`passwordResetSend`, `emailVerifySend`), and the job tries again. As in `EmailLinkNotSent`,
+`details.failure` is the name of its error and its numeric code, since the
+message may quote the email, which may have a token.
+
+### AggregateGroup
+
+*type* · tier: experimental · `import type { AggregateGroup } from "@afora/core/experimental"`
+
+What `aggregate` groups by: the values of a key, the periods of a key that
+holds a date, in a time zone (`"UTC"` by default; a key of dates without a
+time takes none), or the currency of a key that holds an amount with one,
+given as `currency`.
+
+### AggregateOptions
+
+*interface* · tier: experimental · `import type { AggregateOptions } from "@afora/core/experimental"`
+
+What `aggregate` takes.
+
+### AggregatePeriod
+
+*type* · tier: experimental · `import type { AggregatePeriod } from "@afora/core/experimental"`
+
+The periods a date groups by: a week starts on Monday.
+
+### AggregateRow
+
+*type* · tier: experimental · `import type { AggregateRow } from "@afora/core/experimental"`
+
+A group `aggregate` gives: a plain value with what it is grouped by and what
+was asked of it. A group of the entities without a value for a key lacks
+that key, and so does a sum, an average, a minimum or a maximum of no value:
+of a key every entity holds, only without `by`, where there may be no entity.
+
+### AggregateValue
+
+*type* · tier: experimental · `import type { AggregateValue } from "@afora/core/experimental"`
+
+What `aggregate` gives of each group: how many entities it has (`"count"`),
+or the sum, the average, the smallest, the largest or the number of
+distinct values of a key.
+
+### AnyFormula
+
+*type* · tier: experimental · `import type { AnyFormula } from "@afora/core/experimental"`
+
+Any formula.
 
 ### ApiKeys
 
@@ -7188,11 +7580,177 @@ job tries again. `details.failure` is the name of its error, and its code
 when that is a number: the message may quote the email, which has the token
 of the link, so it is left out, and so is the cause.
 
+### EmailNotVerified
+
+*const* · tier: experimental · `import { EmailNotVerified } from "@afora/core/experimental"`
+
+The caller did not prove to have the email of their account: an `access`
+with `verified`, or a `login` with it. A 403.
+
 ### EntityStorageSettings
 
 *interface* · tier: experimental · `import type { EntityStorageSettings } from "@afora/core/experimental"`
 
 What `entityOf` stores under `EntitySettings`.
+
+### FormulaConflict
+
+*const* · tier: experimental · `import { FormulaConflict } from "@afora/core/experimental"`
+
+A formula gives a part that something else already has: `part` is its kind
+(a key, a use case, a route...), `name` the part, `owner` who has it, and
+`source` the entity, the repository, the command or the application where
+they meet. A formula never replaces what was written by hand.
+
+### FormulaDescriptor
+
+*interface* · tier: experimental · `import type { FormulaDescriptor } from "@afora/core/experimental"`
+
+One of the `formulas` of an entity, as `formulasOf` lists it.
+
+### FormulaEntity
+
+*type* · tier: experimental · `import type { FormulaEntity } from "@afora/core/experimental"`
+
+The class of the entity, as a formula makes events and views of it.
+
+### FormulaEntry
+
+*type* · tier: experimental · `import type { FormulaEntry } from "@afora/core/experimental"`
+
+What `formulas` of an entity lists: a formula, or one with parts left out.
+
+### FormulaKeyKind
+
+*type* · tier: experimental · `import type { FormulaKeyKind } from "@afora/core/experimental"`
+
+What kind of value a key of the entity holds, for a formula.
+
+### FormulaModel
+
+*interface* · tier: experimental · `import type { FormulaModel } from "@afora/core/experimental"`
+
+The entity a formula is applied to, as `give` reads it.
+
+### FormulaModelKey
+
+*interface* · tier: experimental · `import type { FormulaModelKey } from "@afora/core/experimental"`
+
+What a formula reads of a key of the entity it is applied to: never its values.
+
+### FormulaOptionSpec
+
+*type* · tier: experimental · `import type { FormulaOptionSpec } from "@afora/core/experimental"`
+
+An option of a formula: a value of `field`, or the name of a key of the
+entity (`"key"`), or of several (`"keys"`), of one of `kinds`. The keys are
+those of the entity itself, not those its plugins add.
+
+### FormulaOptionSpecs
+
+*type* · tier: experimental · `import type { FormulaOptionSpecs } from "@afora/core/experimental"`
+
+The options of a formula, by name.
+
+### FormulaOptionValues
+
+*type* · tier: experimental · `import type { FormulaOptionValues } from "@afora/core/experimental"`
+
+What a formula with `Options` is called with, and what its `give` reads.
+
+### FormulaOrigin
+
+*interface* · tier: experimental · `import type { FormulaOrigin } from "@afora/core/experimental"`
+
+The formula a part of an application comes from, in `describe()`.
+
+### FormulaPart
+
+*type* · tier: experimental · `import type { FormulaPart } from "@afora/core/experimental"`
+
+A part a formula gives an entity.
+
+### FormulaPartValues
+
+*interface* · tier: experimental · `import type { FormulaPartValues } from "@afora/core/experimental"`
+
+The kinds of parts of a formula, but for its record plugins.
+
+### FormulaParts
+
+*interface* · tier: experimental · `import type { FormulaParts } from "@afora/core/experimental"`
+
+What a formula gives besides its record plugins. Every name is given once in
+a formula, whatever its part, so that `without` can tell it.
+
+### FormulaPlace
+
+*interface* · tier: experimental · `import type { FormulaPlace } from "@afora/core/experimental"`
+
+Where a resource serves the use cases of the formulas of its entity.
+
+### FormulaPlan
+
+*interface* · tier: experimental · `import type { FormulaPlan } from "@afora/core/experimental"`
+
+What the formulas of an entity give it, in the order it lists them.
+
+### FormulaRequirement
+
+*type* · tier: experimental · `import type { FormulaRequirement } from "@afora/core/experimental"`
+
+What an entity lacks of what a formula requires.
+
+### FormulaRequirementMissing
+
+*const* · tier: experimental · `import { FormulaRequirementMissing } from "@afora/core/experimental"`
+
+An entity lacks what a formula it lists `requires`: `requirement` is the key,
+the record plugin or the unique key, or what its repository has to do.
+`source` is the entity, or the repository.
+
+### FormulaRequirements
+
+*interface* · tier: experimental · `import type { FormulaRequirements } from "@afora/core/experimental"`
+
+What an entity must have for a formula to be applied to it.
+
+### FormulaSensitiveKey
+
+*const* · tier: experimental · `import { FormulaSensitiveKey } from "@afora/core/experimental"`
+
+A formula uses a sensitive key of the entity, and does not say why in its
+`sensitive`: `key` is the key, `where` what uses it, and `source` the entity.
+
+### FormulaSettings
+
+*interface* · tier: experimental · `import type { FormulaSettings } from "@afora/core/experimental"`
+
+What `formulaOf` takes after the name.
+
+### FormulaUseCase
+
+*interface* · tier: experimental · `import type { FormulaUseCase } from "@afora/core/experimental"`
+
+A use case a formula gives: a use case plugin, made for the repository of the entity.
+
+### IFormula
+
+*interface* · tier: experimental · `import type { IFormula } from "@afora/core/experimental"`
+
+A formula, made by `formulaOf`: what a behavior gives an entity, under one name.
+
+### IFormulaCatalog
+
+*interface* · tier: experimental · `import type { IFormulaCatalog } from "@afora/core/experimental"`
+
+The formulas an entity builder picks from, made by `formulaCatalogOf`.
+
+### IFormulaUse
+
+*interface* · tier: experimental · `import type { IFormulaUse } from "@afora/core/experimental"`
+
+A formula with its options, as `ctx.searchable({ ... })` gives it.
 
 ### IdempotencyContractOptions
 
@@ -7246,6 +7804,21 @@ The `idempotency` of an application.
 application does not have, a `retry` or a `discard` of a delivery that is
 not dead, an invalid option; `details.reason` says what.
 
+### InvalidFormula
+
+*const* · tier: experimental · `import { InvalidFormula } from "@afora/core/experimental"`
+
+`formulaOf` or `formulaCatalogOf` was given what cannot be a formula or a
+catalog: an invalid name or version, one name for two parts, a job that runs
+a use case the formula has not; or an entity lists in `formulas` what is not
+one, or leaves out a part it cannot. `source` is the formula, or the entity.
+
+### InvalidFormulaOption
+
+*const* · tier: experimental · `import { InvalidFormulaOption } from "@afora/core/experimental"`
+
+An entity gives a formula an option it does not take, leaves out one it needs, or gives a value the option refuses; `source` is the entity.
+
 ### InvalidIdempotencyKey
 
 *const* · tier: experimental · `import { InvalidIdempotencyKey } from "@afora/core/experimental"`
@@ -7259,6 +7832,20 @@ An idempotency key that cannot be one: empty, too long, or too short for a calle
 `teamOf` was given what cannot be a team: a repository it cannot use, an
 entity without the record plugin, or roles that contradict each other.
 `source` is the name of the team.
+
+### InvalidWebhookEndpoint
+
+*const* · tier: experimental · `import { InvalidWebhookEndpoint } from "@afora/core/experimental"`
+
+A webhook is not sent to this endpoint: its address is not public, it is not
+`https:`, or it is no URL. `details.host` has the host alone, since a path or
+a query may hold a token.
+
+### InvalidWebhookPublisher
+
+*const* · tier: experimental · `import { InvalidWebhookPublisher } from "@afora/core/experimental"`
+
+The options of `webhookPublisher` or of `webhookEndpointsOf` cannot be used; `details.reason` says why.
 
 ### JobCollection
 
@@ -7326,11 +7913,37 @@ What {@link limitCounterContract} takes besides the counter.
 
 What {@link memoryCounter} takes.
 
+### OpaqueFormulaKey
+
+*const* · tier: experimental · `import { OpaqueFormulaKey } from "@afora/core/experimental"`
+
+A formula reads the kind of a key that is not known, that of an opaque
+property of a spec: what it gives could differ from what the application
+has. `source` is the entity.
+
 ### OutboxEventsOptions
 
 *interface* · tier: experimental · `import type { OutboxEventsOptions } from "@afora/core/experimental"`
 
 The options of the `outboxEvents` policy.
+
+### PlacedFormulas
+
+*interface* · tier: experimental · `import type { PlacedFormulas } from "@afora/core/experimental"`
+
+What the formulas of an entity give a resource.
+
+### PlacedOperation
+
+*interface* · tier: experimental · `import type { PlacedOperation } from "@afora/core/experimental"`
+
+What the formulas add to a standard operation of a resource.
+
+### PlacedUseCase
+
+*interface* · tier: experimental · `import type { PlacedUseCase } from "@afora/core/experimental"`
+
+A use case of a formula, as a resource serves it.
 
 ### PublishedDelivery
 
@@ -7374,6 +7987,17 @@ A tracer that keeps the last requests in memory.
 
 What {@link recentTracer} takes.
 
+### RepositoryAggregate
+
+*interface* · tier: experimental · `import type { RepositoryAggregate } from "@afora/core/experimental"`
+
+`aggregate`: counts and adds up the entities that match, by group, as plain
+values and not entities. It reads what `findMany` would: the tenant, soft
+deletion and expiry apply. Sums are exact: one larger than a number holds
+exactly is refused, and so is a sum of amounts in two currencies.
+
+**Throws** {
+
 ### RepositoryCount
 
 *interface* · tier: experimental · `import type { RepositoryCount } from "@afora/core/experimental"`
@@ -7395,6 +8019,15 @@ What {@link recentTracer} takes.
 `delete`: destroys the entity (or the one of the id), removes it and gives
 it. With `version`, for a versioned entity, only the one stored at that
 version: any other is a `RepositoryConcurrencyConflict`.
+
+### RepositoryDeleteMany
+
+*interface* · tier: experimental · `import type { RepositoryDeleteMany } from "@afora/core/experimental"`
+
+`deleteMany`: deletes every entity that matches, in one atomic write:
+softly, for a repository with `deletion: "soft"`.
+
+**Throws** {
 
 ### RepositoryExists
 
@@ -7441,6 +8074,35 @@ The `forEachPage` method of a repository, for the actions that list it.
 `increment`: adds the deltas to the numeric keys of the entity of the id
 (or the one given) in one atomic write, and gives the entity as stored.
 
+### RepositoryIncrementMany
+
+*interface* · tier: experimental · `import type { RepositoryIncrementMany } from "@afora/core/experimental"`
+
+`incrementMany`: adds to number keys of every entity that matches, in one
+atomic write.
+
+**Throws** {
+
+**Throws** {
+
+### RepositoryIncrementManyOptions
+
+*interface* · tier: experimental · `import type { RepositoryIncrementManyOptions } from "@afora/core/experimental"`
+
+What `incrementMany` takes.
+
+### RepositoryManyOptions
+
+*interface* · tier: experimental · `import type { RepositoryManyOptions } from "@afora/core/experimental"`
+
+Which entities a write over many rows reaches, and the most it may.
+
+### RepositoryManyResult
+
+*interface* · tier: experimental · `import type { RepositoryManyResult } from "@afora/core/experimental"`
+
+What a write over many rows gives.
+
 ### RepositoryPatch
 
 *interface* · tier: experimental · `import type { RepositoryPatch } from "@afora/core/experimental"`
@@ -7452,6 +8114,23 @@ match `where`. Deleted and expired entities, and those of another tenant,
 never match.
 
 **Throws** {
+
+### RepositoryPatchMany
+
+*interface* · tier: experimental · `import type { RepositoryPatchMany } from "@afora/core/experimental"`
+
+`patchMany`: stores the same values in every entity that matches, in one
+atomic write and with no read into the application.
+
+**Throws** {
+
+**Throws** {
+
+### RepositoryPatchManyOptions
+
+*interface* · tier: experimental · `import type { RepositoryPatchManyOptions } from "@afora/core/experimental"`
+
+What `patchMany` takes.
 
 ### RepositoryRestore
 
@@ -7533,18 +8212,39 @@ What `apiKeyCreate` takes besides the options of `create`. Experimental.
 
 *interface* · tier: experimental · `import type { StdAttemptOptions } from "@afora/core/experimental"`
 
-The option `attempts` of `login` and `emailLinkStart`: how many a caller
+The option `attempts` of `login`, `emailLinkStart` and `passwordResetStart`: how many a caller
 may make in a window of time, before a 429 (`UseCaseLimitReached`).
 Experimental: it may change in any release.
 
-### StdTokenOptions
+### StdFormulaContext
 
-*interface* · tier: experimental · `import type { StdTokenOptions } from "@afora/core/experimental"`
+*type* · tier: experimental · `import type { StdFormulaContext } from "@afora/core/experimental"`
 
-The tokens `login` and `refresh` issue: the options of `jwtOf`, plus what
-a token says of the entity. JSON, so it lives in an `afora.json`: the
-secret is named by its environment variable (`{ env: "JWT_SECRET" }`).
-Experimental: it may change in any release.
+What `formulas` of `entityOf` picks from.
+
+### StdFormulas
+
+*const* · tier: experimental · `import { StdFormulas } from "@afora/core/experimental"`
+
+The standard formulas, which `formulas` of `entityOf` picks from, as
+`(ctx) => [ctx.publishable]`.
+
+### StdFormulasByName
+
+*interface* · tier: experimental · `import type { StdFormulasByName } from "@afora/core/experimental"`
+
+The standard formulas, by name: a written interface, so that one costs a
+type check only when it is used.
+
+### StdSessionDevice
+
+*interface* · tier: experimental · `import type { StdSessionDevice } from "@afora/core/experimental"`
+
+What a session keeps of the request that opened it, each from the context
+key that holds it (`"context.userAgent"`), which the sink fills: the user
+agent, 200 characters at most, and the address, 64 at most, with no control
+character. It is what the request said: show it as text, and decide nothing
+on it. The entity of the sessions needs the `sessionDevice` record plugin.
 
 ### StepCatch
 
@@ -7687,6 +8387,64 @@ Where a use case class made by a plugin comes from, as `useCaseOriginOf` gives i
 
 A mask for values, which have no blueprint to check its keys against.
 
+### WebhookDeliveryFailed
+
+*const* · tier: experimental · `import { WebhookDeliveryFailed } from "@afora/core/experimental"`
+
+An endpoint did not take a webhook: it answered with something other than a
+2xx, too late or not at all. What it said is not here, since it may repeat the
+request: the `lastError` of the delivery keeps the start of it.
+
+### WebhookEndpoint
+
+*class* · tier: experimental · `import { WebhookEndpoint } from "@afora/core/experimental"`
+
+Where the webhooks of an application go, when its users say so: a URL, the
+topics it takes and the secret its requests are signed with. A URL that is
+not `https:`, not public or that holds a user or a password is refused at
+`url`. The secret is generated and
+masked like any sensitive key: give it to its owner once, when the endpoint
+is made.
+
+### WebhookEndpointSettings
+
+*interface* · tier: experimental · `import type { WebhookEndpointSettings } from "@afora/core/experimental"`
+
+What `webhookEndpointOf` takes.
+
+### WebhookEndpoints
+
+*type* · tier: experimental · `import type { WebhookEndpoints } from "@afora/core/experimental"`
+
+Gives the endpoints of an event: their URLs, or a `WebhookTarget` for each.
+With the outbox it is called again on each attempt, and an endpoint it no
+longer gives is not sent to. When the endpoints belong to tenants, give only
+those of the tenant of `event`.
+
+### WebhookEndpointsOptions
+
+*interface* · tier: experimental · `import type { WebhookEndpointsOptions } from "@afora/core/experimental"`
+
+What `webhookEndpointsOf` takes beside the repository.
+
+### WebhookFetch
+
+*type* · tier: experimental · `import type { WebhookFetch } from "@afora/core/experimental"`
+
+The part of `fetch` a webhook is sent with.
+
+### WebhookPublisherOptions
+
+*interface* · tier: experimental · `import type { WebhookPublisherOptions } from "@afora/core/experimental"`
+
+What `webhookPublisher` takes.
+
+### WebhookTarget
+
+*interface* · tier: experimental · `import type { WebhookTarget } from "@afora/core/experimental"`
+
+An endpoint with a name and a secret of its own.
+
 ### apiKeysOf
 
 *function* · tier: experimental · `import { apiKeysOf } from "@afora/core/experimental"`
@@ -7701,6 +8459,14 @@ mcpTools({}, { authenticator: keys.authenticator({ otherwise: jwt.authenticator(
 
 A key is read on each call, so one that was revoked stops at once. Throws
 `InvalidOutputStage` for a repository it cannot read keys from.
+
+### checkRepositoryRequirements
+
+*function* · tier: experimental · `import { checkRepositoryRequirements } from "@afora/core/experimental"`
+
+Refuses the repository `source` of an entity whose formulas, those of
+`plan`, require of it what it has not: rows told apart by tenant, or a
+`delete` that keeps them.
 
 ### checkedUseCase
 
@@ -7748,6 +8514,85 @@ which store the entity `Delivery`. Time is a `manualClock`: nothing waits.
 The name and options of a policy made by `eventPolicyOf`; `undefined` for
 any other value, such as a handler written by hand.
 
+### formulaCatalogOf
+
+*function* · tier: experimental · `import { formulaCatalogOf } from "@afora/core/experimental"`
+
+A catalog of `formulas`, by name: what an entity builder gives `formulas` to
+pick from, as `(ctx) => [ctx.publishable]`. A formula that takes options is
+a function of them there.
+
+**Throws** {
+
+### formulaOf
+
+*function* · tier: experimental · `import { formulaOf } from "@afora/core/experimental"`
+
+Declares a formula: what a behavior gives an entity, under one name. Its
+`plugins` are applied to the entities that list it in `formulas`; its use
+cases are served by `resourceOf`, with their route and access; its indexes
+go to the repositories of the entity, and its jobs, subscriptions and views
+to the applications that hold it. `give` makes parts out of the entity and
+of the options the formula takes.
+
+**Throws** {
+
+**Example**
+
+```ts
+import { blueprintOf, entityOf, recordOf, recordPluginOf } from "@afora/core";
+import { formulaOf } from "@afora/core/experimental";
+
+const Pinnable = recordPluginOf(
+	"pinnable",
+	class extends recordOf(blueprintOf((ctx) => ({ pinned: ctx.optional.boolean }))) {
+		pin(): this {
+			return this.set("pinned", true);
+		}
+	},
+);
+const pinnable = formulaOf("pinnable", { plugins: [Pinnable] });
+
+class Note extends entityOf(blueprintOf((ctx) => ({ body: ctx.text })), {
+	formulas: [pinnable],
+}) {}
+
+new Note({ body: "Hi" }).pin().pinned; // true
+```
+
+### formulaOfDescriptor
+
+*const* · tier: experimental · `import { formulaOfDescriptor } from "@afora/core/experimental"`
+
+The formula `descriptor`, one of `formulasOf`, describes: what tells one
+from another of the same name.
+
+### formulaPlanOf
+
+*function* · tier: experimental · `import { formulaPlanOf } from "@afora/core/experimental"`
+
+What the formulas of `entity`, a class made by `entityOf`, give it; `undefined` without any.
+
+### formulasOf
+
+*function* · tier: experimental · `import { formulasOf } from "@afora/core/experimental"`
+
+The formulas of `entity`, a class made by `entityOf`, in the order it lists
+them; none for anything else.
+
+**Example**
+
+```ts
+import { blueprintOf, entityOf } from "@afora/core";
+import { formulasOf } from "@afora/core/experimental";
+
+class Post extends entityOf(blueprintOf((ctx) => ({ title: ctx.text })), {
+	formulas: (ctx) => [ctx.publishable],
+}) {}
+
+formulasOf(Post); // [{ name: "publishable", version: "1.0.0" }]
+```
+
 ### idempotencyContract
 
 *function* · tier: experimental · `import { idempotencyContract } from "@afora/core/experimental"`
@@ -7778,6 +8623,14 @@ A dependency on the job `name` of the application, which runs `useCase`:
 transaction of the call when it has one. `applicationOf` refuses a name
 that is not in its `jobs`, or a job that runs another use case.
 
+### keepsFormulaOptions
+
+*function* · tier: experimental · `import { keepsFormulaOptions } from "@afora/core/experimental"`
+
+Whether the options `given` to a use case written by hand have every one a
+formula adds to its operation, as `added` and by what it means, so that none is lost. The access
+is its author's to say: the option `owner` holds whatever it is.
+
 ### limitCounterContract
 
 *function* · tier: experimental · `import { limitCounterContract } from "@afora/core/experimental"`
@@ -7797,6 +8650,22 @@ each count on their own, so give them a shared counter instead.
 
 **Throws** {TypeError} when `maxKeys` is not a whole number above 0.
 
+### opaqueFormulaKey
+
+*function* · tier: experimental · `import { opaqueFormulaKey } from "@afora/core/experimental"`
+
+Says that the kind of a key of `Property` is not known, as that of an opaque
+property in a spec: a formula that reads it is refused, since what it gives
+could differ from what the application has.
+
+### operationNamesOf
+
+*function* · tier: experimental · `import { operationNamesOf } from "@afora/core/experimental"`
+
+The operation a command has for each of `operations`, those a resource
+gives: itself, or what `names` calls it. A name for none of them, one that
+is not an identifier, and one of two operations are refused with `invalid`.
+
 ### outboxEvents
 
 *const* · tier: experimental · `import { outboxEvents } from "@afora/core/experimental"`
@@ -7815,6 +8684,18 @@ the provider of the others. After the commit each event runs its own
 handler, unless `handle: false`; one that fails stops the call with
 `CommandEventFailed`, and the deliveries stay. `execute` applies no policy,
 so it stores nothing.
+
+### placeFormulas
+
+*function* · tier: experimental · `import { placeFormulas } from "@afora/core/experimental"`
+
+Places the use cases and the operations of `plan` in a resource: their
+routes under its path, and their access. The entry of the resource for an
+operation wins over that of any formula, and that a use case has of its own
+over the one its formula gives the operation it is made as. One declaration
+for all of them that differs from that of a formula is refused, and so are
+two formulas that differ, over an operation or a use case made as it, since
+either could let in who the other does not.
 
 ### recentTracer
 
@@ -7907,6 +8788,56 @@ a plan of every key, to derive blueprints and steps from. `source` names
 who asks, in the `UseCaseUnavailable` it throws. Throws a `TypeError` when
 `repository` was not made by `repositoryOf`.
 
+### webhookEndpointOf
+
+*function* · tier: experimental · `import { webhookEndpointOf } from "@afora/core/experimental"`
+
+The class of `WebhookEndpoint` with other settings:
+`class Endpoint extends webhookEndpointOf({ tenant: true }) {}` has the
+required key `tenant`, for a repository with
+`scope: { key: "tenant", context: "shopId" }`.
+
+### webhookEndpointsOf
+
+*function* · tier: experimental · `import { webhookEndpointsOf } from "@afora/core/experimental"`
+
+The `endpoints` of `webhookPublisher` for endpoints kept in a repository of
+`WebhookEndpoint`: `webhookPublisher({ endpoints: webhookEndpointsOf(Endpoints) })`.
+
+An event goes to the active endpoints that take its topic, signed with the
+secret of each. With `tenant`, only to those of the tenant of the event; one
+that names no tenant is refused. After `disableAfter` deliveries given up on
+in a row an endpoint is set inactive; one that is taken starts the count
+again. Only the deliveries of `outboxEvents` count.
+
+### webhookPublisher
+
+*function* · tier: experimental · `import { webhookPublisher } from "@afora/core/experimental"`
+
+A publisher that sends each event to the endpoints of its topic, as a signed
+`POST` of `{ id, type, occurredAt, data }`:
+
+```ts
+webhookPublisher({
+	endpoints: { "orders/*": "https://example.com/hooks" },
+	secret: { env: "WEBHOOK_SECRET" },
+});
+```
+
+With `outboxEvents`, each endpoint has a delivery of its own, tried again
+until it answers with a 2xx, always with the same id. With `publishEvents`,
+each gets one attempt. An address that is not public or not `https:` is
+refused with `InvalidWebhookEndpoint`, and a redirect is not followed. Names
+are not resolved: a public name may still lead to a private address.
+
+### withFormulaIndexes
+
+*function* · tier: experimental · `import { withFormulaIndexes } from "@afora/core/experimental"`
+
+The indexes `declared` for the repository `source` with those the formulas
+of `entity` give. One of a name, or of the keys and order, of another is
+refused.
+
 ## @afora/core/steps
 
 Tier: experimental (may change in any release). 1 exports.
@@ -7943,7 +8874,7 @@ const { name } = await Greet.run({ name: "Ana" });
 
 ## @afora/core/testing
 
-Tier: testing. 37 exports.
+Tier: testing. 54 exports.
 
 ### ClockSpan
 
@@ -7980,6 +8911,68 @@ The defaults of {@link factoryOf}: values of the input, or a {@link Sequence} of
 *type* · tier: testing · `import type { FactoryInput } from "@afora/core/testing"`
 
 What the constructor of `Class` takes.
+
+### FaultyProvider
+
+*interface* · tier: testing · `import type { FaultyProvider } from "@afora/core/testing"`
+
+What `faultyProvider` gives. Experimental.
+
+### Guarantee
+
+*interface* · tier: testing · `import type { Guarantee } from "@afora/core/testing"`
+
+Something afora states, and the checks that try it. Experimental.
+
+### GuaranteeBroken
+
+*const* · tier: testing · `import { GuaranteeBroken } from "@afora/core/testing"`
+
+What a check of `guarantees` found stored does not hold what the guarantee
+says. `reason` gives what it expected and what it found.
+
+### GuaranteeCall
+
+*interface* · tier: testing · `import type { GuaranteeCall } from "@afora/core/testing"`
+
+What a provider is asked for, as `crowd` and `between` see it. Experimental.
+
+### GuaranteeCheck
+
+*interface* · tier: testing · `import type { GuaranteeCheck } from "@afora/core/testing"`
+
+One way to try a guarantee: with calls at once, or with a process that
+stops halfway. Experimental.
+
+### GuaranteeCheckReport
+
+*interface* · tier: testing · `import type { GuaranteeCheckReport } from "@afora/core/testing"`
+
+How a check ended on a provider. Experimental.
+
+### GuaranteeEntity
+
+*interface* · tier: testing · `import type { GuaranteeEntity } from "@afora/core/testing"`
+
+An entity the checks store, for a provider with a table for each. Experimental.
+
+### GuaranteeReport
+
+*interface* · tier: testing · `import type { GuaranteeReport } from "@afora/core/testing"`
+
+How a guarantee ended on a provider. Experimental.
+
+### GuaranteeWorld
+
+*interface* · tier: testing · `import type { GuaranteeWorld } from "@afora/core/testing"`
+
+What a check of a guarantee runs with. Experimental.
+
+### GuaranteesOptions
+
+*interface* · tier: testing · `import type { GuaranteesOptions } from "@afora/core/testing"`
+
+What `guaranteesContract` and `runGuarantees` take besides the provider. Experimental.
 
 ### HttpProviderContractSettings
 
@@ -8022,19 +9015,32 @@ What {@link providerContract} takes: which optional groups of cases to run,
 each defaulting to what the provider advertises in `capabilities`, except the
 schema evolution ones.
 
+### ProviderFault
+
+*interface* · tier: testing · `import type { ProviderFault } from "@afora/core/testing"`
+
+Where `faultyProvider` fails, and how. Experimental.
+
 ### ProviderSpy
 
 *interface* · tier: testing · `import type { ProviderSpy } from "@afora/core/testing"`
 
 The members `spyProvider` adds to the provider it wraps.
 
+### ProviderWrite
+
+*interface* · tier: testing · `import type { ProviderWrite } from "@afora/core/testing"`
+
+A write a provider is asked for, as `ProviderFault.on` gets it. Experimental.
+
 ### RaisedEvent
 
 *interface* · tier: testing · `import type { RaisedEvent } from "@afora/core/testing"`
 
 An event as {@link eventsOf} gives it: its `name`, the `topic` it was
-published to (only for a publisher), and the entity it carries as its
-`payload` (the instance for an entity, its JSON for a publisher).
+published to (only for a publisher), and as its `payload` the one it
+declares, else the entity it carries (the instance for an entity, its JSON
+for a publisher).
 
 ### Sequence
 
@@ -8200,6 +9206,74 @@ const users = factoryOf(User, { email: sequence((n) => `user${n}@example.com`) }
 const ana = users.build({ name: "Ana" }); // ana.email === "user1@example.com"
 ```
 
+### faultyProvider
+
+*function* · tier: testing · `import { faultyProvider } from "@afora/core/testing"`
+
+A provider that fails or stops at a chosen point of what it is asked for,
+and is `provider` before that. It shows what is left in the store by a
+process that ended there: run the call, wait for `happened`, then go on
+over `provider`. A call of a process that stopped never settles, so do not
+wait for it. Experimental.
+
+**Example**
+
+```ts
+import { blueprintOf, entityOf, inMemoryProvider, repositoryOf } from "@afora/core";
+import { faultyProvider } from "@afora/core/testing";
+
+class Note extends entityOf(blueprintOf((ctx) => ({ title: ctx.text }))) {}
+const store = inMemoryProvider();
+const { provider, happened } = faultyProvider(store, { at: "after-commit" });
+const notesOver = (over: typeof store) =>
+	repositoryOf({ entity: Note, provider: over, actions: ["create", "count"] });
+
+void notesOver(provider).create({ title: "a" }); // never answers
+await happened;
+await notesOver(store).count(); // 1
+```
+
+### guaranteeEntities
+
+*const* · tier: testing · `import { guaranteeEntities } from "@afora/core/testing"`
+
+The entities the checks store. A provider with a table for each makes them
+from this list; one that keeps any entity does not need it. With a
+`migrate`, the provider is asked to create them before each check.
+Experimental.
+
+### guarantees
+
+*const* · tier: testing · `import { guarantees } from "@afora/core/testing"`
+
+What afora states and a provider has a part in, each with the checks that
+try it: `guaranteesContract` and `runGuarantees` run them, and
+`docs/guarantees.md` shows how they end on each provider. A guarantee is
+added to the list of its file: what is stored (`storage.ts`), what a
+query gives (`queries.ts`), what runs
+once or later (`calls.ts`, `webhooks.ts`), who comes in (`accounts.ts`), what a password and an email hold to
+(`credentials.ts`), and a second factor (`factors.ts`), what is answered
+(`answers.ts`). Experimental.
+
+### guaranteesContract
+
+*function* · tier: testing · `import { guaranteesContract } from "@afora/core/testing"`
+
+Registers the checks of `guarantees` as tests of your runner, one for each,
+over the provider `makeProvider` gives: a fresh, empty one, called for each
+run of a check. A check that needs a capability the provider does not have
+passes without running; `runGuarantees` tells them apart. Experimental.
+
+**Example**
+
+```ts
+import { describe, expect, it } from "bun:test";
+import { inMemoryProvider } from "@afora/core";
+import { guaranteesContract } from "@afora/core/testing";
+
+guaranteesContract({ describe, it, expect }, () => inMemoryProvider());
+```
+
 ### httpProviderContract
 
 *function* · tier: testing · `import { httpProviderContract } from "@afora/core/testing"`
@@ -8301,6 +9375,28 @@ propertyContract({ describe, it, expect }, Sku, {
 Registers the behavior every `IRepositoryProvider` v2 must have. Pass the
 `describe`, `it` and `expect` of your runner and a factory of fresh, empty
 providers (called once per case).
+
+### runGuarantees
+
+*function* · tier: testing · `import { runGuarantees } from "@afora/core/testing"`
+
+Tries every guarantee of `guarantees` over a provider, with calls at once
+and with processes that stop halfway, and says how each one ended. Each
+check runs a second time over code that does not keep the guarantee, and
+counts only when it finds that one broken. `makeProvider` gives a fresh,
+empty provider, called for each run of a check. Experimental.
+
+**Example**
+
+```ts
+import { inMemoryProvider } from "@afora/core";
+import { runGuarantees } from "@afora/core/testing";
+
+const reports = await runGuarantees(() => inMemoryProvider(), {
+	only: ["unique-keys"],
+});
+reports[0]?.state; // "holds"
+```
 
 ### sequence
 

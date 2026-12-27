@@ -8,7 +8,14 @@ function isObject(value: unknown): value is Obj {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-const ACCESS_KEYS = ["public", "scopes", "owner", "context", "tenant"];
+const ACCESS_KEYS = [
+	"public",
+	"scopes",
+	"owner",
+	"context",
+	"tenant",
+	"verified",
+];
 const PRINCIPAL_VALUE = /^(subject|scopes|claims\.[^.]+)$/;
 
 /** Whether `principal` is a caller: what an authenticator written by hand gives is not typed at run time. */
@@ -64,18 +71,18 @@ export function accessDeclarationOf(
 	blueprint: AnyBlueprint,
 ): AccessDeclaration | string {
 	if (!isObject(access)) {
-		return "Expected access to be { public: true } or { scopes?, owner?, context?, tenant? }.";
+		return "Expected access to be { public: true } or { scopes?, owner?, context?, tenant?, verified? }.";
 	}
 	for (const key of Object.keys(access)) {
 		if (!ACCESS_KEYS.includes(key)) return `access has no option "${key}".`;
 	}
-	const { scopes, owner, context, tenant } = access;
+	const { scopes, owner, context, tenant, verified } = access;
 	if (access.public !== undefined && typeof access.public !== "boolean") {
 		return "Expected access.public to be a boolean.";
 	}
 	if (access.public === true) {
 		if (Object.keys(access).length > 1) {
-			return "access.public leaves no room for scopes, owner, context or tenant: anyone may call.";
+			return "access.public leaves no room for scopes, owner, context, tenant or verified: anyone may call.";
 		}
 		return Object.freeze({ public: true as const });
 	}
@@ -125,6 +132,9 @@ export function accessDeclarationOf(
 			return "access.tenant says where the caller holds access.scopes: list at least one scope.";
 		}
 	}
+	if (verified !== undefined && verified !== true) {
+		return "Expected access.verified to be true.";
+	}
 	return Object.freeze({
 		...(scopes === undefined
 			? {}
@@ -138,5 +148,6 @@ export function accessDeclarationOf(
 		...(tenant === undefined
 			? {}
 			: { tenant: Object.freeze({ ...(tenant as { context: string }) }) }),
+		...(verified === undefined ? {} : { verified }),
 	}) as AccessDeclaration;
 }

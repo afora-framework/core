@@ -168,12 +168,18 @@ export type {
 	EventHandlerContext,
 } from "./core/entity/event";
 export { eventOf } from "./core/entity/event";
+export type {
+	EventPayload,
+	EventPayloadHandlerContext,
+	EventPayloadOptions,
+} from "./core/entity/event-payload";
 export {
 	DeletedEntity,
 	EntityHoldsFile,
 	ImmutableEntityKey,
 	InvalidEntityExpiry,
 	InvalidEntitySchemaVersion,
+	InvalidEventPayload,
 	InvalidIdStrategy,
 	InvalidSequence,
 	ReservedEntityKey,
@@ -423,6 +429,7 @@ export {
 	RepositoryDeleteRestricted,
 	RepositoryEntityNotFound,
 	RepositoryIsFrozen,
+	RepositoryLimitExceeded,
 	RepositoryScopeRequired,
 	RepositoryUniqueViolation,
 	RepositoryUsedOutsideApplication,
@@ -454,11 +461,14 @@ export type {
 	RepositoryCursorPage,
 	RepositoryCursorQuery,
 	RepositoryIndex,
+	RepositoryNot,
 	RepositoryOrder,
 	RepositoryPage,
 	RepositoryPlan,
 	RepositoryQuery,
+	RepositoryRange,
 	RepositoryScans,
+	RepositoryText,
 	RepositoryWalkOptions,
 	RepositoryWalkPage,
 	RepositoryWalkResult,
@@ -751,6 +761,14 @@ export {
 } from "./std/runtime";
 export { StdStages } from "./std/stages";
 export { StdUseCases } from "./std/use-cases/index";
+export {
+	type HealthCheckClass,
+	type HealthCheckOptions,
+	healthCheckOf,
+	type ReadinessCheckClass,
+	type ReadinessCheckOptions,
+	readinessCheckOf,
+} from "./std/use-cases/probes";
 export type {
 	ArchiveMaker,
 	CreateMaker,
@@ -772,6 +790,7 @@ export type {
 	StdListOptions,
 	StdNoHookOptions,
 	StdOwnerOption,
+	StdTokenOptions,
 	StdUseCaseContext,
 	StdUseCaseErrors,
 	StdUseCaseOptions,

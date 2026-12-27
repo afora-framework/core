@@ -11,6 +11,12 @@ import { blueprintOf } from "./blueprint";
 import { idKeyOf, OwnerId } from "./properties/identity";
 import { Password } from "./properties/password";
 
+/** The unique key of the link of an account for one purpose; as JSON, `a:b` and `c` are not `a` and `b:c`. @internal */
+export const accountSlotOf = (
+	purpose: string,
+	subject: string | number,
+): string => JSON.stringify([purpose, idKeyOf(subject)]);
+
 /** The current date and time, as `DateTime` accepts it. */
 const now = (): string => new Date(currentTime()).toISOString();
 
@@ -179,13 +185,37 @@ export class SessionRecord extends recordOf(
 ) {}
 
 /** A `subject` and a `generation`: the session of one device, for `sessions`. */
-const Session: IRecordPlugin<typeof SessionRecord, "session"> = recordPluginOf(
-	"session",
-	SessionRecord,
-	{
+const Session: IRecordPlugin<typeof SessionRecord, "session"> = keepPluginKeys(
+	recordPluginOf("session", SessionRecord, {
 		description:
 			"The session of one device: the id of the entity that logged in (subject) and how many times its refresh token was used (generation).",
-	},
+	}),
+);
+
+/**
+ * Where a session was opened, for an entity with the `session` plugin too:
+ * `label`, the user agent, and `address`, each kept only when the option
+ * `device` of `login` names what gives it. Both are what the request said:
+ * text to show, and nothing to trust.
+ *
+ * @public Exported so declarations can name the plugin's class.
+ */
+export class SessionDeviceRecord extends recordOf(
+	blueprintOf((ctx) => ({
+		label: ctx.optional.string,
+		address: ctx.optional.string,
+	})),
+) {}
+
+/** A `label` and an `address`, for the option `device`. */
+const SessionDevice: IRecordPlugin<
+	typeof SessionDeviceRecord,
+	"sessionDevice"
+> = keepPluginKeys(
+	recordPluginOf("sessionDevice", SessionDeviceRecord, {
+		description:
+			"Where a session was opened, as the request said it: a label (the user agent) and an address, kept by the option device of login.",
+	}),
 );
 
 /**
@@ -219,6 +249,135 @@ const EmailLink: IRecordPlugin<typeof EmailLinkRecord, "emailLink"> =
 		recordPluginOf("emailLink", EmailLinkRecord, {
 			description:
 				"The last sign-in link of an email, stored as digests: for the option links of the email link.",
+		}),
+	);
+
+/**
+ * The last link sent to an account for one `purpose` (a password reset, the
+ * verification of an email, the change to another): the account (`subject`),
+ * the `email` it was sent to, the `digest` of its token, when it was asked for
+ * and expires, and its `uses`. The link of a change has a `seal` too, a digest
+ * of the email and the password it was asked with. An account has one row for
+ * each purpose (`slot`, derived). The entity of the repository given as
+ * `links` to the use cases of a password reset and of a verified email has it.
+ *
+ * @public Exported so declarations can name the plugin's class.
+ */
+export class AccountLinkRecord extends recordOf(
+	blueprintOf((ctx) => ({
+		purpose: ctx.string,
+		subject: OwnerId,
+		slot: ctx.string,
+		email: ctx.email,
+		digest: ctx.string,
+		requestedAt: ctx.dateTime,
+		expiresAt: ctx.dateTime,
+		uses: ctx.integer,
+		seal: ctx.optional.string,
+	})),
+	{
+		unique: ["slot", "digest"],
+		sensitive: ["digest", "seal"],
+		change: ["email", "digest", "requestedAt", "expiresAt", "uses", "seal"],
+		derive: {
+			slot: ({ purpose, subject }) => accountSlotOf(purpose, subject),
+		},
+	},
+) {}
+
+/** The last link sent to an account, for `links`. */
+const AccountLink: IRecordPlugin<typeof AccountLinkRecord, "accountLink"> =
+	keepPluginKeys(
+		recordPluginOf("accountLink", AccountLinkRecord, {
+			description:
+				"The last link sent to an account for one purpose, stored as a digest: for the option links of a password reset and of a verified email.",
+		}),
+	);
+
+/**
+ * When the owner of an account proved to have its `email` (`emailVerifiedAt`),
+ * for an entity that is `authenticatable` too. Only `emailVerifyFinish` sets
+ * it: no entity may list it in `change`, and no input takes it.
+ *
+ * @public Exported so declarations can name the plugin's class.
+ */
+export class VerifiableRecord extends recordOf(
+	blueprintOf((ctx) => ({ emailVerifiedAt: ctx.optional.dateTime })),
+) {
+	/** Whether the owner of the account proved to have its email. */
+	get isEmailVerified(): boolean {
+		return this.emailVerifiedAt !== undefined;
+	}
+}
+
+/** An `emailVerifiedAt`, with `isEmailVerified`. */
+const Verifiable: IRecordPlugin<typeof VerifiableRecord, "verifiable"> =
+	keepPluginKeys(
+		recordPluginOf("verifiable", VerifiableRecord, {
+			description:
+				"When the owner of an account proved to have its email, set only by emailVerifyFinish, with isEmailVerified.",
+		}),
+	);
+
+/**
+ * The second factor of the account `subject`, one row for each: the `secret`
+ * of its codes, there when it is on, and the `pending` one that waits for its
+ * first code; the `step` of the last code used; digests of the `recovery`
+ * codes that are left and of the `challenge` of the last sign-in; and when it
+ * was turned on (`confirmedAt`). The secrets are sensitive, and stored as they
+ * are: a code cannot be checked with a digest. No key has `change`, so no
+ * input takes one. The entity of the repository given as `factors` to `login`
+ * and to the use cases of a second factor has it.
+ *
+ * @public Exported so declarations can name the plugin's class.
+ */
+export class SecondFactorRecord extends recordOf(
+	blueprintOf((ctx) => ({
+		subject: ctx.string,
+		secret: ctx.optional.string,
+		pending: ctx.optional.string,
+		pendingSeal: ctx.optional.string,
+		pendingUntil: ctx.optional.dateTime,
+		step: ctx.integer,
+		recovery: ctx.list.optional.string,
+		challenge: ctx.string,
+		challengeSeal: ctx.optional.string,
+		challengeUntil: ctx.optional.dateTime,
+		confirmedAt: ctx.optional.dateTime,
+	})),
+	{
+		unique: ["subject", "challenge"],
+		sensitive: [
+			"secret",
+			"pending",
+			"pendingSeal",
+			"step",
+			"recovery",
+			"challenge",
+			"challengeSeal",
+		],
+	},
+) {
+	/** Whether a sign-in to the account asks for a code. */
+	get isOn(): boolean {
+		return this.secret !== undefined;
+	}
+
+	/** Sets what a use case of the second factor leaves. @internal */
+	keep(values: Readonly<Record<string, unknown>>): this {
+		for (const [key, value] of Object.entries(values)) {
+			this.set(key as "subject", value as string);
+		}
+		return this;
+	}
+}
+
+/** The second factor of an account, for `factors`. */
+const SecondFactor: IRecordPlugin<typeof SecondFactorRecord, "secondFactor"> =
+	keepPluginKeys(
+		recordPluginOf("secondFactor", SecondFactorRecord, {
+			description:
+				"The second factor of an account: the secret of its codes, sensitive and not encrypted, and digests of its recovery codes; for the option factors of login.",
 		}),
 	);
 
@@ -347,8 +506,12 @@ export interface StdPlugins {
 	readonly taggable: typeof Taggable;
 	readonly ownable: typeof Ownable;
 	readonly authenticatable: typeof Authenticatable;
+	readonly verifiable: typeof Verifiable;
 	readonly session: typeof Session;
+	readonly sessionDevice: typeof SessionDevice;
 	readonly emailLink: typeof EmailLink;
+	readonly accountLink: typeof AccountLink;
+	readonly secondFactor: typeof SecondFactor;
 	readonly teamMember: typeof TeamMember;
 	readonly teamInvitation: typeof TeamInvitation;
 	readonly apiKey: typeof ApiKey;
@@ -366,8 +529,12 @@ export const StdRecordPlugins: IRecordPluginCatalog<Readonly<StdPlugins>> =
 		Taggable,
 		Ownable,
 		Authenticatable,
+		Verifiable,
 		Session,
+		SessionDevice,
 		EmailLink,
+		AccountLink,
+		SecondFactor,
 		TeamMember,
 		TeamInvitation,
 		ApiKey,

@@ -79,12 +79,14 @@ export function encodeCursor(
 
 /**
  * The values a cursor holds, one for each of `orders`; throws
- * `InvalidRepositoryCursor` when it is not a cursor or was made for another order.
+ * `InvalidRepositoryCursor` when it is not a cursor, was made for another
+ * order, or has a value its key does not hold, as `holds` tells.
  */
 export function decodeCursor(
 	source: string,
 	orders: readonly RepositoryOrder[],
 	cursor: unknown,
+	holds: (key: string, value: unknown) => boolean = () => true,
 ): readonly unknown[] {
 	const fail = (reason: string): never => {
 		throw new InvalidRepositoryCursor({
@@ -120,5 +122,7 @@ export function decodeCursor(
 		expected.some((key, index) => payload.k?.[index] !== key)
 	)
 		return fail("The cursor was made for another orderBy.");
+	if (!orders.every(({ key }, index) => holds(key, values[index])))
+		return fail("The cursor holds a value that is not of its key.");
 	return values;
 }

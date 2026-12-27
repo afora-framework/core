@@ -690,9 +690,7 @@ describe("declaring jobs", () => {
 		]) {
 			expect(() => shop({}, { job })).toThrow(/100 years at most/);
 		}
-		expect(() =>
-			shop({}, { job: { lease: { days: 36_500 } } }),
-		).not.toThrow();
+		expect(() => shop({}, { job: { lease: { days: 36_500 } } })).not.toThrow();
 	});
 
 	test("`queues` and `delivery.queues` are one list, and may not disagree (#486)", async () => {

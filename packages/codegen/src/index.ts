@@ -3,6 +3,7 @@ export {
 	type Catalog,
 	catalog,
 	type FactoryInfo,
+	type FormulaInfo,
 	type GenericUseCaseInfo,
 	type IdStrategyInfo,
 	type IdWireType,
@@ -13,7 +14,7 @@ export {
 } from "./catalog";
 export { type CatalogKey, loadCatalog } from "./catalog-module";
 export { type ChangedKey, changedBy, changedKeysOf } from "./changed-keys";
-export { type CheckedSpec, checkSpec } from "./check";
+export { type CheckedSpec, checkSpec, extendedIssues } from "./check";
 export {
 	type GenerateClientOptions,
 	type GeneratedClient,
@@ -37,6 +38,17 @@ export {
 	diagramOf,
 } from "./diagram";
 export {
+	API_DIFF_GATES,
+	type ApiChange,
+	type ApiChangeEffect,
+	type ApiDiff,
+	type ApiDiffGate,
+	type ApiDiffSide,
+	apiDiffFails,
+	apiDiffText,
+	diffApi,
+} from "./diff";
+export {
 	type DiscoveredCatalog,
 	type DiscoveredEntry,
 	discoverCatalog,
@@ -44,7 +56,18 @@ export {
 	type ReplacedEntry,
 	replacedLine,
 } from "./discover";
+export { type EnvironmentVariable, environmentVariablesOf } from "./env";
 export { ExtractionError, type ExtractOptions, extractSpec } from "./extract";
+export {
+	type ExplainedPart,
+	explainEntity,
+	type FormulaPreview,
+	type FormulasPreview,
+	type PreviewPart,
+	previewFormulas,
+	previewText,
+} from "./formula-preview";
+export { writableSpec } from "./formulas";
 export {
 	BANNER,
 	GENERATED_FILES,
@@ -102,6 +125,7 @@ export type {
 	FieldsSpec,
 	FileField,
 	FileOptionsSpec,
+	FormulaEntrySpec,
 	GenericUseCaseSpec,
 	IdempotencySpec,
 	ImportRef,
@@ -114,6 +138,7 @@ export type {
 	MoneyOptionsSpec,
 	OutputSpec,
 	PipeEntrySpec,
+	ProbeUseCaseSpec,
 	PropertySpec,
 	ProviderCatalogEntry,
 	ProviderKeySpec,
@@ -129,6 +154,7 @@ export type {
 	RepositoryScopeSpec,
 	RepositorySpec,
 	ResolvedSpec,
+	ResourceSpec,
 	RouteSpec,
 	ScheduleSpec,
 	SequenceField,

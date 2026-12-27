@@ -20,7 +20,11 @@ import {
 	Serial,
 	TenantMismatch,
 } from "../index";
+import { aggregateCases } from "./aggregate-contract";
+import { manyCases } from "./many-contract";
 import { patchCases } from "./patch-contract";
+import { choiceCases, rangeCases } from "./query-contract";
+import { textCases } from "./text-contract";
 
 /** The parts of a test runner the kit uses; `bun:test`, vitest and jest fit. */
 export interface ContractRunner {
@@ -57,6 +61,12 @@ export interface ProviderContractOptions {
 	 * Defaults to `provider.capabilities?.indexes`.
 	 */
 	readonly indexes?: boolean;
+	/**
+	 * Run the cases of these operators of `where`, over the entity `Accounts`
+	 * with the keys `group`, `n` and `age` (integers), `name` and `expiresAt`.
+	 * Defaults to `provider.capabilities?.operators`.
+	 */
+	readonly operators?: readonly string[];
 	/**
 	 * Run the cases of an expected `version` on `update`. Defaults to
 	 * `provider.capabilities?.versioning`.
@@ -1113,6 +1123,28 @@ export function providerContract(
 			);
 		});
 
+		describe("operators", () => {
+			const kit = {
+				expect,
+				it,
+				makeProvider,
+				row,
+				failure,
+				serves: (provider: IRepositoryProvider, operator: string) =>
+					(
+						options.operators ??
+						provider.capabilities?.operators ??
+						[]
+					).includes(operator),
+				keyset: (provider: IRepositoryProvider) =>
+					(options.keyset ?? provider.capabilities?.keyset) === true,
+			} satisfies Parameters<typeof rangeCases>[0];
+			rangeCases(kit);
+			choiceCases(kit);
+			textCases(kit);
+			aggregateCases(kit);
+		});
+
 		const withTransactions = async () => {
 			const enabled =
 				options.transactions ??
@@ -1860,6 +1892,19 @@ export function providerContract(
 					data.id,
 				]);
 				expect(await provider.count(context, { now: NOW })).toBe(1);
+			});
+		});
+
+		describe("writes over many rows", () => {
+			manyCases({
+				expect,
+				it,
+				makeProvider,
+				contextOf: () => contextOf(),
+				scopedContextsOf,
+				row,
+				has: (provider, capability) =>
+					(options[capability] ?? provider.capabilities?.[capability]) === true,
 			});
 		});
 

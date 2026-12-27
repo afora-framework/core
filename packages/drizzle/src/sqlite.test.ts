@@ -45,6 +45,7 @@ const accountTable = (name: string) =>
 		id: text("id").primaryKey(),
 		email: text("email").unique(),
 		name: text("name"),
+		nameFolded: text("name_folded"),
 		age: integer("age"),
 		active: integer("active", { mode: "boolean" }),
 		address: text("address", { mode: "json" }),
@@ -100,7 +101,7 @@ function contractDatabase() {
 	};
 	for (const table of ["accounts", "one", "two"]) {
 		sqlite.run(
-			`CREATE TABLE ${table} (id TEXT PRIMARY KEY, email TEXT UNIQUE, name TEXT, age INTEGER, active INTEGER, address TEXT, tags TEXT, "group" INTEGER, n INTEGER, visits INTEGER, version INTEGER, deletedAt TEXT, expiresAt TEXT, schema_version INTEGER)`,
+			`CREATE TABLE ${table} (id TEXT PRIMARY KEY, email TEXT UNIQUE, name TEXT, name_folded TEXT, age INTEGER, active INTEGER, address TEXT, tags TEXT, "group" INTEGER, n INTEGER, visits INTEGER, version INTEGER, deletedAt TEXT, expiresAt TEXT, schema_version INTEGER)`,
 		);
 	}
 	sqlite.run(

@@ -87,6 +87,37 @@ const issuesOf = (value: unknown) =>
 	validateSpec(value).map((i) => `${i.code}@${i.path.join(".")}`);
 
 describe("sessions in afora.json (#215)", () => {
+	test.each([
+		["serial", "serial", true],
+		["key", undefined, true],
+		["serial", "key", true],
+		[undefined, "uuid", false],
+		["serial", "uuid7", false],
+	])(
+		"SEC-112: accounts with the ids %p and %p that share an entity of sessions, refused: %p",
+		(one, other, refused) => {
+			const changed = draft((c) => {
+				c.entities.Admin = { ...c.entities.Member, id: other };
+				c.entities.Member.id = one;
+				for (const name of ["Admin", "Member"]) {
+					if (c.entities[name].id === undefined) delete c.entities[name].id;
+				}
+				c.repositories.Admins = { ...c.repositories.Members, entity: "Admin" };
+				c.repositories.Others = c.repositories.Devices;
+				c.useCases.AdminLogin = {
+					generic: "login",
+					repository: "Admins",
+					options: { token, sessions: "Others" },
+				};
+				c.commands.Auth.useCases.adminLogin = "AdminLogin";
+			});
+			const messages = validateSpec(changed).map(({ message }) => message);
+			if (refused) {
+				expect(messages.join()).toContain("give them an entity each");
+			} else expect(messages).toEqual([]);
+		},
+	);
+
 	test("names a repository of an entity with the session plugin", () => {
 		expect(issuesOf(spec)).toEqual([]);
 		expect(Value.Check(specSchema, spec)).toBe(true);

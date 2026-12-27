@@ -1,5 +1,9 @@
 # Changelog
 
+## 27.2.0-beta.5 — 2026-12-25
+
+A candidate of 27.2.0, with no changes since 27.2.0-beta.4. See the [root CHANGELOG](../../CHANGELOG.md).
+
 ## 27.2.0-beta.4 — 2026-12-22
 
 - The `inputSchema` of an operation does not require a key that a record derives (#416).

@@ -14,7 +14,30 @@ export type {
 	Sequence,
 } from "./examples";
 export { exampleOf, factoryOf, sequence } from "./examples";
-export { MissingSample, UnexpectedEvents } from "./exceptions";
+export {
+	GuaranteeBroken,
+	MissingSample,
+	UnexpectedEvents,
+} from "./exceptions";
+export { guaranteeEntities } from "./guarantees/entities";
+export type {
+	FaultyProvider,
+	ProviderFault,
+	ProviderWrite,
+} from "./guarantees/faulty-provider";
+export { faultyProvider } from "./guarantees/faulty-provider";
+export { guarantees } from "./guarantees/list";
+export { guaranteesContract, runGuarantees } from "./guarantees/run";
+export type {
+	Guarantee,
+	GuaranteeCall,
+	GuaranteeCheck,
+	GuaranteeCheckReport,
+	GuaranteeEntity,
+	GuaranteeReport,
+	GuaranteesOptions,
+	GuaranteeWorld,
+} from "./guarantees/types";
 export type { HttpProviderContractSettings } from "./http-provider-contract";
 export { httpProviderContract } from "./http-provider-contract";
 export { sequentialIds } from "./ids";

@@ -341,7 +341,7 @@ These three files are `examples/interop/from-json`, which `bun run test:interop`
 - [Tutorial](docs/tutorial.md): an API built step by step, and [coming from Hono + Zod](docs/coming-from-hono-zod.md).
 - [Concepts](docs/README.md), in the order they build on one another: property → blueprint → record → entity → repository → use case → command → output → application.
 - [The afora.json guide](docs/afora-json.md) and the [MCP server](packages/mcp/README.md).
-- [API reference](docs/reference/api.md), [FAQ](docs/faq.md) and [troubleshooting](docs/troubleshooting.md).
+- [API reference](docs/reference/api.md), [FAQ](docs/faq.md), [known limits](docs/limits.md) and [troubleshooting](docs/troubleshooting.md).
 
 ## Packages
 

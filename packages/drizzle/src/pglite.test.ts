@@ -43,6 +43,7 @@ const accountTable = (name: string) =>
 		id: text("id").primaryKey(),
 		email: text("email").unique(),
 		name: text("name"),
+		nameFolded: text("name_folded"),
 		age: integer("age"),
 		active: boolean("active"),
 		address: jsonb("address"),
@@ -72,7 +73,7 @@ async function freshDatabase() {
 	};
 	for (const table of Object.values(names)) {
 		await client.exec(
-			`CREATE TABLE ${table} (id text PRIMARY KEY, email text UNIQUE, name text, age integer, active boolean, address jsonb, tags jsonb, "group" integer, n integer, visits integer, version integer, "deletedAt" text, "expiresAt" text, schema_version integer)`,
+			`CREATE TABLE ${table} (id text PRIMARY KEY, email text UNIQUE, name text, name_folded text, age integer, active boolean, address jsonb, tags jsonb, "group" integer, n integer, visits integer, version integer, "deletedAt" text, "expiresAt" text, schema_version integer)`,
 		);
 	}
 	const serials = `serials_${round}`;

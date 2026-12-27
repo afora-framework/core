@@ -21,6 +21,34 @@ export function bindPublishers(command: object, publishers: Publishers): void {
 	boundPublishers.set(command, publishers);
 }
 
+/**
+ * Carries, on a publisher that reads a repository, how to make the same one
+ * over the repository an application bound. @internal
+ */
+export const BindPublisherKey: unique symbol = Symbol("afora.publisher.bind");
+
+/** The repository an application bound for one that was declared, if it registers it. */
+export type BoundRepositoryOf = (repository: object) => object | undefined;
+
+/** `publishers` with each that reads a repository reading the one of the application. @internal */
+export function publishersOver(
+	publishers: Publishers,
+	boundOf: BoundRepositoryOf,
+): Publishers {
+	return Object.freeze(
+		Object.fromEntries(
+			Object.entries(publishers).map(([key, publisher]) => {
+				const { [BindPublisherKey]: bind } = publisher as {
+					readonly [BindPublisherKey]?: (
+						boundOf: BoundRepositoryOf,
+					) => IEventPublisher;
+				};
+				return [key, bind === undefined ? publisher : bind(boundOf)];
+			}),
+		),
+	);
+}
+
 /** Whether `value` can publish: an object with a `publish` function. @internal */
 export function isEventPublisher(value: unknown): value is IEventPublisher {
 	return (

@@ -22,6 +22,7 @@ import type {
 	DeliveryTarget,
 } from "../delivery/types/engine.interface";
 import { deliveryWriterOf } from "../delivery/write";
+import { formulaOfDeclaration } from "../formula/application";
 import { frozenJson, type JsonValue } from "../json";
 import type { Issue } from "../parse/types/parse.interface";
 import { sensitivePathOf } from "../record/sensitive";
@@ -316,6 +317,7 @@ export function jobsOf(given: JobsSource): ApplicationJobs {
 			);
 		}
 		const context = contextOf(at, target, job.context);
+		const origin = formulaOfDeclaration(value);
 		return Object.freeze({
 			name,
 			from: source,
@@ -339,6 +341,7 @@ export function jobsOf(given: JobsSource): ApplicationJobs {
 				...(job.context === undefined
 					? {}
 					: { context: context as JobDescription["context"] & object }),
+				...(origin === undefined ? {} : { origin }),
 			}),
 		});
 	};

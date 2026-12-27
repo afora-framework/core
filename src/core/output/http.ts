@@ -82,6 +82,11 @@ import type {
 	StageContext,
 } from "./types/output.interface";
 import {
+	asksVerifiedEmail,
+	verifiedAuthOf,
+	verifiedOptionIssue,
+} from "./verified-auth";
+import {
 	secretsOf,
 	verifyWebhook,
 	type WebhookOptions,
@@ -118,7 +123,7 @@ export const HTTP_OPTION_KEYS = [
 /** The options of `auth` that say who calls, at least one of which is there. */
 const AUTHENTICATES = ["jwt", "apiKey"];
 /** Every option of `auth`: the others apply to who was authenticated. */
-const AUTH_KEYS = [...AUTHENTICATES, "check", "team"];
+const AUTH_KEYS = [...AUTHENTICATES, "check", "team", "verified"];
 
 /**
  * Why the {@link HttpOptions} are not valid, naming them `where.<option>`;
@@ -179,14 +184,20 @@ export function httpOptionsIssue(
 	if (auth !== undefined) {
 		if (
 			!isObject(auth) ||
-			// The hooks may say who calls for `auth.team`: known with the routes.
-			[...AUTHENTICATES, "team"].every((key) => auth[key] === undefined) ||
+			// The hooks may say who calls for these two: known with the routes.
+			[...AUTHENTICATES, "team", "verified"].every(
+				(key) => auth[key] === undefined,
+			) ||
 			Object.keys(auth).some((key) => !AUTH_KEYS.includes(key))
 		) {
-			return `Expected ${where}.auth to be { jwt: { secret, ... }, check?: { repository, versionFrom }, apiKey?: { repository, header?, tenant? }, team?: { repository } }, with jwt, apiKey or both.`;
+			return `Expected ${where}.auth to be { jwt: { secret, ... }, check?: { repository, versionFrom }, apiKey?: { repository, header?, tenant? }, team?: { repository }, verified?: { repository } }, with jwt, apiKey or both.`;
 		}
 		if (auth.team !== undefined) {
 			const bad = teamOptionIssue(auth, `${where}.auth`);
+			if (bad) return bad;
+		}
+		if (auth.verified !== undefined) {
+			const bad = verifiedOptionIssue(auth.verified, `${where}.auth`);
 			if (bad) return bad;
 		}
 		if (auth.apiKey !== undefined) {
@@ -530,6 +541,7 @@ export function compileRoutes(
 		settings,
 		authenticator !== undefined,
 	);
+	const verifiedAuth = verifiedAuthOf(operations, options, context, settings);
 	const routes = operationRoutes(operations, options, source);
 	const debug = options.debug === true;
 	const maxParts = options.maxParts ?? DEFAULT_MAX_PARTS;
@@ -649,6 +661,7 @@ export function compileRoutes(
 
 		const readsCookies = cookieKeys.length > 0;
 		const authenticates = guarded && authenticator !== undefined;
+		const asksVerified = asksVerifiedEmail(operation);
 		// Not one whose `invoke` a transform replaced: that one decides.
 		const asksCaller = guardedInvoke.has(operation.invoke);
 		// A route that reads the header into a key of its own keeps it.
@@ -749,6 +762,10 @@ export function compileRoutes(
 					}
 					// auth.team: only the store says what a caller holds in a tenant.
 					if (principal && teamAuth) principal = teamAuth.strip(principal);
+					// auth.verified: only the store says whether the email is proven.
+					if (principal && verifiedAuth && asksVerified) {
+						principal = await verifiedAuth(principal);
+					}
 				}
 				// `invoke` asks the same: here it comes before the input is read,
 				// so that a caller nobody knows is told nothing about it.

@@ -260,7 +260,14 @@ export function checkRoute(
 	}
 }
 
-const ACCESS_KEYS = ["public", "scopes", "owner", "context", "tenant"];
+const ACCESS_KEYS = [
+	"public",
+	"scopes",
+	"owner",
+	"context",
+	"tenant",
+	"verified",
+];
 
 /**
  * Checks the `access` of a use case as `useCaseOf` will: its shape, the
@@ -278,7 +285,7 @@ export function checkAccess(
 	if (!isObject(access)) {
 		bad(
 			path,
-			'"access" is { "public": true } or { "scopes"?, "owner"?, "context"?, "tenant"? }.',
+			'"access" is { "public": true } or { "scopes"?, "owner"?, "context"?, "tenant"?, "verified"? }.',
 		);
 		return;
 	}
@@ -306,7 +313,13 @@ export function checkAccess(
 		}
 		return;
 	}
-	const { scopes, owner, context, tenant } = access;
+	const { scopes, owner, context, tenant, verified } = access;
+	if (verified !== undefined && verified !== true) {
+		bad(
+			[...path, "verified"],
+			'"verified" must be true: the caller has a verified email. Leave it out otherwise.',
+		);
+	}
 	if (
 		scopes !== undefined &&
 		(!Array.isArray(scopes) ||

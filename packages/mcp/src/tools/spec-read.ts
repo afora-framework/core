@@ -6,6 +6,7 @@ import {
 	sliceOf,
 	specGraphOf,
 	specOfNodes,
+	writableSpec,
 } from "@afora/codegen";
 import { extractFromApp, ToolError } from "../extract";
 import { readSpec, targetSpec, validateInProject } from "../spec-file";
@@ -16,9 +17,30 @@ import {
 	type ToolDefinition,
 } from "./shared";
 
+/** What is at `path` of `spec`; `undefined` when nothing is. */
+const valueAt = (spec: Spec, path: readonly (string | number)[]): unknown =>
+	path.reduce<unknown>(
+		(held, key) => (held as Record<string, unknown> | undefined)?.[key],
+		spec,
+	);
+
+/** `complete` as it can be written back, and whether a formula gives what is at a path of it. */
+function withoutGiven(complete: Spec) {
+	const writable = writableSpec(complete);
+	return {
+		writable,
+		// What a formula gives is not written: the entry that names it gives it.
+		isGiven: (path: readonly (string | number)[]): boolean =>
+			writable !== complete &&
+			JSON.stringify(valueAt(writable, path)) !==
+				JSON.stringify(valueAt(complete, path)),
+	};
+}
+
 /**
  * One node of the complete `spec`, those it refers to and the names of the
- * next ones, with the issues of what is given.
+ * next ones, with the issues of what is given. What formulas give is left out
+ * of what can be written back; asked for, it is in `value`.
  */
 function aboutNode(
 	spec: Spec,
@@ -47,9 +69,19 @@ function aboutNode(
 	const told = issues.filter(({ path }) =>
 		nodes.some((node) => node.path.every((key, at) => path[at] === key)),
 	);
+	const { writable } = withoutGiven(spec);
+	const written = nodes.flatMap((node) => {
+		if (node.inherited !== undefined) return [node];
+		const value = valueAt(writable, node.path);
+		return value === undefined ? [] : [{ ...node, value }];
+	});
+	const asked = graph.get(id);
 	return {
 		about: id,
-		...specOfNodes(nodes),
+		...specOfNodes(written),
+		...(asked === undefined || written.some((node) => node.id === id)
+			? {}
+			: { value: asked.value }),
 		...(names.length > 0 ? { names } : {}),
 		...(told.length > 0 ? { issues: told } : {}),
 	};
@@ -95,10 +127,16 @@ export const aforaSpecReadTool: ToolDefinition = {
 			if (about !== undefined) {
 				const slice = aboutNode(complete, extended, issues, about);
 				const held = slice.spec as Record<string, object | undefined>;
-				const filled = derived
-					.filter(({ path: [key = "", name = ""] }) =>
-						Object.hasOwn(held[key] ?? {}, name),
-					)
+				const { isGiven } = withoutGiven(complete);
+				const told = derived.filter(
+					({ path: [key = "", name = ""] }) =>
+						name === slice.about || Object.hasOwn(held[key] ?? {}, name),
+				);
+				const filled = told
+					.filter(({ path }) => !isGiven(path))
+					.map(({ path }) => path.join("."));
+				const given = told
+					.filter(({ path }) => isGiven(path))
 					.map(({ path }) => path.join("."));
 				return {
 					source: "file",
@@ -106,23 +144,40 @@ export const aforaSpecReadTool: ToolDefinition = {
 					...slice,
 					// Not in the file: a pointer into one of these finds nothing.
 					...(filled.length > 0 ? { derived: filled } : {}),
+					// What the formulas give: never to write.
+					...(given.length > 0 ? { given } : {}),
 				};
 			}
 			if (args.derived === true) {
+				const { writable, isGiven } = withoutGiven(complete);
+				const paths = derived.map((value) => ({
+					...value,
+					given: isGiven(value.path),
+				}));
+				const given = paths.flatMap((value) =>
+					value.given ? [value.path.join(".")] : [],
+				);
 				return {
 					source: "file",
 					path: file.path,
 					// Each value is in `spec`, at its path.
 					derived: Object.fromEntries(
-						derived.map((value) => [
-							value.path.join("."),
-							value.from.map((from) => from.join(".")),
-						]),
+						paths.flatMap((value) =>
+							value.given
+								? []
+								: [
+										[
+											value.path.join("."),
+											value.from.map((from) => from.join(".")),
+										],
+									],
+						),
 					),
-					spec: complete,
+					...(given.length > 0 ? { given } : {}),
+					spec: writable,
 					...issuesResult(issues),
 					...notesResult(notes),
-					note: "`derived` gives each path of `spec` that the file leaves out, with the paths it came from. Leave them out when you write, unless one must say otherwise.",
+					note: `\`derived\` gives each path of \`spec\` that the file leaves out, with the paths it came from. Leave them out when you write, unless one must say otherwise.${given.length > 0 ? " `given` are the paths the formulas give, which `spec` leaves out: never write them." : ""}`,
 				};
 			}
 			return {

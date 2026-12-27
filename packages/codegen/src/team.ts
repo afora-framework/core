@@ -801,6 +801,21 @@ const teamOfRepository = (name: unknown, scope: Scope): TeamDecl | undefined =>
 		({ spec }) => isObject(spec) && spec.members === name,
 	);
 
+/** The use cases an output serves: those of its `commands`, or of every one when it names none. */
+export function servedBy(output: Json, scope: Scope): ReadonlySet<unknown> {
+	const commands = Array.isArray(output.commands)
+		? stringsOf(output.commands)
+		: [...scope.decls.values()].flatMap(({ kind, name }) =>
+				kind === "command" ? [name] : [],
+			);
+	return new Set(
+		commands.flatMap((name) => {
+			const useCases = scope.decls.get(name)?.spec.useCases;
+			return isObject(useCases) ? Object.values(useCases) : [];
+		}),
+	);
+}
+
 /**
  * Checks `auth.team` of a sink: the repository of the members of a team, and
  * operations whose tenant is that team.
@@ -834,18 +849,7 @@ export function checkTeamAuth(
 		return;
 	}
 	const { context } = team.spec as Json;
-	const commands = Array.isArray(output.commands)
-		? stringsOf(output.commands)
-		: [...scope.decls.values()].flatMap(({ kind, name }) =>
-				kind === "command" ? [name] : [],
-			);
-	const served = new Set(
-		commands.flatMap((name) => {
-			const useCases = scope.decls.get(name)?.spec.useCases;
-			return isObject(useCases) ? Object.values(useCases) : [];
-		}),
-	);
-	for (const name of served) {
+	for (const name of servedBy(output, scope)) {
 		const access = scope.decls.get(String(name))?.spec.access;
 		const tenant = isObject(access) ? access.tenant : undefined;
 		if (isObject(tenant) && tenant.context !== context) {

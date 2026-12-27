@@ -28,7 +28,7 @@ function exportsWithComments(): { line: string; comment: string[] }[] {
 describe("@afora/core/experimental", () => {
 	test("every export has a promote when: comment right above it (#305)", () => {
 		const exports = exportsWithComments();
-		expect(exports.length).toBe(42);
+		expect(exports.length).toBe(59);
 		const missing = exports
 			.filter(
 				({ comment }) =>
@@ -81,32 +81,55 @@ describe("@afora/core/experimental", () => {
 
 	test("it holds the slicing, the introspection, the deliveries and the types cut before 27.0 (#305)", () => {
 		expect(Object.keys(experimental).sort()).toEqual([
+			"AccountEmailNotSent",
 			"CurrentDelivery",
 			"Delivery",
 			"DeliveryIndexes",
 			"DeliveryRejected",
 			"EmailLinkNotSent",
+			"EmailNotVerified",
+			"FormulaConflict",
+			"FormulaRequirementMissing",
+			"FormulaSensitiveKey",
 			"IdempotencyContractOrder",
 			"IdempotencyKey",
 			"IdempotencyKeyInUse",
 			"IdempotencyKeyReused",
 			"InvalidDeliveryRequest",
+			"InvalidFormula",
+			"InvalidFormulaOption",
 			"InvalidIdempotencyKey",
 			"InvalidTeamDeclaration",
+			"InvalidWebhookEndpoint",
+			"InvalidWebhookPublisher",
+			"OpaqueFormulaKey",
+			"StdFormulas",
 			"TeamInviteNotSent",
 			"TeamNeedsOwner",
 			"TracedDelivery",
+			"WebhookDeliveryFailed",
+			"WebhookEndpoint",
 			"apiKeysOf",
+			"checkRepositoryRequirements",
 			"checkedUseCase",
 			"deliveriesOf",
 			"deliveryContract",
 			"eventPolicyDescriptionOf",
+			"formulaCatalogOf",
+			"formulaOf",
+			"formulaOfDescriptor",
+			"formulaPlanOf",
+			"formulasOf",
 			"idempotencyContract",
 			"idempotencyKeysOf",
 			"jobOf",
+			"keepsFormulaOptions",
 			"limitCounterContract",
 			"memoryCounter",
+			"opaqueFormulaKey",
+			"operationNamesOf",
 			"outboxEvents",
+			"placeFormulas",
 			"recentTracer",
 			"scheduleProblemOf",
 			"sliceOf",
@@ -115,6 +138,10 @@ describe("@afora/core/experimental", () => {
 			"tracedDeliveriesOf",
 			"useCaseOriginOf",
 			"useCaseTargetOf",
+			"webhookEndpointOf",
+			"webhookEndpointsOf",
+			"webhookPublisher",
+			"withFormulaIndexes",
 		]);
 	});
 });

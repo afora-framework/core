@@ -4,6 +4,7 @@ import {
 	RepositoryUniqueViolation,
 	UseCaseEntityNotFound,
 } from "@afora/core";
+import { verifyWebhook } from "@afora/core/adapters";
 import { propertyContract, providerContract } from "@afora/core/testing";
 import { memoryStorage } from "@afora/storage/testing";
 import { allTitles, Entries } from "./recipes/cursor-pagination.ts";
@@ -13,6 +14,7 @@ import { Listed } from "./recipes/custom-sink-or-stage.ts";
 import { appWith } from "./recipes/domain-events.ts";
 import { appWith as uploadsWith } from "./recipes/file-upload.ts";
 import { appWith as outboxWith } from "./recipes/outbox.ts";
+import { appWith as webhooksWith } from "./recipes/outgoing-webhooks.ts";
 import {
 	EmailTaken,
 	fakeMembers,
@@ -31,6 +33,7 @@ test("recipes: each page shows the code of its file", async () => {
 		"tenant-uniqueness",
 		"domain-events",
 		"outbox",
+		"outgoing-webhooks",
 		"custom-property",
 		"custom-provider",
 		"custom-sink-or-stage",
@@ -263,4 +266,73 @@ test("outbox: the event is stored with the order, and not published by the call 
 		],
 	]);
 	expect(published).toEqual([]);
+});
+
+test("outgoing webhooks: each shop gets its own orders, signed with its own secret (#335)", async () => {
+	const sent: { url: string; headers: Headers; body: Uint8Array }[] = [];
+	const app = webhooksWith((async (url: string, init: RequestInit) => {
+		sent.push({
+			url,
+			headers: new Headers(init.headers),
+			body: init.body as Uint8Array,
+		});
+		return new Response(null, { status: 204 });
+	}) as unknown as typeof fetch);
+	const of = (shopId: string) => ({ context: { shopId } });
+	const secrets = new Map<string, string>();
+	for (const shopId of ["ana", "bia"]) {
+		const { secret } = await app.commands.Shop.run(
+			"addEndpoint",
+			{ url: `https://${shopId}.example.com/hooks` },
+			of(shopId),
+		);
+		secrets.set(shopId, secret);
+	}
+	const { item: order } = await app.commands.Shop.run(
+		"place",
+		{ item: "pen", note: "for a friend" },
+		of("ana"),
+	);
+	await app.deliveries.drain();
+
+	expect(sent.map(({ url }) => url)).toEqual(["https://ana.example.com/hooks"]);
+	const { headers, body } = sent[0] as (typeof sent)[number];
+	expect(JSON.parse(new TextDecoder().decode(body))).toMatchObject({
+		type: "order.placed",
+		data: { orderId: order.id, shopId: "ana", item: "pen" },
+	});
+	const check = (shopId: string) =>
+		verifyWebhook(
+			{ scheme: "standard-webhooks", secret: { env: "unused" } },
+			[secrets.get(shopId) as string],
+			{ header: (name) => headers.get(name) ?? undefined, body },
+		);
+	expect(await check("ana")).toBeUndefined();
+	expect(await check("bia")).toBe("mismatch");
+});
+
+test("SEC-118: outgoing webhooks: the shop of an order is that of who calls", async () => {
+	const sent: string[] = [];
+	const app = webhooksWith((async (url: string) => {
+		sent.push(url);
+		return new Response(null, { status: 204 });
+	}) as unknown as typeof fetch);
+	const of = (shopId: string) => ({ context: { shopId } });
+	for (const shopId of ["ana", "bia"]) {
+		await app.commands.Shop.run(
+			"addEndpoint",
+			{ url: `https://${shopId}.example.com/hooks` },
+			of(shopId),
+		);
+	}
+	const order = { item: "pen", note: "for a friend" };
+	await app.commands.Shop.run(
+		"place",
+		{ ...order, shopId: "ana" } as typeof order,
+		of("bia"),
+	).catch(() => {});
+	await app.commands.Shop.run("place", order, of("bia"));
+	await app.deliveries.drain();
+
+	expect(new Set(sent)).toEqual(new Set(["https://bia.example.com/hooks"]));
 });

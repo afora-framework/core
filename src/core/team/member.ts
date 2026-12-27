@@ -54,7 +54,8 @@ export function idIn(
 export const isKeptId = (id: Id): boolean =>
 	typeof id === "number" || idKeyOf(id) === id;
 
-const keptIdIn = (
+/** The id of the row of `repository` that `value` names, as it stores it. */
+export const keptIdIn = (
 	repository: AnyRepository,
 	value: unknown,
 	source: string,

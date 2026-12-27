@@ -1,6 +1,7 @@
 import { parentRepositoriesOf } from "./graph";
 import type { Decl, Scope } from "./scope";
 import { isObject } from "./spec/field";
+import { keysOfWhere } from "./where-operators";
 
 type Json = Record<string, unknown>;
 type Path = readonly (string | number)[];
@@ -149,13 +150,17 @@ export function checkInclude(step: Json, context: IncludeContext): void {
 			);
 		};
 		if (isObject(where)) {
-			for (const key of Object.keys(where)) {
+			for (const { key, path } of keysOfWhere(
+				where,
+				known ?? [],
+				(message, wrongAt) => wrong(message, ["where", ...wrongAt]),
+			)) {
 				if (key === held) {
 					wrong(`"where" cannot hold "${key}", which is the parent.`, [
 						"where",
-						key,
+						...path,
 					]);
-				} else checkKey(key, ["where", key]);
+				} else checkKey(key, ["where", ...path]);
 			}
 		} else if (where !== undefined && !isRef(where)) {
 			wrong('"where" must be an object.', ["where"]);

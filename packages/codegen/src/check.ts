@@ -19,6 +19,31 @@ export interface CheckedSpec extends DerivedSpec {
 }
 
 /**
+ * What makes each spec that `extended` holds invalid, at any depth, with the
+ * references that lead to it; one that is valid is not listed.
+ *
+ * @experimental
+ */
+export function extendedIssues(
+	extended: Readonly<Record<string, ResolvedSpec>>,
+	options: CodegenOptions = {},
+): readonly {
+	readonly references: readonly string[];
+	readonly issues: readonly SpecIssue[];
+}[] {
+	return Object.entries(extended).flatMap(([reference, resolved]) => {
+		const { issues } = checkSpec(resolved.spec, resolved.extends, options);
+		return [
+			...(issues.length > 0 ? [{ references: [reference], issues }] : []),
+			...extendedIssues(resolved.extends ?? {}, options).map((found) => ({
+				...found,
+				references: [reference, ...found.references],
+			})),
+		];
+	});
+}
+
+/**
  * Derives what `input` leaves out, once, and gives its issues, its warnings
  * and the `notes` on what is served (those of `deriveSpec`, and
  * `owner_not_declared`), all on the paths of `input`. `spec` is

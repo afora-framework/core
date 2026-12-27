@@ -193,6 +193,10 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `EventDefinition`                  | type  | stable       | `@afora/core`              | Type on the reader path: [Entities](entities.md).                                                                      |
 | `EventHandlerContext`              | type  | stable       | `@afora/core`              | Type on the reader path: [Entities](entities.md).                                                                      |
 | `eventOf`                          | value | stable       | `@afora/core`              | Reader path: [Entities](entities.md).                                                                                  |
+| `EventPayload`                     | type  | stable       | `@afora/core`              | Type on the reader path: [Entities](entities.md#the-payload-of-an-event).                                              |
+| `EventPayloadHandlerContext`       | type  | stable       | `@afora/core`              | Type on the reader path: [Entities](entities.md#the-payload-of-an-event).                                              |
+| `EventPayloadOptions`              | type  | stable       | `@afora/core`              | Type on the reader path: [Entities](entities.md#the-payload-of-an-event).                                              |
+| `InvalidEventPayload`              | value | stable       | `@afora/core`              | Exception users catch ([Entities](entities.md#the-payload-of-an-event)).                                               |
 | `DeletedEntity`                    | value | stable       | `@afora/core`              | Exception users catch ([Entities](entities.md)).                                                                       |
 | `ImmutableEntityKey`               | value | stable       | `@afora/core`              | Exception users catch ([Entities](entities.md)).                                                                       |
 | `InvalidEntityExpiry`              | value | stable       | `@afora/core`              | Exception users catch ([Entities](entities.md)).                                                                       |
@@ -212,7 +216,10 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `apiKeysOf` | value | Reads the keys of `apiKeyCreate` in a sink with no `auth.apiKey`. | With `apiKeyCreate`, once an application has run on them for one minor release without a change. |
 | `ApiKeys`, `ApiKeysOptions` | type | What `apiKeysOf` gives and takes. | With `apiKeysOf`. |
 | `StdApiKeyOptions` | type | The options of `apiKeyCreate`. | With `apiKeysOf`. |
+| `StdSessionDevice` | type | The option `device` of `login`: what a session keeps of the request. | With `sessionList`, once an application has shown its users where they are signed in (#669). |
+| `EmailNotVerified` | value | What an `access` or a `login` with `verified` refuses with, a 403. | With `access.verified`. |
 | `EmailLinkNotSent` | value | What the job of `emailLinkSend` fails with. | With `EmailLinkMailer`. |
+| `AccountEmailNotSent` | value | What the jobs of `passwordResetSend` and `emailVerifySend` fail with. | With `EmailLinkMailer`. |
 | `teamOf` | value | Declares a team for the standard use cases of one ([Teams](teams.md)). | The use cases of a team are promoted, once a second application has run on them (#643). |
 | `Team`, `TeamRoles`, `TeamSettings` | type | What `teamOf` takes and gives. | With `teamOf`. |
 | `TeamNeedsOwner`, `TeamInviteNotSent`, `InvalidTeamDeclaration` | value | What the use cases of a team, and `teamOf`, throw. | With `teamOf`. |
@@ -250,7 +257,30 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `Delivery` | value | experimental | `@afora/core/experimental` | What an application has to deliver: an entity, one row per destination. |
 | `DeliveryIndexes` | value | experimental | `@afora/core/experimental` | The index the engine reads `Delivery` by, for `drizzleTableOf`. |
 | `deliveriesOf` | value | experimental | `@afora/core/experimental` | The repository of `Delivery`. |
+| `webhookPublisher` | value | experimental | `@afora/core/experimental` | Publisher that sends events as signed webhooks ([Webhooks](commands.md#webhooks)). |
+| `webhookEndpointsOf` | value | experimental | `@afora/core/experimental` | Gives `webhookPublisher` the endpoints kept in a repository. |
+| `webhookEndpointOf` | value | experimental | `@afora/core/experimental` | `WebhookEndpoint` with a `tenant`, or for development. |
+| `WebhookEndpoint` | value | experimental | `@afora/core/experimental` | The entity of an endpoint that a user registers. |
+| `InvalidWebhookPublisher` | value | experimental | `@afora/core/experimental` | Thrown for options that cannot be used. |
+| `InvalidWebhookEndpoint` | value | experimental | `@afora/core/experimental` | Thrown for an address that is refused. |
+| `WebhookDeliveryFailed` | value | experimental | `@afora/core/experimental` | Thrown when an endpoint does not take a webhook. |
+| `WebhookPublisherOptions` | type | experimental | `@afora/core/experimental` | Options of `webhookPublisher`. |
+| `WebhookEndpoints` | type | experimental | `@afora/core/experimental` | The function form of `endpoints`. |
+| `WebhookTarget` | type | experimental | `@afora/core/experimental` | An endpoint with an id and a secret. |
+| `WebhookFetch` | type | experimental | `@afora/core/experimental` | The `fetch` of `webhookPublisher`. |
+| `WebhookEndpointSettings` | type | experimental | `@afora/core/experimental` | Options of `webhookEndpointOf`. |
+| `WebhookEndpointsOptions` | type | experimental | `@afora/core/experimental` | Options of `webhookEndpointsOf`. |
 | `DeliveryRejected` | value | experimental | `@afora/core/experimental` | What a publisher throws when an event can never be published. |
+| `formulaOf` | value | Declares a formula ([Formulas](formulas.md)). | The standard formulas and one domain kit are built on it without a change to its shape (#652). |
+| `formulaCatalogOf` | value | The formulas an entity builder picks from. | With `formulaOf`. |
+| `formulasOf` | value | The formulas of an entity. | With `formulaOf`. |
+| `StdFormulas` | value | The standard formulas. | With `formulaOf`. |
+| `InvalidFormula`, `InvalidFormulaOption`, `FormulaConflict` | value | What a formula, or an entity that lists one, is refused with. | With `formulaOf`. |
+| `FormulaSettings`, `FormulaParts`, `FormulaUseCase`, `FormulaEntity`, `FormulaOptionSpec`, `FormulaOptionSpecs`, `FormulaOptionValues`, `FormulaModel`, `FormulaModelKey`, `FormulaKeyKind` | type | What `formulaOf` takes, and what `give` reads. | With `formulaOf`. |
+| `IFormula`, `AnyFormula`, `IFormulaUse`, `IFormulaCatalog`, `FormulaEntry`, `StdFormulasByName`, `StdFormulaContext` | type | What `formulaOf`, a catalog and `formulas` of `entityOf` are typed with. | With `formulaOf`. |
+| `formulaPlanOf`, `placeFormulas`, `withFormulaIndexes` | value | What the formulas of an entity give it, and where a resource and a repository put it, for codegen. | With `formulaOf`, to `@afora/core/adapters`. |
+| `FormulaPlan`, `FormulaPart`, `FormulaPartValues`, `FormulaPlace`, `PlacedFormulas`, `PlacedUseCase`, `PlacedOperation` | type | What those take and give. | With `formulaPlanOf`. |
+| `FormulaDescriptor`, `FormulaOrigin` | type | How `formulasOf` and `app.describe()` give a formula. | With `formulaOf`. |
 | `checkedUseCase` | value | experimental | `@afora/core/experimental` | Refuses a use case class that differs from its spec; called by the `application.ts` of `@afora/codegen`. |
 | `CurrentDelivery` | value | experimental | `@afora/core/experimental` | The dependency that tells a use case which delivery it runs for. |
 | `CurrentDeliveryInfo` | type | experimental | `@afora/core/experimental` | What `CurrentDelivery` gives: the id and the attempt. |
@@ -282,7 +312,7 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `LimitCounterContractOptions` | type | experimental | `@afora/core/experimental` | Options of `limitCounterContract`. |
 | `UseCaseLimit` | type | experimental | `@afora/core/experimental` | One of the `limits` of a use case. |
 | `UseCaseLimitKey` | type | experimental | `@afora/core/experimental` | What a `UseCaseLimit` counts per. |
-| `StdAttemptOptions` | type | experimental | `@afora/core/experimental` | The option `attempts` of `login` and `emailLinkStart`. |
+| `StdAttemptOptions` | type | experimental | `@afora/core/experimental` | The option `attempts` of `login` and of the use cases that send an email or take a code. |
 | `jobOf` | value | experimental | `@afora/core/experimental` | The dependency on a job, whose `enqueue` stores it. |
 | `JobReference` | type | experimental | `@afora/core/experimental` | What `jobOf` gives. |
 | `JobHandle` | type | experimental | `@afora/core/experimental` | The type of `app.jobs.<name>`. |
@@ -494,6 +524,7 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `RepositoryConcurrencyConflict`    | value | stable       | `@afora/core`              | Exception users catch ([Repositories](repositories.md)).                                                               |
 | `RepositoryDeadlock`               | value | stable       | `@afora/core`              | Exception users catch ([Repositories](repositories.md)).                                                               |
 | `RepositoryEntityNotFound`         | value | stable       | `@afora/core`              | Exception users catch ([Repositories](repositories.md)).                                                               |
+| `RepositoryLimitExceeded`          | value | stable       | `@afora/core`              | Exception users catch ([Repositories](repositories.md)).                                                               |
 | `RepositoryUniqueViolation`        | value | stable       | `@afora/core`              | Exception users catch ([Repositories](repositories.md)).                                                               |
 | `RepositoryUsedOutsideApplication` | value | stable       | `@afora/core`              | Exception users catch ([Repositories](repositories.md)).                                                               |
 | `InMemoryProvider`                 | type  | stable       | `@afora/core`              | Type on the reader path: [Repositories](repositories.md).                                                              |
@@ -692,6 +723,12 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `SyncVerifyUnsupported`            | value | stable       | `@afora/core`              | Runtime configuration (`configure`), in the [README](../README.md).                                                    |
 | `StdStages`                        | value | stable       | `@afora/core`              | Std instance of the core builders, the reader path of the [README](../README.md).                                      |
 | `StdUseCases`                      | value | stable       | `@afora/core`              | Standard use cases ([Standard use cases](std-use-cases.md)).                                                           |
+| `HealthCheckClass`                 | type  | stable       | `@afora/core`              | The class `healthCheckOf` makes.                                                                       |
+| `HealthCheckOptions`               | type  | stable       | `@afora/core`              | What `healthCheckOf` takes.                                                                            |
+| `healthCheckOf`                    | value | stable       | `@afora/core`              | The use case of `GET /health` ([Standard use cases](std-use-cases.md#health-and-readiness)).           |
+| `ReadinessCheckClass`              | type  | stable       | `@afora/core`              | The class `readinessCheckOf` makes.                                                                    |
+| `ReadinessCheckOptions`            | type  | stable       | `@afora/core`              | What `readinessCheckOf` takes.                                                                         |
+| `readinessCheckOf`                 | value | stable       | `@afora/core`              | The use case of `GET /ready` ([Standard use cases](std-use-cases.md#health-and-readiness)).            |
 | `ArchiveMaker`                     | type  | stable       | `@afora/core`              | Standard use cases ([Standard use cases](std-use-cases.md)).                                                           |
 | `CreateMaker`                      | type  | stable       | `@afora/core`              | Standard use cases ([Standard use cases](std-use-cases.md)).                                                           |
 | `DeleteMaker`                      | type  | stable       | `@afora/core`              | Standard use cases ([Standard use cases](std-use-cases.md)).                                                           |
@@ -709,6 +746,7 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `StdListOptions`                   | type  | stable       | `@afora/core`              | Standard use cases ([Standard use cases](std-use-cases.md)).                                                           |
 | `StdNoHookOptions`                 | type  | stable       | `@afora/core`              | Standard use cases ([Standard use cases](std-use-cases.md)).                                                           |
 | `StdOwnerOption`                   | type  | stable       | `@afora/core`              | Standard use cases ([Standard use cases](std-use-cases.md)).                                                           |
+| `StdTokenOptions`                  | type  | stable       | `@afora/core`              | The option `token` of `login`, `refresh` and `logout` ([Sessions that are stable](#sessions-that-are-stable)). |
 | `StdUseCaseContext`                | type  | stable       | `@afora/core`              | Standard use cases ([Standard use cases](std-use-cases.md)).                                                           |
 | `StdUseCaseErrors`                 | type  | stable       | `@afora/core`              | Standard use cases ([Standard use cases](std-use-cases.md)).                                                           |
 | `StdUseCaseOptions`                | type  | stable       | `@afora/core`              | Standard use cases ([Standard use cases](std-use-cases.md)).                                                           |
@@ -718,6 +756,10 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 
 ## Added after 0.0.9
 
+- **`@afora/core`, `@afora/core/experimental` and `@afora/core/adapters`** (#664): the exception `RepositoryLimitExceeded`, and the types `RepositoryPatchMany`, `RepositoryIncrementMany` and `RepositoryDeleteMany`, their options and `RepositoryManyResult`, of the actions of those names of `repositoryOf`; and for providers `ProviderManyWrite`, `ProviderManyResult`, `ProviderNumberBounds` and `keyOutsideOf`. `IRepositoryProvider` gains the optional `writeMany` and `ProviderCapabilities` the optional `many`, and `ProviderCall` the operation `"writeMany"`, so a `switch` over it with a `never` at the end needs its case. Experimental, but for the exception.
+- **`@afora/core/experimental` and `@afora/core/adapters`** (#663): the types `AggregateGroup`, `AggregateOptions`, `AggregatePeriod`, `AggregateRow`, `AggregateValue` and `RepositoryAggregate`, of the action `aggregate` of `repositoryOf`; and for providers `aggregateRows`, `exactSumOf`, `offsetTextOf`, `periodOf` and the types of what they are given. `IRepositoryProvider` gains the optional `aggregate` and `ProviderCapabilities` the optional `aggregates`, and `ProviderCall` the operation `"aggregate"`, so a `switch` over it with a `never` at the end needs its case. Experimental.
+- **`@afora/core` and `@afora/core/adapters`** (#659): `parseWhere`, `rowMatcherOf`, `orderKindOf` and the types `ParsedWhere`, `Condition`, `RangeCondition`, `RangeBound`, `QueryOperator`, `OrderKind` and `WhereReading`, the conditions of a `where` read once for providers. Experimental: they settle with the other operators of a `where`. In `@afora/core`, the types `RepositoryRange` and `RepositoryNot` (#661), stable, the ends and the value left out a key of a `where` takes.
+- **`@afora/core` and `@afora/core/adapters`** (#417): the exception `InvalidEventPayload` and the types `EventPayload`, `EventPayloadOptions` and `EventPayloadHandlerContext`, for the `payload` of `eventOf`; stable. In `adapters`, the type `EventPayloadDescription`, which `describe()` gives.
 - **`@afora/core` and `@afora/core/adapters`** (#608): the exception `InvalidRepositoryPatch` and the types `RepositoryPatchSet` and `RepositoryPatchOptions`, for the action `patch` of `repositoryOf`; stable, shown in [Repositories](repositories.md#repositories). `IRepositoryProvider` gains the optional `patch` and `ProviderCapabilities` the optional `patch`, with the type `ProviderPatchOptions`; `ProviderCall` gains the operation `"patch"`. The step `patch` is experimental, and so is `RepositoryPatch` (`@afora/core/experimental`). Additive.
 - **`@afora/core` and `@afora/core/client`** (#418): `clearableOf`, the field of an input that `null` clears; stable, since the input of the standard `update` and the generated clients are made of it, shown in [Blueprints](blueprints.md#a-key-that-null-clears). `FieldDescription` of `@afora/core/adapters` gains the optional `clearable`. Additive.
 - **`@afora/core`** (#352): the exceptions `TenantMismatch` and `RepositoryScopeRequired`, and the types `RepositoryScope` and `ScopedRepositoryCreateInput`, for `repositoryOf({ scope })`; stable, shown in [Tenants](repositories.md#tenants). `RepositorySettings` takes a fifth type parameter, with a default. `RepositoryContext` gains the optional `scope` and `ProviderCapabilities` the optional `scopes`. Additive.
@@ -752,8 +794,20 @@ Exports that are new since the audit, with their tier:
 - **`@afora/core/adapters`** (#75): what a sink that serves HTTP needs: `compileRoutes`, `HTTP_OPTION_KEYS`, `httpOptionsIssue` and the types `HttpOptions`, `HttpRequest`, `HttpResult`, `CompiledRoute`, `RouteTable`, `CompileRoutesSettings`, `Authenticator` and `AuthRequest`.
 - **`@afora/core/testing`** (#75): `httpProviderContract` and the type `HttpProviderContractSettings`, which packages that serve HTTP test against, as repository providers do with `providerContract`.
 - **`@afora/core/adapters`:** what providers and code generators need for schema evolution: `SCHEMA_VERSION_KEY` (a reserved storage key, like the other reserved keys), `schemaLockOf`, `diffSchemas`, `schemaLockProblemsOf`, and the types `RepositorySchema`, `ProviderMigrationResult`, `SchemaPlan`, `SchemaChange`, `SchemaChangeKind`, `SchemaChangeClass`, `SchemaLock`, `SchemaLockEntity` and `SchemaLockField`.
-- **`@afora/core/adapters`** (#60, promoted in #186): `jwtOf`, `InvalidJwtOptions` and the types `Jwt`, `JwtOptions`, `DescribedJwtOptions`, `JwtAlgorithm`, `JwtSubject` and `JwtTokenOptions`. The deprecated re-exports of `@afora/core/experimental` were removed in #305. `StdTokenOptions` stays experimental: the ready-made tokens and sessions ([Access](auth.md#tokens-and-sessions)) are promoted once an application has run on them (#61).
+- **`@afora/core/adapters`** (#60, promoted in #186): `jwtOf`, `InvalidJwtOptions` and the types `Jwt`, `JwtOptions`, `DescribedJwtOptions`, `JwtAlgorithm`, `JwtSubject` and `JwtTokenOptions`. The deprecated re-exports of `@afora/core/experimental` were removed in #305. `StdTokenOptions` followed in 27.2.0-beta.5, with [the sessions](#sessions-that-are-stable).
 - **`@afora/core/adapters`** (#262): `selectRows`, `matchesQuery`, `sameValue` and `prepareQuery`, the query rules of `inMemoryProvider` for providers that filter, order and page rows themselves (`@afora/dynamodb`). They were experimental in 0.0.9; the deprecated re-exports of `@afora/core/experimental` were removed in #305.
+
+## Sessions that are stable
+
+Since 27.2.0-beta.5 (#669), the sessions of `login`, `refresh` and `logout` follow the compatibility policy:
+
+- **The record plugin `session`:** its name, its keys `subject` and `generation`, that `generation` is sensitive and in `change`, and that no entity opens `subject` to change.
+- **The option `sessions`** of `login`, `refresh` and `logout`: a repository of an entity with that plugin and the actions `create`, `findById`, `increment` and `delete`. In `afora.json`, the name of that repository.
+- **The option `token`,** whose type is now the stable `StdTokenOptions`: `refresh`, `scopes`, `scopesFrom`, `claims`, `versionFrom` and `rotate`, beside the options of `jwtOf`. For `logout` and `changePassword`, `{ versionFrom }` alone too.
+- **The claims:** `sid` in both tokens, `gen` and `jti` in the refresh token, `ver` in both with `versionFrom`. `token.claims` fills the access token, so it is refused where it would name one that token carries: `sid` with `sessions`, and `ver` with `versionFrom`. Without them, those two are yours to name, and so are `gen` and `jti` always. A token is otherwise opaque to a client.
+- **What they do:** one session for each login; a refresh token works once, with no grace window, so a client that sends one again because it lost the answer is signed out too; one used again ends its session, in a transaction too; `logout` takes the refresh token, ends that session alone and answers empty tokens whatever it was given. The refusal is `UseCaseInvalidCredentials`.
+
+It does not cover `attempts`, `verified`, `device` and `factors` of `login`, `sessions` of `changePassword`, `passwordResetFinish` and `emailLinkFinish`, the plugin `sessionDevice`, `sessionList`, `sessionRevoke` and `sessionRevokeAll`, nor `auth.check`: all of them are experimental.
 
 ## `@afora/core/experimental`
 
@@ -783,6 +837,19 @@ Every export of the entry (#305), with the condition its `// promote when:` comm
 | `Delivery` | value | What an application has to deliver: an entity, one row per destination. | The outbox, jobs and schedules run on it, and two instances against a Postgres server have run in CI for a minor release without a change to the stored shape. |
 | `DeliveryIndexes` | value | The index the engine reads `Delivery` by, for `drizzleTableOf`. | With `Delivery`. |
 | `deliveriesOf` | value | The repository of `Delivery`. | With `Delivery`. |
+| `webhookPublisher` | value | Publisher that sends events as signed webhooks ([Webhooks](commands.md#webhooks)). | With `outboxEvents`, once an application has sent webhooks through it for one minor release without a change of shape. |
+| `webhookEndpointsOf` | value | Gives `webhookPublisher` the endpoints kept in a repository. | With `webhookPublisher`. |
+| `webhookEndpointOf` | value | `WebhookEndpoint` with a `tenant`, or for development. | With `webhookPublisher`. |
+| `WebhookEndpoint` | value | The entity of an endpoint that a user registers. | With `webhookPublisher`. |
+| `InvalidWebhookPublisher` | value | Thrown for options that cannot be used. | With `webhookPublisher`. |
+| `InvalidWebhookEndpoint` | value | Thrown for an address that is refused. | With `webhookPublisher`. |
+| `WebhookDeliveryFailed` | value | Thrown when an endpoint does not take a webhook. | With `webhookPublisher`. |
+| `WebhookPublisherOptions` | type | Options of `webhookPublisher`. | With `webhookPublisher`. |
+| `WebhookEndpoints` | type | The function form of `endpoints`. | With `webhookPublisher`. |
+| `WebhookTarget` | type | An endpoint with an id and a secret. | With `webhookPublisher`. |
+| `WebhookFetch` | type | The `fetch` of `webhookPublisher`. | With `webhookPublisher`. |
+| `WebhookEndpointSettings` | type | Options of `webhookEndpointOf`. | With `webhookPublisher`. |
+| `WebhookEndpointsOptions` | type | Options of `webhookEndpointsOf`. | With `webhookPublisher`. |
 | `DeliveryRejected` | value | What a publisher throws when an event can never be published. | With `Delivery`. |
 | `CurrentDelivery` | value | The dependency that tells a use case which delivery it runs for. | With the jobs and subscriptions that read it. |
 | `CurrentDeliveryInfo` | type | What `CurrentDelivery` gives: the id and the attempt. | With `CurrentDelivery`. |
@@ -827,7 +894,6 @@ Every export of the entry (#305), with the condition its `// promote when:` comm
 | `useCaseOriginOf`          | value | Introspection of use case plugins; its info holds live objects. `app.describe()` covers it.                           | A package (codegen, mcp) reads the origin of a use case class instead of `app.describe()`.                                        |
 | `UseCaseOriginInfo`        | type  | Type of `useCaseOriginOf`.                                                                                            | With `useCaseOriginOf`.                                                                                                           |
 | `useCaseTargetOf`          | value | Introspection of use case plugins; plugins get the target in `compile`.                                               | A use case plugin outside the core needs the target outside `compile`, and its second parameter (`source`) has been reviewed.     |
-| `StdTokenOptions`          | type  | Options of the ready-made tokens and sessions. The stable `LoginMaker` and `RefreshMaker` name it.                    | The ready-made sessions (`login`, `refresh`, `logout`) are promoted, once an application has run on them (#61).                   |
 | `EntityStorageSettings`    | type  | Moved before 27.0 ([why](#moved-before-270)); bookkeeping that may change.                                            | A stable signature needs to name it.                                                                                              |
 | `RepositoryExists`         | type  | Moved before 27.0: name the repository with `RepositoryOf` ([why](#moved-before-270)).                                | A stable signature or the docs name it.                                                                                           |
 | `RepositoryExplain`        | type  | Moved before 27.0: name the repository with `RepositoryOf` ([why](#moved-before-270)).                                | A stable signature or the docs name it.                                                                                           |
@@ -890,3 +956,19 @@ Every export of the entry (#305), with the condition its `// promote when:` comm
 | `ServiceContractSettings`      | type  | testing | The settings of `serviceContract`.                                                              |
 | `httpProviderContract`         | value | testing | The cases an HTTP sink for a server runs against, as `@afora/hono` does.                        |
 | `HttpProviderContractSettings` | type  | testing | The settings of `httpProviderContract`.                                                         |
+| `guaranteesContract`           | value | testing | Experimental: the guarantees over a provider, as tests of a runner (#691).                      |
+| `runGuarantees`                | value | testing | Experimental: the same without a runner, with a report (#691).                                  |
+| `guarantees`                   | value | testing | Experimental: the list, as data (#691).                                                         |
+| `guaranteeEntities`            | value | testing | Experimental: the entities the checks store (#691).                                             |
+| `faultyProvider`               | value | testing | Experimental: a provider that fails or stops at a chosen point (#691).                          |
+| `GuaranteeBroken`              | value | testing | Experimental: thrown by a check that found something else stored (#691).                        |
+| `Guarantee`                    | type  | testing | Experimental: an entry of `guarantees` (#691).                                                  |
+| `GuaranteeCheck`               | type  | testing | Experimental: a check of a guarantee (#691).                                                    |
+| `GuaranteeCheckReport`         | type  | testing | Experimental: how a check ended (#691).                                                         |
+| `GuaranteeEntity`              | type  | testing | Experimental: an entry of `guaranteeEntities` (#691).                                           |
+| `GuaranteeReport`              | type  | testing | Experimental: how a guarantee ended (#691).                                                     |
+| `GuaranteesOptions`            | type  | testing | Experimental: the options of `guaranteesContract` (#691).                                       |
+| `GuaranteeWorld`               | type  | testing | Experimental: what a check runs over (#691).                                                    |
+| `FaultyProvider`               | type  | testing | Experimental: type of `faultyProvider` (#691).                                                  |
+| `ProviderFault`                | type  | testing | Experimental: where and how `faultyProvider` fails (#691).                                      |
+| `ProviderWrite`                | type  | testing | Experimental: a write, as `on` of a fault reads it (#691).                                      |

@@ -53,6 +53,80 @@ if (docs.status !== 200 || invalid.status !== 400) {
 console.log(\`ok on node \${process.version}\`);
 `;
 
+/** The templates with a server of their own for Node (Dockerfile.node). */
+const NODE_SERVER = ON_NODE;
+
+/** A port nothing listens on. */
+const freePort = () => {
+	const server = Bun.serve({ port: 0, fetch: () => new Response() });
+	const { port } = server;
+	server.stop(true);
+	return String(port);
+};
+
+/**
+ * Starts the server `command` in `dir`, asks /health and /ready, then ends it
+ * with SIGTERM: what each answered and the exit code.
+ */
+async function served(
+	command: readonly string[],
+	dir: string,
+	env: Record<string, string>,
+) {
+	const port = freePort();
+	const child = Bun.spawn([...command], {
+		cwd: dir,
+		env: { ...process.env, NODE_ENV: "", ...env, PORT: port },
+		stdout: "ignore",
+		stderr: "inherit",
+	});
+	const get = async (path: string) => {
+		for (let attempt = 0; ; attempt++) {
+			try {
+				const response = await fetch(`http://127.0.0.1:${port}${path}`);
+				return { status: response.status, body: await response.json() };
+			} catch (error) {
+				if (attempt >= 200 || child.exitCode !== null) throw error;
+				await Bun.sleep(50);
+			}
+		}
+	};
+	try {
+		const health = await get("/health");
+		const ready = await get("/ready");
+		child.kill("SIGTERM");
+		return { health, ready, code: await child.exited };
+	} finally {
+		child.kill("SIGKILL");
+	}
+}
+
+/**
+ * How `template` reaches its database here: the dynamodb one has a table only
+ * with DYNAMODB_ENDPOINT, and is otherwise pointed at nothing.
+ */
+function databaseOf(
+	template: string,
+	dir: string,
+): {
+	env: Record<string, string>;
+	ready: { status: number; body: object };
+} {
+	const ready = { status: 200, body: { status: "ready", failed: [] } };
+	if (template !== "dynamodb") return { env: {}, ready };
+	if (process.env.DYNAMODB_ENDPOINT) {
+		expectOk(sh(["bun", "run", "db:create"], dir, { NODE_ENV: "" }));
+		return { env: {}, ready };
+	}
+	return {
+		env: { DYNAMODB_ENDPOINT: "http://127.0.0.1:1" },
+		ready: {
+			status: 503,
+			body: { status: "unavailable", failed: ["default"] },
+		},
+	};
+}
+
 let tarballs: Record<string, string>;
 beforeAll(async () => {
 	tarballs = packWorkspace(await tempDir("packs"));
@@ -137,6 +211,44 @@ describe.each(TEMPLATE_NAMES)("the template %s", (template) => {
 			expect(expectOk(sh(["node", "dist/smoke.mjs"], dir))).toContain(
 				"ok on node v",
 			);
+		},
+		2 * MINUTE,
+	);
+
+	test(
+		"its server answers /health and /ready, and ends on SIGTERM (#680)",
+		async () => {
+			const { env, ready } = databaseOf(template, dir);
+			expect(
+				await served([process.execPath, "src/server.ts"], dir, env),
+			).toEqual({
+				health: { status: 200, body: { status: "ok" } },
+				ready,
+				code: 0,
+			});
+		},
+		2 * MINUTE,
+	);
+
+	test.skipIf(!NODE_SERVER.has(template))(
+		"its server for Node, built as Dockerfile.node builds it, does the same (#680)",
+		async () => {
+			const { env, ready } = databaseOf(template, dir);
+			expectOk(
+				sh(
+					[
+						...["bun", "build", "src/server.node.ts", "--env", "disable"],
+						...["--target", "node"],
+						...["--outfile", "dist/server.mjs"],
+					],
+					dir,
+				),
+			);
+			expect(await served(["node", "dist/server.mjs"], dir, env)).toEqual({
+				health: { status: 200, body: { status: "ok" } },
+				ready,
+				code: 0,
+			});
 		},
 		2 * MINUTE,
 	);

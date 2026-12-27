@@ -225,6 +225,7 @@ function accessLabelOf(access: unknown): string | undefined {
 		parts.push(`tenant ${String(access.tenant.context)}`);
 	}
 	if (access.owner !== undefined) parts.push("owner");
+	if (access.verified === true) parts.push("verified email");
 	return parts.length > 0 ? parts.join(", ") : "authenticated";
 }
 

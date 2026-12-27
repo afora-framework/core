@@ -44,6 +44,7 @@ export interface DeliveryMessage {
 	/** The same on every attempt: what a consumer deduplicates on. */
 	readonly id: string;
 	readonly kind: DeliveryKind;
+	readonly queue: string;
 	readonly target: string;
 	readonly payload: JsonValue;
 	/** 1 on the first. */

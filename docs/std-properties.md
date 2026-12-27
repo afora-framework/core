@@ -43,7 +43,7 @@ Every property first checks the type of the value (a string where a string is ex
 `Url.with({ hosts: "public" })` is for a URL the server will fetch, such as the target of a webhook or an image to import. It rejects, with the issue code `private_host`:
 
 - a name with no dot, once its trailing dots are gone (`localhost`, `intranet`, `metadata`);
-- a name under `.localhost`, `.localdomain`, `.local`, `.internal`, `.home.arpa` or `.service.arpa`, which are kept for private or local use (`home.arpa` and `service.arpa` themselves too);
+- a name under `.localhost`, `.localdomain`, `.local`, `.internal`, `.home.arpa` or `.service.arpa`, which are kept for private or local use (`home.arpa` and `service.arpa` themselves too), or under `.svc`, `.lan` or `.corp`, which are no public domains and which clusters and local networks use;
 - IPv4 addresses that are loopback (`127.0.0.0/8`), private (`10/8`, `172.16/12`, `192.168/16`), link-local (`169.254/16`, where clouds serve instance metadata), shared (`100.64/10`), "this network" (`0.0.0.0/8`), multicast, reserved, benchmarking or documentation;
 - IPv6 addresses outside global unicast (loopback, link-local, unique-local and multicast among them), protocol assignments such as Teredo and documentation ranges;
 - an IPv6 address that carries one of those IPv4 addresses (mapped, translated, NAT64, 6to4, ISATAP);
@@ -52,7 +52,7 @@ Every property first checks the type of the value (a string where a string is ex
 
 The host is read as the URL parser reads it, so an address is the same however it is written: decimal, hex, octal or short IPv4, a trailing dot, uppercase, percent-encoding or credentials before the host. It combines with `protocols` (`Url.with({ protocols: ["https:"], hosts: "public" })`) and is kept by a later `.with`. In a blueprint, write `ctx.url.with({ hosts: "public" })`: `ctx.url(options)` goes through the same `with`, but its type does not list the options of `Url`. The check runs in the property, so OpenAPI and the JSON Schema do not describe it.
 
-**It reads the text only.** Other names that a company's DNS keeps private (`db.corp.example.com`) are not known to it. A public name that resolves to a private address (DNS rebinding) is not caught, and neither is a redirect to one. The code that fetches still has to check the address it connects to, after resolving the name and again on every redirect, or send its requests through a proxy that does.
+**It reads the text only.** Any port of a public host is accepted. Other names that a company's DNS keeps private (`db.corp.example.com`) are not known to it. A public name that resolves to a private address (DNS rebinding) is not caught, and neither is a redirect to one. The code that fetches still has to check the address it connects to, after resolving the name and again on every redirect, or send its requests through a proxy that does.
 
 `Id.generate()` makes a new id with the configured generator: a UUID v7 by default, time-ordered, so ids sort by creation on any runtime. An entity gets its `id` this way; [Runtime](runtime.md) explains how to replace the generator. `Slug` is `unique`, so a record lists every `Slug` key in `options.unique` and a repository gets `findBy<Key>` for it. `Slug` writes letters and symbols of other scripts in ASCII as slugify's strict mode does (`"Straße"` is `"strasse"`, `"10€ & more"` is `"10euro-and-more"`, `"Москва"` is `"moskva"`) and drops what has no ASCII form, such as CJK characters and emoji; it has no dependency.
 
@@ -322,9 +322,13 @@ Every method that changes a key goes through the record's `set`, so on an entity
 | `Taggable`        | `ctx.taggable`        | `tags?` (a list of strings)              | `tag(...tags)`, `untag(...tags)`, `hasTag(tag)`  | `tag`, `untag`                    |
 | `Ownable`         | `ctx.ownable`         | `ownerId` (an `OwnerId`)                 | `isOwnedBy(id)`, `transferTo(id)`                | the `owner` option of any of them |
 | `Authenticatable` | `ctx.authenticatable` | `email` (unique), `password` (sensitive) | `change.password(hash)`, `verifyPassword(plain)` | `register`, `login`               |
+| `Verifiable` (experimental) | `ctx.verifiable` | `emailVerifiedAt?` (a `DateTime`)     | `isEmailVerified`                                | [`emailVerifyFinish`](auth.md#a-verified-email) |
+| `SecondFactor` (experimental) | `ctx.secondFactor` | `subject` (unique), `secret?` and others, all sensitive but the dates | `isOn` | [`loginVerify`, `totpStart` and others](auth.md#a-second-factor) |
 | `TeamMember`      | `ctx.teamMember`      | `teamId`, `memberId`, `role`, `membership` (unique, derived) | `assignRole(role)`; experimental, see [Teams](teams.md) | `teamCreate`, `teamJoin`, `teamRole`, `teamRemove` |
 | `TeamInvitation`  | `ctx.teamInvitation`  | `teamId`, `email`, `role`, `invitedBy`, `expiresAt`, `digest?` (sensitive), `invitation` (unique, derived) | `seal(digest)`; experimental, see [Teams](teams.md#inviting) | `teamInvite`, `teamInviteSend`, `teamInvitations`, `teamJoin` |
 | `ApiKey` (experimental) | `ctx.apiKey`    | `digest` (sensitive), `prefix`, `scopes`, `createdBy`, `expiresAt?`, `revokedAt?` | `revoke(at?)`, `isRevoked` | [`apiKeyCreate`, `apiKeyRevoke`](auth.md#api-keys) |
+
+The [formulas](formulas.md#standard-formulas) `publishable`, `archivable`, `taggable`, `ownable` and `authenticatable` each give the plugin of that name with its use cases and their routes. No formula gives the others.
 
 - **`Publishable`.** `publishedAt` is absent while the record is a draft. `publish(at?)` sets it, to now when `at` is not given, `unpublish()` clears it, and `isPublished` tells which.
 - **`Archivable`.** `archivedAt` is absent while the record is active; `archive(at?)` sets it, `restore()` clears it, `isArchived` tells. It is not soft deletion: an archived entity is still found by every query, and an entity's own `deletedAt` is what `delete` sets on a soft-deleting repository.
