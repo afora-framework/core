@@ -4,10 +4,7 @@ import { optionalOf } from "../../core/blueprint/optional";
 import type { BlueprintField } from "../../core/blueprint/types/blueprint.interface";
 import { isEntityClass } from "../../core/entity/entity";
 import { recordNameOf } from "../../core/record/name";
-import { isPublicAccess } from "../../core/use-case/access";
 import { useCasePluginOf } from "../../core/use-case/plugin";
-import { isPlain } from "../../core/use-case/steps/references";
-import type { AccessDeclaration } from "../../core/use-case/types/access.interface";
 import type {
 	UseCaseCompilation,
 	UseCaseTargetInfo,
@@ -37,15 +34,10 @@ function pageOf(
 	input: Readonly<Record<string, BlueprintField>>,
 	whereOf: (input: Input) => object,
 ): UseCaseCompilation {
-	const { maxLimit = MAX_LIMIT, access } = options;
+	const { maxLimit = MAX_LIMIT } = options;
 	if (!isAppendOnly(target.entity)) {
 		target.unavailable(
 			"it reads the audit log: give it the repository of auditEntriesOf()",
-		);
-	}
-	if (!isPlain(access) || isPublicAccess(access as AccessDeclaration)) {
-		target.unavailable(
-			"it needs access, and not a public one: whoever calls it reads the values of the entities the log tells of",
 		);
 	}
 	for (const key of ["idempotent", "live", "errors"]) {

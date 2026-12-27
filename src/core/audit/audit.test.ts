@@ -43,6 +43,9 @@ const actions = [
 	"increment",
 ] as const;
 
+// biome-ignore lint/suspicious/noExplicitAny: applications built two ways, and hooks
+type Any = any;
+
 class Token extends propertyOf({
 	name: "token",
 	schema: Type.String(),
@@ -681,6 +684,231 @@ describe("reading the log", () => {
 	});
 });
 
+describe("many writes in one transaction", () => {
+	class Crate extends entityOf(
+		blueprintOf((c) => ({ label: c.string, seen: c.integer })),
+		{ name: "Crate", change: ["label", "seen"] },
+	) {}
+	class Item extends entityOf(
+		blueprintOf((c) => ({ label: c.string, crateId: c.id })),
+		{ name: "Item", change: ["label"] },
+	) {}
+	const Crates = repositoryOf({
+		entity: Crate,
+		actions: ["create", "findById", "update", "patch", "delete"],
+		audit: true,
+	});
+	const Items = repositoryOf({
+		entity: Item,
+		actions: ["create", "delete", "findMany", "findById"],
+		parents: { crateId: { repository: Crates, onDelete: "cascade" } },
+		audit: true,
+	});
+	const AuditEntries = auditEntriesOf();
+	const build = (execute: (repositories: Any) => Promise<unknown>) => {
+		class Work extends useCaseOf({
+			name: "Work",
+			blueprint: blueprintOf(() => ({})),
+			response: blueprintOf(() => ({})),
+			dependencies: { Crates, Items },
+		}) {
+			override async execute() {
+				await execute(this.dependencies);
+				return {};
+			}
+		}
+		const Hooked = ctx.create(Crates, {
+			name: "Hooked",
+			dependencies: { crates: Crates },
+			after: async ({ entity, dependencies }: Any) => {
+				await Promise.all([
+					dependencies.crates.patch(entity.id, { seen: 1 }),
+					dependencies.crates.patch(entity.id, { label: "hooked" }),
+				]);
+			},
+		} as never);
+		const Yard = commandOf({
+			name: "Yard",
+			transaction: true,
+			useCases: { work: Work, hooked: Hooked as Any },
+		});
+		return applicationOf({
+			name: "yard",
+			provider: inMemoryProvider(),
+			entities: { Crate, Item, AuditEntry },
+			repositories: { Crates, Items, AuditEntries },
+			useCases: { Work, Hooked } as Record<never, never>,
+			commands: { Yard },
+			audit: { repository: AuditEntries },
+		});
+	};
+	const told = async (app: Any) =>
+		(await app.repositories.AuditEntries.findMany({}))
+			.map(({ entity, action }: AuditEntry) => `${entity} ${action}`)
+			.sort();
+
+	test("a cascade, and writes beside it, do not wait for themselves (#367)", async () => {
+		const app = build(async ({ Crates: crates, Items: items }) => {
+			const [one, two] = await Promise.all([
+				crates.create({ label: "one", seen: 0 }),
+				crates.create({ label: "two", seen: 0 }),
+			]);
+			await Promise.all([
+				items.create({ label: "a", crateId: one.id }),
+				items.create({ label: "b", crateId: one.id }),
+			]);
+			await Promise.all([
+				crates.delete(one),
+				crates.patch(two.id, { label: "2" }),
+			]);
+		});
+		await app.commands.Yard.run("work", {});
+		expect(await told(app)).toEqual([
+			"Crate create",
+			"Crate create",
+			"Crate delete",
+			"Crate update",
+			"Item create",
+			"Item create",
+			"Item delete",
+			"Item delete",
+		]);
+	}, 5000);
+
+	test("nor do the writes of a hook (#367)", async () => {
+		const app = build(async () => undefined);
+		await (app.commands.Yard as Any).run(
+			"hooked" as never,
+			{
+				label: "one",
+				seen: 0,
+			} as never,
+		);
+		expect(await told(app)).toEqual([
+			"Crate create",
+			"Crate update",
+			"Crate update",
+		]);
+	}, 5000);
+
+	test("nor a transaction opened by hand, whose writes are told in turn (#367)", async () => {
+		class Own extends RepositoryOf(
+			repositoryOf({
+				entity: Crate,
+				actions: ["create", "findById", "patch"],
+				audit: true,
+			}),
+		) {
+			async twice(id: string) {
+				const { provider, context } = this as Any;
+				await provider.transaction((child: Any) =>
+					Promise.all([
+						child.patch(context, id, { label: "a" }),
+						child.transaction((inner: Any) =>
+							inner.patch(context, id, { label: "b" }),
+						),
+					]),
+				);
+			}
+		}
+		const own = new Own();
+		const app = applicationOf({
+			name: "own-yard",
+			provider: inMemoryProvider(),
+			entities: { Crate, AuditEntry },
+			repositories: { Own: own, AuditEntries },
+			audit: { repository: AuditEntries },
+		} as never) as Any;
+		const { id } = await app.repositories.Own.create({ label: "one", seen: 0 });
+		await app.repositories.Own.twice(id);
+		expect(await told(app)).toEqual([
+			"Crate create",
+			"Crate update",
+			"Crate update",
+		]);
+		const updates = (await app.repositories.AuditEntries.findMany({})).filter(
+			({ action }: AuditEntry) => action === "update",
+		);
+		// Neither knows that the other did not write between its read and its write.
+		expect(updates.map(({ previous }: AuditEntry) => previous)).toEqual([
+			"read",
+			"read",
+		]);
+	}, 5000);
+});
+
+test("a key made sensitive since is not told by the entries kept before (#367)", async () => {
+	const provider = inMemoryProvider();
+	const build = (sensitive: boolean) => {
+		class Person extends entityOf(
+			blueprintOf((c) => ({
+				name: c.string,
+				document: c.string,
+				home: blueprintOf((h) => ({
+					city: h.string,
+					street: sensitive ? Token : h.string,
+				})),
+			})),
+			{ name: "Person", ...(sensitive ? { sensitive: ["document"] } : {}) },
+		) {}
+		const People = repositoryOf({
+			entity: Person,
+			actions: ["create"],
+			audit: true,
+		});
+		const AuditEntries = auditEntriesOf();
+		const Of = ctx.auditOf(AuditEntries, {
+			name: "Of",
+			entity: Person,
+			access: admins,
+		});
+		const Log = ctx.auditLog(AuditEntries, { name: "Log", access: admins });
+		return applicationOf({
+			name: "people",
+			provider,
+			entities: { Person, AuditEntry },
+			repositories: { People, AuditEntries },
+			useCases: { Of, Log },
+			audit: { repository: AuditEntries },
+		} as never) as Any;
+	};
+	const { id } = await build(false).repositories.People.create({
+		name: "Ana",
+		document: "111.222",
+		home: { city: "Recife", street: "Rua 111.222" },
+	});
+	const app = build(true);
+	for (const page of [
+		await app.useCases.Of.run({ id }),
+		await app.useCases.Log.run({}),
+	]) {
+		expect(page.items[0].changes).toEqual([
+			{ key: "name", after: "Ana" },
+			{ key: "document", hidden: ["document"] },
+			{ key: "home", after: { city: "Recife" }, hidden: ["home.street"] },
+		]);
+	}
+	const [entry] = await app.repositories.AuditEntries.findMany({});
+	expect(JSON.stringify(entry)).not.toContain("111.222");
+});
+
+test("any standard use case over the log needs an access that is not public (#367)", () => {
+	const Log = repositoryOf({
+		entity: AuditEntry,
+		actions: ["findById", "findPage"],
+	});
+	for (const make of [ctx.get, ctx.list] as unknown as ((
+		repository: unknown,
+		options?: object,
+	) => unknown)[]) {
+		expect(() => make(Log)).toThrow("needs access");
+		expect(() => make(Log, { access: { public: true } })).toThrow(
+			"needs access",
+		);
+		expect(() => make(Log, { access: admins })).not.toThrow();
+	}
+});
+
 describe("tenants", () => {
 	class Bill extends entityOf(
 		blueprintOf((c) => ({ account: c.string, total: c.integer })),
@@ -755,6 +983,29 @@ describe("tenants", () => {
 		expect((await history(b)).items).toHaveLength(0);
 		await expect(log({})).rejects.toThrow();
 		expect(await app.repositories.AllEntries.count()).toBe(4);
+	});
+
+	test("a tenant that is a number is refused, as the log could not be read with it (#367)", () => {
+		class Lot extends entityOf(
+			blueprintOf((c) => ({ shop: c.integer })),
+			{ name: "Lot" },
+		) {}
+		const Log = auditEntriesOf({ tenant: "shop" });
+		const Lots = repositoryOf({
+			entity: Lot,
+			actions: ["create"],
+			scope: { key: "shop", context: "shop" },
+			audit: true,
+		});
+		expect(() =>
+			applicationOf({
+				name: "lots",
+				provider: inMemoryProvider(),
+				entities: { Lot, AuditEntry },
+				repositories: { Lots, Log },
+				audit: { repository: Log },
+			}),
+		).toThrow('"shop" is a number');
 	});
 
 	test("a scoped repository needs a log kept apart by the same key (#367)", () => {

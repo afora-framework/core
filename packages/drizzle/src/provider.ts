@@ -302,6 +302,8 @@ const WITHOUT_TRANSACTIONS = new Set<unknown>([
 	"NeonHttpSession",
 	"PgRemoteSession",
 	"PrismaPgSession",
+	"PrismaSQLiteSession",
+	"SQLiteD1Session",
 	"SQLiteDOSession",
 	"XataHttpSession",
 ]);

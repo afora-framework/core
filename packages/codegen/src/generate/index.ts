@@ -2342,16 +2342,21 @@ export function generate(
 				: [["provider", providerDoc(provider, e, providers)] as const]),
 			...(tenant === undefined ? [] : [["tenant", literal(tenant)] as const]),
 		];
-		bodies.set("repositories.ts", [
-			...(bodies.get("repositories.ts") ?? []),
-			[
-				`export const ${name} = `,
-				e.bind(EXPERIMENTAL, factory, providers.taken),
-				"(",
-				given.length === 0 ? "" : objectDoc(given),
-				");",
-			],
-		]);
+		const others = bodies.get("repositories.ts") ?? [];
+		const repository: Doc = [
+			`export const ${name} = `,
+			e.bind(EXPERIMENTAL, factory, providers.taken),
+			"(",
+			given.length === 0 ? "" : objectDoc(given),
+			");",
+		];
+		// A declared one may name the log, in its relations.
+		bodies.set(
+			"repositories.ts",
+			setting === spec.audit
+				? [repository, ...others]
+				: [...others, repository],
+		);
 	}
 
 	// providers.ts: the storage of the named providers of this spec.

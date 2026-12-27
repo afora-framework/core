@@ -194,6 +194,60 @@ describe("audit: validation", () => {
 			"invalid_generic_option@useCases.ReadLog.options",
 		],
 		[
+			"a tenant that is a number",
+			(c) => {
+				c.entities.Order.fields.shopId = "integer";
+			},
+			"invalid_audit@repositories.Orders.audit",
+		],
+		[
+			"a write in a repository of the entries",
+			(c) => {
+				c.repositories.Raw = { entity: "AuditEntry", actions: ["deleteMany"] };
+			},
+			"invalid_audit@repositories.Raw.actions",
+		],
+		[
+			"an audited repository of the entries",
+			(c) => {
+				c.repositories.Raw = {
+					entity: "AuditEntry",
+					actions: ["findById"],
+					audit: true,
+				};
+			},
+			"invalid_audit@repositories.Raw.audit",
+		],
+		[
+			"a parent of the entries",
+			(c) => {
+				c.repositories.Raw = {
+					entity: "AuditEntry",
+					actions: ["findById"],
+					parents: { entityId: { repository: "Orders", onDelete: "cascade" } },
+				};
+			},
+			"invalid_audit@repositories.Raw.parents",
+		],
+		[
+			"another reader of the log without access",
+			(c) => {
+				c.useCases.GetEntry = { generic: "get", repository: "AuditEntries" };
+			},
+			"invalid_access@useCases.GetEntry.access",
+		],
+		[
+			"another reader of the log that is public",
+			(c) => {
+				c.useCases.GetEntry = {
+					generic: "get",
+					repository: "AuditEntries",
+					access: { public: true },
+				};
+			},
+			"invalid_access@useCases.GetEntry.access",
+		],
+		[
 			"a history of no entity",
 			(c) => {
 				c.useCases.OrderHistory.options.entity = "Nope";
@@ -340,6 +394,39 @@ describe("audit: generation", () => {
 		expect(other.items).toEqual([]);
 		expect(canonical(extractSpec(App))).toEqual(canonical(shop));
 	}, 120_000);
+
+	test("a second repository of the entries reads every tenant, and one may name the log (#367)", async () => {
+		const spec = edit((c) => {
+			c.repositories.AllEntries = {
+				entity: "AuditEntry",
+				actions: ["findCursor"],
+			};
+			c.entities.Case = { fields: { entry: "AuditEntry" } };
+			c.repositories.Cases = {
+				entity: "Case",
+				actions: ["findById"],
+				relations: ["AuditEntries"],
+				scope: undefined,
+			};
+			c.useCases.Everything = {
+				generic: "auditLog",
+				repository: "AllEntries",
+				access: { scopes: ["operator"] },
+			};
+			c.commands.Office = { useCases: { everything: "Everything" } };
+		});
+		expect(validateSpec(spec)).toEqual([]);
+		const dir = await makeProject(generate(spec));
+		projects.push(dir);
+		const { App } = (await import(join(dir, "src/domain/index.ts"))) as Any;
+		await App.commands.Shop.run(
+			"place",
+			{ item: "pen" },
+			{ context: { shopId: "a" } },
+		);
+		const { items } = await App.commands.Office.run("everything", {});
+		expect(items.map(({ tenant }: Any) => tenant)).toEqual(["a"]);
+	}, 60_000);
 
 	test("a spec without it generates what it did (#367)", () => {
 		const plain = edit((c) => {

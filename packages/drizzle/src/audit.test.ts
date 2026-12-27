@@ -1,13 +1,22 @@
 import { Database } from "bun:sqlite";
-import { afterAll, describe, expect, it } from "bun:test";
+import { afterAll, describe, expect, it, test } from "bun:test";
+import {
+	applicationOf,
+	blueprintOf,
+	entityOf,
+	repositoryOf,
+} from "@afora/core";
 import {
 	AuditIndexes,
 	auditContract,
 	auditContractEntities,
+	auditEntriesOf,
 } from "@afora/core/experimental";
 import { SQL } from "bun";
+import { entityKind } from "drizzle-orm";
 import { drizzle as drizzlePostgres } from "drizzle-orm/bun-sql";
 import { drizzle as drizzleSqlite } from "drizzle-orm/bun-sqlite";
+import { drizzle as drizzleProxy } from "drizzle-orm/sqlite-proxy";
 import { createStatementsOf, type DdlDialect } from "./create-table";
 import { type DrizzleTable, drizzleProvider, drizzleTableOf } from "./index";
 
@@ -20,6 +29,56 @@ const statementsOf = (db: object, tables: object, postgres: boolean) =>
 		(db as { readonly dialect: DdlDialect }).dialect,
 		postgres,
 	);
+
+for (const kind of ["SQLiteD1Session", "PrismaSQLiteSession"])
+	test(`a driver that runs no transaction stores the entry after the change (${kind}) (#367)`, async () => {
+		const client = new Database(":memory:");
+		const db = drizzleProxy(async (query, params, method) => {
+			if (/^(begin|savepoint)/i.test(query)) throw new Error("not allowed");
+			const rows = client.prepare(query).values(...(params as never[]));
+			return { rows: (method === "get" ? rows[0] : rows) as never };
+		});
+		// The session of each differs by this name.
+		const { session } = db as unknown as { session: object };
+		const Session = class extends (session.constructor as new () => object) {
+			static readonly [entityKind] = kind;
+		};
+		Object.setPrototypeOf(session, Session.prototype);
+		const dialect = "sqlite" as const;
+		class Card extends entityOf(
+			blueprintOf((ctx) => ({ title: ctx.string })),
+			{ name: "Card", change: ["title"] },
+		) {}
+		const tables = {
+			AuditEntry: drizzleTableOf(AuditEntry, { dialect }),
+			Card: drizzleTableOf(Card, { dialect }),
+		};
+		for (const statement of statementsOf(db, tables, false)) {
+			client.run(statement);
+		}
+		const provider = drizzleProvider({ db, tables });
+		expect(provider.capabilities).toMatchObject({ locks: false, many: false });
+		const Cards = repositoryOf({
+			entity: Card,
+			actions: ["create", "patch"],
+			audit: true,
+		});
+		const AuditEntries = auditEntriesOf();
+		const { repositories } = applicationOf({
+			name: "cards",
+			entities: { Card, AuditEntry },
+			repositories: { Cards, AuditEntries },
+			provider,
+			audit: { repository: AuditEntries },
+		});
+		const { id } = await repositories.Cards.create({ title: "a" });
+		await repositories.Cards.patch(id, { title: "b" });
+		const entries = await repositories.AuditEntries.findMany({});
+		expect(entries.map(({ previous }) => previous).sort()).toEqual([
+			"held",
+			"read",
+		]);
+	});
 
 describe("on SQLite", () => {
 	auditContract({ describe, it, expect }, () => {

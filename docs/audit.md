@@ -66,8 +66,9 @@ These are refused when the application is declared:
 
 - a repository with `audit: true` in an application without `audit`;
 - an audited repository on another provider than the log, since the two are stored together;
-- another repository that writes the same entity without `audit: true`: its writes would leave no entry;
-- an audited repository with a [`scope`](repositories.md#tenants), and a log that does not keep the same tenants apart.
+- another repository that writes the same entity without `audit: true`: its writes would leave no entry. Only declared actions are seen: a method of your own that writes through `this.provider`, in a repository without `audit: true`, leaves none, so put it in the audited one;
+- an audited repository with a [`scope`](repositories.md#tenants), and a log that does not keep the same tenants apart;
+- an audited repository whose scope key is a number: the log keeps tenants apart by a text.
 
 A repository without `audit: true`, and an application without `audit`, work as before, with no read or write more.
 
@@ -82,11 +83,11 @@ A repository without `audit: true`, and an application without `audit`, work as 
 | `principal`, `scopes`  | The `subject` of the caller, and the scopes it held, those of the tenant of the row included. No token, claim or email.           |
 | `name`                 | The name a script gave, see [Writes of a script](#writes-of-a-script).                                                            |
 | `tenant`               | The tenant of the row, as text; empty when its repository has no `scope`.                                                         |
-| `changes`              | One item for each key that changed: `{ key, before?, after?, by?, hidden? }`.                                                     |
+| `changes`              | One item for each key that changed: `{ key, before?, after?, by?, hidden?, tooLarge? }`.                                           |
 | `previous`             | How the values before the write are known, see [What is known of the values before](#what-is-known-of-the-values-before).          |
 | `createdAt`            | When.                                                                                                                             |
 
-The keys afora keeps by itself (`id`, `createdAt`, `updatedAt`, `deletedAt`, the version, the date of `expires`) are not in `changes`. An update that changes no key leaves no entry.
+The keys afora keeps by itself (`id`, `createdAt`, `updatedAt`, `deletedAt`, the version, the date of `expires`) are not in `changes`. An update that changes no key leaves no entry, when the row was locked. Where it was only `read`, another write may have come in between, so there is an entry with the keys that were written and their `after`, and `previous` is `none`.
 
 ### What is sensitive
 
@@ -96,9 +97,23 @@ A sensitive or [encrypted](entities.md#encrypted-keys) key is told as changed an
 { "key": "profile", "after": { "city": "Recife" }, "hidden": ["profile.document"] }
 ```
 
-`hidden` has the paths. This holds at any depth, in a nested record, a variant or a list; a list whose items hold something sensitive is hidden whole. A key the entity does not declare, found inside a stored value, is hidden too.
+`hidden` has the paths. This holds at any depth, in a nested record, a variant or a list; a list of sensitive values is hidden whole, and in a list of objects only their sensitive keys are, so the other keys and the number of items show. A key the entity does not declare, found inside a stored value, is hidden too.
 
 afora knows what is sensitive by its declaration. A secret kept in a plain `ctx.string` is in the log as any other text.
+
+`tenant` and `entityId` are always shown, also when the entity marks the key they come from as sensitive: the log is read by them.
+
+**A key made sensitive later** is hidden from then on in the entries already kept, when `auditOf`, `auditLog` or the repository of the log reads them: the present declaration of the entity decides. Its old values stay in the table. Remove them there, with SQL of your own, if they must be gone. A key that was renamed or removed since is shown as it was told.
+
+### Large values
+
+An entry holds up to 128 KB of values, before and after together, as JSON in UTF-8. Past that, the largest are left out, one key at a time, until the rest fits. A value nested more than 24 levels deep is left out too. The key is still told as changed, with a mark:
+
+```json
+{ "key": "body", "tooLarge": true }
+```
+
+So the size of a value never keeps a change out of the log.
 
 ## Which writes leave one
 
@@ -125,8 +140,10 @@ An audited write reads the row first, unless it is a `create` or an `increment`.
 | `previous` | Means                                                                                                                                                         |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `held`     | The row was locked when it was read, or it was created by this write. The values are those the write replaced.                                                |
-| `read`     | The row was read just before, without a lock: another write may have come in between.                                                                          |
+| `read`     | The row was read just before, without a lock: another write may have come in between. A key that it changed may be missing.                                    |
 | `none`     | It was not read, as for an `increment`, or could not be. `before` is left out: it does not mean the key was empty.                                             |
+
+In one transaction, the writes of audited entities run one at a time, also when a use case starts them together, so each entry tells what the one before it left. A write that runs at the same time as one of a transaction opened inside the same one says `read`.
 
 A write over many rows reads and locks them, then writes only those. If one is gone by then, the write is undone with a `RepositoryConcurrencyConflict` (409).
 
@@ -135,8 +152,12 @@ A write over many rows reads and locks them, then writes only those. If one is g
 | Where the write runs                                                                          | The change and its entry                                          |
 | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
 | In a command with `transaction: true`                                                         | Both are kept, or neither. A call that is rolled back leaves none. |
-| Outside of one, on a provider that runs transactions: memory, `@afora/drizzle`                | The same, in a transaction of their own for each write.           |
-| On a provider that does not run one for a single write: `@afora/dynamodb`                     | The entry is stored right after the change, and can be lost.      |
+| Outside of one, on a provider that runs transactions: memory, `@afora/drizzle` with most drivers | The same, in a transaction of their own for each write.           |
+| On a provider that does not run one for a single write: `@afora/dynamodb`, and the drivers of Drizzle below | The entry is stored right after the change, and can be lost.      |
+
+In a transaction, an entry that cannot be stored undoes the whole call, also when the use case catches the error.
+
+The drivers of `@afora/drizzle` that run no transaction are Cloudflare D1, Durable Objects (`durable-sqlite`), `neon-http`, `pg-proxy`, `xata-http`, and Prisma on Postgres and SQLite.
 
 In the last case, a process that stops between the two leaves the change without its entry. If storing the entry fails, the call fails and the change stays. The writes over many rows, which need a transaction, are refused there.
 
@@ -151,7 +172,7 @@ Two [standard use cases](std-use-cases.md) read the log, the last entry first, a
 
 `after` takes the `next` of the page before. `limit` goes up to `maxLimit`, 100 by default.
 
-**Access to the log is access to the values.** An entry shows every key of the entity that is not sensitive, also those the operations of a caller leave out. So `access` is required in both, and a public one is refused. Give the log a scope of its own, held by those who may read the whole entity. To show less, write a use case that reads `AuditEntries` and answers only some keys.
+**Access to the log is access to the values.** An entry shows every key of the entity that is not sensitive, also those the operations of a caller leave out. So `access` is required in both, and a public one is refused, as in any other standard use case over a repository of `AuditEntry`. Give the log a scope of its own, held by those who may read the whole entity. To show less, write a use case that reads `AuditEntries` and answers only some keys.
 
 In code, `AuditEntries` has `findById`, `findMany`, `findCursor`, `count` and `explain`. It has no method that writes, in its types or at run time. A repository of `AuditEntry` that declares a write is refused, and a method of your own that calls its provider to write gets `AuditLogAppendOnly`. Who can write to the database can still change the table: give the application a database user that may only insert and select there, if you need more.
 

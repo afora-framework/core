@@ -5,6 +5,7 @@ import { commandOf } from "../core/command/command";
 import { aesGcmCipher } from "../core/encryption/cipher";
 import { propertyOf } from "../core/property/property";
 import { recordOf } from "../core/record/record";
+import { overlaid } from "../core/repository/overlay";
 import { repositoryOf } from "../core/repository/repository";
 import type { IRepositoryProvider } from "../core/repository/types/repository.interface";
 import { useCaseOf } from "../core/use-case/use-case";
@@ -60,6 +61,7 @@ class AuditContractDoc extends entityOf(
 		}),
 		card: Card,
 		tokens: ctx.listOf(Token),
+		extra: ctx.optionalOf(ctx.json),
 	})),
 	{
 		name: "AuditContractDoc",
@@ -75,6 +77,7 @@ class AuditContractDoc extends entityOf(
 			"contact",
 			"card",
 			"tokens",
+			"extra",
 		],
 	},
 ) {}
@@ -162,6 +165,43 @@ function build(provider: IRepositoryProvider, transaction: boolean) {
 			return {};
 		}
 	}
+	/** Two writes of one document at once, in the transaction of the call. */
+	class Both extends useCaseOf({
+		name: "Both",
+		blueprint: blueprintOf((ctx) => ({
+			id: ctx.string,
+			first: ctx.string,
+			second: ctx.string,
+			many: ctx.boolean,
+		})),
+		response: blueprintOf(() => ({})),
+		dependencies: { Docs },
+	}) {
+		override async execute() {
+			const { id, first, second, many } = this.input;
+			const { Docs: docs } = this.dependencies;
+			await Promise.all([
+				docs.patch(id, { title: first }),
+				many
+					? docs.patchMany({ where: { id }, set: { title: second }, limit: 1 })
+					: docs.patch(id, { title: second }),
+			]);
+			return {};
+		}
+	}
+	/** A write whose failure the use case keeps to itself. */
+	class Swallow extends useCaseOf({
+		name: "Swallow",
+		blueprint: blueprintOf((ctx) => ({ id: ctx.string, title: ctx.string })),
+		response: blueprintOf(() => ({})),
+		dependencies: { Docs },
+	}) {
+		override async execute() {
+			const { id, title } = this.input;
+			await this.dependencies.Docs.patch(id, { title }).catch(() => undefined);
+			return {};
+		}
+	}
 	return applicationOf({
 		name: "audit-contract",
 		provider,
@@ -169,11 +209,11 @@ function build(provider: IRepositoryProvider, transaction: boolean) {
 		records: { AuditContractCard: Card },
 		entities: { ...auditContractEntities },
 		repositories: { AuditEntries, Folders, Docs, SoftDocs },
-		useCases: { Rename },
+		useCases: { Rename, Both, Swallow },
 		commands: {
 			Library: commandOf({
 				name: "Library",
-				useCases: { rename: Rename },
+				useCases: { rename: Rename, both: Both, swallow: Swallow },
 				transaction,
 			}),
 		},
@@ -182,6 +222,35 @@ function build(provider: IRepositoryProvider, transaction: boolean) {
 }
 
 type App = ReturnType<typeof build>;
+
+/** `provider`, which stores no entry while `isFailing` says so. */
+const withoutLog = (
+	provider: IRepositoryProvider,
+	isFailing: () => boolean,
+): IRepositoryProvider =>
+	overlaid(provider, {
+		insert: async (...args: Parameters<IRepositoryProvider["insert"]>) => {
+			if (isFailing() && args[0].entity === AuditEntry) {
+				throw new Error("the log is away");
+			}
+			return provider.insert(...args);
+		},
+		transaction: (
+			run: (child: IRepositoryProvider) => Promise<unknown>,
+			...rest: unknown[]
+		) =>
+			(provider.transaction as (...args: unknown[]) => Promise<unknown>).call(
+				provider,
+				(child: IRepositoryProvider) => run(withoutLog(child, isFailing)),
+				...rest,
+			),
+	});
+
+/** A value of so many levels, one object in another. */
+const nested = (levels: number): object =>
+	levels === 1 ? {} : { in: nested(levels - 1) };
+/** With it before and after, an entry would not fit in a row of every store. */
+const LARGE = 250_000;
 
 /** One way to write a document, and the entries it leaves. */
 interface Door {
@@ -194,6 +263,8 @@ interface Door {
 		readonly previous?: "none" | "held";
 		readonly changes: readonly AuditChange[];
 	}[];
+	/** Those it leaves where no transaction holds the row it read, when they differ. */
+	readonly unheld?: Door["entries"];
 }
 
 const update =
@@ -328,6 +399,54 @@ const DOORS: readonly Door[] = [
 		name: "update that changes nothing",
 		run: update("title", "one"),
 		entries: [],
+		unheld: [{ action: "update", previous: "none", changes: whole("after") }],
+	},
+	{
+		name: "patch that changes nothing",
+		run: (app, [id]) =>
+			app.repositories.Docs.patch(id as never, { title: "one" } as never),
+		entries: [],
+		unheld: [
+			{
+				action: "update",
+				previous: "none",
+				changes: [{ key: "title", after: "one" }],
+			},
+		],
+	},
+	{
+		name: "patch of a large value, told without it,",
+		run: async (app, [id]) => {
+			for (const letter of ["a", "b"]) {
+				await app.repositories.Docs.patch(
+					id as never,
+					{ title: letter.repeat(LARGE), reads: 1 } as never,
+				);
+			}
+		},
+		entries: ["one", "a"].map(() => ({
+			action: "update",
+			changes: [{ key: "title", tooLarge: true }],
+		})),
+	},
+	{
+		name: "patch of a deep value, told without it,",
+		run: (app, [id]) =>
+			app.repositories.Docs.patch(id as never, { extra: nested(28) } as never),
+		entries: [
+			{ action: "update", changes: [{ key: "extra", tooLarge: true }] },
+		],
+	},
+	{
+		name: "patch of a value as deep as an entry holds",
+		run: (app, [id]) =>
+			app.repositories.Docs.patch(id as never, { extra: nested(24) } as never),
+		entries: [
+			{
+				action: "update",
+				changes: [{ key: "extra", after: nested(24) as never }],
+			},
+		],
 	},
 	{
 		name: "patch",
@@ -448,8 +567,11 @@ export function auditContract(
 	// A row is held, as it is read, where a transaction locks it.
 	const previous = transactions ? "held" : "read";
 	/** Two documents, and the entries stored from now on. */
-	const start = async (transaction = false) => {
-		const provider = await makeProvider();
+	const start = async (
+		transaction = false,
+		wrap = (provider: IRepositoryProvider) => provider,
+	) => {
+		const provider = wrap(await makeProvider());
 		const app = build(provider, transaction);
 		const ids: string[] = [];
 		for (const title of ["one", "two"]) {
@@ -487,29 +609,35 @@ export function auditContract(
 							action,
 							previous: known,
 							changes: (changes as AuditChange[]).map(
-								({ key, before, after, by, hidden }) => ({
+								({ key, before, after, by, hidden, tooLarge }) => ({
 									key,
 									before,
 									after,
 									by,
 									hidden,
+									tooLarge,
 								}),
 							),
 						})),
 					),
 				).toEqual(
 					sorted(
-						door.entries.map(({ action, changes, previous: known }) => ({
-							action,
-							previous: known ?? previous,
-							changes: changes.map(({ key, before, after, by, hidden }) => ({
-								key,
-								before,
-								after,
-								by,
-								hidden,
-							})),
-						})),
+						(transactions ? door.entries : (door.unheld ?? door.entries)).map(
+							({ action, changes, previous: known }) => ({
+								action,
+								previous: known ?? previous,
+								changes: changes.map(
+									({ key, before, after, by, hidden, tooLarge }) => ({
+										key,
+										before,
+										after,
+										by,
+										hidden,
+										tooLarge,
+									}),
+								),
+							}),
+						),
 					),
 				);
 				for (const entry of entries) {
@@ -580,6 +708,54 @@ export function auditContract(
 				ids[0] as never,
 			)) as unknown as { readonly title: string };
 			expect(doc.title).toBe("one");
+		});
+
+		for (const [name, first, second, many] of [
+			["two writes", "two", "three", false],
+			["a write and its opposite", "two", "one", false],
+			["a write, and one over many rows", "two", "three", true],
+		] as const) {
+			it(`${name} of one row at once, in one transaction, are told one after the other (#367)`, async () => {
+				const { app, added, ids } = await start(true);
+				const [id] = ids;
+				await app.commands.Library.run("both", { id, first, second, many });
+				const doc = (await app.repositories.Docs.findById(
+					id as never,
+				)) as unknown as { readonly title: string };
+				const steps = (await added()).map(({ changes, previous: known }) => {
+					const [change] = changes as AuditChange[];
+					expect(known).toBe("held");
+					return `${change?.before} > ${change?.after}`;
+				});
+				const last = doc.title === second ? [first, second] : [second, first];
+				expect(steps.sort()).toEqual(
+					[`one > ${last[0]}`, `${last[0]} > ${last[1]}`].sort(),
+				);
+			});
+		}
+
+		it("a change whose entry was not stored is undone, whoever catches the error (#367)", async () => {
+			let isFailing = false;
+			const { app, added, ids } = await start(true, (provider) =>
+				withoutLog(provider, () => isFailing),
+			);
+			const [id] = ids;
+			isFailing = true;
+			let failed = false;
+			try {
+				await app.commands.Library.run("swallow", { id, title: "new" });
+			} catch {
+				failed = true;
+			}
+			isFailing = false;
+			expect(failed).toBe(true);
+			expect(await added()).toEqual([]);
+			const doc = (await app.repositories.Docs.findById(
+				id as never,
+			)) as unknown as { readonly title: string };
+			expect(doc.title).toBe("one");
+			await app.commands.Library.run("swallow", { id, title: "new" });
+			expect((await added()).length).toBe(1);
 		});
 
 		it("a write refused leaves no entry (#367)", async () => {

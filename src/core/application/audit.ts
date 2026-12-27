@@ -2,11 +2,14 @@ import { WRITE_ACTIONS } from "../audit/actions";
 import { AUDIT_ENTRY_KEYS } from "../audit/audited";
 import { markAuditedCommand } from "../audit/command";
 import type { EntityDuration } from "../entity/types/entity.interface";
+import { recordNameOf } from "../record/name";
+import { typeOfKey } from "../repository/key-type";
 import { isRepository } from "../repository/repository";
 import {
 	inspectRepository,
 	providerOfRepository,
 	type RepositoryInspection,
+	setAuditedEntities,
 	setRepositoryLog,
 	stateOf,
 } from "../repository/state";
@@ -103,6 +106,11 @@ export function auditOfApplication(
 		if (scope !== undefined && scope.context !== kept?.context) {
 			invalid(
 				`repositories.${name} is audited and has the scope { key: "${scope.key}", context: "${scope.context}" }, and the log in repositories.${log.name} does not keep tenants apart by it: declare the log with auditEntriesOf({ tenant: "${scope.context}" }).`,
+			);
+		}
+		if (scope !== undefined && typeOfKey(entity, scope.key) === "number") {
+			invalid(
+				`repositories.${name} is audited and its scope key "${scope.key}" is a number: the log keeps tenants apart by a text, and could never be read with one. Hold the tenant in a text key.`,
 			);
 		}
 		const beside = registered.find(
@@ -205,6 +213,17 @@ export function bindAudit(
 	audit: ApplicationAudit | undefined,
 	repositories: Readonly<Record<string, unknown>>,
 ): void {
+	const entities = new Map(
+		Object.values(repositories).map((repository) => {
+			const { entity } = inspected(repository);
+			return [recordNameOf(entity), entity] as const;
+		}),
+	);
+	for (const repository of Object.values(repositories)) {
+		if (inspected(repository).audit === "log") {
+			setAuditedEntities(repository as object, entities);
+		}
+	}
 	if (audit === undefined) return;
 	const log = repositories[audit.name] as object;
 	for (const [name, repository] of Object.entries(repositories)) {

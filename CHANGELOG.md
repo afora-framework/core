@@ -26,6 +26,7 @@
 - **An entry is stored with its change, in one transaction,** so a call that is rolled back leaves none. On `@afora/dynamodb`, which has no transaction for it, the entry is stored right after. `previous` tells how sure the values before are, and an `increment` says that it did not read them (#367).
 - **Nothing changes an entry:** the repository of `auditEntriesOf()` has no method that writes, in its types and at run time. `audit: { repository, retention }` of `applicationOf` says where entries are kept and for how long; without a `retention`, for good (#367).
 - The standard use cases `auditOf`, the history of one entity, and `auditLog`, filtered by principal, entity, operation, action and time, answer pages by a cursor. Both need an `access` that is not public, and with `tenant` a call reads the entries of its tenant only (#367).
+- An entry holds up to 128 KB of values: past it, a key is told as changed with `tooLarge` and no value. A key made sensitive later is hidden in the entries already kept, when they are read (#367).
 - `auditedAs(repository, name)` names a script in the entries of what it writes, and `auditContract` checks a provider of your own (#367).
 
 ### Accounts

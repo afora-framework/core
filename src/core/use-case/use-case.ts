@@ -1,4 +1,5 @@
 import { leavesEntries } from "../audit/append-only";
+import { keepingEntries } from "../audit/transaction";
 import { isBlueprint } from "../blueprint/is-blueprint";
 import { isBlueprintList } from "../blueprint/list";
 import { isRecordClass, recordFieldOf } from "../blueprint/record-field";
@@ -706,7 +707,7 @@ async function attemptIn<Result>(
 		const providers = new Map(scope.providers);
 		// A `try` may come after a write, which the steps in it come after too.
 		if (written.has(scope.providers)) written.add(providers);
-		const result = await provider.transaction(async (nested) => {
+		const attempt = async (nested: typeof provider) => {
 			providers.set(declared, nested);
 			state.scope = { ...scope, providers };
 			if (childScope) state.childScope = { ...childScope, providers };
@@ -717,7 +718,10 @@ async function attemptIn<Result>(
 				state.scope = scope;
 				state.childScope = childScope;
 			}
-		});
+		};
+		const result = await provider.transaction(
+			keepingEntries(provider, attempt),
+		);
 		if (written.has(providers)) written.add(scope.providers);
 		return result;
 	} catch (error) {

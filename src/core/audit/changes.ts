@@ -16,6 +16,7 @@ import type {
 	AnyRepositoryEntity,
 	RepositoryData,
 } from "../repository/types/repository.interface";
+import { isTooDeep, withoutValues } from "./size";
 import type { AuditChange } from "./types/audit.interface";
 
 type Json = JsonValue | undefined;
@@ -82,7 +83,12 @@ function same(a: unknown, b: unknown): boolean {
 }
 
 /** What a value has that an entry never tells, by path: compared, and never kept. */
-type Hidden = Map<string, unknown[]>;
+class Hidden extends Map<string, unknown[]> {
+	/** `isStored`: the value comes from an entry, which had left out what was undeclared then. */
+	constructor(readonly isStored = false) {
+		super();
+	}
+}
 
 function hide(hidden: Hidden, path: string, value: unknown): undefined {
 	const values = hidden.get(path) ?? [];
@@ -116,7 +122,7 @@ function told(
 		const blueprint = isBlueprintVariant(field)
 			? variantOfValue(field, value)
 			: (record?.blueprint ?? (isBlueprint(field) ? field : undefined));
-		if (blueprint === undefined) return hide(hidden, path, value);
+		if (blueprint === undefined) return unknown(value, path, hidden);
 		const options = (
 			record as
 				| { readonly options?: { readonly sensitive?: readonly string[] } }
@@ -143,6 +149,10 @@ function plain(value: unknown, path: string, hidden: Hidden): Json {
 	}
 }
 
+/** What nothing declares: hidden, but where an entry told it already. */
+const unknown = (value: unknown, path: string, hidden: Hidden): Json =>
+	hidden.isStored ? plain(value, path, hidden) : hide(hidden, path, value);
+
 function toldCollection(
 	properties: IBlueprintCollection,
 	sensitive: readonly string[],
@@ -163,7 +173,7 @@ function toldCollection(
 				? told(properties[key], item, here, hidden)
 				: key === tag
 					? plain(item, here, hidden)
-					: hide(hidden, here, item);
+					: unknown(item, here, hidden);
 		if (json !== undefined) entries.push([key, json]);
 	}
 	return Object.fromEntries(entries);
@@ -207,7 +217,7 @@ export function changesOf(
 			changes.push({ key, hidden: [key] });
 			continue;
 		}
-		const secrets: readonly [Hidden, Hidden] = [new Map(), new Map()];
+		const secrets: readonly [Hidden, Hidden] = [new Hidden(), new Hidden()];
 		const was = told(properties[key], old, key, secrets[0]);
 		const is = told(properties[key], now, key, secrets[1]);
 		const hidden = [
@@ -215,14 +225,45 @@ export function changesOf(
 		].filter((path) => !same(secrets[0].get(path), secrets[1].get(path)));
 		const shown = !same(was, is);
 		if (!shown && hidden.length === 0) continue;
-		changes.push({
+		const change = {
 			key,
 			...(shown && was !== undefined ? { before: was } : {}),
 			...(shown && is !== undefined ? { after: is } : {}),
 			...(hidden.length === 0 ? {} : { hidden }),
-		});
+		};
+		changes.push(
+			isTooDeep(was) || isTooDeep(is) ? withoutValues(change) : change,
+		);
 	}
 	return changes;
+}
+
+/**
+ * `change`, as an entry holds it, without what `entity` declares sensitive or
+ * encrypted today, which it may not have when the entry was stored. A key the
+ * entity no longer has is given as it was told.
+ */
+export function retold(
+	entity: AnyRepositoryEntity,
+	change: AuditChange,
+): AuditChange {
+	const { key, before, after, hidden = [], tooLarge } = change;
+	const properties = entity.blueprint.properties as IBlueprintCollection;
+	if (!Object.hasOwn(properties, key)) return change;
+	if (isHiddenKey(entity, key)) return { key, hidden: [key] };
+	if (tooLarge) return change;
+	const secret = new Hidden(true);
+	const was = told(properties[key], before, key, secret);
+	const is = told(properties[key], after, key, secret);
+	if (secret.size === 0) return change;
+	const { before: _before, after: _after, ...rest } = change;
+	const shown = !same(was, is);
+	return {
+		...rest,
+		...(shown && was !== undefined ? { before: was } : {}),
+		...(shown && is !== undefined ? { after: is } : {}),
+		hidden: [...new Set([...hidden, ...secret.keys()])],
+	};
 }
 
 /**

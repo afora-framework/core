@@ -70,6 +70,8 @@ export interface RepositoryState {
 	readonly audit?: "writes" | "log" | undefined;
 	/** Where its entries go, set by the application that bound it (only on a bound state). */
 	log?: RepositoryLog;
+	/** For the log, the entities of the application that bound it, by the name its entries tell. */
+	audited?: ReadonlyMap<string, AnyRepositoryEntity>;
 	/** The logger of the application that bound it, for `scans: "warn"`. */
 	readonly logger?: ILogger;
 	/** The runtime services of the application that bound it, in force for its calls. */
@@ -640,6 +642,15 @@ export function setRepositoryLog(repository: object, log: RepositoryLog): void {
 		throw new TypeError("Expected a repository bound by an application");
 	}
 	state.log = log;
+}
+
+/** Tells `repository`, a log an application bound, the entities its entries are of. */
+export function setAuditedEntities(
+	repository: object,
+	entities: ReadonlyMap<string, AnyRepositoryEntity>,
+): void {
+	const state = stateOf(repository);
+	if (origins.has(state)) state.audited = entities;
 }
 
 /** Whether `state` is of a repository an application bound. */

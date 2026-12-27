@@ -1,3 +1,4 @@
+import { isAppendOnly } from "../../core/audit/append-only";
 import { blueprintBuilderOf } from "../../core/blueprint/blueprint";
 import { optionalOf } from "../../core/blueprint/optional";
 import type { BlueprintField } from "../../core/blueprint/types/blueprint.interface";
@@ -7,8 +8,10 @@ import { isDeclaredException } from "../../core/exception/exception";
 import { hasPlugin } from "../../core/record/plugin";
 import { assertVersion } from "../../core/repository/current";
 import { findState, type RepositoryState } from "../../core/repository/state";
+import { isPublicAccess } from "../../core/use-case/access";
 import { UseCaseEntityNotFound } from "../../core/use-case/exceptions";
 import { isPlain } from "../../core/use-case/steps/references";
+import type { AccessDeclaration } from "../../core/use-case/types/access.interface";
 import type {
 	UseCaseCompilation,
 	UseCaseFieldPlan,
@@ -192,6 +195,14 @@ export function metaOf(
 		target.unavailable("the option name must be a non-empty string");
 	}
 	refuseTeamRows(target, options, verb);
+	if (
+		isAppendOnly(target.entity) &&
+		(!isPlain(access) || isPublicAccess(access as AccessDeclaration))
+	) {
+		target.unavailable(
+			"it reads the audit log, and needs access, not a public one: whoever calls it reads the values of the entities the log tells of",
+		);
+	}
 	return {
 		name: (name as string | undefined) ?? `${verb}${target.entityName}`,
 		...(description === undefined

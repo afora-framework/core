@@ -22,8 +22,10 @@ import type {
 import { upcastRows, withSchemaVersion } from "../repository/upcast";
 import type { ExecutionScope } from "../use-case/scope";
 import { scopedProvider } from "../use-case/scope";
-import { changesOf, incrementsOf } from "./changes";
+import { changesOf, incrementsOf, retold } from "./changes";
 import { AuditLogAppendOnly, AuditLogRequired } from "./exceptions";
+import { bounded } from "./size";
+import { inTurn, keepingEntries, leaveUntold, type Turn } from "./transaction";
 import type {
 	AuditAction,
 	AuditChange,
@@ -109,7 +111,7 @@ async function record(
 		name,
 		...callerOf(scope, tenant),
 		tenant,
-		changes,
+		changes: bounded(changes),
 		previous,
 		keptUntil:
 			log.retentionMs === undefined
@@ -121,6 +123,9 @@ async function record(
 		withSchemaVersion(log.state.entity, recordDataOf(entry)),
 	);
 }
+
+/** What is known of the values before, once the write was made: less when another crossed it. */
+type Sure = (previous: AuditPrevious) => AuditPrevious;
 
 /** Whether `provider` runs a transaction, and one that ends with its work. */
 const runsTransactions = (provider: IRepositoryProvider): boolean => {
@@ -150,21 +155,45 @@ function auditedOperations(
 	 * one of its own, where the store has them: an entry is then never lost.
 	 */
 	const together = async <Result>(
-		work: (raw: IRepositoryProvider, isHeld: boolean) => Promise<Result>,
+		work: (
+			raw: IRepositoryProvider,
+			isHeld: boolean,
+			sure: Sure,
+		) => Promise<Result>,
 		nested = false,
 	): Promise<Result> => {
 		if (state.log === undefined) {
 			throw new AuditLogRequired({ source: state.name });
 		}
 		const holds = raw.capabilities?.locks === true;
-		if ((inTransaction && !nested) || !runsTransactions(raw)) {
-			return work(raw, inTransaction && holds);
+		const write = (turn?: Turn) => {
+			const sure: Sure = (previous) =>
+				previous === "held" && turn?.isCrossed ? "read" : previous;
+			return (inTransaction && !nested) || !runsTransactions(raw)
+				? work(raw, inTransaction && holds, sure)
+				: ((
+						raw.transaction as NonNullable<IRepositoryProvider["transaction"]>
+					).call(raw, (child: IRepositoryProvider) =>
+						work(child, holds, sure),
+					) as Promise<Result>);
+		};
+		return inTransaction ? inTurn(raw, write) : write();
+	};
+
+	/**
+	 * Tells of a write that was made. In the transaction of a call, one that
+	 * cannot be told undoes it whole, whoever catches the error.
+	 */
+	const telling = async (
+		store: IRepositoryProvider,
+		tell: () => Promise<void> | undefined,
+	): Promise<void> => {
+		try {
+			await tell();
+		} catch (error) {
+			if (inTransaction) leaveUntold(store, error);
+			throw error;
 		}
-		return (
-			raw.transaction as NonNullable<IRepositoryProvider["transaction"]>
-		).call(raw, (child: IRepositoryProvider) =>
-			work(child, holds),
-		) as Promise<Result>;
 	};
 
 	/** The rows as the entity has them now; `undefined` when one cannot be read. */
@@ -215,44 +244,43 @@ function auditedOperations(
 					data,
 				);
 				const row = { ...data, ...given?.sequences };
-				await record(state, scope, store, context, {
-					action: "create",
-					id: data.id ?? given?.id,
-					row,
-					changes: changesOf(state.entity, undefined, row),
-					previous: "held",
-				});
+				await telling(store, () =>
+					record(state, scope, store, context, {
+						action: "create",
+						id: data.id ?? given?.id,
+						row,
+						changes: changesOf(state.entity, undefined, row),
+						previous: "held",
+					}),
+				);
 				return given;
 			}),
 		update: (context, data, options) =>
-			together(async (store, isHeld) => {
+			together(async (store, isHeld, sure) => {
 				const id = data.id as IdValue;
 				const { row, previous } = await readBefore(store, context, id, isHeld);
 				await encryptedProviderOf(state, store).update(context, data, options);
-				const changes = changesOf(state.entity, row, data);
-				const action = actionOf(row, data);
-				if (row !== undefined && action === "update" && changes.length === 0) {
-					return;
-				}
-				await record(state, scope, store, context, {
-					action,
-					id,
-					row: data,
-					changes,
-					previous,
+				await telling(store, () => {
+					const told = toldOfOne(state, row, data, sure(previous));
+					return (
+						told &&
+						record(state, scope, store, context, { ...told, id, row: data })
+					);
 				});
 			}),
 		remove: (context, id, options) =>
-			together(async (store, isHeld) => {
+			together(async (store, isHeld, sure) => {
 				const { row, previous } = await readBefore(store, context, id, isHeld);
 				await encryptedProviderOf(state, store).remove(context, id, options);
-				await record(state, scope, store, context, {
-					action: "delete",
-					id,
-					row,
-					changes: changesOf(state.entity, row, undefined),
-					previous,
-				});
+				await telling(store, () =>
+					record(state, scope, store, context, {
+						action: "delete",
+						id,
+						row,
+						changes: changesOf(state.entity, row, undefined),
+						previous: sure(previous),
+					}),
+				);
 			}),
 		...(typeof increment === "function"
 			? {
@@ -266,29 +294,31 @@ function auditedOperations(
 								deltas,
 								options,
 							);
-							const [shaped = row] = inShape([row]) ?? [];
-							// An increment of a repository sets `updatedAt`: a row without
-							// it is the one it created.
-							const isCreated =
-								options?.create !== undefined && !hasValue(row, "updatedAt");
-							const changes = isCreated
-								? changesOf(state.entity, undefined, shaped)
-								: [
-										...incrementsOf(state.entity, deltas, { after: shaped }),
-										...changesOf(
-											state.entity,
-											undefined,
-											shaped,
-											Object.keys(options?.set ?? {}),
-										),
-									];
-							if (!isCreated && changes.length === 0) return row;
-							await record(state, scope, store, context, {
-								action: isCreated ? "create" : "update",
-								id,
-								row: shaped,
-								changes,
-								previous: isCreated ? "held" : "none",
+							await telling(store, () => {
+								const [shaped = row] = inShape([row]) ?? [];
+								// An increment of a repository sets `updatedAt`: a row without
+								// it is the one it created.
+								const isCreated =
+									options?.create !== undefined && !hasValue(row, "updatedAt");
+								const changes = isCreated
+									? changesOf(state.entity, undefined, shaped)
+									: [
+											...incrementsOf(state.entity, deltas, { after: shaped }),
+											...changesOf(
+												state.entity,
+												undefined,
+												shaped,
+												Object.keys(options?.set ?? {}),
+											),
+										];
+								if (!isCreated && changes.length === 0) return undefined;
+								return record(state, scope, store, context, {
+									action: isCreated ? "create" : "update",
+									id,
+									row: shaped,
+									changes,
+									previous: isCreated ? "held" : "none",
+								});
 							});
 							return row;
 						}),
@@ -297,7 +327,7 @@ function auditedOperations(
 		...(typeof patch === "function"
 			? {
 					patch: (context, id, set, options) =>
-						together(async (store, isHeld) => {
+						together(async (store, isHeld, sure) => {
 							const before = await readBefore(store, context, id, isHeld);
 							const own = encryptedProviderOf(state, store);
 							const row = await (own.patch as typeof patch).call(
@@ -308,25 +338,23 @@ function auditedOperations(
 								options,
 							);
 							if (row === undefined) return undefined;
-							const [shaped = row] = inShape([row]) ?? [];
-							const changes = changesOf(state.entity, before.row, shaped, [
-								...Object.keys(set),
-								...(options?.clear ?? []),
-							]);
-							const action = actionOf(before.row, shaped);
-							if (
-								before.row !== undefined &&
-								action === "update" &&
-								changes.length === 0
-							) {
-								return row;
-							}
-							await record(state, scope, store, context, {
-								action,
-								id,
-								row: shaped,
-								changes,
-								previous: before.previous,
+							await telling(store, () => {
+								const [shaped = row] = inShape([row]) ?? [];
+								const told = toldOfOne(
+									state,
+									before.row,
+									shaped,
+									sure(before.previous),
+									[...Object.keys(set), ...(options?.clear ?? [])],
+								);
+								return (
+									told &&
+									record(state, scope, store, context, {
+										...told,
+										id,
+										row: shaped,
+									})
+								);
 							});
 							return row;
 						}),
@@ -343,7 +371,7 @@ function auditedOperations(
 								},
 							});
 						}
-						return together(async (store, isHeld) => {
+						return together(async (store, isHeld, sure) => {
 							const own = encryptedProviderOf(state, store);
 							const limit = Math.min(write.limit, MAX_AUDITED_ROWS);
 							const found = await own.findMany(context, {
@@ -377,18 +405,21 @@ function auditedOperations(
 									details: { id: ids[0] as IdValue, expected: 1 },
 								});
 							}
-							const rows = inShape(found);
-							for (const [index, id] of ids.entries()) {
-								const told = toldOfMany(state, write, rows?.[index]);
-								if (told === undefined) continue;
-								await record(state, scope, store, context, {
-									...told,
-									id,
-									row: rows?.[index] ?? found[index],
-									previous:
-										rows === undefined ? "none" : isHeld ? "held" : "read",
-								});
-							}
+							await telling(store, async () => {
+								const rows = inShape(found);
+								const known =
+									rows === undefined ? "none" : sure(isHeld ? "held" : "read");
+								for (const [index, id] of ids.entries()) {
+									const told = toldOfMany(state, write, rows?.[index]);
+									if (told === undefined && known === "held") continue;
+									await record(state, scope, store, context, {
+										...(told ?? (toldOfMany(state, write, undefined) as Did)),
+										id,
+										row: rows?.[index] ?? found[index],
+										previous: told === undefined ? "none" : known,
+									});
+								}
+							});
 							return written;
 						}, true);
 					},
@@ -403,8 +434,9 @@ function auditedOperations(
 					) =>
 						(raw.transaction as (...args: unknown[]) => Promise<unknown>).call(
 							raw,
-							(child: IRepositoryProvider) =>
+							keepingEntries(raw, (child: IRepositoryProvider) =>
 								run(auditing(state, scope, child, true)),
+							),
 							...rest,
 						)) as never,
 				}
@@ -437,12 +469,38 @@ const nameOf = ({ remove, set, deltas }: ProviderManyWrite): string =>
 			? "incrementMany"
 			: "patchMany";
 
+/**
+ * What a write of one row did: `after` is the row since, and `written` the
+ * keys it wrote, all by default. `undefined` when it changed nothing, which
+ * only a row that was held can say: one that was read may have been changed
+ * since, and back by this write. It then says what was written, and that what
+ * was there is not known.
+ */
+function toldOfOne(
+	{ entity }: RepositoryState,
+	before: RepositoryData | undefined,
+	after: RepositoryData,
+	previous: AuditPrevious,
+	written?: readonly string[],
+): Pick<Told, "action" | "changes" | "previous"> | undefined {
+	const changes = changesOf(entity, before, after, written);
+	const action = actionOf(before, after);
+	if (before === undefined || action !== "update" || changes.length > 0) {
+		return { action, changes, previous };
+	}
+	if (previous === "held") return undefined;
+	const now = changesOf(entity, undefined, after, written);
+	return { action, changes: now, previous: "none" };
+}
+
+type Did = Pick<Told, "action" | "changes">;
+
 /** What a write over many rows did to `before`, one of them; `undefined` when it changed nothing. */
 function toldOfMany(
 	{ entity }: RepositoryState,
 	write: ProviderManyWrite,
 	before: RepositoryData | undefined,
-): Pick<Told, "action" | "changes"> | undefined {
+): Did | undefined {
 	if (write.remove === true) {
 		return { action: "delete", changes: changesOf(entity, before, undefined) };
 	}
@@ -485,14 +543,37 @@ const WRITES = [
 	"transaction",
 ] as const;
 
+/**
+ * The entry `row` without what its entity declares sensitive today: a key may
+ * have become so after the entry was stored.
+ */
+function asToldNow(
+	audited: RepositoryState["audited"],
+	row: RepositoryData,
+): RepositoryData {
+	const entity = audited?.get(row.entity as string);
+	if (entity === undefined || !Array.isArray(row.changes)) return row;
+	return {
+		...row,
+		changes: (row.changes as readonly AuditChange[]).map((change) =>
+			retold(entity, change),
+		),
+	};
+}
+
 /** `provider` for a repository of the log, whose own methods read it only. */
 function readingOnly(
-	source: string,
+	{ name: source, audited }: RepositoryState,
 	provider: IRepositoryProvider,
 ): IRepositoryProvider {
-	return overlaid(
-		provider,
-		Object.fromEntries(
+	return overlaid(provider, {
+		findOne: async (...args: Parameters<IRepositoryProvider["findOne"]>) => {
+			const row = await provider.findOne(...args);
+			return row && asToldNow(audited, row);
+		},
+		findMany: async (...args: Parameters<IRepositoryProvider["findMany"]>) =>
+			(await provider.findMany(...args)).map((row) => asToldNow(audited, row)),
+		...Object.fromEntries(
 			WRITES.map((operation) => [
 				operation,
 				async () => {
@@ -500,7 +581,7 @@ function readingOnly(
 				},
 			]),
 		),
-	);
+	});
 }
 
 /**
@@ -515,7 +596,7 @@ export function throughAudit(
 	const raw = scopedProvider(scope, state.provider);
 	if (state.audit === undefined) return encryptedProviderOf(state, raw);
 	return state.audit === "log"
-		? readingOnly(state.name, encryptedProviderOf(state, raw))
+		? readingOnly(state, encryptedProviderOf(state, raw))
 		: auditing(
 				state,
 				scope,

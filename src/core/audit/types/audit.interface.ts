@@ -19,6 +19,11 @@ export interface AuditChange {
 	 * it is sensitive or encrypted, `"profile.token"` for one below it.
 	 */
 	readonly hidden?: readonly string[];
+	/**
+	 * The key changed, and its values were left out: they are deeper than an
+	 * entry holds, or the values of the entry take more than it does.
+	 */
+	readonly tooLarge?: true;
 }
 
 /** What a write did to the entity. @experimental */

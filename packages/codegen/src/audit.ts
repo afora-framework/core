@@ -1,6 +1,6 @@
 import type { ApplicationDescription } from "@afora/core/adapters";
 import { canonicalDuration, durationProblem } from "./delivery";
-import { fieldsOfDecl } from "./graph";
+import { fieldsOfDecl, rootOf } from "./graph";
 import { scopeOfRepository } from "./repository-scope";
 import { type Decl, issue, type Scope, usableProviderKeys } from "./scope";
 import { isObject } from "./spec/field";
@@ -208,6 +208,47 @@ const providerOf = (given: unknown, input: Json): string => {
 			: "a provider of its own";
 };
 
+/** Whether the key `name` of `entity` holds a number, as far as the spec says. */
+function holdsNumber(
+	entity: Decl | undefined,
+	name: string,
+	scope: Scope,
+): boolean {
+	const field = entity && fieldsOfDecl(entity)?.[name];
+	if (field === undefined) return false;
+	if (field.kind === "money" || field.kind === "sequence") return true;
+	if (field.kind !== "type") return false;
+	const root = rootOf(field.type, scope);
+	return (
+		root?.kind === "std" && ["number", "integer"].includes(root.info.schemaType)
+	);
+}
+
+/** Checks a repository the spec declares over the entries: they are read, and nothing else. */
+function checkLogRepository({ name, spec }: Decl, issues: SpecIssue[]): void {
+	const invalid = (key: string, message: string): void => {
+		issues.push(issue(["repositories", name, key], "invalid_audit", message));
+	};
+	const write = Array.isArray(spec.actions)
+		? spec.actions.find((action) => WRITES.includes(String(action)))
+		: undefined;
+	if (write !== undefined) {
+		invalid(
+			"actions",
+			`"${String(write)}" is not an action of ${AUDIT_ENTRY}: the audit log is only added to, by the writes it tells of.`,
+		);
+	}
+	if (spec.audit === true) {
+		invalid("audit", `${AUDIT_ENTRY} is the audit log, which is not audited.`);
+	}
+	if (isObject(spec.parents) && Object.keys(spec.parents).length > 0) {
+		invalid(
+			"parents",
+			`${AUDIT_ENTRY} is the audit log: a delete of a parent cannot remove its entries.`,
+		);
+	}
+}
+
 /**
  * Checks the top-level `audit`, which generates the repository
  * `AuditEntries`, and the repositories with `"audit": true`, which need it on
@@ -249,6 +290,10 @@ export function checkAudit(
 		({ kind, via }) => kind === "repository" && via === undefined,
 	);
 	for (const repository of repositories) {
+		if (hasLog && repository.spec.entity === AUDIT_ENTRY) {
+			checkLogRepository(repository, issues);
+			if (repository.spec.audit === true) continue;
+		}
 		if (repository.spec.audit === undefined) continue;
 		const invalid = (message: string, code = "invalid_audit"): void => {
 			issues.push(
@@ -275,7 +320,20 @@ export function checkAudit(
 					`An entry is stored with the write it tells of, so both need one provider: "audit" uses ${stored}, and "${repository.name}" ${used}.`,
 				);
 			}
-			const context = scopeOfRepository(repository)?.context;
+			const kept = scopeOfRepository(repository);
+			const context = kept?.context;
+			if (
+				kept !== undefined &&
+				holdsNumber(
+					scope.decls.get(String(repository.spec.entity)),
+					kept.key,
+					scope,
+				)
+			) {
+				invalid(
+					`"${kept.key}", the scope key of "${repository.name}", holds a number: the log keeps tenants apart by a text, and could never be read with one. Hold the tenant in a text key.`,
+				);
+			}
 			if (context !== undefined && context !== audit.tenant) {
 				invalid(
 					`"${repository.name}" keeps the rows of each "${context}" apart, and so must the log: "audit": { "tenant": "${context}" }.`,
@@ -297,7 +355,7 @@ export function checkAudit(
 	}
 }
 
-/** Checks `auditOf` and `auditLog`: over the log, with who may read it. */
+/** Checks `auditOf` and `auditLog`, and any other standard use case over the log: who may read it. */
 export function checkAuditUseCase(
 	spec: Json,
 	repository: Decl | undefined,
@@ -306,18 +364,20 @@ export function checkAuditUseCase(
 	refuseAccess: (message: string) => void,
 ): void {
 	const { generic, access } = spec;
-	if (generic !== "auditOf" && generic !== "auditLog") return;
-	if (repository !== undefined && repository.name !== AUDIT_ENTRIES) {
+	const readsLog = generic === "auditOf" || generic === "auditLog";
+	const isLog = repository?.spec.entity === AUDIT_ENTRY;
+	if (readsLog && repository !== undefined && !isLog) {
 		invalid(
 			undefined,
-			`"${generic}" reads the audit log: its repository is "${AUDIT_ENTRIES}", which "audit" generates.`,
+			`"${generic}" reads the audit log: its repository is "${AUDIT_ENTRIES}", which "audit" generates, or another of the entity ${AUDIT_ENTRY}.`,
 		);
 	}
-	if (!isObject(access) || access.public === true) {
+	if ((readsLog || isLog) && (!isObject(access) || access.public === true)) {
 		refuseAccess(
 			`"${generic}" needs "access", and not a public one: whoever calls it reads the values of the entities the log tells of. E.g. { "scopes": ["audit:read"] }.`,
 		);
 	}
+	if (!readsLog) return;
 	for (const key of ["idempotent", "live", "errors"]) {
 		const { options } = spec;
 		if (key === "errors" ? isObject(options) && key in options : key in spec) {

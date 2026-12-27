@@ -1,4 +1,5 @@
 import { isAuditedCommand } from "../audit/command";
+import { keepingEntries } from "../audit/transaction";
 import { isBlueprint } from "../blueprint/is-blueprint";
 import type { IBlueprintCollection } from "../blueprint/types/blueprint.interface";
 import { boundDeliveries, deliveriesIn } from "../delivery/bound";
@@ -682,15 +683,19 @@ function declareCommand<
 			span === undefined || tracer === undefined
 				? () =>
 						provider?.transaction
-							? provider.transaction((scoped) =>
-									run({ providers: new Map([[provider, scoped]]) }),
+							? provider.transaction(
+									keepingEntries(provider, (scoped) =>
+										run({ providers: new Map([[provider, scoped]]) }),
+									),
 								)
 							: run(undefined)
 				: () =>
 						runInSpan(tracer, span, () =>
 							provider?.transaction
-								? provider.transaction((scoped) =>
-										run({ providers: new Map([[provider, scoped]]) }),
+								? provider.transaction(
+										keepingEntries(provider, (scoped) =>
+											run({ providers: new Map([[provider, scoped]]) }),
+										),
 									)
 								: run(undefined),
 						),
