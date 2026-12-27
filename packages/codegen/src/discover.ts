@@ -1,7 +1,9 @@
 import { readFile, realpath } from "node:fs/promises";
 import { join } from "node:path";
+import type { FormulaCatalogEntry } from "@afora/core/experimental";
 import { isInside, packageProblem, specifierProblem } from "./boundary";
 import type { CatalogKey } from "./catalog-module";
+import { keepUnread } from "./formula-installed";
 import { packageParts } from "./load";
 import { issue } from "./scope";
 import type {
@@ -31,8 +33,12 @@ export interface DiscoveredCatalog extends CodegenOptions {
 	readonly stages: readonly (StageCatalogEntry & DiscoveredEntry)[];
 	readonly policies: readonly (EventPolicyCatalogEntry & DiscoveredEntry)[];
 	readonly services: readonly (ServiceCatalogEntry & DiscoveredEntry)[];
+	/** The formulas of packages. @experimental */
+	readonly formulas: readonly (FormulaCatalogEntry & DiscoveredEntry)[];
 	readonly queues: readonly (QueueCatalogEntry & DiscoveredEntry)[];
 	readonly issues: readonly SpecIssue[];
+	/** The dependencies that are not installed, or are linked from outside the project, so not read. */
+	readonly unread?: readonly string[];
 }
 
 /** The kinds of entry an `"afora"` field holds, in the order they are read. */
@@ -41,6 +47,7 @@ const CATALOG_KEYS: readonly CatalogKey[] = [
 	"stages",
 	"policies",
 	"services",
+	"formulas",
 	"queues",
 ];
 
@@ -50,6 +57,7 @@ const CODES: Readonly<Record<CatalogKey, string>> = {
 	stages: "invalid_stage_catalog",
 	policies: "invalid_policy_catalog",
 	services: "invalid_service_catalog",
+	formulas: "invalid_formula_catalog",
 	queues: "invalid_queue_catalog",
 };
 
@@ -59,6 +67,7 @@ const CATALOG_FLAGS: Readonly<Record<CatalogKey, string>> = {
 	stages: "--stages",
 	policies: "--policies",
 	services: "--services",
+	formulas: "--formulas",
 	queues: '{ "import": "<package>#<export>" }',
 };
 
@@ -169,7 +178,7 @@ function fieldOf(
 			issue(
 				[],
 				"invalid_afora_field",
-				`${pkg}: the "afora" field of its package.json must be an object: { "providers"?: [...], "stages"?: [...], "policies"?: [...], "services"?: [...], "queues"?: [...] }.`,
+				`${pkg}: the "afora" field of its package.json must be an object: { "providers"?: [...], "stages"?: [...], "policies"?: [...], "services"?: [...], "formulas"?: [...], "queues"?: [...] }.`,
 			),
 		);
 		return undefined;
@@ -181,6 +190,7 @@ function fieldOf(
 			stages: [],
 			policies: [],
 			services: [],
+			formulas: [],
 			queues: [],
 		},
 	};
@@ -216,6 +226,18 @@ function fieldOf(
 				continue;
 			}
 			const { module } = resolved;
+			// What a formula tells is checked as that of its package.
+			if (
+				!own &&
+				key === "formulas" &&
+				module !== pkg &&
+				!module.startsWith(`${pkg}/`)
+			) {
+				bad(
+					`${key}[${index}]: "module" ${JSON.stringify(entry.module)} is another package; a formula is given by the package that has its code.`,
+				);
+				continue;
+			}
 			let tables = entry.tables;
 			if (!own && key === "providers" && isRecord(tables)) {
 				if (tables.module !== undefined) {
@@ -262,6 +284,7 @@ export async function discoverCatalog(
 		stages: [],
 		policies: [],
 		services: [],
+		formulas: [],
 		queues: [],
 		issues,
 	});
@@ -290,11 +313,15 @@ export async function discoverCatalog(
 		issues,
 	);
 	if (own) found.push(own);
+	const unread: string[] = [];
 	for (const name of directDependencies(manifest)) {
 		const file = join(realRoot, "node_modules", name, "package.json");
 		const real = await realpath(file).catch(() => undefined);
 		// Not installed, or linked from outside the project: not read.
-		if (real === undefined || !isInside(realRoot, real)) continue;
+		if (real === undefined || !isInside(realRoot, real)) {
+			unread.push(name);
+			continue;
+		}
 		const pkg = await readJson(real);
 		if (pkg === undefined || "invalid" in pkg || !isRecord(pkg.value)) continue;
 		const field = fieldOf(name, pkg.value.afora, false, issues);
@@ -305,6 +332,7 @@ export async function discoverCatalog(
 		stages: [] as Json[],
 		policies: [] as Json[],
 		services: [] as Json[],
+		formulas: [] as Json[],
 		queues: [] as Json[],
 	};
 	for (const key of CATALOG_KEYS) {
@@ -335,7 +363,11 @@ export async function discoverCatalog(
 			}
 		}
 	}
-	return { ...(result as unknown as DiscoveredCatalog), issues };
+	return {
+		...(result as unknown as DiscoveredCatalog),
+		issues,
+		...(unread.length === 0 ? {} : { unread }),
+	};
 }
 
 /** A discovered entry that an entry given by flag replaced. */
@@ -351,7 +383,9 @@ export interface ReplacedEntry {
  * in `replaced` so the command can say so.
  */
 export function mergeCatalogs(
-	discovered: CodegenOptions | undefined,
+	discovered:
+		| (CodegenOptions & { readonly unread?: readonly string[] })
+		| undefined,
 	given: CodegenOptions,
 ): { readonly options: CodegenOptions; readonly replaced: ReplacedEntry[] } {
 	const replaced: ReplacedEntry[] = [];
@@ -376,6 +410,13 @@ export function mergeCatalogs(
 		}
 		const all = [...kept, ...flagged];
 		if (all.length > 0 || given[key] !== undefined) options[key] = all;
+	}
+	if (discovered?.unread !== undefined) {
+		options.formulas ??= [];
+		keepUnread(
+			options.formulas as readonly FormulaCatalogEntry[],
+			discovered.unread,
+		);
 	}
 	return { options: options as CodegenOptions, replaced };
 }

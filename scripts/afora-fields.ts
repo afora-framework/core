@@ -26,7 +26,14 @@ export const CATALOG_PACKAGES: Readonly<Record<string, string>> = {
 	sqs: "src/index.ts",
 };
 
-const KEYS = ["providers", "stages", "policies", "services", "queues"] as const;
+const KEYS = [
+	"providers",
+	"stages",
+	"policies",
+	"services",
+	"formulas",
+	"queues",
+] as const;
 
 /** The `"afora"` field of a package: the catalog arrays its module exports. */
 export async function fieldOf(

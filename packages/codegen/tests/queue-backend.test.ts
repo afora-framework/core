@@ -6,10 +6,12 @@ import { applicationOf, blueprintOf, inMemoryProvider } from "@afora/core";
 import {
 	Delivery,
 	deliveriesOf,
+	formulaEntriesOf,
 	memoryQueue,
 	queueBackendOf,
 } from "@afora/core/experimental";
 import { Value } from "typebox/value";
+import { Requests } from "../../../src/std/formulas/entries.fixtures";
 import {
 	type CodegenOptions,
 	discoverCatalog,
@@ -255,5 +257,53 @@ describe("the backend of a queue in a spec", () => {
 			.map((file) => file.contents)
 			.join("\n");
 		expect(contents).toContain('import { sqsQueue } from "@afora/sqs";');
+	});
+
+	test("the job and the subscription of a formula are held to it too (#488)", () => {
+		const open = { public: true };
+		const formulas = formulaEntriesOf(Requests, {
+			module: "../../requests",
+			export: "Requests",
+		});
+		const spec = {
+			version: 1,
+			name: "desk",
+			provider: "inMemory",
+			delivery: {},
+			queues: { default: { backend: BACKEND } },
+			entities: {
+				Item: {
+					fields: { title: "text" },
+					formulas: [{ use: "requestable", attempts: 3 }],
+				},
+			},
+			repositories: { Items: { entity: "Item" } },
+			commands: {
+				Desk: {
+					transaction: true,
+					resources: {
+						Items: {
+							path: "/items",
+							actions: ["create"],
+							access: { create: open, mark: open, latest: open },
+						},
+					},
+				},
+			},
+		} as unknown as Spec;
+		const options = { ...OPTIONS, formulas };
+		const issues = validateSpec(spec, {}, options);
+		expect(issues.map(({ code, path }) => `${code}@${path.join(".")}`)).toEqual(
+			[
+				"queue_backend_limit@entities.Item.formulas",
+				"queue_backend_limit@entities.Item.formulas",
+			],
+		);
+		expect(issues[0]?.message).toStartWith(
+			'The job "nightly" of the formula "requestable": ',
+		);
+		expect(issues[1]?.message).toStartWith(
+			'The subscription "onRequest" of the formula "requestable": ',
+		);
 	});
 });

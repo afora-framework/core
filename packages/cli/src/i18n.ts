@@ -91,6 +91,7 @@ export interface Messages {
 			readonly sink: string;
 			readonly service: string;
 			readonly property: string;
+			readonly formula: string;
 		};
 		readonly write: (kind: string) => string;
 		readonly created: (name: string, dir: string, files: number) => string;
@@ -131,7 +132,7 @@ export const en: Messages = {
 		env: "list the environment variables the spec declares",
 		init: "set up an agent for the project",
 		mcp: "serve the project to agents over MCP",
-		new: "write a package: provider, sink, service or property",
+		new: "write a package: provider, sink, service, property or formula",
 		dev: "watch the spec: check, generate and restart",
 	},
 	flag: {
@@ -182,6 +183,7 @@ export const en: Messages = {
 			sink: "serves an output over HTTP",
 			service: "a client of a system outside the application",
 			property: "a value with its own rules",
+			formula: "keys, use cases and routes an entity gets by name",
 		},
 		write: (kind) => `write the ${kind} template`,
 		created: (name, dir, files) => `Created ${name} in ${dir}: ${files} files.`,
@@ -219,7 +221,7 @@ export const pt: Messages = {
 		env: "lista as variáveis de ambiente que a especificação declara",
 		init: "configura um agente para o projeto",
 		mcp: "serve o projeto a agentes via MCP",
-		new: "escreve um pacote: provider, sink, service ou property",
+		new: "escreve um pacote: provider, sink, service, property ou formula",
 		dev: "vigia a especificação: valida, gera e reinicia",
 	},
 	flag: {
@@ -270,6 +272,7 @@ export const pt: Messages = {
 			sink: "serve uma saída por HTTP",
 			service: "um cliente de um sistema fora da aplicação",
 			property: "um valor com regras próprias",
+			formula: "chaves, casos de uso e rotas que uma entidade ganha pelo nome",
 		},
 		write: (kind) => `escrever o template ${kind}`,
 		created: (name, dir, files) =>

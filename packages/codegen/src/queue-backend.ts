@@ -101,9 +101,11 @@ function backendsOf(
 /**
  * Checks the `backend` of each of the `queues`, and that nothing asks of a
  * queue with one what it cannot do: the attempts of a job, which the backend
- * owns, a key or a delay it has not, or to hold events.
+ * owns, a key or a delay it has not, or to hold events. `kind` says what is
+ * looked at: the queues and what jobs ask of them, or the subscriptions.
  */
 export function checkQueueBackends(
+	kind: "job" | "subscription",
 	input: Json,
 	scope: Scope,
 	catalog: readonly QueueCatalogEntry[],
@@ -115,7 +117,7 @@ export function checkQueueBackends(
 			.map((entry) => [entry.name, entry]),
 	);
 	for (const [name, queue] of Object.entries(
-		isObject(input.queues) ? input.queues : {},
+		kind === "job" && isObject(input.queues) ? input.queues : {},
 	)) {
 		if (!isObject(queue) || queue.backend === undefined) continue;
 		checkBackend(queue.backend, ["queues", name, "backend"], known, issues);
@@ -124,6 +126,28 @@ export function checkQueueBackends(
 	if (backends.size === 0) return;
 	const refuse = (path: Path, message: string) =>
 		issues.push(issue(path, "queue_backend_limit", message));
+
+	const holdsEvents = (path: Path, holder: string, queue: string) => {
+		const backend = backends.get(queue);
+		if (backend === undefined) return;
+		refuse(
+			path,
+			`${holder} stores events in the queue "${queue}", which is on ${backend.label}: a queue with a backend holds jobs only. Name another queue.`,
+		);
+	};
+	if (kind === "subscription") {
+		for (const [name, subscription] of Object.entries(
+			isObject(input.subscriptions) ? input.subscriptions : {},
+		)) {
+			if (!isObject(subscription)) continue;
+			holdsEvents(
+				["subscriptions", name, "queue"],
+				`The subscription "${name}"`,
+				typeof subscription.queue === "string" ? subscription.queue : "default",
+			);
+		}
+		return;
+	}
 
 	const tuned = isObject(input.delivery) ? input.delivery.queues : undefined;
 	for (const name of Object.keys(isObject(tuned) ? tuned : {})) {
@@ -156,14 +180,6 @@ export function checkQueueBackends(
 		}
 	}
 
-	const holdsEvents = (path: Path, holder: string, queue: string) => {
-		const backend = backends.get(queue);
-		if (backend === undefined) return;
-		refuse(
-			path,
-			`${holder} stores events in the queue "${queue}", which is on ${backend.label}: a queue with a backend holds jobs only. Name another queue.`,
-		);
-	};
 	holdsEvents(["queues", "events"], "The application", "events");
 	for (const decl of scope.decls.values()) {
 		if (decl.via !== undefined) continue;
@@ -200,16 +216,6 @@ export function checkQueueBackends(
 				);
 			}
 		}
-	}
-	for (const [name, subscription] of Object.entries(
-		isObject(input.subscriptions) ? input.subscriptions : {},
-	)) {
-		if (!isObject(subscription)) continue;
-		holdsEvents(
-			["subscriptions", name, "queue"],
-			`The subscription "${name}"`,
-			typeof subscription.queue === "string" ? subscription.queue : "default",
-		);
 	}
 }
 

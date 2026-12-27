@@ -8,6 +8,8 @@
 import { repositoriesOfAuth } from "./api-key";
 import { genericUseCase, KEYLESS_REPOSITORY_ACTIONS } from "./catalog";
 import { LINK_ACTIONS } from "./email-link";
+import { keepFormulasOf } from "./formula-installed";
+import { installFormulas } from "./formula-packages";
 import { expandFormulas, isExpanded, keepExpansion } from "./formulas";
 import { entitiesIn, fieldsOfDecl, parentRepositoriesOf } from "./graph";
 import { includesOfStep } from "./include";
@@ -1105,8 +1107,11 @@ export function deriveSpec(
 ): DerivedSpec {
 	if (!isObject(spec)) return { spec, derived: [], notes: [] };
 	try {
+		// One that is complete is read again with the formulas it was completed with.
+		installFormulas(spec, isExpanded(spec) ? undefined : options.formulas);
 		const draft = new Draft(spec as unknown as Json, extended);
 		if (!isExpanded(spec)) expandFormulas(draft, extended);
+		keepFormulasOf(draft.spec);
 		draft.resources = isExpanded(draft.spec);
 		deriveServiceDependencies(draft);
 		deriveRelations(draft);
@@ -1115,6 +1120,7 @@ export function deriveSpec(
 		noteServedWithoutAccess(draft);
 		deriveStatuses(draft);
 		const { derived, notes } = draft;
+		keepFormulasOf(draft.spec);
 		return { spec: draft.spec as unknown as Spec, derived, notes };
 	} catch {
 		// A spec it cannot read is the validator's to report.
