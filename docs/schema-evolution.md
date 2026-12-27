@@ -17,6 +17,7 @@ Some changes need nothing, some need a declaration, and none deletes data unless
 | Type changed, key split or merged, reference retargeted                      | Declared                                  | Needs an `upgrade` step                                                                      |
 | Constraint tightened (an enum loses a value, a smaller `max`, made required) | Declared, then checked                    | An `upgrade` step or a `fill`; `app.migrate({ mode: "check" })` lists the rows that break it |
 | New unique key                                                               | Checked                                   | `app.migrate({ mode: "check" })` before it is enforced                                       |
+| Key encrypted, or a new encryption key                                       | Declared                                  | `encrypted`, with `acceptPlain` while rows are in clear; `app.migrate` rewrites the rows ([Encrypted keys](entities.md#encrypted-keys)) |
 | Entity renamed (`name`)                                                      | Declared                                  | `previousNames: ["Old"]`; `app.migrate` moves the rows; without it `start({ lock })` fails   |
 
 The [API keys](auth.md#api-keys) of an entity that is renamed this way still work (revoke one that must end, instead of deleting it, until the rename is [finished](#appmigrate)), and their callers have a new subject, `apiKey:<Entity>:<id>`.

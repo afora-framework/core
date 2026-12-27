@@ -104,6 +104,7 @@ import { type PropertyLineage, propertyLineageOf } from "../property/lineage";
 import { derivedKeysOf } from "../record/derived-keys";
 import { declaredRecordNameOf, recordNameOf } from "../record/name";
 import { pluginsOf } from "../record/plugin";
+import { checkCiphers } from "../repository/encrypted";
 import {
 	RepositoryDeleteRestricted,
 	RepositoryLimitExceeded,
@@ -1523,6 +1524,7 @@ function recordDescriptionOf(entry: Entry, scope: Scope): RecordDescription {
 					EntitySettings
 				]
 			: undefined;
+	const encryption = settings?.encryption;
 	const expires = settings?.expires;
 	const upgrade = Object.keys(settings?.upgrade ?? {})
 		.map(Number)
@@ -1567,6 +1569,13 @@ function recordDescriptionOf(entry: Entry, scope: Scope): RecordDescription {
 			unique: own(Record.options.unique, "unique"),
 			change: own(Record.options.change),
 		},
+		// Those of its plugins too, which do not say that they are.
+		...(encryption === undefined
+			? {}
+			: { encrypted: [...encryption.keys].sort() }),
+		...(encryption === undefined || encryption.acceptPlain.size === 0
+			? {}
+			: { acceptPlain: [...encryption.acceptPlain].sort() }),
 		plugins,
 		...deriveDescriptionOf(Record),
 		...(Object.keys(events).length > 0 ? { events } : {}),
@@ -3142,6 +3151,7 @@ export function applicationOf<
 				cause,
 			});
 		}
+		await checkCiphers(Object.values(repositories));
 		// The log first, so that whoever makes the provider can log.
 		if (isLogFactory(declaredLog)) {
 			log?.set(checkLogSettings(await declaredLog.create(context)));

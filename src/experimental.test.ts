@@ -28,7 +28,7 @@ function exportsWithComments(): { line: string; comment: string[] }[] {
 describe("@afora/core/experimental", () => {
 	test("every export has a promote when: comment right above it (#305)", () => {
 		const exports = exportsWithComments();
-		expect(exports.length).toBe(73);
+		expect(exports.length).toBe(76);
 		const missing = exports
 			.filter(
 				({ comment }) =>
@@ -82,6 +82,7 @@ describe("@afora/core/experimental", () => {
 	test("it holds the slicing, the introspection, the deliveries and the types cut before 27.0 (#305)", () => {
 		expect(Object.keys(experimental).sort()).toEqual([
 			"AccountEmailNotSent",
+			"CipherFailed",
 			"CurrentDelivery",
 			"Delivery",
 			"DeliveryIndexes",
@@ -89,6 +90,8 @@ describe("@afora/core/experimental", () => {
 			"EVENT_STREAM_MEDIA_TYPE",
 			"EmailLinkNotSent",
 			"EmailNotVerified",
+			"EncryptedValueUnreadable",
+			"EncryptionKeyRequired",
 			"FormulaConflict",
 			"FormulaRequirementMissing",
 			"FormulaSensitiveKey",
@@ -97,6 +100,8 @@ describe("@afora/core/experimental", () => {
 			"IdempotencyKeyInUse",
 			"IdempotencyKeyReused",
 			"InvalidDeliveryRequest",
+			"InvalidEncryptedKey",
+			"InvalidEncryptionKeys",
 			"InvalidFormula",
 			"InvalidFormulaOption",
 			"InvalidIdempotencyKey",
@@ -108,8 +113,10 @@ describe("@afora/core/experimental", () => {
 			"TeamInviteNotSent",
 			"TeamNeedsOwner",
 			"TracedDelivery",
+			"ValueNotEncrypted",
 			"WebhookDeliveryFailed",
 			"WebhookEndpoint",
+			"aesGcmCipher",
 			"apiKeysOf",
 			"checkRepositoryRequirements",
 			"checkedUseCase",

@@ -614,6 +614,10 @@ export function setRepositoryChildren(
 	state.children = Object.freeze([...children]);
 }
 
+/** Whether `state` is of a repository an application bound. */
+export const isBoundState = (state: RepositoryState): boolean =>
+	origins.has(state);
+
 /** The provider `repository` reads and writes through. @internal */
 export function providerOfRepository(
 	repository: unknown,

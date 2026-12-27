@@ -4,8 +4,10 @@
  * told to be stronger or weaker is reported as `unknown`, which a gate on
  * weaker access treats as weaker.
  */
+
 import { completeSpec } from "./complete";
 import { pipeIsCode, selectedBy } from "./derive";
+import { encryptedKeysOf } from "./encrypted";
 import { givenPartsOf } from "./formula-parts";
 import { expansionOf, resourcesRead } from "./formulas";
 import { fieldsOfDecl, flagOf } from "./graph";
@@ -354,7 +356,10 @@ function maskedKeys(model: Model, name: string): ReadonlySet<string> {
 	const declared = (section: string) => data(data(model.root[section])[name]);
 	for (const section of ["entities", "records", "blueprints"]) {
 		const item = declared(section);
-		for (const key of list(data(item.options).sensitive ?? item.sensitive)) {
+		for (const key of [
+			...list(data(item.options).sensitive ?? item.sensitive),
+			...encryptedKeysOf(item),
+		]) {
 			found.add(String(key));
 		}
 		if (model.kind === "description") {
@@ -1454,6 +1459,17 @@ function compareFields(before: Model, after: Model, report: Report) {
 					"field",
 					`${section}.${name}.${key}`,
 					"is no longer sensitive, so it is not masked",
+				);
+			}
+			const encrypted = encryptedKeysOf(data(next[name]));
+			for (const key of encryptedKeysOf(data(declared))) {
+				if (encrypted.includes(key)) continue;
+				report(
+					"weaker",
+					"changed",
+					"field",
+					`${section}.${name}.${key}`,
+					"is no longer encrypted in the store",
 				);
 			}
 			const changeable = (item: unknown) =>
