@@ -134,6 +134,7 @@ const edit = (change: (copy: Draft) => void): Spec => {
 describe("catalog", () => {
 	test("lists the built-in stages with their kind", () => {
 		expect(catalog().stages).toEqual([
+			{ name: "messages", kind: "sink", builtin: true },
 			{ name: "openapi", kind: "sink", builtin: true },
 			{ name: "select", kind: "transform", builtin: true },
 		]);

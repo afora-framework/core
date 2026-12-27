@@ -8,7 +8,7 @@ import { blueprintOf, environmentOf, type ServiceFactory } from "@afora/core";
 import { serviceFactoryOf } from "@afora/core/adapters";
 import { localStorage } from "./std/local";
 import { s3Storage } from "./std/s3";
-import type { StorageService } from "./types";
+import type { StorageWithUploads } from "./types";
 
 export { type LocalStorageOptions, localStorage } from "./std/local";
 export { type Fetch, type S3StorageOptions, s3Storage } from "./std/s3";
@@ -49,7 +49,7 @@ export interface S3StorageServiceOptions {
  */
 export function localStorageService(
 	options: LocalStorageServiceOptions,
-): ServiceFactory<StorageService> {
+): ServiceFactory<StorageWithUploads> {
 	return serviceFactoryOf({
 		name: "localStorage",
 		options,
@@ -66,7 +66,7 @@ export function localStorageService(
  */
 export function s3StorageService(
 	options: S3StorageServiceOptions,
-): ServiceFactory<StorageService> {
+): ServiceFactory<StorageWithUploads> {
 	return serviceFactoryOf({
 		name: "s3Storage",
 		options,
@@ -99,7 +99,15 @@ export const services = [
 		name: "localStorage",
 		module: "@afora/storage/std",
 		export: "localStorageService",
-		methods: { put: [2, 3], get: 1, delete: 1, exists: 1, url: [1, 2] },
+		methods: {
+			put: [2, 3],
+			get: 1,
+			delete: 1,
+			exists: 1,
+			url: [1, 2],
+			uploadUrl: 2,
+			stat: 1,
+		},
 		description:
 			"A file storage on a local directory (experimental): every key resolves inside it, a symbolic link that leaves it is refused, and writes go through a temporary file and a rename.",
 		options: {
@@ -113,7 +121,15 @@ export const services = [
 		name: "s3Storage",
 		module: "@afora/storage/std",
 		export: "s3StorageService",
-		methods: { put: [2, 3], get: 1, delete: 1, exists: 1, url: [1, 2] },
+		methods: {
+			put: [2, 3],
+			get: 1,
+			delete: 1,
+			exists: 1,
+			url: [1, 2],
+			uploadUrl: 2,
+			stat: 1,
+		},
 		description:
 			"A file storage on S3 or a compatible service such as R2 or MinIO (experimental), signed with SigV4 over fetch. The credentials are read from AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY and AWS_SESSION_TOKEN.",
 		options: {

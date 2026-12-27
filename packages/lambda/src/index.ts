@@ -30,3 +30,10 @@ export {
 	lambdaHandler,
 	lambdaOf,
 } from "./handler";
+export {
+	type LambdaQueueHandler,
+	lambdaQueueHandler,
+	type QueueApp,
+	type SqsBatchResponse,
+	type SqsEvent,
+} from "./queue";

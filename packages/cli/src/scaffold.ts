@@ -83,7 +83,7 @@ const DESCRIPTION: Readonly<Record<PackageKind, string>> = {
 /** The catalog names afora has built in, which a package must not take; a formula has the name of its record plugin too. */
 const BUILT_IN: Readonly<Record<string, readonly string[]>> = {
 	providers: ["inMemory"],
-	stages: ["select", "openapi"],
+	stages: ["select", "openapi", "messages"],
 	services: [],
 	formulas: [
 		"publishable",

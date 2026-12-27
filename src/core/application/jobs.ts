@@ -253,7 +253,13 @@ export function jobsOf(given: JobsSource): ApplicationJobs {
 				"Expected `queues` to be settings by name, e.g. { emails: { concurrency: 5 } }.",
 			);
 		}
-		if (delivery === undefined) {
+		// One with a backend is stored nowhere: an output may only read it.
+		if (
+			delivery === undefined &&
+			!Object.values(given.queues as object).every(
+				(queue) => isQueue(queue) && queue.backend !== undefined,
+			)
+		) {
 			invalid(
 				"`queues` hold deliveries: declare where they are stored with applicationOf({ delivery: { repository } }).",
 			);

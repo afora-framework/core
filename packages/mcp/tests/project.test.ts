@@ -876,6 +876,79 @@ export const App = applicationOf({
 		]);
 	}, 30_000);
 
+	test("an output of messages is shown with its queue and who they run as, the same from the application and the file (#489)", async () => {
+		const options = {
+			queue: "orders",
+			operation: "Orders.receive",
+			input: { orderId: "$message.order.id" },
+			principal: { subject: "erp", scopes: ["orders:write"] },
+		};
+		const { dir, client } = await setup(
+			{
+				"src/app.ts": `import { applicationOf, blueprintOf, commandOf, outputOf, useCaseOf } from "@afora/core";
+import { memoryQueue, messages } from "@afora/core/experimental";
+class Receive extends useCaseOf({
+	name: "Receive",
+	blueprint: blueprintOf((ctx) => ({ orderId: ctx.string })),
+	response: blueprintOf(() => ({})),
+	access: { scopes: ["orders:write"] },
+}) {
+	async execute() {
+		return {};
+	}
+}
+const Orders = commandOf({ name: "Orders", useCases: { receive: Receive } });
+const Incoming = outputOf({ name: "Incoming", commands: [Orders], pipe: [messages(${JSON.stringify(options)})] });
+export const App = applicationOf({
+	name: "shop",
+	useCases: { Receive },
+	commands: { Orders },
+	queues: { orders: { backend: memoryQueue() } },
+	outputs: { Incoming },
+});
+`,
+			},
+			{ app: "src/app.ts#App" },
+		);
+		await writeFile(
+			join(dir, "afora.json"),
+			JSON.stringify({
+				version: 1,
+				name: "shop",
+				queues: { orders: { backend: { import: "./queues.ts#orders" } } },
+				useCases: {
+					Receive: {
+						input: { fields: { orderId: "string" } },
+						response: { fields: {} },
+						access: { scopes: ["orders:write"] },
+						implementation: { steps: [{ return: {} }] },
+					},
+				},
+				commands: { Orders: { useCases: { receive: "Receive" } } },
+				outputs: {
+					Incoming: {
+						commands: ["Orders"],
+						pipe: [{ sink: "messages", options }],
+					},
+				},
+			}),
+		);
+		const { principal: _, ...messages } = options;
+		for (const source of ["app", "file"]) {
+			const { data } = await client.call("afora_project", { source });
+			expect(data.outputs).toEqual([
+				{
+					name: "Incoming",
+					sink: "messages",
+					authentication: 'every message runs as "erp", with orders:write',
+					messages,
+					routes: [],
+				},
+			]);
+			expect(data.notes).toEqual([]);
+		}
+	}, 30_000);
+
 	test("the backend of a queue is shown, the same from the application and the file (#488)", async () => {
 		const { dir, client } = await setup(
 			{

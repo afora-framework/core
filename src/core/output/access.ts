@@ -24,6 +24,12 @@ import type { OperationCallOptions } from "./types/output.interface";
 /** The `invoke` of the operations whose use case asks who calls, as the output made them. */
 export const guardedInvoke = new WeakSet<object>();
 
+/**
+ * The context of the use case of an operation, by its `invoke`, when its
+ * command declares one too and hands it the keys both have.
+ */
+export const handedContext = new WeakMap<object, AnyBlueprint>();
+
 /** What a guard lets through. */
 interface GuardedCall {
 	/** What `command.run` takes: the call options without the caller. */
@@ -96,7 +102,7 @@ function tenantReaderOf(
 }
 
 /** Reads `subject`, `scopes` or `claims.<name>` of a principal. */
-function readerOf(path: string): (principal: Principal) => unknown {
+export function readerOf(path: string): (principal: Principal) => unknown {
 	if (path === "subject") return (principal) => principal.subject;
 	if (path === "scopes") return (principal) => [...principal.scopes];
 	const claim = path.slice("claims.".length);

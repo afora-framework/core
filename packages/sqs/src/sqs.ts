@@ -290,6 +290,16 @@ export function sqsQueue(options: SqsQueueOptions): QueueBackend {
 			ReceiptHandle: message.receipt,
 			VisibilityTimeout: seconds,
 		});
+	/**
+	 * What another system wrote beside the body, for the dead-letter queue: as
+	 * SQS keeps it on a message it moves itself.
+	 */
+	const attributesOf = new WeakMap<QueueMessage, object>();
+	const withAttributes = (message: QueueMessage, given: unknown) => {
+		const attributes = sentAttributesOf(given);
+		if (attributes !== undefined) attributesOf.set(message, attributes);
+		return message;
+	};
 	const remove = (message: QueueMessage) =>
 		call("DeleteMessage", {
 			QueueUrl: options.url,
@@ -335,17 +345,21 @@ export function sqsQueue(options: SqsQueueOptions): QueueBackend {
 					WaitTimeSeconds: seconds,
 					VisibilityTimeout: visibility,
 					AttributeNames: ["ApproximateReceiveCount"],
+					MessageAttributeNames: ["All"],
 				},
 				{ wait: seconds * 1000, signal },
 			);
-			return (Array.isArray(Messages) ? Messages : []).map(
-				(message): QueueMessage => ({
-					id: String(message.MessageId),
-					body: String(message.Body),
-					attempt: attemptOf(message.Attributes),
-					receipt: String(message.ReceiptHandle),
-					heldFor: visibility * 1000,
-				}),
+			return (Array.isArray(Messages) ? Messages : []).map((message) =>
+				withAttributes(
+					{
+						id: String(message.MessageId),
+						body: String(message.Body),
+						attempt: attemptOf(message.Attributes),
+						receipt: String(message.ReceiptHandle),
+						heldFor: visibility * 1000,
+					},
+					message.MessageAttributes,
+				),
 			);
 		},
 		async extend(message) {
@@ -360,7 +374,12 @@ export function sqsQueue(options: SqsQueueOptions): QueueBackend {
 		async reject(message) {
 			const { dead } = await settingsOf();
 			if (dead === undefined) return false;
-			await call("SendMessage", { QueueUrl: dead, MessageBody: message.body });
+			const attributes = attributesOf.get(message);
+			await call("SendMessage", {
+				QueueUrl: dead,
+				MessageBody: message.body,
+				...(attributes === undefined ? {} : { MessageAttributes: attributes }),
+			});
 			await remove(message);
 			return true;
 		},
@@ -375,18 +394,45 @@ export function sqsQueue(options: SqsQueueOptions): QueueBackend {
 				return at === region && owner === account && queue === name;
 			});
 			if (!ours) return undefined;
-			return records.map(
-				(record): QueueMessage => ({
-					id: String(record.messageId),
-					body: String(record.body),
-					attempt: attemptOf(record.attributes),
-					receipt: String(record.receiptHandle),
-					// The platform holds it, for as long as the queue says.
-					heldFor: 0,
-				}),
+			return records.map((record) =>
+				withAttributes(
+					{
+						id: String(record.messageId),
+						body: String(record.body),
+						attempt: attemptOf(record.attributes),
+						receipt: String(record.receiptHandle),
+						// The platform holds it, for as long as the queue says.
+						heldFor: 0,
+					},
+					record.messageAttributes,
+				),
 			);
 		},
 	});
+}
+
+/**
+ * The attributes of a message as `SendMessage` takes them: SQS gives them by
+ * the same names, and Lambda by names in lower case.
+ */
+function sentAttributesOf(given: unknown): object | undefined {
+	if (!isObject(given)) return undefined;
+	const found = Object.entries(given).flatMap(
+		([name, one]): [string, object][] => {
+			if (!isObject(one)) return [];
+			const DataType = one.DataType ?? one.dataType;
+			const StringValue = one.StringValue ?? one.stringValue;
+			const BinaryValue = one.BinaryValue ?? one.binaryValue;
+			if (typeof DataType !== "string") return [];
+			if (typeof StringValue === "string") {
+				return [[name, { DataType, StringValue }]];
+			}
+			return typeof BinaryValue === "string"
+				? [[name, { DataType, BinaryValue }]]
+				: [];
+		},
+	);
+	return found.length === 0 ? undefined : Object.fromEntries(found);
 }
 
 /** How many times a message was received, as its attributes say. */
