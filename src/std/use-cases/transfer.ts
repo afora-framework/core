@@ -20,6 +20,8 @@ import { Integer, StringProperty } from "../properties/primitives";
 import type { Options, Owner } from "./shared";
 import { fields } from "./shared";
 
+export type { TransferIssue } from "./transfer-state";
+
 /** What the option `storage` needs of a service, as `Storage` of `@afora/storage` has. */
 export interface TransferStorage {
 	put(

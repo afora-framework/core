@@ -501,9 +501,7 @@ export {
 export { IdempotencyKey, idempotencyKeysOf } from "./std/idempotency";
 // promote when: with `export` and `import`, what their `storage` and their
 // report are.
-export type { TransferStorage } from "./std/use-cases/transfer";
-// promote when: with `TransferStorage`.
-export type { TransferIssue } from "./std/use-cases/transfer-state";
+export type { TransferIssue, TransferStorage } from "./std/use-cases/transfer";
 // promote when: `search`, `export` and `import` went one minor release without
 // a change.
 export type {
