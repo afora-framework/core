@@ -313,7 +313,7 @@ export const orderMine = useCasePluginOf("orderMine", {
 				args: [
 					{
 						where: { customerId: "$context.userId" },
-						orderBy: { createdAt: "desc" },
+						orderBy: [{ key: "createdAt", direction: "desc" }],
 						limit: 100,
 					},
 				],

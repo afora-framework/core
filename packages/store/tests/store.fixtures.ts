@@ -10,6 +10,7 @@ import {
 } from "@afora/core";
 import type { IRepositoryProvider } from "@afora/core/adapters";
 import { Delivery, deliveriesOf } from "@afora/core/experimental";
+import { manualClock } from "@afora/core/testing";
 import { type MemoryGateway, memoryGateway } from "@afora/payments/testing";
 import { StoreFormulas } from "../src/index";
 
@@ -46,13 +47,14 @@ class Order extends entityOf(
 	},
 ) {}
 
-const entities = { Product, Cart, Order };
+export const entities = { Product, Cart, Order };
 
 /** A store over `provider`, with a gateway in memory. */
 export function storeOf(
 	provider: IRepositoryProvider = inMemoryProvider(),
 	gateway: MemoryGateway = memoryGateway(),
 ) {
+	const clock = manualClock();
 	const Products = repositoryOf({
 		entity: Product,
 		actions: [
@@ -117,6 +119,7 @@ export function storeOf(
 		repositories: { Products, Carts, Orders, Deliveries },
 		entities: { ...entities, Delivery },
 		provider,
+		runtime: { clock },
 		services: { payments: () => gateway },
 		delivery: { repository: Deliveries },
 	});
@@ -134,7 +137,7 @@ export function storeOf(
 				context: userId === undefined ? {} : { userId },
 			} as never,
 		);
-	return { App, repositories: App.repositories, gateway, run };
+	return { App, repositories: App.repositories, gateway, clock, run };
 }
 
 export type Store = ReturnType<typeof storeOf>;
@@ -169,3 +172,30 @@ export const refusalOf = (call: Promise<unknown>) =>
 		() => undefined,
 		(error: Error) => error,
 	);
+
+/** An order of `userId` for `quantity` of a product, pending. */
+export async function placed(
+	store: Store,
+	productId: string,
+	{ userId = "ana", quantity = 1 }: { userId?: string; quantity?: number } = {},
+) {
+	await store.run("cartPut", { productId, quantity }, userId);
+	return (await store.run("orderPlace", {}, userId)).item;
+}
+
+/** How many of a product are in stock. */
+export const stockOf = async ({ run }: Store, id: string): Promise<number> =>
+	(await run("get", { id })).item.stock;
+
+/** Pays an order at the gateway, and gives the body of the webhook that tells it. */
+export async function charged(
+	store: Store,
+	order: { id: string },
+	userId = "ana",
+) {
+	await store.run("orderPay", { id: order.id }, userId);
+	const { paymentId } = (
+		await store.run("orderMineGet", { id: order.id }, userId)
+	).item;
+	return { paymentId, body: { events: [{ paymentId }] } };
+}

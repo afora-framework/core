@@ -796,7 +796,9 @@
 		"test": "bun test"
 	},
 	"devDependencies": {
-		"@types/bun": "^1.4.4"
+		"@types/bun": "^1.4.4",
+		"@afora/drizzle": "workspace:*",
+		"drizzle-orm": "0.45.4"
 	},
 	"peerDependencies": {
 		"@afora/core": ">=27.2.0-beta.5",

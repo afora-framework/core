@@ -277,7 +277,9 @@
       "name": "@afora/store",
       "version": "27.2.0-beta.5",
       "devDependencies": {
+        "@afora/drizzle": "workspace:*",
         "@types/bun": "^1.4.4",
+        "drizzle-orm": "0.45.4",
       },
       "peerDependencies": {
         "@afora/core": ">=27.2.0-beta.5",
