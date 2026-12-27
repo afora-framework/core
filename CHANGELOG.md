@@ -39,6 +39,12 @@
 - **`afora remove <formula> --from <Entity>`** takes a formula out, experimental (#689). Its use cases and routes go; its keys and their data stay, unless `--drop-keys`. It says first what lets more through without the formula. In a database with columns, those of the keys that went are dropped by a migration of yours, which the command asks for.
 - `accessChangesOf(before, after)`, experimental: whether an access lets more callers through than another, as `afora diff` and `afora upgrade-formula` tell it. What it cannot compare is `unknown`, never nothing (#689).
 
+### A store
+
+- **`@afora/store`, a new package, is a store as formulas,** experimental (#656). `sellable` and `stocked` for a product, `cart` for its cart and `orderable` for its order, paid through `@afora/payments`. Buyers of the last unit at once get one order and 409s, a total is computed on the server and never read from a request, and a webhook sent twice marks an order paid once. See [A store](docs/store.md).
+- **`examples/store` is a store with no use case written by hand,** driven over HTTP from an anonymous cart to a refund (#656).
+- `formulaContract` serves a formula whose use cases hold a row with `lock: true`, in a command with a transaction. It refused them (#656).
+
 ## 27.2.0-beta.5 — 2026-12-25
 
 The fifth beta of 27.2. A behavior is one declaration: an entity that lists a formula, such as `publishable` or `ownable`, gets its keys, and the resource that serves it gets the use cases and the routes; a formula of your own can bring events too. `afora add --dry` shows what a formula gives before anything is written, and `afora eject` writes it out as declarations that are yours. Queries take ranges, `or` and `not`, and text without regard to case or accents; a repository counts and adds up by group, and writes many rows at once under a limit you must give. For applications with accounts, there are the forgotten password, the verified email, the sessions of a caller and a second factor with TOTP. An event can declare its payload and go out as a signed webhook, a new project comes with what it needs to run in a container, and `afora diff` tells whether a change to a spec opens an operation that was closed. The guarantees are now checked with calls at once and processes that stop, in memory and on SQLite, Postgres and DynamoDB Local, and a page lists the [known limits](docs/limits.md).

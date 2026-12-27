@@ -749,7 +749,7 @@ class Album extends entityOf(
 
 `formulaOption("by")` is the value of an option inside a part, for a formula that has no need of `give`. An `afora.json` names a formula of an installed package as it names a standard one, `"formulas": [{ "use": "ranked", "by": "title" }]`, and `afora add`, `explain` and `eject` work on it. The catalog also has its record plugins and use case plugins by name, `RankedFormulas.recordPlugins` and `RankedFormulas.useCasePlugins`: that is what the code of an ejected formula uses.
 
-To write one, see [A package of formulas](writing-a-package.md#a-package-of-formulas).
+[`@afora/store`](store.md) is one such package. To write one, see [A package of formulas](writing-a-package.md#a-package-of-formulas).
 
 ### Options
 
