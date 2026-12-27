@@ -1,3 +1,4 @@
+import { appendOnlyRefusal, isAppendOnly } from "../audit/append-only";
 import { fieldOf } from "../blueprint/callable";
 import { isBlueprint } from "../blueprint/is-blueprint";
 import { isBlueprintList } from "../blueprint/list";
@@ -256,6 +257,16 @@ export interface RepositorySettings<
 	 * `RepositoryScopeRequired`. Needs a provider with `capabilities.scopes`.
 	 */
 	readonly scope?: Scope & { readonly key: EntityKeyOf<Entity> };
+	/**
+	 * Whether each of its writes leaves an entry in the audit log of the
+	 * application (`applicationOf({ audit: { repository } })`): who changed
+	 * what, when, and the values before and after, without those that are
+	 * sensitive. Off by default. Without an application to keep the entries,
+	 * its writes throw `AuditLogRequired`.
+	 *
+	 * @experimental
+	 */
+	readonly audit?: boolean;
 }
 
 /**
@@ -324,9 +335,10 @@ export abstract class AbstractRepository<
 	protected get provider(): IRepositoryProvider<Environment> {
 		const state = stateOf(this);
 		// That of a scoped repository only reaches the rows of the call's tenant,
-		// and that of encrypted keys seals them over the provider of the call.
+		// that of encrypted keys seals them over the provider of the call, and an
+		// audited one stores what each write did.
 		return (
-			state.scope === undefined && !encrypts(state)
+			state.scope === undefined && state.audit === undefined && !encrypts(state)
 				? state.provider
 				: callProviderOf(state, executionScopeOf(this))
 		) as IRepositoryProvider<Environment>;
@@ -2707,6 +2719,19 @@ export function repositoryOf<
 		parents,
 		scope: scope?.key,
 	});
+	const { audit: isAudited = false } = settings;
+	if (typeof isAudited !== "boolean") {
+		invalid(name, "Expected audit to be a boolean.");
+	}
+	const isLog = isAppendOnly(entity);
+	const refusal = isLog
+		? appendOnlyRefusal(recordNameOf(entity), {
+				actions,
+				audit: isAudited,
+				hasParents: Object.keys(parents).length > 0,
+			})
+		: undefined;
+	if (refusal !== undefined) invalid(name, refusal);
 	const unique = entity[EntityUniqueKeys];
 	for (const [key, { per }] of Object.entries(sequencesOf(entity) ?? {})) {
 		if (unique.includes(key) && per !== undefined && per !== scope?.key) {
@@ -2856,6 +2881,7 @@ export function repositoryOf<
 		text,
 		scans,
 		scope,
+		audit: isLog ? "log" : isAudited ? "writes" : undefined,
 	};
 	states.set(DeclaredRepository, state);
 	const repository = frozenRepository(new DeclaredRepository());

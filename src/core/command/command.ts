@@ -1,3 +1,5 @@
+import { isAuditedCommand } from "../audit/command";
+import { keepingEntries } from "../audit/transaction";
 import { isBlueprint } from "../blueprint/is-blueprint";
 import type { IBlueprintCollection } from "../blueprint/types/blueprint.interface";
 import { boundDeliveries, deliveriesIn } from "../delivery/bound";
@@ -591,6 +593,9 @@ function declareCommand<
 					: subscribed?.hears;
 			// Who calls: for the services, and for the steps that check a scope.
 			const origin = options?.[OriginKey];
+			const audit = isAuditedCommand(command)
+				? { operation: where }
+				: undefined;
 			if (
 				!environmentsOfCall &&
 				!logger &&
@@ -599,6 +604,7 @@ function declareCommand<
 				!delivery &&
 				!storesEvent &&
 				!origin &&
+				!audit &&
 				!replacements
 			) {
 				return scope;
@@ -613,6 +619,7 @@ function declareCommand<
 				...(delivery ? { delivery } : {}),
 				...(storesEvent ? { storesEvent } : {}),
 				...(origin ? { origin } : {}),
+				...(audit ? { audit } : {}),
 				...(services ? { services: new Map(), context: callContext } : {}),
 			};
 		};
@@ -676,15 +683,19 @@ function declareCommand<
 			span === undefined || tracer === undefined
 				? () =>
 						provider?.transaction
-							? provider.transaction((scoped) =>
-									run({ providers: new Map([[provider, scoped]]) }),
+							? provider.transaction(
+									keepingEntries(provider, (scoped) =>
+										run({ providers: new Map([[provider, scoped]]) }),
+									),
 								)
 							: run(undefined)
 				: () =>
 						runInSpan(tracer, span, () =>
 							provider?.transaction
-								? provider.transaction((scoped) =>
-										run({ providers: new Map([[provider, scoped]]) }),
+								? provider.transaction(
+										keepingEntries(provider, (scoped) =>
+											run({ providers: new Map([[provider, scoped]]) }),
+										),
 									)
 								: run(undefined),
 						),

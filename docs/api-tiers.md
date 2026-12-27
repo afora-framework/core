@@ -891,6 +891,17 @@ Every export of the entry (#305), with the condition its `// promote when:` comm
 | `DeliveryIndexes` | value | The index the engine reads `Delivery` by, for `drizzleTableOf`. | With `Delivery`. |
 | `deliveriesOf` | value | The repository of `Delivery`. | With `Delivery`. |
 | `EVENT_STREAM_MEDIA_TYPE` | value | `text/event-stream`. | With `eventStreamFrame`. |
+| `AuditEntry` | value | A write of an audited repository, as it is kept: an entity. See [Audit log](audit.md). | An application has kept its log for one minor release without a change to the stored shape. |
+| `auditEntriesOf` | value | The repository of `AuditEntry`, which only reads. | With `AuditEntry`. |
+| `AuditEntriesOptions` | type | What `auditEntriesOf` takes. | With `AuditEntry`. |
+| `AuditIndexes`, `TenantAuditIndexes` | value | The indexes of the log, for a table that declares its own. | With `AuditEntry`. |
+| `auditedAs` | value | Gives a script the name its entries say. | With `AuditEntry`. |
+| `AuditSettings` | type | The `audit` of `applicationOf`. | With `AuditEntry`. |
+| `AuditDescription` | type | How `app.describe()` gives `audit`. | With `AuditEntry`. |
+| `AuditChange`, `AuditAction`, `AuditPrevious` | type | What an entry says of a key, of the write, and of the values before it. | With `AuditEntry`. |
+| `AuditLogRequired`, `AuditLogAppendOnly` | value | What a write without a log, or one of the log itself, is refused with. | With `AuditEntry`. |
+| `auditContract`, `auditContractEntities` | value | Contract kit of the audit log over a provider, and the entities it writes. | With `AuditEntry`, to `@afora/core/testing`. |
+| `AuditContractOptions` | type | Options of `auditContract`. | With `auditContract`. |
 | `eventStreamFrame` | value | Writes one server-sent event. | `sse` of `@afora/ws` and the use cases that answer in parts (#675) have written streams with it for one minor release without a change. |
 | `eventStreamComment` | value | Writes a comment of a stream. | With `eventStreamFrame`. |
 | `EventStreamFrame` | type | What `eventStreamFrame` takes. | With `eventStreamFrame`. |

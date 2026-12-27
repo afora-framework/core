@@ -16,6 +16,7 @@ import type {
 	ViewDescription,
 } from "@afora/core/adapters";
 import type { FormulaCatalogEntry } from "@afora/core/experimental";
+import { auditSpecOf, ownAuditOf } from "./audit";
 import { genericUseCase, stdProperty } from "./catalog";
 import { chainedWith } from "./chained-with";
 import { isEmailLink } from "./email-link";
@@ -651,14 +652,15 @@ export function extractSpec(
 	installFormulas(undefined, options.formulas ?? []);
 	const description = app.describe();
 	const extraction = new Extraction(description, options);
-	// What `delivery` and `idempotency` generate is written as them, not as declarations.
+	// What `delivery`, `idempotency` and `audit` generate is written as them, not as declarations.
 	const delivery =
 		description.delivery?.from === description.name
 			? description.delivery
 			: undefined;
 	const idempotency = ownIdempotencyOf(description);
+	const audit = ownAuditOf(description);
 	const generated = new Set<unknown>(
-		[delivery, idempotency].flatMap((setting) =>
+		[delivery, idempotency, audit].flatMap((setting) =>
 			setting === undefined
 				? []
 				: [
@@ -671,6 +673,8 @@ export function extractSpec(
 	);
 	const keys = idempotency && idempotencySpecOf(description, idempotency);
 	if (typeof keys === "string") throw new ExtractionError(keys);
+	const log = audit && auditSpecOf(description, audit);
+	if (typeof log === "string") throw new ExtractionError(log);
 	// What a formula or its resource gives is written as them.
 	const given = resourceUseCasesOf(description);
 	const own = <Value extends { readonly from: string }>(
@@ -934,6 +938,7 @@ export function extractSpec(
 		...(value.scans === "warn" || value.scans === "reject"
 			? { scans: value.scans }
 			: {}),
+		...(value.audit === true ? { audit: true } : {}),
 		...(value.parents === undefined || Object.keys(value.parents).length === 0
 			? {}
 			: {
@@ -1308,6 +1313,7 @@ export function extractSpec(
 			? {}
 			: { delivery: deliverySpec(description, delivery) }),
 		...(keys === undefined ? {} : { idempotency: keys }),
+		...(log === undefined ? {} : { audit: log }),
 		...describedJobs(
 			withQueueBackends(description, (name) =>
 				importFor(

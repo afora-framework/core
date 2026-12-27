@@ -1,9 +1,9 @@
+import { throughAudit } from "../audit/audited";
 import type { BlueprintField } from "../blueprint/types/blueprint.interface";
 import { isIdValue } from "../entity/id";
 import type { IdValue } from "../entity/types/id.interface";
-import { type ExecutionScope, scopedProvider } from "../use-case/scope";
+import type { ExecutionScope } from "../use-case/scope";
 import { holds, parseWhere } from "./conditions";
-import { encryptedProviderOf } from "./encrypted";
 import {
 	InvalidRepositoryDeclaration,
 	RepositoryScopeRequired,
@@ -174,7 +174,7 @@ export function callProviderOf(
 	scope: ExecutionScope | undefined,
 ): IRepositoryProvider {
 	return state.scope === undefined || scope === EVERY_TENANT
-		? encryptedProviderOf(state, scopedProvider(scope, state.provider))
+		? throughAudit(state, scope)
 		: viewOfCall(state, scope).provider;
 }
 
@@ -187,7 +187,7 @@ export function unfilteredProviderOf(
 	scope: ExecutionScope | undefined,
 ): IRepositoryProvider {
 	if (state.scope !== undefined) assertScopes(state.name, state.provider);
-	return encryptedProviderOf(state, scopedProvider(scope, state.provider));
+	return throughAudit(state, scope);
 }
 
 /**
@@ -355,7 +355,8 @@ function tenantProvider(
 
 /**
  * Why `given` cannot take the place of the repository `declared`: it is a
- * repository (not a fake, a plain object of methods) and does not keep apart
+ * repository (not a fake, a plain object of methods) and leaves no entry of
+ * the writes `declared` audits, or does not keep apart
  * the tenants `declared`, or a repository of its relations at any depth,
  * does. `undefined` when it can.
  */
@@ -388,6 +389,9 @@ export function scopeLostBy(
 	};
 	const own = findState(declared);
 	const other = findState(given);
+	if (own?.audit === "writes" && other && other.audit !== "writes") {
+		return `"${own.name}" has audit: true, and the repository given in its place does not: give one that has it, or an object of some of its methods.`;
+	}
 	return own && other && visit(own, other);
 }
 

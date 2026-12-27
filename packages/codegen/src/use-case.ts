@@ -1,5 +1,6 @@
 import { checkApiKey } from "./api-key";
 import { accountAttemptsProblem, attemptsProblem } from "./attempts";
+import { checkAuditUseCase } from "./audit";
 import {
 	catalog,
 	genericUseCase,
@@ -10,7 +11,11 @@ import {
 } from "./catalog";
 import { changeShapeOf, changeSourceOf, checkChangeStep } from "./change-step";
 import { checkEmailLink, checkVerifiedInput } from "./email-link";
-import { checkEncryptedOptions, maskedKeysOf } from "./encrypted";
+import {
+	checkEncryptedOptions,
+	encryptedKeysOf,
+	maskedKeysOf,
+} from "./encrypted";
 import { ENSURE_KINDS } from "./ensure-kinds";
 import { checkExpression } from "./expression";
 import { checkRefreshToken } from "./generic-token";
@@ -520,6 +525,13 @@ function entityHoldingKeysOf(decl: Decl, scope: Scope): Set<string> {
 const sensitiveOrder = (key: string): string =>
 	`"${key}" is sensitive, and the order would tell its value: order by another key.`;
 
+/** The keys nothing is ordered by as they are sensitive. An encrypted one is told by the checks of `encrypted`. */
+function sensitiveOrderKeysOf(decl: Decl, scope: Scope): Set<string> {
+	const keys = sensitiveKeysOf(decl, scope);
+	for (const key of encryptedKeysOf(decl.spec)) keys.delete(key);
+	return keys;
+}
+
 /** The sensitive keys of an entity declaration: its option, its properties and its plugins'. */
 export function sensitiveKeysOf(decl: Decl, scope: Scope): Set<string> {
 	const sensitive = new Set<string>(maskedKeysOf(decl.spec));
@@ -728,6 +740,9 @@ function checkGenericUseCase(
 	checkVerifiedInput(decl, entity, scope, invalid);
 	checkOverMembers(spec, entity, repository, scope, invalid);
 	checkInvitation(spec, entity, repository, scope, invalid);
+	checkAuditUseCase(spec, repository, scope, invalid, (message) =>
+		issues.push(issue([...path, "access"], "invalid_access", message)),
+	);
 	checkTeamUseCase(spec, scope, invalid, (at, message) =>
 		issues.push(issue([...path, "access", ...at], "invalid_access", message)),
 	);
@@ -1063,7 +1078,7 @@ function checkGenericUseCase(
 					'"orderBy" must be a list of { "key": a key of the entity, "direction"?: "asc" | "desc" }.',
 				);
 			} else if (entity?.kind === "entity") {
-				const sensitive = sensitiveKeysOf(entity, scope);
+				const sensitive = sensitiveOrderKeysOf(entity, scope);
 				for (const { key: name } of value) {
 					if (sensitive.has(name)) invalid(key, sensitiveOrder(name));
 				}
@@ -2254,7 +2269,7 @@ function checkList(
 												}
 												if (
 													entity?.kind === "entity" &&
-													sensitiveKeysOf(entity, scope).has(order.key)
+													sensitiveOrderKeysOf(entity, scope).has(order.key)
 												) {
 													issues.push(
 														issue(

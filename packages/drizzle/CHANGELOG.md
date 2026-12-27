@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `capabilities.many` is `false` on Cloudflare D1 and on Prisma over SQLite, which run no transaction, so a repository with a write over many rows is refused at declaration. It failed at the write before (#367).
 - `drizzleTableOf` makes the column of an `encrypted` key a text, whatever it holds, and refuses one in an index (#197).
 - Full-text search, experimental: `capabilities.search` is `true`. `drizzleTableOf` takes an index with `search`, with the words of each key in `<column>_words`, a GIN index on Postgres and an FTS5 table with triggers on SQLite. The order comes from the words of each row alone. `createTables` and `app.migrate` make them, and `app.migrate` fills the rows stored before. A table with no such index is as it was. See [Full-text search](README.md#full-text-search) (#662).
 - Postgres: an order by the `id`, which every cursor ends with, is sent without `NULLS FIRST` or `NULLS LAST`, so an index with an `orderBy`, or the primary key of a `Serial` id, serves a cursor with no sort ascending, and descending when the `id` is descending too. The rows and their order are the same (#500).

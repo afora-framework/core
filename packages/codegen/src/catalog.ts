@@ -534,6 +534,8 @@ const GENERIC_IDS: Readonly<
 	teamJoin: NO_IDS,
 	teamRole: NO_IDS,
 	teamRemove: NO_IDS,
+	auditOf: { input: [], response: ["items[].id"] },
+	auditLog: { input: [], response: ["items[].id"] },
 };
 
 /**
@@ -709,6 +711,8 @@ const GENERIC_OPTIONS: Readonly<Record<string, readonly string[]>> = {
 	teamJoin: ["team", "as", ...GENERIC_HOOKS],
 	teamRole: ["team", "as", ...GENERIC_HOOKS],
 	teamRemove: ["team", "as", ...GENERIC_HOOKS],
+	auditOf: ["entity", "maxLimit"],
+	auditLog: ["maxLimit"],
 };
 
 let cached: Catalog | undefined;

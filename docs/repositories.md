@@ -989,6 +989,8 @@ await Tasks.deleteMany({ where: { listId }, limit: 500 });
 
 In a use case each is a [step](use-cases.md#writes-over-many-rows).
 
+In a repository with `audit: true`, they leave [one entry for each row](audit.md#which-writes-leave-one), and write 1,000 at most.
+
 ## Indexes
 
 `indexes` declares the access patterns of a repository, by name: the keys a query matches by equality (`where`) and, optionally, the key it reads in order of (`orderBy`), which it also serves a [range](#ranges) of. `where` may be empty when there is an `orderBy`, for an index that serves ranges alone: `{ where: [], orderBy: "createdAt" }`. In the place of `orderBy`, `startsWith` names a key of [`text`](#text) whose start the index finds: `{ where: ["country"], startsWith: "name" }`. The keys are typed by the entity.
