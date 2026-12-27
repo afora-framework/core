@@ -8027,7 +8027,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export interface FormulaUseCasePluginData { readonly name: string; readonly version: string; readonly description?: string; readonly actions?: readonly string[]; readonly plugins?: readonly string[]; }",
   ],
   "FormulaVersionChange": [
-    "export interface FormulaVersionChange { readonly kind: "key" | "useCase" | "operation" | "index" | "job" | "subscription" | "view" | "event" | "member" | "option" | "requirement" | "plugin" | "other"; readonly name: string; readonly change: "added" | "removed" | "renamed" | "changed"; readonly breaking: boolean; readonly detail: string; readonly unreadable?: string; }",
+    "export interface FormulaVersionChange { readonly kind: "key" | "useCase" | "operation" | "index" | "job" | "subscription" | "view" | "event" | "member" | "option" | "requirement" | "plugin" | "other"; readonly name: string; readonly change: "added" | "removed" | "renamed" | "changed"; readonly breaking: boolean; readonly detail: string; readonly unreadable?: string; readonly untold?: true; }",
   ],
   "FormulasByName": [
     "export type FormulasByName<Formulas extends readonly AnyFormula[]> = { readonly [Formula in Formulas[number] as Formula["name"]]: Formula; };",
