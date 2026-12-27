@@ -262,6 +262,16 @@ export {
 	IdempotencyKeyReused,
 	InvalidIdempotencyKey,
 } from "./core/output/exceptions";
+// promote when: an application has read a queue of another system with it for
+// one minor release without a change to its options.
+export {
+	type MessageEndpoint,
+	type MessageMapping,
+	type MessagesHooks,
+	type MessagesOptions,
+	type MessageToHandle,
+	messages,
+} from "./core/output/messages";
 // promote when: with `LiveLink`, for a sink that reads a query again.
 export { uncountedCallOf } from "./core/output/output";
 // promote when: with `sse` of `@afora/ws`, what the `stream` of a stage takes

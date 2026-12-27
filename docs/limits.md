@@ -65,6 +65,7 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 - **A key made sensitive later stays in the table of the audit log.** afora hides it when the entries are read, and does not rewrite them. See [What is sensitive](audit.md#what-is-sensitive).
 - **An audited repository keeps tenants apart by a text,** never by a number. See [Declaring it](audit.md#declaring-it).
 - **The audit log is not sealed.** afora has no method that changes an entry, but who can write to the database can. See [Reading it](audit.md#reading-it).
+- **[Messages of another system](queue-messages.md) are JSON,** and a queue of them runs one operation. The same thing sent twice makes two messages with two ids, so tell them by a key of the business. Whoever may write to the queue chooses a `context` taken from the message.
 - **An idempotent call without a transaction can make its change twice,** if the process stops between the change and its answer. Anything outside the database is in the same case: give the other service a key of its own. See [Exactly once, or almost](idempotency.md#exactly-once-or-almost).
 - **`wsHub()` reaches the sockets of one process.** For several, use `redisHub` of `@afora/ws/redis` (experimental). See [More than one process](real-time.md#6-more-than-one-process).
 - **What a process misses while Redis is away is not sent to it later,** and events of two processes have no order between them. Send what must arrive through the [outbox](recipes/outbox.md). See [More than one process](real-time.md#6-more-than-one-process).
@@ -128,6 +129,7 @@ Of [`@afora/store`](store.md):
 - **`/ready` asks the providers of the data only,** not queues, publishers or remote services. See [Health and readiness](recipes/container.md#health-and-readiness).
 - **Stopping cuts what outlasts its time,** streams included, and a handler that is cut can leave some of its writes done. Keep writes that belong together in a transaction. See [Stopping](recipes/container.md#stopping).
 - **`afora env` lists what the spec declares,** not what hand-written code reads from `process.env`. See [Variables](recipes/container.md#variables).
+- **An upload straight to the storage is one request of at most 5 GiB,** with no parts and no resuming, and nothing checks that the bytes are of the type announced. See [Uploads from the browser](storage.md#uploads-from-the-browser).
 - **`@afora/cache` shares nothing between processes beyond the store.** Each process may call `produce` for the same miss, a `delete` in one does not stop a value another is producing, and there is no invalidation by tag or pattern and no limit on the size of a value. The HTTP form of Redis is not tested against Upstash itself. See [Cache](cache.md).
 - **`@afora/lambda` covers HTTP events only,** with no response streaming. See [Not covered](recipes/lambda.md#not-covered).
 

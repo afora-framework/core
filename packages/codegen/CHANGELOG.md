@@ -14,6 +14,7 @@
 - The formula `searchable`, an index with `search` and `language`, and a `find` step of the action `search` are validated, generated and extracted back; the generated tables of `@afora/drizzle` get the index (#662).
 - The `backend` of a queue is validated, generated and extracted back, experimental: `{ "use", "options" }` of a package that lists it in the `queues` of its `"afora"` field, or `{ "import" }`. New issues `unknown_queue_backend`, `invalid_queue_options`, `queue_backend_limit` and `invalid_queue_catalog`, the option `queues` of `validateSpec` and `generate`, and `queues` in what `discoverCatalog` gives (#488).
 - `audit`, at the top level and on a repository, experimental: checked (`invalid_audit`, `missing_audit`, `audit_conflict`), generated with the repository `AuditEntries` and its table, and extracted back; `auditOf` and `auditLog` read it, or another repository of `AuditEntry`, always with an `access` that is not public. `diff` ranks a repository that stops being audited as `weaker` (#367).
+- The sink `messages` is validated, generated and extracted back, experimental, with a function that makes the input as `"input": { "import" }`. New issues `missing_principal`, `missing_message_input`, `missing_message_context`, `sensitive_message_value` and `queue_without_backend`. `queues` that all have a `backend` need no `delivery` (#489).
 
 ## 27.2.0-beta.5 — 2026-12-25
 

@@ -115,6 +115,7 @@ One page per concept, the spec of its behavior. Reading them in this order works
 | [Audit log](audit.md)                                | `audit`: who changed what, and when, stored with the change; reading it. Experimental.                     |
 | [Subscriptions](subscriptions.md)                    | `subscriptions`: an operation that runs when an event is raised, `$event`, what is checked. Experimental.  |
 | [Jobs](jobs.md)                                      | `jobs` and `queues`: running a use case later, `enqueue`, keys, delays, retries. Experimental.             |
+| [Messages from another system](queue-messages.md)    | `messages`: an operation run by each message of a queue. Experimental.                                    |
 | [Schedules](schedules.md)                            | `schedules`: enqueuing a job by `every` or `cron`, in UTC, once per tick. Experimental.                    |
 | [Logging](logging.md)                                | `log` and log providers, the `Logger` dependency, `logFrom`; what afora logs.                              |
 | [Tracing](tracing.md)                                | `trace` and `@afora/otel`: the spans afora makes, their attributes, no value in any span.                  |
@@ -135,6 +136,7 @@ Short answers to common tasks, each with code that `bun run test:interop` runs.
 - [A custom provider](recipes/custom-provider.md)
 - [A custom stage and sink](recipes/custom-sink-or-stage.md)
 - [Uploading a file to a storage](recipes/file-upload.md)
+- [Uploading from the browser straight to the storage](recipes/direct-upload.md)
 - [Running on AWS Lambda](recipes/lambda.md) (its code is type-checked by `bun run docs:code` and the handler tested in `packages/lambda`)
 - [Refuse weaker access in CI](recipes/api-diff.md): `afora diff` against the base branch
 - [Run in a container](recipes/container.md): the images of `create-afora`, `/health` and `/ready`, the termination signal and migrations

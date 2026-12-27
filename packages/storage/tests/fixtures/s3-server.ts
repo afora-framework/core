@@ -5,7 +5,9 @@
  * the way S3 does: the Authorization header (or the presigned query) is
  * recomputed with SigV4 and compared, the `x-amz-content-sha256` is the
  * hash of the body, and the `x-amz-date` is within 15 minutes; anything
- * else is the error S3 gives (`SignatureDoesNotMatch`, `XAmzContentSHA256Mismatch`,
+ * else is the error S3 gives. A presigned PUT is checked with the headers it
+ * signs, must sign each `x-amz-*` header it carries, and an `If-None-Match: *`
+ * is refused when the key holds an object. The errors are those of S3 (`SignatureDoesNotMatch`, `XAmzContentSHA256Mismatch`,
  * `RequestTimeTooSkewed`, `AccessDenied` for an expired URL, `NoSuchBucket`).
  */
 import {
@@ -35,7 +37,14 @@ export interface FakeS3 {
 	readonly fetch: (input: string, init?: RequestInit) => Promise<Response>;
 	/** The requests received, method and URL. */
 	readonly requests: { method: string; url: string }[];
-	readonly objects: Map<string, { bytes: Uint8Array; type: string }>;
+	readonly objects: Map<string, FakeObject>;
+}
+
+export interface FakeObject {
+	readonly bytes: Uint8Array;
+	readonly type: string;
+	/** The `Content-Encoding` stored, when the upload had one. */
+	readonly encoding?: string;
 }
 
 /**
@@ -52,7 +61,7 @@ export function fakeS3(
 	const bucket = settings.bucket ?? "uploads";
 	const region = settings.region ?? "us-east-1";
 	const credentials = settings.credentials ?? TEST_CREDENTIALS;
-	const objects = new Map<string, { bytes: Uint8Array; type: string }>();
+	const objects = new Map<string, FakeObject>();
 	const requests: { method: string; url: string }[] = [];
 
 	const locate = (url: URL): { bucket: string; key: string } => {
@@ -136,8 +145,29 @@ export function fakeS3(
 		return undefined;
 	};
 
-	const verifyQuery = async (url: URL): Promise<Response | undefined> => {
+	const verifyQuery = async (
+		method: string,
+		url: URL,
+		headers: Headers,
+		body: Uint8Array,
+	): Promise<Response | undefined> => {
 		const query = url.searchParams;
+		const names = (query.get("X-Amz-SignedHeaders") ?? "")
+			.split(";")
+			.filter((name) => name !== "host");
+		for (const name of headers.keys()) {
+			if (name.startsWith("x-amz-") && !names.includes(name)) {
+				return xmlError(403, "AccessDenied", "A header was not signed.");
+			}
+		}
+		const signedHeaders: Record<string, string> = {};
+		for (const name of names) {
+			// The length is the one of the body: what a client sends on the wire.
+			signedHeaders[name] =
+				name === "content-length"
+					? String(body.length)
+					: (headers.get(name) ?? "");
+		}
 		const amzDate = query.get("X-Amz-Date") ?? "";
 		const expires = Number(query.get("X-Amz-Expires"));
 		const date = dateOf(amzDate);
@@ -148,9 +178,9 @@ export function fakeS3(
 		const unsigned = new URL(url);
 		unsigned.searchParams.delete("X-Amz-Signature");
 		const expected = await signatureOf({
-			method: "GET",
+			method,
 			url: unsigned,
-			headers: {},
+			headers: signedHeaders,
 			payloadHash: UNSIGNED_PAYLOAD,
 			region,
 			service: "s3",
@@ -180,7 +210,7 @@ export function fakeS3(
 				? new Uint8Array()
 				: new Uint8Array(await new Response(init.body as never).arrayBuffer());
 		const denied = url.searchParams.has("X-Amz-Signature")
-			? await verifyQuery(url)
+			? await verifyQuery(method, url, headers, body)
 			: await verifyHeader(method, url, headers, body);
 		if (denied !== undefined) return denied;
 		const target = locate(url);
@@ -196,7 +226,19 @@ export function fakeS3(
 		switch (method) {
 			case "PUT": {
 				const type = headers.get("content-type") ?? "binary/octet-stream";
-				objects.set(target.key, { bytes: body, type });
+				if (headers.get("if-none-match") === "*" && objects.has(target.key)) {
+					return xmlError(
+						412,
+						"PreconditionFailed",
+						"At least one of the pre-conditions you specified did not hold",
+					);
+				}
+				const encoding = headers.get("content-encoding");
+				objects.set(target.key, {
+					bytes: body,
+					type,
+					...(encoding === null ? {} : { encoding }),
+				});
 				return new Response(null, {
 					status: 200,
 					headers: { etag: await etag(body) },
@@ -217,6 +259,9 @@ export function fakeS3(
 						headers: {
 							"content-type": found.type,
 							"content-length": String(found.bytes.length),
+							...(found.encoding === undefined
+								? {}
+								: { "content-encoding": found.encoding }),
 							etag: await etag(found.bytes),
 						},
 					},

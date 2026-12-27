@@ -15,6 +15,7 @@ import { entitiesIn, fieldsOfDecl, parentRepositoriesOf } from "./graph";
 import { includesOfStep } from "./include";
 import { enqueuesJobs, useCasesOfJobs } from "./jobs";
 import { MANY_KINDS } from "./many-kinds";
+import { readsMessages } from "./messages";
 import { everyStepOf, isStepOf } from "./nested-steps";
 import { identityActionsOf } from "./oauth";
 import { isProbeKind } from "./probes";
@@ -964,6 +965,8 @@ function noteServedWithoutAccess(draft: Draft): void {
 		declsOf(scope, "output").some((output) => authsOf(output).length > 0);
 	const told = new Set<string>();
 	for (const output of declsOf(scope, "output").filter(isOwn)) {
+		// Nobody calls the operation of a queue: whoever writes to it runs it.
+		if (readsMessages(output.spec.pipe)) continue;
 		// An output that requires an access refuses them (`access_required`),
 		// unless its pipe is code, which only the generated `outputOf` reads.
 		if (isObject(output.spec.access) && output.spec.access.required === true) {

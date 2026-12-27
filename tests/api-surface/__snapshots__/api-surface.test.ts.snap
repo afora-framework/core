@@ -7066,6 +7066,9 @@ exports[`experimental entry (not contract) 1`] = `
   "(internal) OptionsOfProperty": [
     "type OptionsOfProperty<Property> = Property extends { readonly type: IPropertyType<infer SchemaType, infer Value>; } ? PropertyOptions<SchemaType, Value> : PropertyOptions<TSchema>;",
   ],
+  "(internal) OutputStatuses": [
+    "export type OutputStatuses = Readonly<Record<string, number>>;",
+  ],
   "(internal) Override": [
     "type Override<Base, Overrides> = { [Key in keyof Base | keyof Overrides]: Key extends keyof Overrides ? Overrides[Key] : Key extends keyof Base ? Base[Key] : never; };",
   ],
@@ -7482,6 +7485,12 @@ exports[`experimental entry (not contract) 1`] = `
   "(internal) ServiceValue": [
     "ServiceValue: unique symbol",
   ],
+  "(internal) SinkFactory": [
+    "export type SinkFactory<Result = unknown, Options extends object = StageOptions, Hooks = never> = (options?: Options, hooks?: Hooks) => SinkStage<Result, Options>;",
+  ],
+  "(internal) SinkStage": [
+    "export interface SinkStage<Result = unknown, Options extends object = StageOptions> { readonly kind: "sink"; readonly name?: string; readonly options?: Options; build(operations: readonly OperationDescriptor[], context: StageContext): Result; }",
+  ],
   "(internal) SliceField": [
     "type SliceField<Field, Mask> = 0 extends 1 & Field ? never : Field extends AnyBlueprintList ? SliceField<Field["item"], Mask> extends infer Item extends BlueprintField ? IBlueprintList<Item, Field["optional"]> : never : Field extends AnyBlueprint ? AsBlueprint<SlicedProperties<Field["properties"], Mask>, Field["optional"]> : Field extends AnyRecordClass ? SlicedRecord<Field, Mask> : Field extends AnyOptionalRecord ? SlicedRecord<Field["record"], Mask> extends infer Sliced extends AnyRecordClass ? OptionalRecord<Sliced> : never : never;",
   ],
@@ -7493,6 +7502,12 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "(internal) SoftDeletableParts": [
     "export interface SoftDeletableParts { readonly useCases: { readonly restore: { readonly plugin: "restore"; }; }; }",
+  ],
+  "(internal) StageContext": [
+    "export interface StageContext { readonly output: { readonly name: string; readonly statuses: OutputStatuses; }; readonly repositories?: Readonly<Record<string, unknown>>; readonly publishers?: Readonly<Record<string, IEventPublisher>>; readonly storedEvents?: StoredEvents; readonly streams?: readonly StageStream[]; }",
+  ],
+  "(internal) StageOptions": [
+    "export type StageOptions = { readonly [key: string]: JsonValue; };",
   ],
   "(internal) StandardSchemaV1": [
     "export interface StandardSchemaV1<Input = unknown, Output = Input> { readonly "~standard": StandardSchemaV1.Props<Input, Output>; }",
@@ -8122,6 +8137,21 @@ exports[`experimental entry (not contract) 1`] = `
   "MemoryQueueOptions": [
     "export interface MemoryQueueOptions extends Partial<QueueCapabilities> { readonly heldFor?: number; readonly maxAttempts?: number; }",
   ],
+  "MessageEndpoint": [
+    "export interface MessageEndpoint { readonly queue: string; readonly operation: string; handle(message: MessageToHandle): Promise<void>; }",
+  ],
+  "MessageMapping": [
+    "export type MessageMapping = { readonly [key: string]: JsonValue; };",
+  ],
+  "MessageToHandle": [
+    "export interface MessageToHandle { readonly id: string; readonly body: string; readonly attempt?: number; }",
+  ],
+  "MessagesHooks": [
+    "export interface MessagesHooks { readonly input?: (message: any) => unknown; }",
+  ],
+  "MessagesOptions": [
+    "export interface MessagesOptions { readonly queue: string; readonly operation: string; readonly input?: MessageMapping; readonly context?: MessageMapping; readonly principal?: { readonly subject: string; readonly scopes?: readonly string[]; readonly tenants?: { readonly [tenant: string]: readonly string[]; }; readonly emailVerified?: boolean; readonly claims?: { readonly [claim: string]: JsonValue; }; }; }",
+  ],
   "OpaqueFormulaKey": [
     "OpaqueFormulaKey: import("../../index.js").DeclaredExceptionClass<{ readonly formula: string; readonly key: string; }>",
   ],
@@ -8527,6 +8557,9 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "memoryQueue": [
     "export declare function memoryQueue(options?: MemoryQueueOptions): MemoryQueue;",
+  ],
+  "messages": [
+    "messages: import("./types/output.interface.js").SinkFactory<MessageEndpoint, MessagesOptions, MessagesHooks>",
   ],
   "opaqueFormulaKey": [
     "export declare function opaqueFormulaKey(Property: object): void;",
@@ -13521,6 +13554,78 @@ exports[`afora.json schema 1`] = `
               "description": "Transforms, then at most one sink as the last stage.",
               "items": {
                 "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "options": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "context": {
+                            "description": "Context keys, as in input.",
+                            "patternProperties": {
+                              "^.*$": {},
+                            },
+                            "type": "object",
+                          },
+                          "input": {
+                            "anyOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "import": {
+                                    "description": "A hand-written export: "./file.ts#name" or "package#name", relative to the output directory. Never evaluated by the validator.",
+                                    "pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
+                                    "type": "string",
+                                  },
+                                },
+                                "required": [
+                                  "import",
+                                ],
+                                "type": "object",
+                              },
+                              {
+                                "patternProperties": {
+                                  "^.*$": {},
+                                },
+                                "type": "object",
+                              },
+                            ],
+                            "description": "Input keys: "$message.order.id" or a constant; or the function that makes the input. Without it, the message is the input.",
+                          },
+                          "operation": {
+                            "description": "What each message runs: "Orders.receive".",
+                            "type": "string",
+                          },
+                          "principal": {
+                            "description": "Who the messages run as, required by an access: { "subject", "scopes"? }.",
+                            "patternProperties": {
+                              "^.*$": {},
+                            },
+                            "type": "object",
+                          },
+                          "queue": {
+                            "description": "A queue with a backend, and no jobs.",
+                            "type": "string",
+                          },
+                        },
+                        "required": [
+                          "queue",
+                          "operation",
+                        ],
+                        "type": "object",
+                      },
+                      "sink": {
+                        "const": "messages",
+                        "description": "Runs the messages another system puts in a queue.",
+                        "type": "string",
+                      },
+                    },
+                    "required": [
+                      "sink",
+                      "options",
+                    ],
+                    "type": "object",
+                  },
                   {
                     "additionalProperties": false,
                     "properties": {

@@ -2145,8 +2145,45 @@ const StageOptions = Type.Record(Type.String(), Type.Unknown(), {
 	description: "JSON options of the stage factory.",
 });
 
+/** The options of the `messages` sink; `validateSpec` checks what they mean. */
+const MessagesOptions = Type.Object(
+	{
+		queue: Type.String({ description: "A queue with a backend, and no jobs." }),
+		operation: Type.String({
+			description: 'What each message runs: "Orders.receive".',
+		}),
+		input: Type.Optional(
+			Type.Union([ImportRef, Type.Record(Type.String(), Type.Unknown())], {
+				description:
+					'Input keys: "$message.order.id" or a constant; or the function that makes the input. Without it, the message is the input.',
+			}),
+		),
+		context: Type.Optional(
+			Type.Record(Type.String(), Type.Unknown(), {
+				description: "Context keys, as in input.",
+			}),
+		),
+		principal: Type.Optional(
+			Type.Record(Type.String(), Type.Unknown(), {
+				description:
+					'Who the messages run as, required by an access: { "subject", "scopes"? }.',
+			}),
+		),
+	},
+	{ additionalProperties: false },
+);
+
 const PipeEntry = Type.Union(
 	[
+		Type.Object(
+			{
+				sink: Type.Literal("messages", {
+					description: "Runs the messages another system puts in a queue.",
+				}),
+				options: MessagesOptions,
+			},
+			{ additionalProperties: false },
+		),
 		Type.Object(
 			{
 				transform: Type.String({

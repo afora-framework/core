@@ -22,7 +22,7 @@ Usage: afora-mcp [--project <dir>] [--app <file.ts#Export>] [--providers <module
   --providers a module (path from the project) exporting \`providers\` (or a default export): an array of
               { name, module, export } for the providers the spec's "use" may name (inMemory is built in)
   --stages   the same for the stages an output's pipe may name: \`stages\` (or a default export), an array of
-              { name, module, export, kind? } (select and openapi are built in)
+              { name, module, export, kind? } (select, openapi and messages are built in)
   --policies the same for the event policies a command may name: \`policies\` (or a default export), an array of
               { name, module, export } (publishEvents is built in)
   --services the same for the service builders a spec's services.<name>.use may name: \`services\` (or a default

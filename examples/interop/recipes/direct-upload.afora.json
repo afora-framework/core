@@ -1,0 +1,164 @@
+{
+	"version": 1,
+	"name": "uploads",
+	"output": { "dir": "src/domain" },
+	"provider": "inMemory",
+	"services": {
+		"storage": {
+			"use": "s3Storage",
+			"options": { "bucket": "uploads", "region": "us-east-1" }
+		}
+	},
+	"entities": {
+		"Upload": {
+			"fields": {
+				"ownerId": "string",
+				"key": "string",
+				"contentType": "string",
+				"bytes": "integer",
+				"status": { "enum": ["pending", "ready", "removing"] }
+			},
+			"change": ["status"]
+		}
+	},
+	"repositories": {
+		"MyUploads": {
+			"entity": "Upload",
+			"actions": ["create", "findById", "patch"],
+			"scope": { "key": "ownerId", "context": "userId" }
+		}
+	},
+	"exceptions": {
+		"UploadNotFound": {
+			"layer": "use-case",
+			"message": "There is no such upload.",
+			"status": 404
+		},
+		"UploadNotArrived": {
+			"layer": "use-case",
+			"message": "The file has not arrived as it was announced.",
+			"status": 409
+		},
+		"DirectUploadUnavailable": {
+			"layer": "use-case",
+			"message": "This storage takes no upload from a browser.",
+			"status": 501
+		}
+	},
+	"useCases": {
+		"RequestUpload": {
+			"route": { "method": "post", "path": "/uploads", "status": 201 },
+			"access": { "context": { "userId": "subject" } },
+			"context": { "fields": { "userId": "string" } },
+			"input": {
+				"fields": {
+					"contentType": { "enum": ["image/png", "image/jpeg", "video/mp4"] },
+					"bytes": {
+						"type": "integer",
+						"with": { "min": 1, "max": 200000000 }
+					}
+				}
+			},
+			"response": {
+				"fields": {
+					"id": "id",
+					"url": "string",
+					"method": "string",
+					"headers": "json"
+				}
+			},
+			"dependencies": { "uploads": "MyUploads" },
+			"errors": ["DirectUploadUnavailable"],
+			"implementation": {
+				"steps": [
+					{
+						"run": "newKey",
+						"fn": { "import": "../new-key.ts#newKey" },
+						"args": ["$input.contentType"],
+						"params": { "fields": { "contentType": "string" } },
+						"returns": "string",
+						"as": "key"
+					},
+					{
+						"service": "storage.uploadUrl",
+						"args": [
+							"$key",
+							{ "contentType": "$input.contentType", "bytes": "$input.bytes" }
+						],
+						"as": "signed"
+					},
+					{
+						"ensure": "exists",
+						"value": "$signed",
+						"error": "DirectUploadUnavailable"
+					},
+					{
+						"build": "Upload",
+						"values": {
+							"ownerId": "$context.userId",
+							"key": "$key",
+							"contentType": "$input.contentType",
+							"bytes": "$input.bytes",
+							"status": "pending"
+						},
+						"as": "upload"
+					},
+					{ "create": "uploads", "value": "$upload", "as": "saved" },
+					{
+						"return": {
+							"id": "$saved.id",
+							"url": "$signed.url",
+							"method": "$signed.method",
+							"headers": "$signed.headers"
+						}
+					}
+				]
+			}
+		},
+		"ConfirmUpload": {
+			"route": { "method": "post", "path": "/uploads/{id}/confirm" },
+			"access": { "context": { "userId": "subject" } },
+			"context": { "fields": { "userId": "string" } },
+			"input": { "fields": { "id": "id" } },
+			"response": { "fields": { "id": "id", "bytes": "integer" } },
+			"dependencies": { "uploads": "MyUploads" },
+			"errors": ["UploadNotFound", "UploadNotArrived"],
+			"implementation": {
+				"steps": [
+					{ "find": "uploads.findById", "args": ["$input.id"], "as": "upload" },
+					{ "ensure": "exists", "value": "$upload", "error": "UploadNotFound" },
+					{
+						"service": "storage.stat",
+						"args": ["$upload.key"],
+						"as": "found"
+					},
+					{
+						"ensure": {
+							"and": [
+								{ "eq": ["$found.bytes", "$upload.bytes"] },
+								{ "eq": ["$found.contentType", "$upload.contentType"] },
+								{ "not": { "exists": "$found.contentEncoding" } }
+							]
+						},
+						"error": "UploadNotArrived"
+					},
+					{
+						"patch": "uploads",
+						"id": "$input.id",
+						"set": { "status": "ready" },
+						"where": { "status": { "in": ["pending", "ready"] } },
+						"as": "ready"
+					},
+					{ "ensure": "exists", "value": "$ready", "error": "UploadNotFound" },
+					{ "return": { "id": "$ready.id", "bytes": "$ready.bytes" } }
+				]
+			}
+		}
+	},
+	"commands": {
+		"Uploads": {
+			"useCases": { "request": "RequestUpload", "confirm": "ConfirmUpload" },
+			"context": { "fields": { "userId": "string" } }
+		}
+	}
+}

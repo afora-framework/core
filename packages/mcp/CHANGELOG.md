@@ -11,6 +11,7 @@
 - `afora_catalog` has the action `search`, the standard use case of that name and the formula `searchable`, and `afora_docs` the card `searchable` (#662).
 - `afora_project` shows the `backend` of a queue, and `afora_catalog` the queue backends of the packages of the project, in the section `queues` (#488).
 - `afora_project` tells which repositories are audited, and compares it with the application; a repository that stops being audited is a guarantee lost. What the top-level `idempotency` and `audit` generate is no longer told as a difference between the application and `afora.json` (#367).
+- `afora_project` shows the queue an output of messages reads, what each message runs and who it runs as (#489).
 
 ## 27.2.0-beta.5 — 2026-12-25
 
