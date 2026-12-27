@@ -75,6 +75,7 @@ import { suggestionOf } from "./suggest";
 import { checkOverMembers, checkTeamUseCase } from "./team";
 import { checkInvitation } from "./team-invitations";
 import { checkListSearch } from "./text";
+import { checkTransfer } from "./transfer";
 import { checkTry } from "./try";
 import { checkVerifyEmail } from "./verify-email";
 import { checkListFilter, holdsNoScalar, keysOfWhere } from "./where-operators";
@@ -734,6 +735,7 @@ function checkGenericUseCase(
 	checkSessions(spec, info?.options ?? [], entity, repository, scope, invalid);
 	checkSecondFactor(decl, entity, scope, invalid);
 	checkOAuth(decl, entity, repository, scope, invalid);
+	checkTransfer(spec, entity, scope, invalid);
 	checkVerifiedInput(decl, entity, scope, invalid);
 	checkOverMembers(spec, entity, repository, scope, invalid);
 	checkInvitation(spec, entity, repository, scope, invalid);
@@ -771,7 +773,9 @@ function checkGenericUseCase(
 		typeof key === "string" && (keys === undefined || keys.includes(key));
 	const { owner, values } = options;
 	if (
-		["create", "register", "apiKeyCreate"].includes(String(info?.name)) &&
+		["create", "register", "apiKeyCreate", "import", "importRun"].includes(
+			String(info?.name),
+		) &&
 		isObject(owner) &&
 		isObject(values)
 	) {
@@ -1037,7 +1041,10 @@ function checkGenericUseCase(
 				}
 			}
 		}
-		if (key === "filter" && info?.name === "list") {
+		if (
+			key === "filter" &&
+			(info?.name === "list" || info?.name === "export")
+		) {
 			checkListFilter(value, {
 				repository,
 				entity,
@@ -1047,7 +1054,10 @@ function checkGenericUseCase(
 				invalid: (message) => invalid(key, message),
 			});
 		}
-		if (key === "search" && info?.name === "list") {
+		if (
+			key === "search" &&
+			(info?.name === "list" || info?.name === "export")
+		) {
 			checkListSearch(value, {
 				repository,
 				entity,

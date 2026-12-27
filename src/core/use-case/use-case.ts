@@ -95,6 +95,7 @@ import {
 import type { RepositoryFakeOf } from "../repository/types/include.interface";
 import type {
 	AnyRepository,
+	IRepositoryProvider,
 	RepositoryData,
 } from "../repository/types/repository.interface";
 import {
@@ -116,6 +117,7 @@ import {
 	traced,
 } from "../tracing/tracing";
 import { accessDeclarationOf } from "./access";
+import { type Atomic, setAtomic } from "./atomic";
 import { keepBoundView } from "./bound-view";
 import { assertTenantOfCall, rememberCaller } from "./caller";
 import {
@@ -736,6 +738,33 @@ async function attemptIn<Result>(
 	} finally {
 		records?.end();
 	}
+}
+
+/**
+ * What `atomicOf` gives for the repository of `provider`: an attempt, which in
+ * a call with no transaction opens one over that provider.
+ */
+function atomicFor(
+	state: ExecutionState,
+	provider: IRepositoryProvider | undefined,
+): Atomic {
+	const [called] = state.scope?.providers.values() ?? [];
+	return {
+		transactional: (called ?? provider)?.transaction !== undefined,
+		run: async (run) => {
+			const { scope, childScope } = state;
+			if (scope?.providers.size || provider?.transaction === undefined) {
+				return attemptIn(state, run, () => []);
+			}
+			state.scope = { ...scope, providers: new Map([[provider, provider]]) };
+			try {
+				return await attemptIn(state, run, () => []);
+			} finally {
+				state.scope = scope;
+				state.childScope = childScope;
+			}
+		},
+	};
 }
 
 /** Stores a job of the application that bound the use case, in the scope of the call. */
@@ -1712,6 +1741,8 @@ export abstract class AbstractUseCase<
 			const span =
 				tracer === undefined ? undefined : traceUseCase(tracer, state, source);
 			let resolved: Record<string, unknown> | undefined;
+			/** The repositories given in place of those declared, by key. */
+			let substituted: Map<string, unknown> | undefined;
 			const services: [string, Promise<unknown>][] = [];
 			try {
 				if (
@@ -1772,6 +1803,8 @@ export abstract class AbstractUseCase<
 				for (const [key, substitute, checked] of substitutes) {
 					const dependency = declaration.dependencies[key] as UseCaseDependency;
 					if (isRepository(dependency)) {
+						substituted ??= new Map();
+						substituted.set(key, substitute);
 						dependencies[key] = bindRepository(
 							dependency,
 							substitute as object,
@@ -1847,6 +1880,15 @@ export abstract class AbstractUseCase<
 				}
 				state.resolved = Object.freeze(resolved);
 				if (declaration.steps !== undefined) {
+					setAtomic(state.resolved as object, (key) => {
+						return atomicFor(
+							state,
+							(
+								findState(substituted?.get(key)) ??
+								findState(declaration.dependencies[key])
+							)?.provider,
+						);
+					});
 					setStepHost(this, {
 						delivery: state.scope?.delivery,
 						enqueue: (name, value, options) =>

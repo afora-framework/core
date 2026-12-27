@@ -29,7 +29,27 @@ exports[`SEC-126: no standard use case reads the store by an encrypted key every
   "emailVerifyFinish": {},
   "emailVerifySend": {},
   "emailVerifyStart": {},
+  "export": {
+    "repository": [
+      {
+        "option": "owner.key",
+        "or": "ownerId",
+      },
+      {
+        "option": "orderBy.key",
+      },
+    ],
+  },
+  "exportRun": {
+    "repository": [
+      {
+        "option": "orderBy.key",
+      },
+    ],
+  },
   "get": {},
+  "import": {},
+  "importRun": {},
   "list": {
     "repository": [
       {
@@ -124,6 +144,7 @@ exports[`SEC-126: no standard use case reads the store by an encrypted key every
   "totpRecovery": {},
   "totpStart": {},
   "totpStop": {},
+  "transferStatus": {},
   "unarchive": {},
   "unpublish": {},
   "untag": {},

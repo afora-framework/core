@@ -31,6 +31,7 @@ import { sensitivePathOf } from "../record/sensitive";
 import { type RuntimeServices, withApplicationRuntime } from "../runtime-scope";
 import { isTeam } from "../team/registry";
 import type { ITraceSpan } from "../tracing/tracing";
+import { differingOption, jobPairOf } from "../use-case/job-pair";
 import { useCaseOriginOf } from "../use-case/plugin";
 import {
 	CallerSpanKey,
@@ -174,6 +175,34 @@ export function checkTeamJobs(
 				`The job "${run.name}" of "${name}" is of the team "${other.name}", and "${name}" of "${options?.team.name}": give each team a job of its own.`,
 			);
 		}
+	}
+}
+
+/**
+ * Refuses a job whose run is declared with other options than the use case
+ * that asks for it: the job would not do what was asked.
+ */
+function checkPair(
+	name: string,
+	useCase: AnyUseCaseClass,
+	jobs: ApplicationJobs["jobs"],
+	refuse: (reason: string) => never,
+): void {
+	const ask = jobPairOf(useCase);
+	if (ask?.side !== "ask" || ask.job === undefined) return;
+	const job = jobs.get(ask.job);
+	const run = jobPairOf(job?.useCase);
+	if (job === undefined || run?.side !== "run") return;
+	if (run.kind !== ask.kind) {
+		refuse(
+			`The job "${job.name}" of "${name}" runs the ${run.kind} of a use case, not its ${ask.kind}.`,
+		);
+	}
+	const option = differingOption(ask, run);
+	if (option !== undefined) {
+		refuse(
+			`"${name}" and the run of its job "${job.name}" differ in the option ${option}: declare both alike.`,
+		);
 	}
 }
 
@@ -565,6 +594,7 @@ export function jobsOf(given: JobsSource): ApplicationJobs {
 	}
 	for (const [name, useCase] of useCases) {
 		checkUse(source, name, useCase, jobs, settings);
+		checkPair(name, useCase, jobs, invalid);
 	}
 	return { jobs, queues, settings };
 }

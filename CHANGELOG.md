@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Data and files
+
+- **`ctx.export` gives a listing as CSV or JSON Lines, and `ctx.import` creates entities from a file** (experimental), with `exportRun`, `importRun` and `transferStatus` for the files a job handles. An export has the access, filters, scope and owner of the listing, declared columns, never a sensitive one, and cells a spreadsheet reads as text. Every imported row passes the rules of `create`, those its formulas add included, in `all` or `valid` mode, with limits held while the file is read. They work in `afora.json` too. See [Files](docs/std-use-cases.md#files-export-and-import) (#665).
+
 ### What behaves differently from beta 5
 
 - **On Postgres, `drizzle-kit generate` writes a new index for one whose `orderBy` is the `id`,** in a table of `drizzleTableOf` made by 27.2.0-beta.5 or earlier: the old one is dropped and `("team", "id" COLLATE "C")` created under the same name. Until then a read in the order of that index sorts what it matches. Over a table made by 27.1 or earlier it writes one for every index with an `orderBy`, as since beta 1. `app.migrate` leaves them all as they are. To change them without blocking writes, follow [the steps](packages/drizzle/README.md#an-index-with-an-orderby-on-postgres) (#500).

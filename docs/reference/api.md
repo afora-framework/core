@@ -3373,7 +3373,9 @@ The plugins of `StdUseCases`, by name.
 The standard use cases, by name, for the `useCases` of `commandOf` to
 pick from, as `(ctx) => ({ create: ctx.create(Posts) })`: `create`, `get`,
 `list`, `update`, `delete` and `restore` for any entity; `search` for one
-whose repository has an index with `search`; `publish`,
+whose repository has an index with `search`; `export` and `import` for a
+listing as a CSV or JSON Lines file, with `exportRun`, `importRun` and
+`transferStatus` for the large ones that a job runs; `publish`,
 `unpublish`, `archive`, `unarchive`, `tag` and `untag` for the entities
 with those record plugins; `register`, `login` and `changePassword`
 for the authenticatable ones, and `refresh` and `logout` for the tokens of `login`;
@@ -7422,7 +7424,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 316 exports.
+Tier: experimental (may change in any release). 320 exports.
 
 ### AbstractProperty
 
@@ -8834,6 +8836,12 @@ The option `attempts` of `login`, `emailLinkStart` and `passwordResetStart`: how
 may make in a window of time, before a 429 (`UseCaseLimitReached`).
 Experimental: it may change in any release.
 
+### StdExportOptions
+
+*interface* · tier: experimental · `import type { StdExportOptions } from "@afora/core/experimental"`
+
+The options of `export`: those of `list` that say what it matches, and the file.
+
 ### StdFormulaContext
 
 *type* · tier: experimental · `import type { StdFormulaContext } from "@afora/core/experimental"`
@@ -8853,6 +8861,13 @@ The standard formulas, which `formulas` of `entityOf` picks from, as
 
 The standard formulas, by name: a written interface, so that one costs a
 type check only when it is used.
+
+### StdImportOptions
+
+*type* · tier: experimental · `import type { StdImportOptions } from "@afora/core/experimental"`
+
+The options of `import` and of `importRun`, which takes the same ones: the
+file, and those of `create` that each row is created by.
 
 ### StdOAuthProvider
 
@@ -9049,6 +9064,18 @@ column before, from a statement of your own (`app.migrate` does not add it);
 until then, keep `Delivery`. Register it in the
 place of `Delivery`, with the repository `tracedDeliveriesOf` makes:
 `entities: { Delivery: TracedDelivery }`.
+
+### TransferIssue
+
+*interface* · tier: experimental · `import type { TransferIssue } from "@afora/core/experimental"`
+
+A row of the file that was refused.
+
+### TransferStorage
+
+*interface* · tier: experimental · `import type { TransferStorage } from "@afora/core/experimental"`
+
+What the option `storage` needs of a service, as `Storage` of `@afora/storage` has.
 
 ### UseCaseLimit
 

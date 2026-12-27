@@ -62,6 +62,7 @@ import {
 	type StageCatalogEntry,
 	type TeamSpec,
 } from "../spec/types";
+import { isStorageOption } from "../transfer";
 import { contextCallOf } from "../url-options";
 import {
 	errorNameOf,
@@ -1445,7 +1446,10 @@ function genericUseCaseDoc(
 			props.push([key, e.team(value as string)]);
 			continue;
 		}
-		if (isServiceOption(spec.generic, key)) {
+		if (
+			isServiceOption(spec.generic, key) ||
+			isStorageOption(spec.generic, key)
+		) {
 			props.push([key, dependencyDoc(value as string, e, scope, providers)]);
 			continue;
 		}

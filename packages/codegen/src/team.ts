@@ -46,7 +46,15 @@ export const namesTeam = (name: unknown): boolean =>
 export const isOfTeam = (name: unknown): name is string =>
 	OF_TEAM.includes(name as string);
 /** Those that would go around its rules, whatever the repository. */
-const AROUND_TEAM = ["create", "register", "apiKeyCreate", "restore", "delete"];
+const AROUND_TEAM = [
+	"create",
+	"register",
+	"apiKeyCreate",
+	"restore",
+	"delete",
+	"import",
+	"importRun",
+];
 
 function quoted(names: readonly string[]): string {
 	return names.map((name) => `"${name}"`).join(", ");

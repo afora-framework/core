@@ -516,6 +516,11 @@ const GENERIC_IDS: Readonly<
 	totpConfirm: { input: ["id"], response: [] },
 	totpStop: { input: ["id"], response: [] },
 	totpRecovery: { input: ["id"], response: [] },
+	export: NO_IDS,
+	exportRun: NO_IDS,
+	import: NO_IDS,
+	importRun: NO_IDS,
+	transferStatus: NO_IDS,
 	emailLinkStart: NO_IDS,
 	emailLinkSend: NO_IDS,
 	emailLinkFinish: MAKES,
@@ -543,6 +548,28 @@ const GENERIC_IDS: Readonly<
 	auditLog: { input: [], response: ["items[].id"] },
 };
 
+/** The options of `import`, which `importRun` takes too. */
+const IMPORT_OPTIONS = [
+	"owner",
+	"omit",
+	"values",
+	"relations",
+	"computed",
+	...GENERIC_HOOKS.filter((hook) => hook !== "after"),
+	"columns",
+	"mode",
+	"format",
+	"delimiter",
+	"inlineRows",
+	"maxRows",
+	"maxBytes",
+	"maxCellLength",
+	"maxIssues",
+	"job",
+	"storage",
+	"requester",
+];
+
 /**
  * The options of each standard use case, which a plugin does not describe:
  * checked against the plugins themselves by the tests of the catalog.
@@ -560,6 +587,32 @@ const GENERIC_OPTIONS: Readonly<Record<string, readonly string[]>> = {
 	get: ["as", "owner"],
 	list: ["owner", "where", "filter", "search", "orderBy", "maxLimit"],
 	search: ["owner", "maxLimit", "excerpts"],
+	export: [
+		"owner",
+		"where",
+		"filter",
+		"search",
+		"orderBy",
+		"columns",
+		"format",
+		"delimiter",
+		"inlineRows",
+		"job",
+		"storage",
+		"requester",
+	],
+	exportRun: [
+		"storage",
+		"format",
+		"delimiter",
+		"orderBy",
+		"maxRows",
+		"maxBytes",
+		"expiresIn",
+	],
+	import: IMPORT_OPTIONS,
+	importRun: IMPORT_OPTIONS,
+	transferStatus: ["owner", "requester", "storage"],
 	update: ["as", "owner", "relations", ...GENERIC_HOOKS],
 	delete: ["as", "owner", ...GENERIC_HOOKS],
 	restore: ["as", "owner", ...GENERIC_HOOKS],

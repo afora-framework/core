@@ -14,6 +14,7 @@ import {
 	useCasePluginOf,
 } from "../index";
 import { auditEntriesOf } from "../std/audit";
+import type { TransferStorage } from "../std/use-cases/transfer";
 import type { ContractRunner } from "./provider-contract";
 import { useCasePluginContract } from "./use-case-plugin-contract";
 
@@ -111,6 +112,8 @@ const oauth = {
 	token,
 };
 
+const Files = serviceOf<TransferStorage>("files");
+
 const byCaller = { owner: { key: "id", context: "userId" } };
 
 const ALL = [
@@ -126,6 +129,12 @@ const posts = () =>
 		entity: Post,
 		actions: [...ALL],
 		deletion: "soft",
+		provider: inMemoryProvider(),
+	}) as unknown as AnyRepository;
+const filed = () =>
+	repositoryOf({
+		entity: Post,
+		actions: ["create", "findById", "findCursor"],
 		provider: inMemoryProvider(),
 	}) as unknown as AnyRepository;
 const searched = () =>
@@ -299,6 +308,20 @@ const settings: Record<
 	get: { target: posts, options: [{}, { name: "ReadPost" }] },
 	list: { target: posts },
 	search: { target: searched, options: [{ excerpts: true }] },
+	export: {
+		target: filed,
+		options: [{ columns: ["title"] }, { columns: ["title"], format: "jsonl" }],
+	},
+	exportRun: { target: filed, options: [{ storage: Files }] },
+	import: { target: filed, options: [{ columns: ["title"] }] },
+	importRun: {
+		target: filed,
+		options: [{ columns: ["title"], storage: Files }],
+	},
+	transferStatus: {
+		target: filed,
+		options: [{ storage: Files, requester: { context: "userId" } }],
+	},
 	update: { target: posts },
 	delete: { target: posts },
 	restore: { target: posts },

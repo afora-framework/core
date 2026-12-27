@@ -202,7 +202,7 @@ The formula `taggable` gives the list `tags`, `tag` and `untag`, with their rout
 
 ### `ownable`
 
-`create` fills `ownerId` from the caller. `update`, `delete`, `restore`, and the use cases of `publishable`, `archivable`, `taggable`, `authenticatable` and the plugin `apiKey`, make or change an entity only for its owner: for anyone else it does not exist, a 404. The caller is `userId` of the context, which the access of these use cases takes from the `subject` of the token, so they need no entry in the resource. An entry of yours replaces that access: give it a `userId` too.
+`create`, `import` and `importRun` fill `ownerId` from the caller. `update`, `delete`, `restore`, and the use cases of `publishable`, `archivable`, `taggable`, `authenticatable` and the plugin `apiKey`, make or change an entity only for its owner: for anyone else it does not exist, a 404. The caller is `userId` of the context, which the access of these use cases takes from the `subject` of the token, so they need no entry in the resource. An entry of yours replaces that access: give it a `userId` too.
 
 What the formula keeps for its owner cannot be public in a resource: nothing in a public call says who the owner is, so the resource is refused. That includes `register`. When your server puts `userId` in the context itself, with `context.variables` or `context.headers` of the output, leave the operation out of the resource and write it by hand with `access: { public: true }` and the same `owner`. A header is what the client says, unless a proxy of yours sets it. An entity that is itself the account is its own owner: do not give it `ownable`. When accounts belong to who makes them, give `register` an access that asks for a caller.
 

@@ -541,8 +541,16 @@ export {
 // promote when: two instances on a Postgres server have run it in CI for one
 // minor release without a change to the stored shape.
 export { IdempotencyKey, idempotencyKeysOf } from "./std/idempotency";
-// promote when: `search` went one minor release without a change.
-export type { StdSearchOptions } from "./std/use-cases/types";
+// promote when: with `export` and `import`, what their `storage` and their
+// report are.
+export type { TransferIssue, TransferStorage } from "./std/use-cases/transfer";
+// promote when: `search`, `export` and `import` went one minor release without
+// a change.
+export type {
+	StdExportOptions,
+	StdImportOptions,
+	StdSearchOptions,
+} from "./std/use-cases/types";
 // promote when: an application has sent webhooks through the outbox for one
 // minor release without a change of shape.
 export {

@@ -5,6 +5,8 @@ import { auditLog, auditOf } from "./audit";
 import { changePassword, login, logout, refresh, register } from "./auth";
 import { create, delete_, get, list, restore, update } from "./crud";
 import { emailLinkFinish, emailLinkSend, emailLinkStart } from "./email-link";
+import { export_, exportRun } from "./export";
+import { import_, importRun } from "./import";
 import {
 	archive,
 	publish,
@@ -35,6 +37,7 @@ import {
 	teamInviteSend,
 	teamJoin,
 } from "./team-invite";
+import { transferStatus } from "./transfer-status";
 import type { StdUseCasePlugins } from "./types";
 import {
 	changeEmail,
@@ -47,7 +50,9 @@ import {
  * The standard use cases, by name, for the `useCases` of `commandOf` to
  * pick from, as `(ctx) => ({ create: ctx.create(Posts) })`: `create`, `get`,
  * `list`, `update`, `delete` and `restore` for any entity; `search` for one
- * whose repository has an index with `search`; `publish`,
+ * whose repository has an index with `search`; `export` and `import` for a
+ * listing as a CSV or JSON Lines file, with `exportRun`, `importRun` and
+ * `transferStatus` for the large ones that a job runs; `publish`,
  * `unpublish`, `archive`, `unarchive`, `tag` and `untag` for the entities
  * with those record plugins; `register`, `login` and `changePassword`
  * for the authenticatable ones, and `refresh` and `logout` for the tokens of `login`;
@@ -72,6 +77,11 @@ export const StdUseCases: IUseCaseCatalog<StdUseCasePlugins> = useCaseCatalogOf(
 	delete_,
 	restore,
 	search,
+	export_,
+	exportRun,
+	import_,
+	importRun,
+	transferStatus,
 	publish,
 	unpublish,
 	archive,

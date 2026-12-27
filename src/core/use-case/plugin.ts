@@ -5,6 +5,7 @@ import { inspectRepository } from "../repository/state";
 import type { AnyRepository } from "../repository/types/repository.interface";
 import { Kind } from "../symbols/kind";
 import { InvalidUseCasePlugin, UseCaseUnavailable } from "./exceptions";
+import { compiledPairs, setJobPair } from "./job-pair";
 import { UseCaseOrigin, useCaseOriginOf } from "./origin";
 import { assertStoredKeys, storedKeysOf } from "./readable";
 import { isPlain } from "./steps/references";
@@ -320,6 +321,8 @@ export function useCasePluginOf<
 			}),
 		});
 		if (keeping.has(compiled)) keeping.add(UseCase);
+		const pair = compiledPairs.get(compiled);
+		if (pair) setJobPair(UseCase, pair);
 		classes.set(key, UseCase);
 		for (const record of awaiting.get(target) ?? []) record();
 		return UseCase;
