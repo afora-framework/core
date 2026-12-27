@@ -619,15 +619,24 @@ A listing leaves as a file, and a file comes back as rows. Five use cases do it 
 | `importRun`      | the run of the job of `import`, which has no route        | `create`, `findById` |
 | `transferStatus` | the state of such a job and the file, for who asked       |                      |
 
+<!-- docs:code context
+import { blueprintOf, commandOf, entityOf, repositoryOf, serviceOf, StdUseCases } from "@afora/core";
+import type { StorageService } from "@afora/storage";
+class Post extends entityOf(
+	blueprintOf((ctx) => ({ title: ctx.text, views: ctx.integer, status: ctx.string })),
+	{ name: "Post", plugins: (ctx) => [ctx.ownable] },
+) {}
+const PostRepository = repositoryOf({ entity: Post, actions: ["create", "findById", "findCursor"] });
+-->
 ```ts
 const Storage = serviceOf<StorageService>("storage"); // of @afora/storage
 
 const Posts = commandOf({
 	name: "Posts",
-	useCases: ctx => ({
+	useCases: (ctx) => ({
 		export: ctx.export(PostRepository, {
 			owner: { context: "userId" },
-			columns: ["title", "views", "authorId"],
+			columns: ["title", "views"],
 			filter: ["status"],
 			orderBy: [{ key: "createdAt", direction: "desc" }],
 			job: "exportPosts",
@@ -647,7 +656,6 @@ const Posts = commandOf({
 			mode: "all",
 		}),
 	}),
-	useCasePlugins: StdUseCases,
 });
 ```
 
