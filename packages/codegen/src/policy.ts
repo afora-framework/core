@@ -296,7 +296,7 @@ function checkServiceUse(
 	}
 }
 
-function isJson(value: unknown): boolean {
+export function isJson(value: unknown): boolean {
 	if (value === null) return true;
 	if (typeof value === "string" || typeof value === "boolean") return true;
 	if (typeof value === "number") return Number.isFinite(value);
@@ -306,7 +306,7 @@ function isJson(value: unknown): boolean {
 }
 
 /** Whether `schema` is a JSON Schema (draft 2020-12), as `jsonOf` takes one. */
-function isJsonSchema(schema: unknown): boolean {
+export function isJsonSchema(schema: unknown): boolean {
 	try {
 		core.jsonSchemaIssues(schema, {});
 		return true;

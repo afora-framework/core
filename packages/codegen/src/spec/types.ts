@@ -448,6 +448,36 @@ export interface ServiceCatalogEntry {
 	>;
 }
 
+/**
+ * A queue backend of the catalog, from the `queues` of the `"afora"` field of
+ * a package: `queues.<name>.backend = { "use": name, "options": {...} }`
+ * generates `<export>(options)`. The function gives the backend; made with
+ * `queueBackendOf` under the same `name`, it is described by the application,
+ * so extraction gives the spec back. Experimental.
+ */
+export interface QueueCatalogEntry {
+	/** The name `use` refers to (and the `name` given to `queueBackendOf`). */
+	readonly name: string;
+	/** A package or a path relative to the output directory. */
+	readonly module: string;
+	/** The function that makes the backend, called with the options object. */
+	readonly export: string;
+	readonly description?: string;
+	/** The JSON Schema of its options. Without it, any JSON object is taken. */
+	readonly options?: Readonly<Record<string, unknown>>;
+	/**
+	 * What it can do, as `queueBackendOf` is given it, whatever its options:
+	 * `check` refuses what a spec asks beyond it. What is left out is checked
+	 * when the application is declared.
+	 */
+	readonly capabilities?: {
+		/** The longest delay of a job, in milliseconds. */
+		readonly maxDelay?: number;
+		readonly uniqueKeys?: boolean;
+		readonly ordering?: boolean;
+	};
+}
+
 /** What codegen needs besides the spec. */
 export interface CodegenOptions {
 	/** External providers `use` may name; `inMemory` is built in. */
@@ -460,6 +490,8 @@ export interface CodegenOptions {
 	readonly services?: readonly ServiceCatalogEntry[];
 	/** The formulas of packages an entity may list, as `formulaEntriesOf` gives them; those of `StdFormulas` are built in. @experimental */
 	readonly formulas?: readonly FormulaCatalogEntry[];
+	/** The backends `queues.<name>.backend.use` may name, as the packages declare them; none is built in. */
+	readonly queues?: readonly QueueCatalogEntry[];
 	/**
 	 * The contracts documents of the `remotes` of the spec, by remote name,
 	 * as the pin holds them (`afora.remotes.lock.json`): `generate` writes
@@ -1042,10 +1074,17 @@ export interface DurationSpec {
 	readonly seconds?: number;
 }
 
-/** A named queue: how many of its deliveries run at once in each process. */
+/** A named queue: how many of its deliveries run at once in each process, and where they wait. */
 export interface QueueSpec {
 	/** 5 by default. */
 	readonly concurrency?: number;
+	/** What holds its jobs, of the catalog or written by hand; the database without one. */
+	readonly backend?:
+		| {
+				readonly use: string;
+				readonly options?: Readonly<Record<string, unknown>>;
+		  }
+		| { readonly import: string };
 }
 
 /** A use case, or an operation of a command, run outside the request. */
