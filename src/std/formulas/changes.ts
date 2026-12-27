@@ -5,6 +5,7 @@ import type {
 	FormulaRecordPluginData,
 } from "../../core/formula/types/package.interface";
 import type { AnyRecordPlugin } from "../../core/record/types/plugin.interface";
+import type { UseCaseStoredKeys } from "../../core/use-case/types/plugin.interface";
 import { StdRecordPlugins } from "../record-plugins";
 import { recordPluginData } from "./entries";
 
@@ -370,7 +371,15 @@ const KNOWN = {
 		"members",
 		"requires",
 	],
-	useCasePlugin: ["name", "version", "description", "actions", "plugins"],
+	useCasePlugin: [
+		"name",
+		"version",
+		"description",
+		"actions",
+		"plugins",
+		"reads",
+		"copies",
+	],
 	requires: ["keys", "plugins", "unique", "tenant", "deletion"],
 	gives: [
 		"useCases",
@@ -476,6 +485,15 @@ function comparePlugins(
 		compareRest(`${name}.`, KNOWN.useCasePlugin, was, is, report);
 	}
 }
+
+/** The keys `stored` names, as a reader is told them. */
+const clearKeysOf = (stored: UseCaseStoredKeys = {}): string[] =>
+	Object.entries(stored).flatMap(([at, keys]) =>
+		keys.map(
+			(key) =>
+				`the key ${typeof key === "string" ? key : `of the option ${key.option}`} of ${at}`,
+		),
+	);
 
 const PARTS = [
 	["useCases", "useCase"],
@@ -621,10 +639,14 @@ function compareAsked(
 			...(deletion === undefined ? [] : [`${deletion} deletion`]),
 			...kept.map((part) => `the part ${part} kept`),
 			...Object.keys(reasons).map((part) => `the part ${part} not replaced`),
-			...(entry.useCasePlugins ?? []).flatMap(({ actions, plugins }) => [
-				...(actions ?? []).map((action) => `the action ${action}`),
-				...(plugins ?? []).map((plugin) => `the record plugin ${plugin}`),
-			]),
+			...(entry.useCasePlugins ?? []).flatMap(
+				({ actions, plugins, reads, copies }) => [
+					...(actions ?? []).map((action) => `the action ${action}`),
+					...(plugins ?? []).map((plugin) => `the record plugin ${plugin}`),
+					...clearKeysOf(reads).map((key) => `${key} not encrypted`),
+					...clearKeysOf(copies).map((key) => `${key} not sensitive`),
+				],
+			),
 		];
 	};
 	compareRest(

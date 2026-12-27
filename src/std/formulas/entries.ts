@@ -244,6 +244,8 @@ const useCasePluginData = ({
 	...described(description),
 	...listed("actions", requires.actions),
 	...listed("plugins", requires.plugins),
+	...(requires.reads === undefined ? {} : { reads: requires.reads }),
+	...(requires.copies === undefined ? {} : { copies: requires.copies }),
 });
 
 /** Whether `value` is the standard one of its name in `known`; one that only has its name is refused. */

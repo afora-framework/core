@@ -7,7 +7,7 @@
  * there which formulas are read with, and `scopeOf` says it again for a spec
  * completed before.
  */
-import type { AnyRecordPlugin } from "@afora/core";
+import type { AnyRecordPlugin, UseCaseStoredKeys } from "@afora/core";
 import {
 	type AnyFormula,
 	type FormulaCatalogEntry,
@@ -43,6 +43,8 @@ export interface InstalledFormulas {
 			readonly description?: string;
 			readonly actions: readonly string[];
 			readonly plugins: readonly string[];
+			readonly reads?: UseCaseStoredKeys;
+			readonly copies?: UseCaseStoredKeys;
 		}
 	>;
 	/** What is wrong with the entries. */

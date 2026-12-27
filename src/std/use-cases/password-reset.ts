@@ -28,6 +28,7 @@ import {
 } from "./account-link";
 import { attemptsContextOf, attemptsOf } from "./attempts";
 import {
+	endAccountSessions,
 	endedByReset,
 	endStoredSteps,
 	liveOf,
@@ -60,6 +61,7 @@ import {
 	hooksOf,
 	joinDependencies,
 	metaOf,
+	VERSION_KEY,
 } from "./shared";
 import type {
 	PasswordResetFinishMaker,
@@ -278,7 +280,15 @@ export const passwordResetFinish = useCasePluginOf<
 >("passwordResetFinish", {
 	description:
 		"Uses the link of a password reset once: stores the new password, ends every session of the account, removes the identities of its providers and asks the job for the notice. Experimental.",
-	requires: { actions: ["findByEmail"], plugins: ["authenticatable"] },
+	requires: {
+		actions: ["findByEmail"],
+		plugins: ["authenticatable"],
+		reads: {
+			repository: [VERSION_KEY],
+			sessions: ["subject"],
+			identities: ["userId"],
+		},
+	},
 	compile: (target, options) => {
 		checkOptions(target, options, [
 			"links",
@@ -338,6 +348,9 @@ export const passwordResetFinish = useCasePluginOf<
 			// Before the write too: a provider would sign in with the new version
 			// until they are removed after it.
 			if (identities) await endIdentities(account.id, run);
+			// And these, so that none outlives the password when what comes after
+			// the write fails.
+			if (sessions) await endAccountSessions(account.id, run);
 			const held = account[version.key] as number;
 			const set = { password: stored, [version.key]: held + 1 };
 			if (patches) {
@@ -410,7 +423,9 @@ export const passwordResetFinish = useCasePluginOf<
 					as: "changed",
 				},
 				{ ensure: "exists", value: "$changed", error: invalid },
-				...(sessions ? endStoredSteps("$changed.account") : []),
+				...(sessions
+					? endStoredSteps("$changed.account", "endNewSessions")
+					: []),
 				{
 					enqueue: job,
 					input: { email: "$changed.email", changedAt: "$changed.changedAt" },

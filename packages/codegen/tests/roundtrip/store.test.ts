@@ -37,6 +37,21 @@ describe("examples/store", () => {
 		).toEqual([]);
 	});
 
+	test("a key of a product that an order copies, or the store adds to, is not encrypted (SEC-126, SEC-137)", async () => {
+		const { spec, stages, formulas } = await load();
+		const codes = (key: string) => {
+			// biome-ignore lint/suspicious/noExplicitAny: a spec edited into an invalid one
+			const edited = structuredClone(spec) as any;
+			edited.entities.Product.encrypted = [key];
+			return validateSpec(edited, undefined, { stages, formulas }).filter(
+				({ message }) => message.includes(`"${key}" is encrypted in "Product"`),
+			);
+		};
+		expect(codes("name").length).toBeGreaterThan(0);
+		expect(codes("price").length).toBeGreaterThan(0);
+		expect(codes("stock").length).toBeGreaterThan(0);
+	});
+
 	test("no use case is hand-written (#656)", async () => {
 		const { spec } = await load();
 		expect(spec.useCases ?? {}).toEqual({});

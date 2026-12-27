@@ -4,6 +4,7 @@ import {
 	generatesIds,
 	isVersionedEntityClass,
 } from "../entity/abstract-entity";
+import { isEncryptedKey } from "../entity/encrypted";
 import { derivedSourcesOf } from "../record/derived-keys";
 import { hasPlugin } from "../record/plugin";
 import { typeOfKey } from "../repository/key-type";
@@ -60,6 +61,12 @@ const INVITATION_ACTIONS = [
 	"update",
 	"delete",
 ];
+/** The keys the store matches for the use cases of a team, by the repository of each. */
+const READS = {
+	members: ["teamId", "role"],
+	invitations: ["teamId", "email", "invitedBy"],
+	keys: ["createdBy"],
+} as const;
 const MEMBER_ACTIONS = ["findMany", "count", "create", "update", "delete"];
 
 /**
@@ -118,6 +125,18 @@ export function teamOf<
 	checkMembers(given.members, invalid);
 	const invitations = invitationsOf(given, invalid);
 	const keys = keysOf(given, invalid);
+	for (const [name, read] of Object.entries(READS)) {
+		const repository = given[name as keyof typeof READS];
+		const key = read.find(
+			(key) =>
+				repository !== undefined && isEncryptedKey(entityOf(repository), key),
+		);
+		if (key !== undefined) {
+			invalid(
+				`"${key}" of the entity of ${name} is encrypted, and the store has to match it: take it out of encrypted`,
+			);
+		}
+	}
 	const roles = rolesOf(given, invalid);
 	const prefixes = tenantPrefixesOf(given as Pick<TeamSettings, "teams">);
 	for (const scope of new Set(Object.values(roles).flat())) {

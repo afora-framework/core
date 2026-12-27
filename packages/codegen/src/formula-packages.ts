@@ -13,6 +13,7 @@ import {
 	recordPluginOf,
 	StdRecordPlugins,
 	StdUseCases,
+	type UseCaseStoredKeys,
 	useCasePluginOf,
 } from "@afora/core";
 import {
@@ -411,10 +412,15 @@ function build(
 					refuse(`${other.module} gives a formula of that name too`);
 				}
 				for (const plugin of listIn(entry.useCasePlugins, "useCasePlugins")) {
-					const { name, version, description, actions, plugins } = objectIn(
-						plugin,
-						"useCasePlugins",
-					);
+					const {
+						name,
+						version,
+						description,
+						actions,
+						plugins,
+						reads,
+						copies,
+					} = objectIn(plugin, "useCasePlugins");
 					const owner = useCasePlugins.get(String(name));
 					if (
 						Object.hasOwn(StdUseCases.plugins, String(name)) ||
@@ -433,6 +439,13 @@ function build(
 						requires: {
 							actions: listIn(actions, "actions") as readonly string[],
 							plugins: listIn(plugins, "plugins") as readonly string[],
+							// `useCasePluginOf` refuses what is not lists of keys.
+							...(reads === undefined
+								? {}
+								: { reads: reads as UseCaseStoredKeys }),
+							...(copies === undefined
+								? {}
+								: { copies: copies as UseCaseStoredKeys }),
 						},
 						compile: code,
 					});

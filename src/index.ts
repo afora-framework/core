@@ -606,10 +606,13 @@ export type {
 	MissingRepositoryAction,
 	UseCaseCompilation,
 	UseCaseFieldPlan,
+	UseCaseKeyRead,
 	UseCaseMaker,
 	UseCasePluginDescriptor,
 	UseCasePluginRequirements,
+	UseCasePluginRequires,
 	UseCasePluginSettings,
+	UseCaseStoredKeys,
 	UseCaseTarget,
 	UseCaseTargetInfo,
 } from "./core/use-case/types/plugin.interface";

@@ -16,6 +16,7 @@ import {
 	isOffered,
 	metaOf,
 	type Options,
+	PRICED,
 	type ProductsPlan,
 	type ProductsRepository,
 	priceOf,
@@ -45,6 +46,8 @@ export const CartView = fields(() => ({
 }));
 
 const ACTIONS = ["findByHolder", "create", "update"] as const;
+/** What an answer has of each product. */
+const SHOWN = { "repository.product": PRICED } as const;
 const PRODUCTS = ["findMany"] as const;
 
 /** 32 random bytes, as text a header takes. */
@@ -223,7 +226,7 @@ const findOrMake = (target: Target) => [
 const reading = (guest: boolean, description: string) =>
 	({
 		description,
-		requires: { actions: ["findByHolder"], plugins: ["cart"] },
+		requires: { actions: ["findByHolder"], plugins: ["cart"], copies: SHOWN },
 		compile: (target, options) => {
 			const { base, show } = partsOf(
 				target,
@@ -268,7 +271,7 @@ export const cartGuestGet = useCasePluginOf(
 const putting = (guest: boolean, description: string) =>
 	({
 		description,
-		requires: { actions: ACTIONS, plugins: ["cart"] },
+		requires: { actions: ACTIONS, plugins: ["cart"], copies: SHOWN },
 		compile: (target, options) => {
 			const { plan, base, show } = partsOf(
 				target,
@@ -363,7 +366,11 @@ export const cartOpen = useCasePluginOf("cartOpen", {
 export const cartClaim = useCasePluginOf("cartClaim", {
 	description:
 		"Adds the anonymous cart of a key to the one of the caller and removes it, so the key opens nothing after.",
-	requires: { actions: [...ACTIONS, "delete"], plugins: ["cart"] },
+	requires: {
+		actions: [...ACTIONS, "delete"],
+		plugins: ["cart"],
+		copies: SHOWN,
+	},
 	compile: (target, options) => {
 		const { base, show } = partsOf(target, options, "CartClaim");
 		return {

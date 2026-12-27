@@ -11,6 +11,7 @@ import {
 	fields,
 	idOf,
 	metaOf,
+	OWNER_KEY,
 	ownerOf,
 } from "./shared";
 import type { SearchMaker } from "./types";
@@ -28,7 +29,7 @@ const Text = StringProperty.with({
 export const search = useCasePluginOf<"search", SearchMaker>("search", {
 	description:
 		"Gives a page of the entities that hold every word of q, those that answer it best first: { items, total, limit, offset }, and with the option excerpts the part of each text that holds them. Experimental.",
-	requires: { actions: ["search"] },
+	requires: { actions: ["search"], reads: { repository: [OWNER_KEY] } },
 	compile: (target, options) => {
 		checkOptions(target, options, ["owner", "maxLimit", "excerpts"]);
 		const owner = ownerOf(target, options);

@@ -89,6 +89,9 @@ export function checkStock(target: Target): void {
 		);
 }
 
+/** The keys of a product that a cart shows, and that an order keeps as they were. */
+export const PRICED = ["name", "price"] as const;
+
 /** What a cart or an order needs to know of its products. */
 export interface ProductsPlan {
 	readonly repository: AnyRepository;

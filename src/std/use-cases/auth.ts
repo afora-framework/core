@@ -36,6 +36,7 @@ import { isPlain } from "../../core/use-case/steps/references";
 import type {
 	UseCaseCompilation,
 	UseCaseFieldPlan,
+	UseCaseStoredKeys,
 	UseCaseTargetInfo,
 } from "../../core/use-case/types/plugin.interface";
 import type { AnyExceptionClass } from "../../core/use-case/use-case";
@@ -82,6 +83,7 @@ import {
 	type Options,
 	ownerOf,
 	type Step,
+	VERSION_KEY,
 } from "./shared";
 import type {
 	ChangePasswordMaker,
@@ -431,17 +433,16 @@ const openSessionWith =
 			generation: 0,
 		});
 
-/** The step that ends every stored session of the account whose id is `id`. */
-export const endStoredSteps = (id: string): Step[] => [
-	{
-		run: "endStoredSessions",
-		fn: (subject: unknown, { dependencies }: RunOptions) =>
-			endSessionsOfAccount(
-				dependencies.sessions as SessionsRepository,
-				subject,
-			),
-		args: [id],
-	},
+/** Ends every stored session of the account `id`. */
+export const endAccountSessions = (
+	id: unknown,
+	{ dependencies }: RunOptions,
+): Promise<number> =>
+	endSessionsOfAccount(dependencies.sessions as SessionsRepository, id);
+
+/** The step, named `run`, that ends every stored session of the account whose id is `id`. */
+export const endStoredSteps = (id: string, run: string): Step[] => [
+	{ run, fn: endAccountSessions, args: [id] },
 ];
 
 /**
@@ -823,8 +824,15 @@ async function verifyNobody(found: unknown, plain: unknown): Promise<void> {
 	await hasher.verify(String(plain), await hash);
 }
 
-const authenticatable = (actions: readonly string[]) => ({
-	requires: { actions, plugins: ["authenticatable"] },
+const authenticatable = (
+	actions: readonly string[],
+	reads?: UseCaseStoredKeys,
+) => ({
+	requires: {
+		actions,
+		plugins: ["authenticatable"],
+		...(reads === undefined ? {} : { reads }),
+	},
 });
 
 /**
@@ -1167,7 +1175,11 @@ export const changePassword = useCasePluginOf<
 >("changePassword", {
 	description:
 		"Changes the password of the authenticatable entity of an id, when the current password given matches, and stores it; with token.versionFrom, then adds 1 to its token version, so that no refresh token issued before refreshes; with sessions, ends every stored session of the account; with identities, removes its accounts of identity providers.",
-	...authenticatable(["findById", "update"]),
+	...authenticatable(["findById", "update"], {
+		repository: [VERSION_KEY],
+		sessions: ["subject"],
+		identities: ["userId"],
+	}),
 	compile: (target, options) => {
 		checkOptions(target, options, [
 			"as",
@@ -1266,6 +1278,9 @@ export const changePassword = useCasePluginOf<
 				// Before the write too: a provider would sign in with the new
 				// version until they are removed after it.
 				...(identities ? endIdentitySteps("$item.id", "endIdentities") : []),
+				// And these, so that none outlives the password when what comes
+				// after the write fails.
+				...(sessions ? endStoredSteps("$item.id", "endStoredSessions") : []),
 				...(version
 					? [
 							// The write stores the whole entity: it takes the version
@@ -1290,7 +1305,7 @@ export const changePassword = useCasePluginOf<
 							},
 						]
 					: [{ update: "repository", value: "$item", as: "saved" }]),
-				...(sessions ? endStoredSteps("$saved.id") : []),
+				...(sessions ? endStoredSteps("$saved.id", "endNewSessions") : []),
 				...(identities
 					? endIdentitySteps("$saved.id", "endNewIdentities")
 					: []),
@@ -1406,7 +1421,10 @@ const liveCallerOf = (
 export const refresh = useCasePluginOf<"refresh", RefreshMaker>("refresh", {
 	description:
 		"Exchanges a refresh token issued by login for a new token and a new refresh token, for the entity it names, if it still exists (and, with token.versionFrom, if the version it carries is the stored one; with token.rotate, it adds 1 to it, so a refresh token is used once; with sessions, it uses the session of the token once and ends it when a refresh token is used again).",
-	requires: { actions: ["findById"] },
+	requires: {
+		actions: ["findById"],
+		reads: { repository: [VERSION_KEY], sessions: ["generation"] },
+	},
 	compile: (target, options) => {
 		checkOptions(target, options, ["token", "sessions"]);
 		refuseIdempotent(target, options);
@@ -1519,6 +1537,7 @@ export const refresh = useCasePluginOf<"refresh", RefreshMaker>("refresh", {
 export const logout = useCasePluginOf<"logout", LogoutMaker>("logout", {
 	description:
 		"Gives an empty token and refresh token: a route whose setCookie sends them removes the cookies. With token.versionFrom, it first adds 1 to the token version of the caller, so that no refresh token issued before refreshes; an access token stays valid until it expires. With sessions, it takes the refresh token and ends its session only.",
+	requires: { reads: { repository: [VERSION_KEY] } },
 	compile: (target, options) => {
 		checkOptions(target, options, ["token", "owner", "sessions"]);
 		refuseIdempotent(target, options);

@@ -1,5 +1,10 @@
 import * as core from "@afora/core";
-import { type AnyRecordPlugin, Std, StdRecordPlugins } from "@afora/core";
+import {
+	type AnyRecordPlugin,
+	Std,
+	StdRecordPlugins,
+	type UseCasePluginRequires,
+} from "@afora/core";
 import {
 	ENTITY_IDENTITY_KEYS,
 	RESERVED_ENTITY_KEYS,
@@ -787,6 +792,19 @@ export function knownUseCases(): readonly GenericUseCaseInfo[] {
 			}),
 		),
 	];
+}
+
+/** The keys the store reads for the use case `name`, and those it copies, as its plugin says. */
+export function storedKeysOf(
+	name: string,
+): Pick<UseCasePluginRequires, "reads" | "copies"> {
+	return (
+		installedFormulas().useCasePlugins.get(name) ??
+		(Object.hasOwn(core.StdUseCases.plugins, name)
+			? core.StdUseCases.plugins[name as keyof typeof core.StdUseCases.plugins]
+					.requires
+			: {})
+	);
 }
 
 /** The info of a standard use case, or of one a formula of a package brings, by name. */
