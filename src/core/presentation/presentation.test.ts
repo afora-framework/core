@@ -10,6 +10,9 @@ import {
 	commandOf,
 	entityOf,
 	outputOf,
+	recordOf,
+	repositoryOf,
+	StdUseCases,
 	useCaseOf,
 } from "../../index";
 import { contractsDocumentOf } from "../output/contracts";
@@ -217,5 +220,181 @@ describe("presentation in core", () => {
 		const guarded = serve({ scopes: ["read"] });
 		expect(guarded.entities.Note?.presentation).toBeUndefined();
 		expect(guarded.useCases.Read?.presentation).toBeUndefined();
+	});
+});
+
+describe("what is below a sensitive key", () => {
+	const Bank = blueprintOf((ctx) => ({ iban: ctx.string, pin: ctx.password }));
+	class Payee extends entityOf(
+		blueprintOf((ctx) => ({ name: ctx.string, bank: Bank })),
+		{ name: "Payee", sensitive: ["bank"] },
+	) {}
+	const holder = (presentation: unknown) =>
+		entityOf(
+			blueprintOf((ctx) => ({ note: ctx.string, who: Payee })),
+			{ name: "Holder", presentation: presentation as never },
+		);
+
+	test("is named by no part of a declaration (#368)", () => {
+		for (const presentation of [
+			{ order: ["who.bank.iban"] },
+			{ fields: { "who.bank.iban": { label: "IBAN" } } },
+			{ columns: ["who.bank.iban"] },
+			{ title: "{who.bank.iban}" },
+		]) {
+			expect(() => holder(presentation)).toThrow("is inside a sensitive key");
+		}
+		// The key itself keeps its label and its place, for a form.
+		expect(() =>
+			holder({
+				order: ["who.bank"],
+				fields: { "who.bank": { label: "Bank" } },
+			}),
+		).not.toThrow();
+		const Pay = useCaseOf({
+			name: "Pay",
+			blueprint: blueprintOf((ctx) => ({
+				s: blueprintOf(() => ({ k: ctx.password })),
+			})),
+			response: blueprintOf((ctx) => ({ ok: ctx.boolean })),
+			steps: [{ return: { ok: true } }],
+		});
+		expect(() => presented(Pay, { order: ["s.k"] })).not.toThrow();
+		expect(presentationOf(Pay).fields).not.toHaveProperty(["s.k"]);
+		expect(presentationOf(Pay).order).not.toContain("s.k");
+		// The keys the input takes from a record are masked as that record says.
+		const Send = useCaseOf({
+			name: "Send",
+			blueprint: Payee.blueprint,
+			response: blueprintOf((ctx) => ({ ok: ctx.boolean })),
+			steps: [{ return: { ok: true } }],
+		});
+		expect(() => presented(Send, { order: ["bank.iban"] })).toThrow(
+			"is inside a sensitive key",
+		);
+	});
+
+	test("is in nothing presentationOf gives, however late it was said (#368)", () => {
+		const Card = blueprintOf((ctx) => ({
+			holder: ctx.string,
+			safe: blueprintOf(() => ({ code: ctx.string })),
+		}));
+		presented(Card, {
+			title: "{safe.code}",
+			columns: ["holder", "safe.code"],
+			order: ["safe.code", "holder"],
+			fields: { "safe.code": { label: "Code" } },
+		});
+		recordOf(Card, { name: "StoredCard", sensitive: ["safe"] });
+		const shown = presentationOf(Card);
+		expect(shown.fields).not.toHaveProperty(["safe.code"]);
+		expect(shown.order).toEqual(["holder"]);
+		expect(shown.columns).toEqual(["holder"]);
+		expect(shown.title).toBeUndefined();
+	});
+
+	test("counts a key sensitive in any variant that has it (#368)", () => {
+		const Hidden = blueprintOf((ctx) => ({
+			in: blueprintOf(() => ({ a: ctx.password })),
+		}));
+		const Open = blueprintOf((ctx) => ({
+			in: blueprintOf(() => ({ a: ctx.string })),
+		}));
+		const Choice = blueprintOf((ctx) => ({
+			pay: ctx.variantOf("kind", { hidden: Hidden, open: Open }),
+		}));
+		expect(() => presented(Choice, { columns: ["pay.in.a"] })).toThrow(
+			"is sensitive",
+		);
+	});
+});
+
+describe("what a presentation names and says", () => {
+	test("a key with a dot in its name is named whole (#368)", () => {
+		const Search = useCaseOf({
+			name: "Search",
+			blueprint: blueprintOf((ctx) => ({ "price.gte": ctx.number })),
+			response: blueprintOf((ctx) => ({ ok: ctx.boolean })),
+			presentation: {
+				order: ["price.gte"],
+				fields: { "price.gte": { label: "From" } },
+			},
+			steps: [{ return: { ok: true } }],
+		});
+		expect(presentationOf(Search).fields["price.gte"]).toEqual({
+			label: "From",
+		});
+	});
+
+	test("a text has no control, direction or separator character (#368)", () => {
+		for (const code of [0x85, 0x9b, 0x2028, 0x2029, 0x202e, 0x2066, 0xd800]) {
+			const label = `a${String.fromCharCode(code)}b`;
+			expect(() => declare({ fields: { name: { label } } })).toThrow(
+				"Expected a text",
+			);
+		}
+		expect(() => declare({ label: "ok \u{1F600} é" })).not.toThrow();
+	});
+
+	test("a standard use case takes a label alone (#368)", () => {
+		class Page extends entityOf(
+			blueprintOf((ctx) => ({ name: ctx.string })),
+			{
+				name: "Page",
+			},
+		) {}
+		const Pages = repositoryOf({ entity: Page, actions: ["create"] });
+		const Create = StdUseCases.context.create(Pages);
+		expect(() => presented(Create, { label: "New" })).not.toThrow();
+		expect(() => presented(Create, { order: ["name"] })).toThrow(
+			"its factory makes",
+		);
+		expect(() =>
+			presented(class extends Create {}, { fields: { name: {} } }),
+		).toThrow("its factory makes");
+	});
+});
+
+describe("the served contracts and a held entity", () => {
+	test("carry its presentation whatever the order of the use cases (#368)", () => {
+		class Part extends entityOf(
+			blueprintOf((ctx) => ({ name: ctx.string })),
+			{
+				name: "Part",
+				presentation: { label: "part" },
+			},
+		) {}
+		class Whole extends entityOf(
+			blueprintOf(() => ({ part: Part })),
+			{
+				name: "Whole",
+				presentation: { label: "whole" },
+			},
+		) {}
+		const read = (name: string, access?: { scopes: string[] }) =>
+			useCaseOf({
+				name,
+				blueprint: blueprintOf(() => ({})),
+				response: blueprintOf(() => ({ whole: Whole })),
+				...(access === undefined ? {} : { access }),
+				steps: [{ return: { whole: null as never } }] as never,
+			});
+		const output = outputOf({
+			name: "Api",
+			commands: [
+				commandOf({
+					name: "Api",
+					useCases: {
+						guarded: read("Guarded", { scopes: ["a"] }) as never,
+						open: read("Open") as never,
+					},
+				}),
+			],
+		});
+		const document = contractsDocumentOf(output.operations, {
+			contracts: { access: "all" },
+		}) as never as { entities: Record<string, { presentation?: unknown }> };
+		expect(document.entities.Part?.presentation).toEqual({ label: "part" });
+		expect(document.entities.Whole?.presentation).toEqual({ label: "whole" });
 	});
 });

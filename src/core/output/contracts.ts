@@ -268,6 +268,8 @@ class ContractsWriter {
 		{ readonly kind: Kind; readonly owner: unknown }
 	>();
 	private readonly described = new Set<AnyRecordClass>();
+	/** Those described while writing an operation anyone may call. */
+	private readonly opened = new Set<AnyRecordClass>();
 	/** Whether the operation being written is one anyone may call. */
 	open = true;
 	/** The entities such an operation names, whose presentation is served. */
@@ -313,8 +315,12 @@ class ContractsWriter {
 		const entity = isEntityClass(Record);
 		this.claim(name, entity ? "entity" : "record", Record);
 		if (entity && this.open) this.shown.set(name, Record);
-		if (this.described.has(Record)) return name;
+		// Walked again when such an operation meets it first: what it holds is named too.
+		if (this.described.has(Record) && (!this.open || this.opened.has(Record))) {
+			return name;
+		}
 		this.described.add(Record);
+		if (this.open) this.opened.add(Record);
 		const identity = new Set(entity ? identityKeysOf(Record) : []);
 		const properties = Record.blueprint.properties as IBlueprintCollection;
 		const declared: readonly string[] =
@@ -640,7 +646,6 @@ export function contractsDocumentFrom(
 	for (const [name, Entity] of writer.shown) {
 		const presentation = declaredPresentationOf(Entity);
 		if (presentation === undefined) continue;
-		// An entity `open` met second is described already.
 		(writer.entities[name] as Json).presentation = jsonOf(presentation);
 	}
 	if (writer.problems.size > 0) {

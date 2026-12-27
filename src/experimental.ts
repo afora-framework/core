@@ -406,7 +406,12 @@ export type {
 	PresentedKind,
 } from "./core/presentation/check";
 // promote when: with `presentationOf`, what a code generator checks a spec by.
-export { presentationIssuesOf } from "./core/presentation/check";
+// promote when: with `presentationIssuesOf`, how a code generator joins the
+// keys of the variants of a variant.
+export {
+	joinedPresentedKeys,
+	presentationIssuesOf,
+} from "./core/presentation/check";
 // promote when: with `presentationOf`, once an interface outside this
 // repository has read presentations for one minor release without a change.
 export { presentationOf } from "./core/presentation/computed";

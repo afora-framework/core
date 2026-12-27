@@ -2,7 +2,7 @@
 
 `presentation` is what a screen may know about an entity, a blueprint or a use case: what it is called, what names one of its values, which keys are worth a column, how a key and the values of an enum read, and in which order a form asks. A back office, a form, a diagram or an agent showing a record in a chat read it in place of guessing (experimental).
 
-It is data for interfaces, never a permission. It opens no access, hiding a key in it protects nothing, and it changes no validation, API or stored value. Every text in it is plain text of 1 to 200 characters with no control character: a screen escapes it before it shows it.
+It is data for interfaces, never a permission. It opens no access, hiding a key in it protects nothing, and it changes no validation, API or stored value. Every text in it is plain text of 1 to 200 characters with no control, direction or line separator character: a screen escapes it before it shows it.
 
 ## Declaring it
 
@@ -34,7 +34,7 @@ In `afora.json`:
 }
 ```
 
-In TypeScript it is the option `presentation` of `entityOf` and of `useCaseOf`. A blueprint, a standard use case and a contract take it from `presented(target, presentation)` of `@afora/core/experimental`.
+In TypeScript it is the option `presentation` of `entityOf` and of `useCaseOf`. A blueprint, a standard use case and a contract take it from `presented(target, presentation)` of `@afora/core/experimental`. A standard use case takes `label` alone there too.
 
 | Key | What it is | Where |
 | --- | --- | --- |
@@ -50,7 +50,7 @@ A key may be a path into an object, a variant, a list or an entity held: `"addre
 
 Where a text goes, one for each language may go: `{ "en": "City", "pt-BR": "Cidade" }`, and for the label of an entity `{ "en": { "one": "order", "many": "orders" } }`.
 
-A standard use case written in `afora.json` takes `label` alone, since its factory makes its input: say the labels of its keys on the entity.
+A standard use case takes `label` alone, since its factory makes its input: say the labels of its keys on the entity.
 
 ## What is checked
 
@@ -60,11 +60,11 @@ A standard use case written in `afora.json` takes `label` alone, since its facto
 | --- | --- |
 | `unknown_field` | A key that is not one of the declaration. |
 | `unknown_value` | A value that is not one of the enum. |
-| `presentation_sensitive` | A sensitive or encrypted key in `title`, `columns`, `search` or `filters`, or with `values`. |
+| `presentation_sensitive` | A sensitive or encrypted key in `title`, `columns`, `search` or `filters`, or with `values`; or a path inside one, anywhere. |
 | `presentation_unfilterable` | A filter on a path, an object or a list, or on a key no index serves when every repository of the entity has `scans: "reject"`. |
 | `invalid_presentation` | A wrong shape, a key that does not apply there, or a text too long or empty. |
 
-A sensitive key may still be in `order` and have a `label`, which is what a form calls the input a person types. It never gets a value, a default or an example by it.
+A sensitive key may still be in `order` and have a `label`, which is what a form calls the input a person types. It never gets a value, a default or an example by it. What it holds is not named at all: with `bank` sensitive, `bank` may have a label and `bank.iban` is refused. A path is sensitive when any step of it is, through blueprints, lists, variants, entities held and the keys an input takes from a record.
 
 ## With its defaults
 

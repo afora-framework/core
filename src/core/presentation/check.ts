@@ -44,8 +44,7 @@ const OPTIONS: Readonly<Record<PresentedKind, readonly string[]>> = {
 };
 
 const LANGUAGE = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/;
-// biome-ignore lint/suspicious/noControlCharactersInRegex: they are what is refused.
-const CONTROL = /[\u0000-\u001f\u007f]/;
+const UNPRINTABLE = /[\p{Cc}\p{Cs}\u2028\u2029\u202a-\u202e\u2066-\u2069]/u;
 /** A placeholder of a title, or a brace that is not one. */
 const PLACEHOLDER = /\{([^{}]*)\}|[{}]/g;
 
@@ -62,22 +61,58 @@ const isForms = (value: unknown): value is Data =>
 	Object.hasOwn(value, "many");
 
 /**
- * The key at `path` of `keys` (`"address.city"`, through objects, variants,
- * lists and entities), whether it is sensitive at any step and whether it is
- * one value; or the name that is not a key, with those there are.
+ * The keys of `first` and `then`, those of two variants: a key of both is
+ * sensitive when either is, and so is each key below it. Experimental.
  */
-function presentedKeyAt(
+export function joinedPresentedKeys(
+	first: PresentedKeys,
+	then: PresentedKeys,
+): PresentedKeys {
+	const joined: Record<string, PresentedKey> = { ...first };
+	for (const [name, key] of Object.entries(then)) {
+		const other = Object.hasOwn(joined, name) ? joined[name] : undefined;
+		if (other === undefined) {
+			joined[name] = key;
+			continue;
+		}
+		const [before, after] = [other.keys, key.keys];
+		joined[name] = {
+			...key,
+			sensitive: other.sensitive || key.sensitive,
+			...(before === undefined
+				? {}
+				: {
+						keys:
+							after === undefined
+								? before
+								: () => joinedPresentedKeys(before(), after()),
+					}),
+		};
+	}
+	return joined;
+}
+
+/**
+ * The key at `path` of `keys`: the key of that whole name (`"price.gte"`),
+ * else the one reached through objects, variants, lists and entities
+ * (`"address.city"`). A path is `sensitive` when any step of it is, and
+ * `below` when it is inside a sensitive key, where nothing is named; `single`
+ * when it is one value. An unknown path gives the names there are.
+ */
+export function presentedKeyAt(
 	keys: PresentedKeys,
 	path: string,
 ):
 	| {
 			readonly key: PresentedKey;
 			readonly sensitive: boolean;
+			readonly below: boolean;
 			readonly single: boolean;
 	  }
 	| { readonly unknown: string; readonly among: readonly string[] } {
-	const segments = path.split(".");
+	const segments = Object.hasOwn(keys, path) ? [path] : path.split(".");
 	let held = keys;
+	let below = false;
 	let sensitive = false;
 	let single = true;
 	for (const [index, segment] of segments.entries()) {
@@ -89,9 +124,12 @@ function presentedKeyAt(
 				among: Object.keys(held).map((name) => [...before, name].join(".")),
 			};
 		}
+		below = sensitive;
 		sensitive ||= key.sensitive;
 		single &&= key.shape !== "list";
-		if (index === segments.length - 1) return { key, sensitive, single };
+		if (index === segments.length - 1) {
+			return { key, sensitive, below, single };
+		}
 		held = key.keys?.() ?? {};
 	}
 	return { unknown: path, among: [] };
@@ -141,13 +179,13 @@ export function presentationIssuesOf(
 			typeof value === "string" &&
 			value.length > 0 &&
 			value.length <= PRESENTATION_TEXT_LIMIT &&
-			!CONTROL.test(value)
+			!UNPRINTABLE.test(value)
 		) {
 			return true;
 		}
 		invalid(
 			path,
-			`Expected a text of 1 to ${PRESENTATION_TEXT_LIMIT} characters, with no control character.`,
+			`Expected a text of 1 to ${PRESENTATION_TEXT_LIMIT} characters, with no control, direction or line separator character.`,
 		);
 		return false;
 	};
@@ -188,7 +226,15 @@ export function presentationIssuesOf(
 	/** The key `name` names, or `undefined` with the issue told. */
 	const keyAt = (name: string, path: Path) => {
 		const found = presentedKeyAt(keys, name);
-		if (!("unknown" in found)) return found;
+		if (!("unknown" in found)) {
+			if (!found.below) return found;
+			report(
+				path,
+				"presentation_sensitive",
+				`"${name}" is inside a sensitive key: nothing there is named.`,
+			);
+			return undefined;
+		}
 		report(path, "unknown_field", `"${name}" is not a key here.`, {
 			name,
 			among: found.among,

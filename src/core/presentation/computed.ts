@@ -1,6 +1,7 @@
 /** The defaults of a presentation, the same for every interface. */
 import { isRecordClass } from "../blueprint/record-field";
 import { identityKeysOf } from "../entity/abstract-entity";
+import { presentedKeyAt } from "./check";
 import { declaredPresentationOf, presentedOf } from "./presentation";
 import type {
 	ComputedPresentation,
@@ -59,6 +60,11 @@ export function presentationOf(target: object): ComputedPresentation {
 	const shown = Object.keys(keys).filter((key) => !keys[key]?.sensitive);
 	const identity = new Set(kind === "entity" ? identityKeysOf(target) : []);
 	const own = shown.filter((key) => !identity.has(key));
+	// What a record declares sensitive after the presentation was said too.
+	const visible = (path: string): boolean => {
+		const found = presentedKeyAt(keys, path);
+		return !("unknown" in found) && !found.sensitive;
+	};
 
 	const fields: Record<string, ComputedPresentation["fields"][string]> = {};
 	for (const key of shown) {
@@ -75,9 +81,9 @@ export function presentationOf(target: object): ComputedPresentation {
 		};
 	}
 	for (const [key, field] of Object.entries(given.fields ?? {})) {
-		const base = fields[key];
 		// A sensitive key has a label in the declaration, and is not shown here.
-		if (base === undefined && !key.includes(".")) continue;
+		if (!visible(key)) continue;
+		const base = fields[key];
 		const merged = { ...base?.values, ...field.values };
 		fields[key] = {
 			label: field.label ?? base?.label ?? capitalized(wordsOf(key)),
@@ -105,8 +111,20 @@ export function presentationOf(target: object): ComputedPresentation {
 			keys[key]?.text === true &&
 			(unique.includes(key) || isUniqueKey(target, key)),
 	);
+	const shownTitle = (text: string): boolean =>
+		[...text.matchAll(/\{([^{}]*)\}/g)].every(([, path]) =>
+			visible(path as string),
+		);
+	const told =
+		given.title === undefined ||
+		(typeof given.title === "string"
+			? [given.title]
+			: Object.values(given.title)
+		).every(shownTitle)
+			? given.title
+			: undefined;
 	const title =
-		given.title ??
+		told ??
 		(named !== undefined
 			? `{${named}}`
 			: kind === "entity"
@@ -118,9 +136,10 @@ export function presentationOf(target: object): ComputedPresentation {
 		columns:
 			kind === "useCase"
 				? []
-				: (given.columns ?? own.filter((key) => keys[key]?.shape === "one")),
-		search: given.search ?? [],
-		filters: given.filters ?? [],
+				: (given.columns?.filter(visible) ??
+					own.filter((key) => keys[key]?.shape === "one")),
+		search: given.search?.filter(visible) ?? [],
+		filters: given.filters?.filter(visible) ?? [],
 		order: [...order, ...own.filter((key) => !order.includes(key))],
 		fields,
 	};

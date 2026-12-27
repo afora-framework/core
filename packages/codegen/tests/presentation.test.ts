@@ -1,5 +1,13 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
+import {
+	blueprintOf,
+	commandOf,
+	entityOf,
+	outputOf,
+	useCaseOf,
+} from "@afora/core";
+import { contractsDocumentOf } from "@afora/core/adapters";
 import { Value } from "typebox/value";
 import {
 	compactSpec,
@@ -279,5 +287,102 @@ describe("presentation in a spec", () => {
 			expect(contents).not.toContain("presentation");
 			expect(contents).not.toContain("presented");
 		}
+	});
+});
+
+describe("presentation in a spec, at its edges", () => {
+	test("a non-object in a standard use case is an issue (#368)", () => {
+		for (const presentation of [null, 1, "x", []]) {
+			const spec = edit((c) => {
+				c.useCases.AddCustomer.presentation = presentation;
+			});
+			expect(found(spec)).toEqual([
+				{
+					code: "invalid_presentation",
+					path: "useCases.AddCustomer.presentation",
+				},
+			]);
+		}
+	});
+
+	test("a filter on a key unique or searched by its prefix is served (#368)", () => {
+		const strict = edit((c) => {
+			c.entities.Order.fields.slug = "slug";
+			c.entities.Order.presentation.filters = ["slug", "number"];
+			c.repositories.Orders.scans = "reject";
+		});
+		expect(found(strict)).toEqual([
+			{ code: "presentation_unfilterable", path: `${at}.filters.1` },
+		]);
+		strict.entities.Order.fields.reference = "string";
+		strict.entities.Order.presentation.filters = ["status", "reference"];
+		strict.repositories.Orders.text = ["reference"];
+		strict.repositories.Orders.indexes = {
+			byReference: { where: ["status"], startsWith: "reference" },
+		};
+		expect(validateSpec(strict)).toEqual([]);
+	});
+
+	test("nothing below a sensitive key is named (#368)", () => {
+		const path = "customer.document";
+		const inside = edit((c) => {
+			c.entities.Customer.sensitive = ["document", "address"];
+		});
+		for (const [change, where] of [
+			[(p: Any) => p.order.push("customer.address.city"), "order.2"],
+			[(_: Any) => {}, "fields.customer.address.city"],
+		] as const) {
+			const spec = structuredClone(inside);
+			change(spec.entities.Order.presentation);
+			expect(found(spec)).toContainEqual({
+				code: "presentation_sensitive",
+				path: `${at}.${where}`,
+			});
+		}
+		// The key itself keeps its label and place.
+		expect(
+			found(
+				order((p) => {
+					p.order.push(path);
+					p.fields[path] = { label: "Document" };
+				}),
+			),
+		).toEqual([]);
+	});
+
+	test("the served contracts pass the validator (#368)", () => {
+		class Payee extends entityOf(
+			blueprintOf((ctx) => ({
+				name: ctx.string,
+				bank: blueprintOf(() => ({ iban: ctx.string })),
+				status: ctx.enumOf(["on", "off"]),
+				document: ctx.string,
+			})),
+			{
+				name: "Payee",
+				sensitive: ["bank", "status", "document"],
+				presentation: {
+					label: "payee",
+					title: "{name}",
+					columns: ["name", "createdAt"],
+					order: ["bank", "status", "name"],
+					fields: { bank: { label: "Bank" }, status: { label: "State" } },
+				},
+			},
+		) {}
+		const Read = useCaseOf({
+			name: "ReadPayee",
+			blueprint: blueprintOf((ctx) => ({ "price.gte": ctx.number })),
+			response: blueprintOf(() => ({ payee: Payee })),
+			presentation: { order: ["price.gte"] },
+			steps: [{ return: { payee: null as never } }] as never,
+		});
+		const output = outputOf({
+			name: "Api",
+			commands: [commandOf({ name: "Api", useCases: { read: Read as never } })],
+		});
+		const document = contractsDocumentOf(output.operations, {}) as Any;
+		expect(document.entities.Payee.presentation.order).toContain("bank");
+		expect(validateSpec(document)).toEqual([]);
 	});
 });

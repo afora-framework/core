@@ -87,7 +87,7 @@
 
 ### Presentation
 
-- `presentation`, experimental: how an entity, a blueprint or a use case is shown (label, title, columns, search, filters, order and the labels of keys and enum values), as an option of `entityOf` and `useCaseOf`, by `presented`, and in `afora.json`. It is checked against the keys, changes no validation, access or stored value, and reaches `describe()`, the served contracts of public use cases and `afora_project`. `presentationOf` gives it with its defaults, without sensitive keys ([docs/presentation.md](docs/presentation.md), #368).
+- `presentation`, experimental: how an entity, a blueprint or a use case is shown (label, title, columns, search, filters, order and the labels of keys and enum values), as an option of `entityOf` and `useCaseOf`, by `presented`, and in `afora.json`. It is checked against the keys, changes no validation, access or stored value, and reaches `describe()`, the served contracts of public use cases and `afora_project`. Nothing inside a sensitive key is named, and a standard use case takes its label alone. `presentationOf` gives it with its defaults, without sensitive keys ([docs/presentation.md](docs/presentation.md), #368).
 
 
 ## 27.2.0-beta.5 — 2026-12-25

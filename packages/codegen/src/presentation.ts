@@ -3,6 +3,7 @@
  * case. It is checked by the rules of the core, over the keys the spec gives.
  */
 import {
+	joinedPresentedKeys,
 	type PresentedKey,
 	type PresentedKeys,
 	type PresentedKind,
@@ -21,6 +22,7 @@ import { type Field, parseFields, type VariantTarget } from "./model";
 import { type Decl, issue, type Scope } from "./scope";
 import { isObject } from "./spec/field";
 import type { SpecIssue } from "./spec/types";
+import { uniqueKeysOf } from "./unique-keys";
 import { isGeneric } from "./use-case";
 
 type Json = Readonly<Record<string, unknown>>;
@@ -96,17 +98,14 @@ function fieldKey(field: Field, scope: Scope): PresentedKey {
 					sensitive: false,
 					shape: "other",
 					keys: () => {
-						const found: Record<string, PresentedKey> = {
+						const tag: PresentedKeys = {
 							[field.key]: { ...one, values: Object.keys(field.variants) },
 						};
-						for (const target of Object.values(field.variants)) {
-							for (const [key, inner] of Object.entries(
-								targetKeys(target, scope),
-							)) {
-								if (!found[key]?.sensitive) found[key] = inner;
-							}
-						}
-						return found;
+						return Object.values(field.variants).reduce<PresentedKeys>(
+							(found, target) =>
+								joinedPresentedKeys(found, targetKeys(target, scope)),
+							tag,
+						);
 					},
 				};
 			default:
@@ -175,7 +174,7 @@ function filterableOf(entity: Decl, scope: Scope): (key: string) => boolean {
 	) {
 		return () => true;
 	}
-	const served = new Set<unknown>(["id", ...stringsIn(entity.spec.unique)]);
+	const served = new Set<unknown>(uniqueKeysOf(entity, scope));
 	for (const { spec } of repositories) {
 		for (const index of Object.values(
 			isObject(spec.indexes) ? spec.indexes : {},
@@ -183,6 +182,7 @@ function filterableOf(entity: Decl, scope: Scope): (key: string) => boolean {
 			if (!isObject(index)) continue;
 			for (const key of stringsIn(index.where)) served.add(key);
 			served.add(index.orderBy);
+			served.add(index.startsWith);
 		}
 		if (isObject(spec.parents)) {
 			for (const key of Object.keys(spec.parents)) served.add(key);
@@ -243,13 +243,11 @@ export function checkPresentations(
 					? {}
 					: inputKeys(decl.spec.input, scope);
 		if (keys === undefined) continue;
-		const checked =
-			kind === "useCase" && isGeneric(decl.spec)
-				? { label: (presentation as Json).label }
-				: presentation;
-		if (checked !== presentation && (checked as Json).label === undefined) {
-			continue;
-		}
+		// What is no object is told as it is.
+		const labelOnly =
+			kind === "useCase" && isGeneric(decl.spec) && isObject(presentation);
+		if (labelOnly && presentation.label === undefined) continue;
+		const checked = labelOnly ? { label: presentation.label } : presentation;
 		for (const problem of presentationIssuesOf(
 			checked,
 			keys,

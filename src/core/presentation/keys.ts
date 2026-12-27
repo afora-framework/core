@@ -12,9 +12,14 @@ import type {
 import { isBlueprintVariant } from "../blueprint/variant";
 import { isProperty } from "../property/is-property";
 import { propertyLineageOf } from "../property/lineage";
+import { sensitiveKeysOf } from "../record/mask";
 import { IdentifiedRecord } from "../record/plugin";
 import { rawTypeOf } from "../schema/schema";
-import type { PresentedKey, PresentedKeys } from "./check";
+import {
+	joinedPresentedKeys,
+	type PresentedKey,
+	type PresentedKeys,
+} from "./check";
 
 type TypeFacts = {
 	readonly name?: string;
@@ -91,7 +96,7 @@ function presentedKey(field: unknown): PresentedKey {
 		return {
 			sensitive: false,
 			shape: "other",
-			keys: () => presentedKeysOf(field.properties as IBlueprintCollection),
+			keys: () => presentedBlueprintKeys(field),
 		};
 	}
 	if (isBlueprintVariant(field)) {
@@ -121,22 +126,27 @@ function variantKeys(
 	tag: string,
 	variants: Readonly<Record<string, unknown>>,
 ): PresentedKeys {
-	const found: Record<string, PresentedKey> = {
+	let found: PresentedKeys = {
 		[tag]: { sensitive: false, shape: "one", values: Object.keys(variants) },
 	};
 	for (const variant of Object.values(variants)) {
 		const record = recordFieldOf(variant);
-		const keys = record
-			? presentedRecordKeys(record.record)
-			: presentedKeysOf(
-					(variant as AnyBlueprint).properties as IBlueprintCollection,
-				);
-		for (const [key, held] of Object.entries(keys)) {
-			const other = found[key];
-			found[key] = other?.sensitive ? other : held;
-		}
+		found = joinedPresentedKeys(
+			found,
+			record
+				? presentedRecordKeys(record.record)
+				: presentedBlueprintKeys(variant as AnyBlueprint),
+		);
 	}
 	return found;
+}
+
+/** The keys of a blueprint, with what the records of it mask. */
+export function presentedBlueprintKeys(blueprint: AnyBlueprint): PresentedKeys {
+	return presentedKeysOf(
+		blueprint.properties as IBlueprintCollection,
+		sensitiveKeysOf(blueprint),
+	);
 }
 
 /** The keys of `properties`; those of `sensitive` are masked whatever their property says. */
