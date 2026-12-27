@@ -4,9 +4,11 @@ import type { JobEnqueueOptions } from "../../delivery/job";
 import type { Issue } from "../../parse/types/parse.interface";
 import { sameValue } from "../../repository/query";
 import { InvalidUseCaseStep } from "../exceptions";
+import { invalidUseCaseValue } from "../use-case";
 import { evaluateExpression, pointerOf } from "./expression";
 import type { StepHost } from "./host";
 import type { StepOutput, StepPosition } from "./list";
+import { orderPathOf, sensitiveOrder } from "./order";
 import type { StepExpression } from "./types/expression.interface";
 
 /** A step as `useCaseOf` checked it. */
@@ -108,6 +110,8 @@ export interface StepFrame {
 	readonly context: unknown;
 	/** The dependencies as `execute` resolved them. */
 	readonly dependencies: Readonly<Record<string, unknown>>;
+	/** The dependencies as the use case declares them. */
+	readonly declared?: Readonly<Record<string, unknown>> | undefined;
 	/** The value of a reference, a literal or a mapping, in the scope of the step. */
 	readonly value: (raw: unknown) => unknown;
 	/** What an `enqueue` step stores a job with (see `stepHostOf`). */
@@ -154,7 +158,15 @@ export function invalidStepOf(
 export async function runStep(
 	step: Step,
 	position: StepPosition,
-	{ useCaseName, context, dependencies, value, enqueue, holds }: StepFrame,
+	{
+		useCaseName,
+		context,
+		dependencies,
+		declared,
+		value,
+		enqueue,
+		holds,
+	}: StepFrame,
 ): Promise<StepOutput> {
 	const invalid = invalidStepOf(useCaseName, position);
 	const list = (raw: unknown): unknown[] => {
@@ -177,12 +189,23 @@ export async function runStep(
 			string,
 		];
 		const methods = dependencies[repository] as Record<string, Method>;
-		return {
-			result: await (methods[action] as Method).call(
-				methods,
-				...list(step.args),
-			),
-		};
+		const args = list(step.args);
+		const ordered = sensitiveOrder(declared?.[repository], args[0], action);
+		if (ordered !== undefined) {
+			invalidUseCaseValue(
+				[
+					{
+						code: "invalid_type",
+						path: orderPathOf(step.args, ordered.index),
+						message: "cannot order by a sensitive key",
+						source: "orderBy",
+					},
+				],
+				useCaseName,
+				"input",
+			);
+		}
+		return { result: await (methods[action] as Method).call(methods, ...args) };
 	}
 	if (Object.hasOwn(step, "ensure")) {
 		const subject = value(step.value);

@@ -73,6 +73,9 @@ import { planQuery } from "./plan";
 import { isMembership, isMissingValue, prepareQuery } from "./query";
 import {
 	assertReferences,
+	everyHeldHas,
+	type HeldIds,
+	heldIdsIn,
 	parseEntity,
 	relationsOf,
 	resolveReferences,
@@ -1102,6 +1105,43 @@ export function assertGeneratedIds(
  */
 function referencesExist(self: Internal, data: RepositoryData): Promise<void> {
 	return assertReferences(stateOf(self), data, executionScopeOf(self));
+}
+
+/** The ids of the entities of the keys of `classes` that `entity`, one of `repository`, holds under `keys`, at any depth. @internal */
+export function heldIdsOf(
+	repository: object,
+	entity: object,
+	keys: readonly string[],
+	classes: ReadonlyMap<AnyRepositoryEntity, string>,
+): HeldIds {
+	const state = stateOf(repository);
+	const context = contextOf(state);
+	const values = entity as Readonly<Record<string, unknown>>;
+	return heldIdsIn(
+		state,
+		Object.fromEntries(
+			keys.map((key) => [key, queryValueOf(context, key, values[key])]),
+		) as RepositoryData,
+		classes,
+	);
+}
+
+/** `everyHeldHas`, in the call `repository` is bound to. @internal */
+export function everyHeldIs(
+	repository: object,
+	held: HeldIds,
+	keys: ReadonlyMap<AnyRepositoryEntity, string>,
+	value: unknown,
+	known?: HeldIds,
+): Promise<boolean> {
+	return everyHeldHas(
+		stateOf(repository),
+		held,
+		keys,
+		value,
+		(repository as { readonly [ScopeKey]?: ExecutionScope })[ScopeKey],
+		known,
+	);
 }
 
 /** The current date and time, by the clock of the entity class of `context`. */

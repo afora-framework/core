@@ -33,6 +33,10 @@ See [Schema evolution](README.md#schema-evolution).
 
 - On Postgres, the index that `drizzleTableOf` declares for an `indexes` entry with `orderBy` matches the order the provider asks for: `COLLATE "C"` on text columns, `ASC NULLS FIRST`, then `id`. A `findMany` it serves sorts only the rows tied on the key when descending, and nothing when ascending. SQLite is unchanged. An existing database keeps its index until you recreate it: see [An index with an `orderBy` on Postgres](README.md#an-index-with-an-orderby-on-postgres).
 
+## 27.1.0-rc.4 — 2026-12-26
+
+- Postgres: calls of `increment` with `create` that make the same row at once are all counted when the entity has another unique key too. A row that is there takes one statement, as before; for a new one, an insert is tried before the upsert. A table with a `DEFERRABLE` unique constraint takes no new row this way.
+
 ## 27.1.0-rc.3 — 2026-12-23
 
 - Operations of a transaction wait for a transaction nested in it to end, and so do the others nested there, so a rollback undoes only what the nested one wrote. What the work of the nested one asks of the scope around it runs in the nested one.
