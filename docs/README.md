@@ -75,6 +75,7 @@ A property validates one value, a blueprint is a shape made of properties, a rec
 | [Storing data](storing-data.md)                     | Moving from memory to SQL with Drizzle, or to DynamoDB, and what each can do.      |
 | [Writing a package](writing-a-package.md)           | A provider, sink, stage, plugin or service as a package: kinds, kits, naming.      |
 | [Real time](real-time.md)                           | Serving operations and pushing domain events over a WebSocket.                     |
+| [Presentation](presentation.md)                     | What a screen may know about an entity: labels, title, columns, order.             |
 | [Views over contracts](views.md)                    | Showing each call of a use-case contract in a view, with `@afora/mvc`.             |
 | [Payments](payments.md)                             | Taking payments over any gateway, card and Pix, with `@afora/payments`.            |
 | [A store](store.md)                                 | Products, stock, carts and paid orders as formulas, with `@afora/store`.           |

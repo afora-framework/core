@@ -403,6 +403,43 @@ export type {
 // still change; `app.describe()` is the stable read of `versioned` and `expires`.
 // promote when: a stable signature needs to name it.
 export type { EntityStorageSettings } from "./core/entity/types/entity.interface";
+// promote when: with `presentationIssuesOf`, the keys it checks against.
+export type {
+	PresentationIssue,
+	PresentedKey,
+	PresentedKeys,
+	PresentedKind,
+} from "./core/presentation/check";
+// promote when: with `presentationOf`, what a code generator checks a spec by.
+// promote when: with `presentationIssuesOf`, how a code generator joins the
+// keys of the variants of a variant.
+export {
+	joinedPresentedKeys,
+	presentationIssuesOf,
+} from "./core/presentation/check";
+// promote when: with `presentationOf`, once an interface outside this
+// repository has read presentations for one minor release without a change.
+export { presentationOf } from "./core/presentation/computed";
+// promote when: with `presentationIssuesOf`, the keys it checks against.
+export { presentedKeysOf } from "./core/presentation/keys";
+// promote when: with `presentationOf`, how a declaration without the
+// `presentation` option is given one, and read back.
+export {
+	declaredPresentationOf,
+	presented,
+} from "./core/presentation/presentation";
+// promote when: with `presentationOf`, what a presentation holds.
+export type {
+	BlueprintPresentation,
+	ComputedPresentation,
+	EntityPresentation,
+	FieldPresentation,
+	Presentation,
+	PresentationForms,
+	PresentationName,
+	PresentationText,
+	UseCasePresentation,
+} from "./core/presentation/types/presentation.interface";
 // promote when: `aggregate` went one minor release without a change.
 export type {
 	AggregateGroup,

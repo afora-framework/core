@@ -15,6 +15,7 @@
 - The `backend` of a queue is validated, generated and extracted back, experimental: `{ "use", "options" }` of a package that lists it in the `queues` of its `"afora"` field, or `{ "import" }`. New issues `unknown_queue_backend`, `invalid_queue_options`, `queue_backend_limit` and `invalid_queue_catalog`, the option `queues` of `validateSpec` and `generate`, and `queues` in what `discoverCatalog` gives (#488).
 - `audit`, at the top level and on a repository, experimental: checked (`invalid_audit`, `missing_audit`, `audit_conflict`), generated with the repository `AuditEntries` and its table, and extracted back; `auditOf` and `auditLog` read it, or another repository of `AuditEntry`, always with an `access` that is not public. `diff` ranks a repository that stops being audited as `weaker` (#367).
 - The sink `messages` is validated, generated and extracted back, experimental, with a function that makes the input as `"input": { "import" }`. New issues `missing_principal`, `missing_message_input`, `missing_message_context`, `sensitive_message_value` and `queue_without_backend`. `queues` that all have a `backend` need no `delivery` (#489).
+- `presentation` of an entity, a blueprint and a use case, experimental: checked (`invalid_presentation`, `unknown_field`, `unknown_value`, `presentation_sensitive`, `presentation_unfilterable`), generated and extracted back; `diff` counts a change of it as neutral (#368).
 
 ## 27.2.0-beta.5 — 2026-12-25
 
