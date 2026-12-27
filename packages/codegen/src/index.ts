@@ -146,6 +146,7 @@ export type {
 	ProviderOptionSpec,
 	ProviderSpec,
 	ProviderTablesEntry,
+	QueueCatalogEntry,
 	QueueSpec,
 	RecordSpec,
 	RemoteHeaderSpec,

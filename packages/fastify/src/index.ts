@@ -77,6 +77,12 @@ function all(value: unknown): string[] {
 /** A Fastify request, as the route table reads it: one object per request, no closures. */
 class FastifyHttpRequest implements HttpRequest {
 	constructor(readonly native: FastifyRequest) {}
+	get signal() {
+		const gone = new AbortController();
+		// Absent for a request of `inject`.
+		this.native.raw.socket?.once?.("close", () => gone.abort());
+		return gone.signal;
+	}
 	param(name: string) {
 		return (this.native.params as Record<string, string>)[name];
 	}

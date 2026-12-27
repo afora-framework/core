@@ -195,6 +195,11 @@ export interface HttpRequest {
 	bytes?(): Uint8Array | Promise<Uint8Array>;
 	/** A value a middleware of the server set for this request, by name. */
 	variable?(name: string): unknown;
+	/**
+	 * Aborted when the client goes away, for a stream that is not open yet: a
+	 * sink without it opens the stream, and then finds nobody to read it.
+	 */
+	readonly signal?: AbortSignal | undefined;
 	/** The request of the server itself, for an authenticator that needs it. */
 	readonly native?: unknown;
 }

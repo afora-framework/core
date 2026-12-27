@@ -9,6 +9,7 @@
 - `afora-codegen upgrade-formula` and `remove`, experimental. `check` compares the formulas of a spec with `afora.lock.json` (`formula_version_changed`, `invalid_lock`, and the warning `formula_not_recorded`), `add` records one there, `eject` takes it out, and `schema lock` keeps them (#689).
 - `encrypted` and `acceptPlain` of an entity, experimental: checked (`invalid_encrypted`), generated and extracted back. `afora-codegen env` lists `AFORA_ENCRYPTION_KEYS` for a spec that has them, and `diff` ranks a key that stops being encrypted as `weaker` (#197).
 - The formula `searchable`, an index with `search` and `language`, and a `find` step of the action `search` are validated, generated and extracted back; the generated tables of `@afora/drizzle` get the index (#662).
+- The `backend` of a queue is validated, generated and extracted back, experimental: `{ "use", "options" }` of a package that lists it in the `queues` of its `"afora"` field, or `{ "import" }`. New issues `unknown_queue_backend`, `invalid_queue_options`, `queue_backend_limit` and `invalid_queue_catalog`, the option `queues` of `validateSpec` and `generate`, and `queues` in what `discoverCatalog` gives (#488).
 
 ## 27.2.0-beta.5 — 2026-12-25
 

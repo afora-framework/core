@@ -104,6 +104,12 @@ export const TenantScopesKey: unique symbol = Symbol(
 );
 
 /**
+ * Key of the options of an operation call that is not counted in the `limits`
+ * of its use case. A symbol: nothing a client sends can be one.
+ */
+export const UncountedKey: unique symbol = Symbol("afora.call.uncounted");
+
+/**
  * Key of the options of `command.run` that carries the delivery the call
  * runs for. Not exported by the package: only the engine of an application
  * gives it.

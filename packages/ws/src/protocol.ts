@@ -16,14 +16,31 @@ export type WsRequest =
 			readonly idempotencyKey?: string;
 	  }
 	| { readonly id?: WsRequestId; readonly subscribe: string }
-	| { readonly id?: WsRequestId; readonly unsubscribe: string };
+	| { readonly id?: WsRequestId; readonly unsubscribe: string }
+	/** Follows a live query: an operation id, or the name of its use case. */
+	| {
+			readonly id?: WsRequestId;
+			readonly live: string;
+			readonly input?: unknown;
+	  }
+	/** Stops following it, by the key of the reply to `live`. */
+	| { readonly id?: WsRequestId; readonly unfollow: string };
 
 /** What the server answers to one request; `id` is the request's, or `null` without one. */
 export type WsReply =
 	| { readonly id: WsRequestId | null; readonly value: unknown }
 	| { readonly id: WsRequestId | null; readonly problem: Problem }
 	| { readonly id: WsRequestId | null; readonly subscribed: string }
-	| { readonly id: WsRequestId | null; readonly unsubscribed: string };
+	| { readonly id: WsRequestId | null; readonly unsubscribed: string }
+	/** The key of the query in this session, which its pushes carry. */
+	| { readonly id: WsRequestId | null; readonly live: string }
+	| { readonly id: WsRequestId | null; readonly unfollowed: string };
+
+/** What the server sends when the answer of a followed query changed, or, with `end`, that it is no longer followed. */
+export interface WsLivePush {
+	readonly live: string;
+	readonly end?: "forbidden" | "failed";
+}
 
 /** What the server sends to the subscribers of a topic when an event is published. */
 export interface WsPush {
@@ -43,8 +60,11 @@ const KEYS = [
 	"idempotencyKey",
 	"subscribe",
 	"unsubscribe",
+	"live",
+	"unfollow",
 ];
-const VERBS = ["op", "subscribe", "unsubscribe"] as const;
+const VERBS = ["op", "subscribe", "unsubscribe", "live", "unfollow"] as const;
+const CALLS: readonly string[] = ["op", "live"];
 const decoder = new TextDecoder("utf-8", { fatal: true });
 const encoder = new TextEncoder();
 
@@ -63,7 +83,7 @@ function isId(value: unknown): value is WsRequestId {
 
 /**
  * `data` read as a request: text (or UTF-8 bytes) of a JSON object with an
- * optional `id`, an optional `idempotencyKey` beside `op`, and exactly one of `op`, `subscribe` and `unsubscribe` (a
+ * optional `id`, an optional `idempotencyKey` beside `op`, and exactly one of `op`, `live`, `unfollow`, `subscribe` and `unsubscribe` (a
  * topic of at most 512 UTF-8 bytes), or already such an object. Never throws.
  */
 export function parseWsMessage(
@@ -113,7 +133,7 @@ export function parseWsMessage(
 	const verbs = VERBS.filter((verb) => Object.hasOwn(given, verb));
 	if (verbs.length !== 1) {
 		return fail(
-			'The message must have exactly one of "op", "subscribe" and "unsubscribe".',
+			'The message must have exactly one of "op", "subscribe", "unsubscribe", "live" and "unfollow".',
 			id,
 		);
 	}
@@ -121,14 +141,14 @@ export function parseWsMessage(
 	if (typeof given[verb] !== "string" || given[verb] === "") {
 		return fail(`"${verb}" must be a non-empty string.`, id);
 	}
-	if (verb !== "op" && isLongTopic(given[verb] as string)) {
+	if (!CALLS.includes(verb) && isLongTopic(given[verb] as string)) {
 		return fail(
 			`"${verb}" must be a topic of at most ${MAX_TOPIC_BYTES} bytes.`,
 			id,
 		);
 	}
-	if (verb !== "op" && given.input !== undefined) {
-		return fail(`"input" only goes with "op".`, id);
+	if (!CALLS.includes(verb) && given.input !== undefined) {
+		return fail(`"input" only goes with "op" and "live".`, id);
 	}
 	if (given.idempotencyKey !== undefined) {
 		if (verb !== "op") {

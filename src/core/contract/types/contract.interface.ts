@@ -6,10 +6,12 @@ import type {
 import type { Kind } from "../../symbols/kind";
 import type {
 	ResponseBlueprint,
+	ResponseOf,
 	ResponseSetting,
 	ResponseValue,
 	UseCaseOutput,
 } from "../../use-case/response";
+import type { LiveDeclaration } from "../../use-case/types/live.interface";
 import type {
 	RouteDeclaration,
 	RouteSettings,
@@ -25,6 +27,7 @@ export interface ContractSettings<
 	Input extends IBlueprintCollection,
 	Output extends UseCaseOutput,
 	Route extends RouteSettings | undefined = undefined,
+	Live extends LiveDeclaration | undefined = LiveDeclaration | undefined,
 > {
 	/** The name of the use case, `useCaseName` of the class that implements it. */
 	readonly name: string;
@@ -53,6 +56,13 @@ export interface ContractSettings<
 	 * @experimental
 	 */
 	readonly versioned?: boolean;
+	/**
+	 * The topics that change its answer, as the `live` setting of `useCaseOf`:
+	 * a client made with a link follows it, `api.ListOrders.live(input)`.
+	 *
+	 * @experimental
+	 */
+	readonly live?: Live;
 	/** The exceptions (made by `exceptionOf`) a caller should expect; documentation only. */
 	readonly errors?: readonly AnyExceptionClass[];
 }
@@ -93,6 +103,8 @@ export interface UseCaseContract<
 	readonly idempotent: boolean;
 	/** Whether it takes the version of the entity it expects (If-Match). */
 	readonly versioned: boolean;
+	/** The topics that change its answer; absent from a contract without `live`. */
+	readonly live?: LiveDeclaration;
 	readonly errors: readonly AnyExceptionClass[];
 }
 
@@ -112,12 +124,15 @@ export type ContractInput<Contract extends AnyContract> =
 		: never;
 
 /** What a use case of `Contract` resolves with: the value of its response. */
-export type ContractResponse<Contract extends AnyContract> =
-	Contract extends UseCaseContract<
-		IBlueprintCollection,
-		infer Output,
-		infer _Route
-	>
+export type ContractResponse<Contract extends AnyContract> = Contract extends {
+	readonly live: LiveDeclaration;
+}
+	? ResponseOf<Contract["response"]>
+	: Contract extends UseCaseContract<
+				IBlueprintCollection,
+				infer Output,
+				infer _Route
+			>
 		? ResponseValue<Output>
 		: never;
 

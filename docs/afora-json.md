@@ -452,6 +452,24 @@ A use case of the same spec can name `Deliveries` in its `dependencies`, for its
 
 `run` is the name of a use case, or `<Command>.<operation>`. A queue other than `default` and `events` has to be in `queues` or in `delivery.queues`, here or in a spec this one extends. `context` has to hold what the context requires, since a job has no user. `"$input.<key>"` takes a required key of the input, such as the tenant: `"context": { "projectId": "$input.projectId" }`. Whoever enqueues the job [chooses that value](jobs.md#who-it-runs-as), so it must come from a checked context. `{ "literal": "$5" }` is a text that starts with `$`.
 
+A queue waits in the database unless it has a `backend`: one of a package, `use` and its JSON `options`, or one written by hand, `{ "import": "./queues.ts#emails" }`. With `@afora/sqs` installed:
+
+```json
+{
+	"queues": {
+		"emails": {
+			"concurrency": 20,
+			"backend": {
+				"use": "sqs",
+				"options": { "url": "https://sqs.us-east-1.amazonaws.com/123456789012/emails" }
+			}
+		}
+	}
+}
+```
+
+The credentials are never in the file: `sqs` reads them from the environment. The options are checked against the schema of the package (`invalid_queue_options`), and what the backend cannot do is `queue_backend_limit`: `maxAttempts`, `lease` or `backoff` on a job of the queue, a `key` or a longer `delay` in a step, an event that would wait in it. See [A queue outside the database](jobs.md#a-queue-outside-the-database).
+
 A step stores a job by its name, with a `delay` or a date (`at`) and a `key` that keeps it from being stored twice. `as` binds `{ id, stored }`:
 
 ```json
@@ -1438,7 +1456,7 @@ The generated `use-cases.ts` imports `Reserve` from `../handlers/reserve` for it
 
 A class usually extends the generated `<Name>Base`, and then it declares what the spec does. A class that does not, such as one a plugin of a package makes (`plugin.make(...)`), repeats the declaration by hand. The generated `application.ts` compares the two as it loads, before `applicationOf`, so an application whose code serves another thing than its spec says does not start:
 
-- **What is compared:** `route`, `access`, `input`, `response`, `context`, `errors`, `idempotent` and `limits`. A difference throws `InvalidApplicationDeclaration`, which names the use case and the keys that differ. `afora-codegen check` and `generate` read the spec alone, so they do not tell it.
+- **What is compared:** `route`, `access`, `input`, `response`, `context`, `errors`, `idempotent`, `limits` and `live`. A difference throws `InvalidApplicationDeclaration`, which names the use case and the keys that differ. `afora-codegen check` and `generate` read the spec alone, so they do not tell it.
 - **A class that extends its base passes** with no work, unless it overrides one of those keys, with a static member or with `@Route` or `@Access`. Declare the key in the spec instead.
 - **Any other class is compared by what it means.** The order of keys, scopes, errors and limits, the unit of a window, a default that is written out, the name of a property and its documentation make no difference. The constraints and the options of a property do (`"hosts": "public"`), and so do whether it is optional, sensitive or unique and the code that handles its value. A record, an entity and an exception must be the same class.
 - **What is not compared:** the `name` of the class and what documents it (`description`, `tags`, `deprecated`), and how it does its work (`dependencies`, `steps`, `strictSteps`). A `select` by `tags` in an output reads the tags of the class, so keep them the same where one chooses what is served.
@@ -1828,6 +1846,29 @@ A use case that reads with `get`, sets cookies, takes a sensitive value or gives
 
 For a use case written in the spec, the keys of `per` are checked against its input and the context of the commands that have it, or its own; for a standard one, the shape is, and that no key is sensitive, and the generated code checks the rest when it loads (`invalid_limits`). Where the counts live is not in the file: it is `configure({ counter })`.
 
+### Live queries
+
+`"live"` beside `access` names the topics after whose events a client that follows a query reads it again (experimental, see [Live queries](real-time.md#8-live-queries)):
+
+```json afora:partial
+{
+	"useCases": {
+		"TasksOfProject": {
+			"generic": "list",
+			"repository": "Tasks",
+			"options": { "where": ["projectId"] },
+			"route": { "method": "get", "path": "/projects/{projectId}/tasks" },
+			"access": {},
+			"live": { "topics": ["projects/{input.projectId}"] }
+		}
+	}
+}
+```
+
+- **A `list` or a `get` needs none** when the commands publish the events of its entity: an output with `"live": true` on its `sse` or `websocket` stage works the topics out. They are not in the file, and extraction does not write them.
+- **`invalid_live`** is a topic that no command publishes to with `publishEvents` or `outboxEvents`, a `{input.<key>}` that is not a required scalar key of the input, and a use case that cannot be followed: a route other than `get`, a sensitive input, or `idempotent`. A command whose events go through code may publish to any topic, so the first is then not checked.
+- **`afora client`** gives the generated `client` the option `live` when a contract has it.
+
 ## Catalogs: providers, stages, event policies and services
 
 A provider, a stage, an event policy or a service that is not built in is not part of the spec. The spec names it (`"provider": { "use": "drizzle", "options": {...} }`, `{ "sink": "hono" }`, `"events": { "policy": "audit" }`, `"services": { "mail": { "use": "smtpMail" } }`) and a catalog, a codegen option, says which module and export make it.
@@ -1858,7 +1899,7 @@ export const services = [
 ];
 ```
 
-- A package states its own entries in an `"afora"` field of its `package.json`, `{ "providers"?: [...], "stages"?: [...], "policies"?: [...], "services"?: [...], "formulas"?: [...] }`, and the CLI and the MCP server read the field of each package the project lists in `dependencies` or `devDependencies`, as JSON, without importing it. `@afora/drizzle`, `@afora/dynamodb`, `@afora/hono`, `@afora/fastify`, `@afora/express`, `@afora/elysia`, `@afora/ws` and `@afora/mcp` have it, so a project that installs `@afora/drizzle` and `@afora/hono` validates `{ "use": "drizzle" }` and `{ "sink": "hono" }` with no flag. In a field, `module` defaults to the package, and a relative one is a path inside it, refused when it leaves it. A dependency of a dependency, a package linked from outside the project and a package of a parent directory are not read, and two packages giving one name is an issue naming both. The project's own `package.json` can have the field too, for a policy of the project. `discoverCatalog(root)` of `@afora/codegen` reads them the same way; see [Catalogs](cli.md#catalogs).
+- A package states its own entries in an `"afora"` field of its `package.json`, `{ "providers"?: [...], "stages"?: [...], "policies"?: [...], "services"?: [...], "formulas"?: [...], "queues"?: [...] }`, and the CLI and the MCP server read the field of each package the project lists in `dependencies` or `devDependencies`, as JSON, without importing it. `@afora/drizzle`, `@afora/dynamodb`, `@afora/hono`, `@afora/fastify`, `@afora/express`, `@afora/elysia`, `@afora/ws` and `@afora/mcp` have it, so a project that installs `@afora/drizzle` and `@afora/hono` validates `{ "use": "drizzle" }` and `{ "sink": "hono" }` with no flag. In a field, `module` defaults to the package, and a relative one is a path inside it, refused when it leaves it. A dependency of a dependency, a package linked from outside the project and a package of a parent directory are not read, and two packages giving one name is an issue naming both. The project's own `package.json` can have the field too, for a policy of the project. `discoverCatalog(root)` of `@afora/codegen` reads them the same way; see [Catalogs](cli.md#catalogs).
 - In the CLI, `--providers <module>`, `--stages <module>`, `--policies <module>` and `--services <module>` add to what was found, an entry of a flag replacing a found one of the same name (the command says so), and `--no-discover` turns the reading of the fields off. Each flag takes a module that exports `providers`, `stages`, `policies` or `services` (or has it as the default export), an array of those entries. `loadCatalog(path, key)` of `@afora/codegen` reads one the same way. The flags resolve the module as a file, not a package: a local module that re-exports the entries of a package (`export { stages } from "@afora/hono";`) passed as `--stages ./stages.ts` gives them without discovery.
 - In code, they are the `providers`, `stages`, `policies` and `services` options of `validateSpec(spec, extended, options)` and `generate(spec, extended, options)`.
 - `inMemory` is the only built-in provider, `select` and `openapi` the built-in stages (`StdStages` of `@afora/core`) and `publishEvents` and `outboxEvents` the built-in event policies (`StdEventPolicies`); `catalog()` lists them. No service is built in.
@@ -1866,7 +1907,8 @@ export const services = [
 - Provider options recurse over JSON values and `{ "import": "./x.ts#y" }` references, which become named imports. The validator never evaluates them.
 - A service entry also takes `description`, what the service does, and `options`, the JSON Schema of its options; the validator checks the options of a spec against it, and takes any JSON object without it.
 - The formulas of a package, experimental, are entries of `formulas` (`--formulas`), made by `formulaEntriesOf`: see [A package of formulas](writing-a-package.md#a-package-of-formulas). The record plugins and the use case plugins they bring can be named in `plugins` and `generic` too, which is what `afora eject` writes. A bad one is `invalid_formula_catalog`.
-- A bad entry is an `invalid_provider_catalog`, `invalid_stage_catalog`, `invalid_policy_catalog` or `invalid_service_catalog` issue; a name outside the catalog is `unknown_provider`, `unknown_stage`, `unknown_event_policy` or `unknown_service`. The options of an external policy are only checked to be JSON.
+- `queues`, the backends a queue may `use`, come from the `"afora"` field of a package only: they have no flag. An entry takes `description` and `options` as a service does, and `capabilities` (`{ "maxDelay"?, "uniqueKeys"?, "ordering"? }`), which `check` holds the spec to. Experimental.
+- A bad entry is an `invalid_provider_catalog`, `invalid_stage_catalog`, `invalid_policy_catalog`, `invalid_service_catalog` or `invalid_queue_catalog` issue; a name outside the catalog is `unknown_provider`, `unknown_stage`, `unknown_event_policy`, `unknown_service` or `unknown_queue_backend`. The options of an external policy are only checked to be JSON.
 
 ## Limitations
 

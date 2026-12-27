@@ -79,6 +79,18 @@ describe("SEC-76: what a use case written by hand must keep of its spec", () => 
 		expect(refused(Extending, declared)).toEqual([]);
 	});
 
+	test("live topics left out, or others, are refused (#369)", () => {
+		const route = { method: "get", path: "/sites" };
+		const following = (...topics: string[]) =>
+			written({ route, live: { topics } });
+		const declared = following("sites", "areas");
+		expect(refused(written({ route }), declared)).toEqual(["live"]);
+		expect(refused(following("sites"), declared)).toEqual(["live"]);
+		expect(refused(following("areas", "sites"), declared)).toEqual([]);
+		class Extending extends declared {}
+		expect(refused(Extending, declared)).toEqual([]);
+	});
+
 	test("SEC-76: idempotent left out is refused", () => {
 		const declared = written({ idempotent: true });
 		expect(refused(written(), declared)).toEqual(["idempotent"]);

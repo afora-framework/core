@@ -28,7 +28,7 @@ function exportsWithComments(): { line: string; comment: string[] }[] {
 describe("@afora/core/experimental", () => {
 	test("every export has a promote when: comment right above it (#305)", () => {
 		const exports = exportsWithComments();
-		expect(exports.length).toBe(74);
+		expect(exports.length).toBe(82);
 		const missing = exports
 			.filter(
 				({ comment }) =>
@@ -139,11 +139,15 @@ describe("@afora/core/experimental", () => {
 			"jobOf",
 			"keepsFormulaOptions",
 			"limitCounterContract",
+			"liveTopicsOf",
 			"memoryCounter",
+			"memoryQueue",
 			"opaqueFormulaKey",
 			"operationNamesOf",
 			"outboxEvents",
 			"placeFormulas",
+			"queueBackendOf",
+			"queueContract",
 			"recentTracer",
 			"scheduleProblemOf",
 			"sliceOf",
@@ -151,6 +155,7 @@ describe("@afora/core/experimental", () => {
 			"stdFormulaEntriesOf",
 			"teamOf",
 			"tracedDeliveriesOf",
+			"uncountedCallOf",
 			"useCaseOriginOf",
 			"useCaseTargetOf",
 			"webhookEndpointOf",

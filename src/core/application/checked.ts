@@ -18,6 +18,7 @@ import { isMarked } from "../record/marks";
 import { sensitiveKeysOf } from "../record/mask";
 import { rawTypeOf } from "../schema/schema";
 import { limitPathsOf, useCaseLimitsOf } from "../use-case/limits";
+import { useCaseLiveOf } from "../use-case/live";
 import type { AccessDeclaration } from "../use-case/types/access.interface";
 import type { RouteDeclaration } from "../use-case/types/route.interface";
 import { type AnyUseCaseClass, isUseCaseClass } from "../use-case/use-case";
@@ -379,6 +380,10 @@ const limitsTextOf = (UseCase: object): string =>
 		),
 	);
 
+/** The topics that make a use case live, in one order. */
+const liveTextOf = (UseCase: object): string =>
+	JSON.stringify([...(useCaseLiveOf(UseCase)?.topics ?? [])].sort());
+
 /** What a use case declares that the class written for it must keep. */
 type Declared = Pick<
 	AnyUseCaseClass,
@@ -435,6 +440,12 @@ export const COMPARED: readonly (readonly [
 			useCaseLimitsOf(a) === useCaseLimitsOf(b) ||
 			limitsTextOf(a) === limitsTextOf(b),
 	],
+	[
+		"live",
+		"live",
+		(a, b) =>
+			useCaseLiveOf(a) === useCaseLiveOf(b) || liveTextOf(a) === liveTextOf(b),
+	],
 ];
 
 /**
@@ -455,7 +466,7 @@ export const NOT_COMPARED: readonly string[] = [
 /**
  * `UseCase`, a class written by hand, once it is known to declare what
  * `declaration` does: the same `route`, `access`, `input`, `response`,
- * `context`, `errors`, `idempotent` and `limits`. The application `@afora/codegen` generates calls it
+ * `context`, `errors`, `idempotent`, `limits` and `live`. The application `@afora/codegen` generates calls it
  * for each use case whose `implementation` is an `import`, with the
  * `<Name>Base` of the spec.
  *

@@ -267,6 +267,8 @@ export const aforaCatalogTool: ToolDefinition = {
 				})),
 			],
 			services: [...(options.services ?? [])],
+			// Only of a project with a package that has some.
+			...(options.queues?.length ? { queues: [...options.queues] } : {}),
 		};
 		const packaged = (full.formulas as FormulaInfo[]).some(
 			(formula) => formula.package !== undefined,
