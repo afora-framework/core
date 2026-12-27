@@ -58,6 +58,11 @@ import {
 } from "../logger/logger";
 import { parseField } from "../parse/parse";
 import type { Issue } from "../parse/types/parse.interface";
+import {
+	declaredPresentationOf,
+	presented,
+} from "../presentation/presentation";
+import type { UseCasePresentation } from "../presentation/types/presentation.interface";
 import { recordNameOf } from "../record/name";
 import { keyReaderFor } from "../repository/conditions";
 import { keepConflictFrame } from "../repository/current";
@@ -111,6 +116,7 @@ import {
 import { accessDeclarationOf } from "./access";
 import { assertTenantOfCall, rememberCaller } from "./caller";
 import {
+	InvalidUseCaseDeclaration,
 	ServiceNotBound,
 	ServiceOutsideExecution,
 	UnusedUseCaseReplacement,
@@ -411,6 +417,13 @@ export interface UseCaseSettings<
 	/** The exceptions (made by `exceptionOf`) a caller should expect; documentation only. */
 	readonly errors?: readonly AnyExceptionClass[];
 	/**
+	 * How its input is shown: data for interfaces only, checked against its
+	 * keys. It opens no access.
+	 *
+	 * @experimental
+	 */
+	readonly presentation?: UseCasePresentation;
+	/**
 	 * Where the use case is served over HTTP: method, path and where each
 	 * input key is read from (see `RouteDeclaration`). A decorated class says
 	 * the same with `@Route`. Read by the sinks that serve or document HTTP;
@@ -568,15 +581,6 @@ const CONTRACT_SETTINGS = [
 	"errors",
 ];
 
-/**
- * A use case, or a decorator of one, is declared with what it cannot use;
- * `reason` says what.
- */
-export const InvalidUseCaseDeclaration = exceptionOf({
-	layer: ExceptionLayers.UseCase,
-	name: "InvalidUseCaseDeclaration",
-	message: ({ reason }: { reason: string }) => reason,
-});
 /** `execute` was called twice on one instance of a use case, which runs only once. */
 export const UseCaseAlreadyExecuted = exceptionOf({
 	layer: ExceptionLayers.UseCase,
@@ -2156,7 +2160,9 @@ function settingsOfContract(
 	}
 	const { name, blueprint, response, route } = contract;
 	const { description, tags, deprecated, errors, idempotent, live } = contract;
+	const presentation = declaredPresentationOf(contract);
 	return {
+		...(presentation === undefined ? {} : { presentation }),
 		...(implementation as object),
 		name,
 		blueprint,
@@ -2320,6 +2326,9 @@ function declareUseCase(
 		}
 	}
 	Object.defineProperty(DeclaredUseCase, "name", { value: name });
+	if (settings.presentation !== undefined) {
+		presented(DeclaredUseCase, settings.presentation);
+	}
 	if (limits !== undefined) setUseCaseLimits(DeclaredUseCase, limits);
 	if (live !== undefined) setUseCaseLive(DeclaredUseCase, live);
 	if (settings.steps !== undefined) {
@@ -2384,3 +2393,5 @@ export function isUseCase(
 > {
 	return value instanceof AbstractUseCase;
 }
+
+export { InvalidUseCaseDeclaration };

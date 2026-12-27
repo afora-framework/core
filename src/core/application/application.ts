@@ -101,6 +101,12 @@ import {
 } from "../output/output";
 import { stageDescriptionOf } from "../output/stage";
 import type { AnyOutput } from "../output/types/output.interface";
+import { presentationEntryOf } from "../presentation/presentation";
+import type {
+	BlueprintPresentation,
+	EntityPresentation,
+	UseCasePresentation,
+} from "../presentation/types/presentation.interface";
 import { isProperty } from "../property/is-property";
 import { type PropertyLineage, propertyLineageOf } from "../property/lineage";
 import { derivedKeysOf } from "../record/derived-keys";
@@ -1581,6 +1587,7 @@ function recordDescriptionOf(entry: Entry, scope: Scope): RecordDescription {
 			? {}
 			: { acceptPlain: [...encryption.acceptPlain].sort() }),
 		plugins,
+		...presentationEntryOf<EntityPresentation>(Record),
 		...deriveDescriptionOf(Record),
 		...(Object.keys(events).length > 0 ? { events } : {}),
 		...(expires === undefined ? {} : { expires }),
@@ -1998,6 +2005,7 @@ function describeRegistry(
 				scope,
 			),
 			...describedView(entry.value, scope),
+			...presentationEntryOf<BlueprintPresentation>(entry.value),
 			...originOfDeclaration(entry.value),
 		})),
 		records: each("records", (entry) => recordDescriptionOf(entry, scope)),
@@ -2062,6 +2070,7 @@ function describeRegistry(
 					: { description: UseCase.description }),
 				tags: UseCase.tags,
 				deprecated: UseCase.deprecated,
+				...presentationEntryOf<UseCasePresentation>(UseCase),
 				...(UseCase.route === undefined ? {} : { route: UseCase.route }),
 				...(UseCase.access === undefined ? {} : { access: UseCase.access }),
 				...(limits === undefined ? {} : { limits }),

@@ -2,6 +2,8 @@ import { isCommand } from "../command/command";
 import type { AnyCommand } from "../command/types/command.interface";
 import { ExceptionLayers } from "../exception/enums/exception-layers";
 import { resolveLogger } from "../logger/logger";
+import { presentationEntryOf } from "../presentation/presentation";
+import type { UseCasePresentation } from "../presentation/types/presentation.interface";
 import { ApplicationRuntimeKey, type RuntimeHolder } from "../runtime-scope";
 import { Kind } from "../symbols/kind";
 import {
@@ -349,6 +351,7 @@ function operationsOfCommand(
 					? UseCase.errors
 					: Object.freeze([...UseCase.errors, UseCaseLimitReached]),
 			...(UseCase.route === undefined ? {} : { route: UseCase.route }),
+			...presentationEntryOf<UseCasePresentation>(UseCase),
 			...(UseCase.access === undefined ? {} : { access: UseCase.access }),
 			...(limits === undefined ? {} : { limits }),
 			...(live === undefined ? {} : { live }),
