@@ -176,6 +176,7 @@ const BUDGET = {
 	// Raised with the action `aggregate` (#663).
 	// Raised with the writes over many rows (#664).
 	// Raised with full-text search: its action, use case and formula (#662).
+	// Raised with `encrypted` and full-text search together (#197, #662).
 	// Raised with the four use cases of a sign-in with a provider and their plugin (#340).
 	firstCall: 15_292,
 	/** The tools, the instructions and the guide: the catalog read by section. */
