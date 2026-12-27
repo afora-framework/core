@@ -261,6 +261,15 @@ export function assignsIdsOnInsert(entityClass: unknown): boolean {
 	);
 }
 
+/** The entities built with an id and no `createdAt`, which was made for them. */
+const undated = new WeakSet<object>();
+
+/**
+ * Whether the `createdAt` of `entity` was made as it was built with an id: one
+ * read from a store has none there, and gets another at each read. @internal
+ */
+export const isUndated = (entity: object): boolean => undated.has(entity);
+
 /** The new entities whose id or sequences `create` is still to assign, and whose `onCreate` waits for them. */
 const awaitingStore = new WeakSet<object>();
 
@@ -449,7 +458,7 @@ export abstract class AbstractEntity<
 			// waits for it, so that no event of it is ever handled without one.
 			if (awaitsStore(this)) awaitingStore.add(this);
 			else enqueueLifecycle(this, "onCreate");
-		}
+		} else if (input.createdAt === undefined) undated.add(this);
 	}
 
 	/** Queues an event for this entity without running its handler. */

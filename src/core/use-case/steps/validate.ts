@@ -32,6 +32,7 @@ import { isStepOf } from "./kind";
 import type { StepPosition } from "./list";
 import { lockRefusal, locksInArgs } from "./locks";
 import { listsOf } from "./nested";
+import { sensitiveOrder } from "./order";
 import { checkPatchStep, PATCH_SHAPE } from "./patch";
 import {
 	isComputedValue,
@@ -967,6 +968,20 @@ export function validateSteps(
 					}
 					repositoryOf(at, repository, action as string);
 					checkArgs(at, record.args);
+					const ordered =
+						Array.isArray(record.args) &&
+						sensitiveOrder(
+							declaration.dependencies[repository as string],
+							record.args[0],
+							action as string,
+						);
+					if (ordered) {
+						fail(
+							at,
+							"invalid_step",
+							`"${ordered.key}" is sensitive, and the order would tell its value: order by another key.`,
+						);
+					}
 					if (record.include !== undefined) {
 						const wrong = includeProblem(record, declaration.dependencies);
 						if (wrong) fail(at, wrong.code, wrong.reason, wrong.path);
