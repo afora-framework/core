@@ -362,6 +362,33 @@ describe("an import is held by the rules of a create (#665)", () => {
 	});
 });
 
+describe("a key a formula leaves out of create (#665)", () => {
+	const publishable = (formulas: unknown) =>
+		draft((c) => {
+			c.entities.Note.formulas = formulas;
+			for (const name of ["ImportNotes", "RunImport"]) {
+				useCase(c, name).columns = ["title", "count", "publishedAt"];
+			}
+		});
+
+	test("is no column of an import (#665)", () => {
+		expect(issuesOf(publishable(["publishable"]))).toEqual(
+			expect.arrayContaining([
+				"invalid_generic_option@useCases.ImportNotes.options.columns",
+				"invalid_generic_option@useCases.RunImport.options.columns",
+			]),
+		);
+	});
+
+	test("is one where create is not taken from the formula (#665)", () => {
+		expect(
+			issuesOf(publishable([{ use: "publishable", without: ["create"] }])),
+		).not.toContain(
+			"invalid_generic_option@useCases.ImportNotes.options.columns",
+		);
+	});
+});
+
 describe("an entity of the formula ownable (#665)", () => {
 	test("is imported only with the owner (#665)", () => {
 		const bare = draft((c) => {

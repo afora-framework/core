@@ -118,7 +118,8 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 - **A large import without transactions is not atomic** in `mode: "all"`, and one with ids assigned by the database, or taken from the file, may store rows twice or tell them as refused when its job runs again. See [Import](std-use-cases.md#import).
 - **A long transfer can pass the lease of its job** and run twice at once. Lower `maxRows`, or split the file. See [the lease of a job](jobs.md).
 - **A job that waits more than a day in its queue is not run,** and its transfer is `expired`. See [Who reads a transfer](std-use-cases.md#who-reads-a-transfer-and-what-it-holds).
-- **A done import is told as `done` once a row it stored is found.** Rows all deleted before the first read of the status leave it `running` until it expires. See [Import](std-use-cases.md#import).
+- **A done import is told as `done` once one of up to ten of its rows, spread from the first to the last, is found.** Where all of those were deleted, or expired, before the first read of the status, it stays `running` until the transfer expires. See [Import](std-use-cases.md#import).
+- **Rows deleted before the first read of the status of their import can come back,** when its job is delivered again because the process stopped before it marked the delivery done. See [Import](std-use-cases.md#import).
 - **Composite unique constraints of the database are not checked ahead** by an `all` import that has to check its rows first. See [Import](std-use-cases.md#import).
 - **Expired files nobody asks about stay in the storage** until a lifecycle rule removes them. See [Who reads a transfer](std-use-cases.md#who-reads-a-transfer-and-what-it-holds).
 

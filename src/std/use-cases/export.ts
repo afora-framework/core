@@ -466,8 +466,10 @@ export const exportRun = useCasePluginOf<"exportRun", ExportRunMaker>(
 								? `more than ${maxRows} rows match`
 								: `the file would be larger than ${maxBytes} characters`;
 					} else {
-						// Another run of this transfer ended first: its file stays.
-						if ((await readState(files, state.id))?.status === "done") return;
+						// Another run of this transfer ended first, or it expired:
+						// its file stays, or there is to be none.
+						const now = (await readState(files, state.id))?.status;
+						if (now === "done" || now === "expired") return;
 						const contentType = CONTENT_TYPES[format];
 						await files.put(
 							fileKeyOf(state.id),
@@ -480,7 +482,13 @@ export const exportRun = useCasePluginOf<"exportRun", ExportRunMaker>(
 							contentType,
 						};
 					}
-					await saveRun(files, state);
+					// It may have expired as the file was stored.
+					if (
+						!(await saveRun(files, state)) &&
+						(await readState(files, state.id))?.status === "expired"
+					) {
+						await files.delete(fileKeyOf(state.id));
+					}
 				} catch (error) {
 					// The job is tried again, and says so until it is.
 					await saveRun(files, {

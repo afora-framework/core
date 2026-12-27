@@ -11,7 +11,8 @@ import {
 } from "../../core/entity/abstract-entity";
 import { ExceptionLayers } from "../../core/exception/enums/exception-layers";
 import { Exception, UNEXPECTED_ERROR } from "../../core/exception/exception";
-import { formulasOf } from "../../core/formula/entity";
+import { formulaPartsOf, formulasOf } from "../../core/formula/entity";
+import { joinedOptions } from "../../core/formula/place";
 import { ownInputOf } from "../../core/record/mask";
 import { sensitivePathOf } from "../../core/record/sensitive";
 import { atomicOf } from "../../core/use-case/atomic";
@@ -78,8 +79,17 @@ const MAX_ROWS = 10_000;
 const MAX_BYTES = 1_000_000;
 const MAX_CELL = 10_000;
 const MAX_ISSUES = 100;
-/** The ids of stored rows a state keeps to tell that they were committed. */
+/** How many ids of stored rows a state keeps, to tell that they were committed. */
 const PROOF = 10;
+
+/** `most` of `ids` at most, spread from the first to the last. */
+const spreadOf = (ids: readonly unknown[], most: number): unknown[] =>
+	ids.length <= most
+		? [...ids]
+		: Array.from(
+				{ length: most },
+				(_, at) => ids[Math.round((at * (ids.length - 1)) / (most - 1))],
+			);
 
 /** The key of the input of a row with the id it is stored under. */
 const ID = "importedId";
@@ -138,7 +148,7 @@ function planOf(
 		);
 	}
 	const ids = generatesIds(target.entity) && !assignsIdsOnInsert(target.entity);
-	const createOptions: Record<string, unknown> = {};
+	let createOptions: Record<string, unknown> = {};
 	for (const key of [...CREATE, "before", "dependencies", "throws", "errors"]) {
 		if (options[key] !== undefined) createOptions[key] = options[key];
 	}
@@ -150,6 +160,26 @@ function planOf(
 		}) => {
 			const { [ID]: _, ...input } = given.input;
 			return before({ ...given, input });
+		};
+	}
+	// What the formulas of the entity leave out of `create`, or set there, is no
+	// column: a resource makes its `create` with the same.
+	const leftOut = new Map<string, string>();
+	for (const { name, value, origin } of formulaPartsOf(
+		target.entity,
+		"operation",
+	)) {
+		if (name !== "create") continue;
+		const { omit = [], values = {} } = value as {
+			readonly omit?: readonly string[];
+			readonly values?: Readonly<Record<string, unknown>>;
+		};
+		for (const key of [...omit, ...Object.keys(values)]) {
+			leftOut.set(key, origin.formula);
+		}
+		createOptions = {
+			...joinedOptions({ omit }, createOptions),
+			values: { ...values, ...(createOptions.values as object | undefined) },
 		};
 	}
 	const created = createCompilation(
@@ -175,7 +205,20 @@ function planOf(
 	> & {
 		readonly properties: Readonly<Record<string, unknown>>;
 	};
+	const declared = (target.entity.blueprint as { readonly properties: object })
+		.properties;
 	for (const column of columns) {
+		// A relation is written as its key with `Id`.
+		const formula =
+			leftOut.get(column) ??
+			(Object.hasOwn(declared, column)
+				? undefined
+				: leftOut.get(column.replace(/Id$/, "")));
+		if (formula !== undefined) {
+			target.unavailable(
+				`column "${column}" is left out of create by the formula "${formula}": no file gives it`,
+			);
+		}
 		if (column === ID || !Object.hasOwn(blueprint.properties, column)) {
 			target.unavailable(
 				`column "${column}" is not a key of the input of create (it takes: ${Object.keys(
@@ -472,8 +515,7 @@ async function storeRows(
 		proof: [],
 	};
 	const prove = (id: unknown): void => {
-		if (id !== undefined && outcome.proof.length < PROOF)
-			outcome.proof.push(id);
+		if (id !== undefined) outcome.proof.push(id);
 	};
 	const atomic = atomicOf(dependencies, "repository");
 	const repository = dependencies.repository as Record<string, unknown>;
@@ -866,7 +908,15 @@ export const importRun = useCasePluginOf<"importRun", ImportRunMaker>(
 					throw refused();
 				}
 				const input = await files.get(inputKeyOf(state.id));
-				if (input === undefined || (plan.ids && !state.ids)) throw refused();
+				if (input === undefined || (plan.ids && !state.ids)) {
+					// No attempt can store these rows any more.
+					await saveRun(
+						files,
+						{ ...running, status: "failed", error: "the file is not there" },
+						stands,
+					);
+					throw refused();
+				}
 				await saveRun(files, running, stands);
 				try {
 					const rows = rowsOf(plan, source, await input.text());
@@ -887,6 +937,7 @@ export const importRun = useCasePluginOf<"importRun", ImportRunMaker>(
 							status: "done",
 							rows: rows.length,
 							...outcome,
+							proof: spreadOf(outcome.proof, PROOF),
 							expiresAt: inSeconds(KEPT),
 						},
 						stands,

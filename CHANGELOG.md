@@ -4,7 +4,7 @@
 
 ### Data and files
 
-- **`ctx.export` gives a listing as CSV or JSON Lines, and `ctx.import` creates entities from a file** (experimental), with `exportRun`, `importRun` and `transferStatus` for the files a job handles. An export has the access, filters, scope and owner of the listing, declared columns, never a sensitive one, and cells a spreadsheet reads as text. Every imported row passes the rules of `create`, in `all` or `valid` mode, with limits held while the file is read. They work in `afora.json` too. See [Files](docs/std-use-cases.md#files-export-and-import) (#665).
+- **`ctx.export` gives a listing as CSV or JSON Lines, and `ctx.import` creates entities from a file** (experimental), with `exportRun`, `importRun` and `transferStatus` for the files a job handles. An export has the access, filters, scope and owner of the listing, declared columns, never a sensitive one, and cells a spreadsheet reads as text. Every imported row passes the rules of `create`, those its formulas add included, in `all` or `valid` mode, with limits held while the file is read. They work in `afora.json` too. See [Files](docs/std-use-cases.md#files-export-and-import) (#665).
 
 ### What behaves differently from beta 5
 

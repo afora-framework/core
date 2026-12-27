@@ -66,6 +66,8 @@ interface Faults {
 	/** The command's commit, after the state says done. */
 	commit?: boolean;
 	putFile?: boolean;
+	/** The transfer is read as expired while its file is being stored. */
+	expireOnPut?: boolean;
 	/** A state the next read of it gives, as one read before another run ended. */
 	stale?: Blob | undefined;
 }
@@ -96,6 +98,15 @@ function setUp(settings: Settings = {}) {
 				faults.putFile = false;
 				throw new Error("the storage refused");
 			}
+			if (faults.expireOnPut && key.endsWith("/file")) {
+				faults.expireOnPut = false;
+				const at = key.replace(/file$/, "state.json");
+				const state = JSON.parse(await (files.get(at) as Blob).text());
+				files.set(
+					at,
+					new Blob([JSON.stringify({ ...state, status: "expired" })]),
+				);
+			}
 			if (key.endsWith("/state.json")) {
 				done = (await body.text()).includes('"status":"done"');
 			}
@@ -125,6 +136,7 @@ function setUp(settings: Settings = {}) {
 			"findByEmail",
 			"findPage",
 			"findCursor",
+			"delete",
 		],
 	} as never);
 	const owner = { context: "userId" };
@@ -208,7 +220,14 @@ function setUp(settings: Settings = {}) {
 			setSystemTime(new Date(Date.now() + 120_000));
 		}
 	};
-	return { app, run, files, faults, stateOf, setState, count, drain };
+	/** Deletes the rows of those titles, as a user does. */
+	const remove = async (...titles: string[]) => {
+		for (const title of titles) {
+			const found = await app.repositories.Posts.findByTitle(title);
+			await app.repositories.Posts.delete(found);
+		}
+	};
+	return { app, run, files, faults, stateOf, setState, count, drain, remove };
 }
 
 const csv = (...lines: string[]) => `${lines.join("\r\n")}\r\n`;
@@ -361,6 +380,64 @@ describe("the state of a transfer (#665)", () => {
 		await drain();
 		expect(await count()).toBe(0);
 		expect(await stateOf(id)).toMatchObject({ status: "failed" });
+	});
+
+	test("rows deleted after the status said done do not come back (#665)", async () => {
+		const { app, run, files, count, drain, remove } = setUp();
+		const { id } = await run("import", { content: two });
+		await drain();
+		expect(await run("status", { id })).toMatchObject({ status: "done" });
+		await remove("a", "b");
+		// The delivery was never marked done, and the lease ends.
+		await app.jobs.importPosts.enqueue({ transfer: id, userId: OWNER });
+		await drain();
+		expect(await count()).toBe(0);
+		expect(files.has(`transfers/${id}/input`)).toBe(true);
+	});
+
+	test("an import whose first rows are deleted is still told as done (#665)", async () => {
+		const { run, drain, remove } = setUp();
+		const titles = Array.from({ length: 30 }, (_, at) => `t${at}`);
+		const { id } = await run("import", { content: csv("title", ...titles) });
+		await drain();
+		await remove(...titles.slice(0, 20));
+		expect(await run("status", { id })).toMatchObject({
+			status: "done",
+			stored: 30,
+		});
+	});
+
+	test("a run held past the expiry stores no file (#665)", async () => {
+		const { app, run, files, faults, drain } = setUp();
+		await run("create", { title: "a" });
+		await run("create", { title: "b" });
+		const { id } = await run("export", {});
+		const queued = files.get(`transfers/${id}/state.json`) as Blob;
+		await drain();
+		later(4000);
+		await run("status", { id });
+		faults.stale = queued;
+		await app.jobs.exportPosts.enqueue({ transfer: id });
+		await drain();
+		expect(files.has(`transfers/${id}/file`)).toBe(false);
+	});
+
+	test("a file stored as the transfer expires is deleted (#665)", async () => {
+		const { run, files, faults, drain } = setUp();
+		await run("create", { title: "a" });
+		await run("create", { title: "b" });
+		const { id } = await run("export", {});
+		faults.expireOnPut = true;
+		await drain();
+		expect(files.has(`transfers/${id}/file`)).toBe(false);
+	});
+
+	test("a job whose file is gone ends as failed (#665)", async () => {
+		const { run, files, drain } = setUp({ maxAttempts: 1 });
+		const { id } = await run("import", { content: two });
+		files.delete(`transfers/${id}/input`);
+		await drain();
+		expect(await run("status", { id })).toMatchObject({ status: "failed" });
 	});
 
 	test("an encrypted key orders no exportRun (#665)", () => {

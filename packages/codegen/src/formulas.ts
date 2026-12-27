@@ -631,6 +631,7 @@ class Expander {
 			this.requirements(repository);
 		}
 		this.byHand();
+		this.importedColumns();
 		for (const command of ownOf(this.scope, "command")) {
 			if (command.spec.resources !== undefined) this.resources(command);
 		}
@@ -727,6 +728,43 @@ class Expander {
 					`The formula "${part.origin.formula}" of "${entity}" adds options to "${part.name}", which "${name}" would lose: serve it with "resources" of a command, or leave the options out of the entity with { "use": "${part.origin.formula}", "without": ["${part.name}"] }.`,
 				),
 			);
+		}
+	}
+
+	/** Refuses a column of an import that a formula leaves out of `create`, or sets there. */
+	private importedColumns(): void {
+		for (const { name, spec, kind } of this.scope.decls.values()) {
+			if (kind !== "useCase") continue;
+			if (spec.generic !== "import" && spec.generic !== "importRun") continue;
+			const entity = this.scope.decls.get(String(spec.repository))?.spec.entity;
+			const plan = typeof entity === "string" ? this.planOf(entity) : undefined;
+			const declared = this.scope.decls.get(String(entity))?.spec.fields ?? {};
+			const columns = (spec.options as { columns?: unknown } | undefined)
+				?.columns;
+			if (!Array.isArray(columns)) continue;
+			for (const part of plan?.parts ?? []) {
+				if (part.kind !== "operation" || part.name !== "create") continue;
+				const { omit = [], values = {} } = part.value as {
+					readonly omit?: readonly string[];
+					readonly values?: Readonly<Record<string, unknown>>;
+				};
+				const left = new Set([...omit, ...Object.keys(values)]);
+				const column = columns.find(
+					(column): column is string =>
+						typeof column === "string" &&
+						(left.has(column) ||
+							(!Object.hasOwn(declared as object, column) &&
+								left.has(column.replace(/Id$/, "")))),
+				);
+				if (column === undefined) continue;
+				this.expansion.issues.push(
+					issue(
+						["useCases", name, "options", "columns"],
+						"invalid_generic_option",
+						`"${column}" is left out of create by the formula "${part.origin.formula}" of "${String(entity)}": no file gives it.`,
+					),
+				);
+			}
 		}
 	}
 

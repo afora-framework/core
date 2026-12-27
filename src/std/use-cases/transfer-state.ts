@@ -143,8 +143,10 @@ export async function saveRun(
  */
 export async function isCommitted(
 	repository: unknown,
-	{ proof }: TransferState,
+	{ proof, confirmed }: TransferState,
 ): Promise<boolean> {
+	// Found once: what is gone since was deleted, and is not to be made again.
+	if (confirmed) return true;
 	const findById = (
 		repository as {
 			readonly findById?: (id: unknown) => Promise<unknown>;
