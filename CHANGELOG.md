@@ -66,6 +66,10 @@
 
 ### Data and files
 
+- **A browser can send a file straight to the storage** (experimental). `uploadUrl(key, { contentType, bytes })` of `@afora/storage` signs one upload to S3, R2 or MinIO: the storage refuses another size or type, and never replaces an object already there. A signed upload is valid for an hour at most (#487).
+- `stat(key)` of `@afora/storage` gives the size and content type of an object without downloading it from S3 (experimental, #487).
+- Both methods are optional in `StorageService`, so a storage written by hand keeps working and type-checking. What `storageOf` and the backends of the package give is a `StorageWithUploads`, which has them (#487).
+- The recipe [Uploading from the browser straight to the storage](docs/recipes/direct-upload.md): the use cases, the browser, the CORS rules of the bucket, and a schedule that removes the uploads never finished (#487).
 - **`@afora/cache`,** a new package, experimental: one contract for `get`, `set`, `delete`, `has` and `remember`, with JSON values that expire, `memoryCache`, `redisCache` over `fetch` or over your own client, the catalog entries `memoryCache` and `redisCache` for `afora.json`, and `cacheContract`. See [Cache](docs/cache.md) (#336).
 
 ## 27.2.0-beta.5 — 2026-12-25

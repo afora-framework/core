@@ -92,12 +92,16 @@ const { generate } = (await import(codegenModule)) as {
 	generate: (
 		spec: unknown,
 		extended: object,
-		options: { stages: readonly unknown[] },
+		options: { stages: readonly unknown[]; services: readonly unknown[] },
 	) => readonly { path: string; contents: string }[];
 };
 const { stages: honoStages } = (await import(honoModule)) as {
 	stages: readonly unknown[];
 };
+// The services a spec of the docs may `use`, as the CLI finds them.
+const { services } = JSON.parse(
+	readFileSync(join(root, "packages/storage/package.json"), "utf8"),
+).afora as { services: readonly unknown[] };
 
 const argv = process.argv.slice(2);
 const reportOnly = argv.includes("--report");
@@ -870,7 +874,14 @@ function generateFrom(
 ) {
 	const dir = marker.arg ? `${slug}/${marker.arg}` : slug;
 	try {
-		const generated = generate(spec, {}, { stages: honoStages });
+		const generated = generate(
+			spec,
+			{},
+			{
+				stages: honoStages,
+				services,
+			},
+		);
 		for (const output of generated) {
 			if (!output.path.endsWith(".ts")) continue;
 			count.generated++;

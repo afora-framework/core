@@ -1,8 +1,8 @@
 import { storageOf } from "./storage";
-import type { StorageService } from "./types";
+import type { StorageWithUploads } from "./types";
 
 /** The storage of `memoryStorage`: the contract, and the keys it holds. */
-export interface MemoryStorage extends StorageService {
+export interface MemoryStorage extends StorageWithUploads {
 	/** The keys stored, sorted. */
 	keys(): string[];
 }

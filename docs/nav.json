@@ -276,6 +276,11 @@
 					"type": "recipe"
 				},
 				{
+					"title": "Uploading from the browser straight to the storage",
+					"path": "docs/recipes/direct-upload.md",
+					"type": "recipe"
+				},
+				{
 					"title": "Running on AWS Lambda",
 					"path": "docs/recipes/lambda.md",
 					"type": "recipe"
