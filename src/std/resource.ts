@@ -66,7 +66,13 @@ function withFormulas(
 ): object {
 	const source = findState(repository)?.name ?? recordNameOf(repository.entity);
 	const { path, access, names } = options;
-	const placed = placeFormulas(plan, { source, path, access, actions });
+	const placed = placeFormulas(plan, {
+		source,
+		path,
+		access,
+		entity: recordNameOf(repository.entity),
+		actions,
+	});
 	const operationOf = operationNamesOf(
 		names,
 		[...actions, ...placed.useCases.map(({ name }) => name)],

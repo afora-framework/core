@@ -47,7 +47,7 @@ export const aforaExtractTool: ToolDefinition = {
 			!Array.isArray(args.imports)
 				? (args.imports as Record<string, string>)
 				: undefined;
-		const spec = await extractFromApp(project.root, app, outputDir, imports);
+		const spec = await extractFromApp(project, app, outputDir, imports);
 		const { issues } = await validateInProject(project, spec);
 		return { source: "app", app, spec, ...issuesResult(issues) };
 	},

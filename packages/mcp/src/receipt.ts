@@ -1,5 +1,6 @@
 import {
 	catalog,
+	catalogOf,
 	type ResolvedSpec,
 	type Spec,
 	type SpecIssue,
@@ -154,9 +155,6 @@ function flagged(
 const STD_PROPERTIES = new Map(
 	catalog().properties.map((property) => [property.name, property]),
 );
-const PLUGINS = new Map(
-	catalog().recordPlugins.map((plugin) => [plugin.name, plugin]),
-);
 
 /** The keys of a declaration with the flag: listed, by their property or by a plugin. */
 export function keysWith(
@@ -165,6 +163,7 @@ export function keysWith(
 	properties: Json,
 ): string[] {
 	const keys = new Set(strings(declaration[flag]));
+	const plugins = catalogOf().recordPlugins;
 	const visit = (fields: unknown, prefix: string) => {
 		if (!isObject(fields)) return;
 		for (const [key, field] of Object.entries(fields)) {
@@ -180,7 +179,8 @@ export function keysWith(
 	};
 	visit(declaration.fields, "");
 	for (const plugin of strings(declaration.plugins)) {
-		for (const key of PLUGINS.get(plugin)?.[flag] ?? []) keys.add(key);
+		for (const key of plugins.find(({ name }) => name === plugin)?.[flag] ?? [])
+			keys.add(key);
 	}
 	return [...keys];
 }
