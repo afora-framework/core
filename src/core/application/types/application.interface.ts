@@ -239,6 +239,14 @@ export interface ApplicationSettings<
 	 */
 	readonly idempotency?: IdempotencySettings;
 	/**
+	 * Where the entries of its repositories with `audit: true` are kept: who
+	 * changed what, and when. Needed as soon as it has one. An application that
+	 * extends it inherits it, unless it declares its own.
+	 *
+	 * @experimental
+	 */
+	readonly audit?: AuditSettings;
+	/**
 	 * Its named queues: how many deliveries of each run at once in a process,
 	 * so that a slow job does not hold the others. `default` and `events` are
 	 * always there. One named in `delivery.queues` too must say the same. An
@@ -319,6 +327,30 @@ export interface IdempotencySettings {
 	 *
 	 * @default { days: 1 }
 	 */
+	readonly retention?: EntityDuration;
+}
+
+/** The `audit` of an application. @experimental */
+export interface AuditSettings {
+	/**
+	 * The repository made by `auditEntriesOf`, registered in `repositories`
+	 * too, on the provider of the repositories it tells of.
+	 */
+	readonly repository: AnyRepository;
+	/**
+	 * How long an entry is kept, from one day to 100 years: past it, no read
+	 * gives it. Nothing else removes one. Kept for good without it.
+	 */
+	readonly retention?: EntityDuration;
+}
+
+/** How `describe` gives the `audit` of an application. @experimental */
+export interface AuditDescription {
+	/** The application that declared it. */
+	readonly from: string;
+	/** The name of its repository. */
+	readonly repository: string;
+	/** Present only when declared. */
 	readonly retention?: EntityDuration;
 }
 
@@ -1184,6 +1216,8 @@ export interface ApplicationDescription {
 	readonly subscriptions?: Readonly<Record<string, SubscriptionDescription>>;
 	/** Its `idempotency` (or the one of the last extended application), present only when it has one. */
 	readonly idempotency?: IdempotencyDescription;
+	/** Its `audit` (or the one of the last extended application), present only when it has one. */
+	readonly audit?: AuditDescription;
 	/**
 	 * Its services (inherited ones included), by name, with the application
 	 * that declared each; present only when it has some. One made by
@@ -1248,6 +1282,8 @@ export interface ApplicationDescription {
 				readonly text?: readonly string[];
 				/** What it does with a query only a scan serves. */
 				readonly scans: RepositoryScans;
+				/** Present only when each of its writes leaves an entry in the audit log. @experimental */
+				readonly audit?: true;
 				/** The names of the repositories of the entities its entity holds. */
 				readonly relations: readonly string[];
 				/**
