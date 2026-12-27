@@ -1,4 +1,5 @@
 export {
+	InvalidLiveQuery,
 	InvalidSseRequest,
 	InvalidWsMessage,
 	SseStreamLimit,
@@ -7,7 +8,9 @@ export {
 	WsTopicForbidden,
 } from "./exceptions";
 export { type WsHub, type WsSocket, wsHub } from "./hub";
+export type { LiveEndReason, LiveOptions } from "./live";
 export type {
+	WsLivePush,
 	WsPush,
 	WsReply,
 	WsRequest,

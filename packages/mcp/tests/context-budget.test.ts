@@ -404,7 +404,8 @@ const SAMPLE_BUDGET = {
 		// Raised from 2_350 with the step service (#356).
 		// Raised with access.verified (#667).
 		// Raised with the writes over many rows (#664).
-		'afora_schema {"kind":"useCase"}': 2_580,
+		// Raised with live (#369).
+		'afora_schema {"kind":"useCase"}': 2_595,
 		'afora_docs {"search":"owner"}': 685,
 	} as Record<string, number>,
 	/** The lean call, then what afora_catalog answers with no arguments. */

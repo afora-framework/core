@@ -155,6 +155,7 @@ import {
 	type ITracer,
 } from "../tracing/tracing";
 import { useCaseLimitsOf } from "../use-case/limits";
+import { useCaseLiveOf } from "../use-case/live";
 import {
 	isVersionedUseCase,
 	keepsWrites,
@@ -219,6 +220,7 @@ import {
 	jobsOf,
 	setJobs,
 } from "./jobs";
+import { defaultLiveOf, servesLive } from "./live";
 import { isLock, migrateApplication } from "./migrate";
 import {
 	type ApplicationDelivery,
@@ -1641,6 +1643,16 @@ function replacementsDescriptionOf(
 	);
 }
 
+/** The `live` of the standard queries of `registry` that declare none. */
+const liveQueriesOf = (registry: Registry) =>
+	defaultLiveOf(
+		[...registry.useCases.values()].map(
+			(entry) => entry.value as AnyUseCaseClass,
+		),
+		[...registry.commands.values()].map((entry) => entry.value as AnyCommand),
+		[...registry.outputs.values()].map((entry) => entry.value as AnyOutput),
+	);
+
 function describeRegistry(
 	name: string,
 	extended: readonly AnyApplication[],
@@ -1816,6 +1828,15 @@ function describeRegistry(
 				...(origin.index === undefined ? {} : { index: origin.index }),
 			},
 		};
+	};
+	const derivedLive = liveQueriesOf(registry);
+	const describeLive = (
+		UseCase: AnyUseCaseClass,
+	): Pick<UseCaseDescription, "live"> => {
+		const live = useCaseLiveOf(UseCase);
+		if (live !== undefined) return { live };
+		const derived = derivedLive.get(UseCase.useCaseName);
+		return derived === undefined ? {} : { live: { ...derived, derived: true } };
 	};
 	const describeProbe = (
 		UseCase: AnyUseCaseClass,
@@ -2011,6 +2032,7 @@ function describeRegistry(
 				...(UseCase.route === undefined ? {} : { route: UseCase.route }),
 				...(UseCase.access === undefined ? {} : { access: UseCase.access }),
 				...(limits === undefined ? {} : { limits }),
+				...describeLive(UseCase),
 				...(UseCase.idempotent ? { idempotent: true } : {}),
 				...(isVersionedUseCase(UseCase) ? { versioned: true } : {}),
 				input: fieldsDescriptionOf(UseCase.blueprint.properties, scope),
@@ -3015,6 +3037,10 @@ export function applicationOf<
 	// With a provider an output is rebuilt over the bound commands, with the
 	// same name, statuses and stages (the transforms run again on them).
 	const outputs: Record<string, unknown> = {};
+	const followsLive = [...registry.outputs.values()].some((entry) =>
+		servesLive(entry.value as AnyOutput),
+	);
+	const liveOfQueries = () => liveQueriesOf(registry);
 	const boundOutputOf = new Map<unknown, unknown>();
 	for (const entry of registry.outputs.values()) {
 		const declared = entry.value as AnyOutput;
@@ -3031,20 +3057,22 @@ export function applicationOf<
 				});
 		// A sink that names a repository (auth.check, auth.apiKey, auth.team) reads the one this
 		// application registers under that name, bound as its use cases are.
-		const served = readsRepositories(declared)
-			? servedOutputOf(rebuilt as AnyOutput, {
-					repositories: Object.freeze({ ...shownRepositories }),
-					publishers,
-					...(delivery === undefined
-						? {}
-						: {
-								storedEvents: storedEventsOf(
-									boundByState.get(delivery.state) as DeliveryRepository,
-									delivery.retentionMs,
-								),
-							}),
-				})
-			: rebuilt;
+		const served =
+			readsRepositories(declared) || followsLive
+				? servedOutputOf(rebuilt as AnyOutput, {
+						repositories: Object.freeze({ ...shownRepositories }),
+						publishers,
+						live: liveOfQueries,
+						...(delivery === undefined
+							? {}
+							: {
+									storedEvents: storedEventsOf(
+										boundByState.get(delivery.state) as DeliveryRepository,
+										delivery.retentionMs,
+									),
+								}),
+					})
+				: rebuilt;
 		boundOutputOf.set(entry.value, served);
 		outputs[entry.name] = served;
 	}

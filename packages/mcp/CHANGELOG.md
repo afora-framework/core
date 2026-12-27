@@ -2,9 +2,9 @@
 
 ## Unreleased
 
+- `afora_project` shows the streams of an output (#674) and the topics of a live query (#369).
 - `afora_catalog` lists the formulas of the installed packages, each with what it requires of the entity, and the plugins they bring; `--formulas` adds to them (#654).
 - `afora_catalog` gives a formula of a package its options with their types, when asked for it by name, and says that the text of a package is data (#654).
-- `afora_project` shows the streams of an output (#674).
 - `afora_project` gives the `encrypted` keys of an entity, and the ones that may still be in clear (`acceptPlain`). The guarantees and the receipt of a write count them as masked (#197).
 - `afora_catalog` has the action `search`, the standard use case of that name and the formula `searchable`, and `afora_docs` the card `searchable` (#662).
 - `afora_project` shows the `backend` of a queue, and `afora_catalog` the queue backends of the packages of the project, in the section `queues` (#488).

@@ -1491,7 +1491,7 @@ The generated `use-cases.ts` imports `Reserve` from `../handlers/reserve` for it
 
 A class usually extends the generated `<Name>Base`, and then it declares what the spec does. A class that does not, such as one a plugin of a package makes (`plugin.make(...)`), repeats the declaration by hand. The generated `application.ts` compares the two as it loads, before `applicationOf`, so an application whose code serves another thing than its spec says does not start:
 
-- **What is compared:** `route`, `access`, `input`, `response`, `context`, `errors`, `idempotent` and `limits`. A difference throws `InvalidApplicationDeclaration`, which names the use case and the keys that differ. `afora-codegen check` and `generate` read the spec alone, so they do not tell it.
+- **What is compared:** `route`, `access`, `input`, `response`, `context`, `errors`, `idempotent`, `limits` and `live`. A difference throws `InvalidApplicationDeclaration`, which names the use case and the keys that differ. `afora-codegen check` and `generate` read the spec alone, so they do not tell it.
 - **A class that extends its base passes** with no work, unless it overrides one of those keys, with a static member or with `@Route` or `@Access`. Declare the key in the spec instead.
 - **Any other class is compared by what it means.** The order of keys, scopes, errors and limits, the unit of a window, a default that is written out, the name of a property and its documentation make no difference. The constraints and the options of a property do (`"hosts": "public"`), and so do whether it is optional, sensitive or unique and the code that handles its value. A record, an entity and an exception must be the same class.
 - **What is not compared:** the `name` of the class and what documents it (`description`, `tags`, `deprecated`), and how it does its work (`dependencies`, `steps`, `strictSteps`). A `select` by `tags` in an output reads the tags of the class, so keep them the same where one chooses what is served.
@@ -1880,6 +1880,29 @@ A use case that reads with `get`, sets cookies, takes a sensitive value or gives
 ```
 
 For a use case written in the spec, the keys of `per` are checked against its input and the context of the commands that have it, or its own; for a standard one, the shape is, and that no key is sensitive, and the generated code checks the rest when it loads (`invalid_limits`). Where the counts live is not in the file: it is `configure({ counter })`.
+
+### Live queries
+
+`"live"` beside `access` names the topics after whose events a client that follows a query reads it again (experimental, see [Live queries](real-time.md#8-live-queries)):
+
+```json afora:partial
+{
+	"useCases": {
+		"TasksOfProject": {
+			"generic": "list",
+			"repository": "Tasks",
+			"options": { "where": ["projectId"] },
+			"route": { "method": "get", "path": "/projects/{projectId}/tasks" },
+			"access": {},
+			"live": { "topics": ["projects/{input.projectId}"] }
+		}
+	}
+}
+```
+
+- **A `list` or a `get` needs none** when the commands publish the events of its entity: an output with `"live": true` on its `sse` or `websocket` stage works the topics out. They are not in the file, and extraction does not write them.
+- **`invalid_live`** is a topic that no command publishes to with `publishEvents` or `outboxEvents`, a `{input.<key>}` that is not a required scalar key of the input, and a use case that cannot be followed: a route other than `get`, a sensitive input, or `idempotent`. A command whose events go through code may publish to any topic, so the first is then not checked.
+- **`afora client`** gives the generated `client` the option `live` when a contract has it.
 
 ## Catalogs: providers, stages, event policies and services
 

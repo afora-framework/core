@@ -69,6 +69,7 @@ const BESIDE_OPTIONS = [
 	"deprecated",
 	"idempotent",
 	"limits",
+	"live",
 ];
 
 /** The formulas a spec names, and what makes each with its options. */

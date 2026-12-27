@@ -14,6 +14,7 @@ import {
 import { isPrincipal, isPublicAccess, isTenantValue } from "../use-case/access";
 import { UseCaseLimitReached } from "../use-case/exceptions";
 import { useCaseLimitsOf } from "../use-case/limits";
+import { useCaseLiveOf } from "../use-case/live";
 import { isVersionedUseCase, useCaseOriginOf } from "../use-case/plugin";
 import { respondedWith } from "../use-case/response";
 import {
@@ -24,9 +25,11 @@ import {
 	StatusKey,
 	TenantScopesKey,
 	type TenantScopesReader,
+	UncountedKey,
 } from "../use-case/scope";
 import { withStatus } from "../use-case/status";
 import { scopeContextKeysOf } from "../use-case/tenant";
+import type { LiveDeclaration } from "../use-case/types/live.interface";
 import type { AnyUseCaseClass } from "../use-case/use-case";
 import { accessGuardOf, guardedInvoke } from "./access";
 import { DuplicateOperation, InvalidOutputStage } from "./exceptions";
@@ -212,6 +215,17 @@ async function withTenantScopes(
 		: options;
 }
 
+/**
+ * `options` for a call the server makes on its own of what it already called
+ * for the same caller, such as the reads of a live query after its first: it
+ * passes every check of the operation, and is not counted in its `limits`.
+ * For a sink or a stage, which bounds those calls itself.
+ */
+export const uncountedCallOf = (
+	options: OperationCallOptions = {},
+): OperationCallOptions =>
+	({ ...options, [UncountedKey]: true }) as OperationCallOptions;
+
 /** The options of a call as an output that traces it gives them. */
 type TracedCallOptions = OperationCallOptions & {
 	readonly [CallerSpanKey]?: ITraceSpan;
@@ -313,6 +327,7 @@ function operationsOfCommand(
 						UseCase.dependencies,
 					);
 		const limits = useCaseLimitsOf(UseCase);
+		const live = useCaseLiveOf(UseCase);
 		const limit =
 			limits === undefined
 				? undefined
@@ -324,6 +339,13 @@ function operationsOfCommand(
 						runtime: (UseCase as RuntimeHolder)[ApplicationRuntimeKey],
 						logger: () => resolveLogger(undefined, UseCase),
 					});
+		/** The guard of `limits` for a call, unless the server makes it again on its own. */
+		const limitOf = (options: OperationCallOptions | undefined) =>
+			(options as { readonly [UncountedKey]?: true } | undefined)?.[
+				UncountedKey
+			] === true
+				? undefined
+				: limit;
 		const described = Object.freeze({
 			kind: "operation" as const,
 			version: 1 as const,
@@ -346,6 +368,7 @@ function operationsOfCommand(
 			...(UseCase.route === undefined ? {} : { route: UseCase.route }),
 			...(UseCase.access === undefined ? {} : { access: UseCase.access }),
 			...(limits === undefined ? {} : { limits }),
+			...(live === undefined ? {} : { live }),
 			...(UseCase.idempotent ? { idempotent: true } : {}),
 			...(isVersionedUseCase(UseCase) ? { versioned: true } : {}),
 			...(useCaseOriginOf(UseCase)?.postOnly ? { postOnly: true } : {}),
@@ -359,7 +382,7 @@ function operationsOfCommand(
 					? async (input, given, span) => {
 							const options = await withTenantScopes(guard, given);
 							const call = guard.check(input, options);
-							await limit?.({
+							await limitOf(given)?.({
 								input,
 								context: call.options?.context,
 								principal: options?.principal,
@@ -379,7 +402,7 @@ function operationsOfCommand(
 					: // Only what an operation call carries reaches the command: never
 						// what a caller could add to it, such as a `replace`.
 						async (input, options, span) => {
-							await limit?.({
+							await limitOf(options)?.({
 								input,
 								context: options?.context,
 								principal: options?.principal,
@@ -575,7 +598,26 @@ export function tracerOfOperation(
 type ServedBy = Pick<
 	StageContext,
 	"repositories" | "publishers" | "storedEvents"
->;
+> & {
+	/** The `live` of the standard queries without one, by use case, asked when the output is built. */
+	readonly live?: () => ReadonlyMap<string, LiveDeclaration>;
+};
+
+/** `operations`, with the `live` the application gives those that declare none. */
+function withLive(
+	operations: readonly OperationDescriptor[],
+	live: ReadonlyMap<string, LiveDeclaration> | undefined,
+): readonly OperationDescriptor[] {
+	if (live === undefined || live.size === 0) return operations;
+	return Object.freeze(
+		operations.map((operation) => {
+			const given = operation.live ?? live.get(operation.useCase);
+			return given === operation.live
+				? operation
+				: Object.freeze({ ...operation, live: given });
+		}),
+	);
+}
 
 /**
  * What `sink` builds, given the streams of the `stages` before it. A sink that
@@ -627,9 +669,10 @@ function make(
 	declared: ReadonlySet<string>,
 	served?: ServedBy,
 ): AnyOutput {
+	const { live, ...given } = served ?? {};
 	const context: StageContext = Object.freeze({
 		output: Object.freeze({ name, statuses }),
-		...served,
+		...given,
 	});
 	tracers.set(context.output, (operation) => {
 		const command = commands.find(
@@ -653,7 +696,13 @@ function make(
 				invalid(name || "output", "The pipe has no sink to build.");
 			}
 			built = {
-				value: builtBy(name, sink as SinkStage, stages, operations, context),
+				value: builtBy(
+					name,
+					sink as SinkStage,
+					stages,
+					withLive(operations, live?.()),
+					context,
+				),
 			};
 			return built.value;
 		},
@@ -666,7 +715,13 @@ function make(
 			const ops = transformed(name, operations, next, context);
 			checkAccess(name, ops, access, declared);
 			if (last?.kind === "sink") {
-				return builtBy(name, last, [...stages, ...next], ops, context);
+				return builtBy(
+					name,
+					last,
+					[...stages, ...next],
+					withLive(ops, live?.()),
+					context,
+				);
 			}
 			return make(
 				"",

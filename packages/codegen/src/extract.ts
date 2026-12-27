@@ -949,12 +949,16 @@ export function extractSpec(
 			? {}
 			: { message: value.message }),
 	}));
-	/** The route, the access, the `idempotent` and the `limits` a use case declares. */
+	/** The route, the access, the `idempotent`, the `limits` and the `live` a use case declares. */
 	const routing = (value: {
 		readonly route?: unknown;
 		readonly access?: unknown;
 		readonly idempotent?: true;
 		readonly limits?: unknown;
+		readonly live?: {
+			readonly topics: readonly string[];
+			readonly derived?: true;
+		};
 	}) => ({
 		...(value.route === undefined
 			? {}
@@ -966,6 +970,10 @@ export function extractSpec(
 		...(value.limits === undefined
 			? {}
 			: { limits: structuredClone(value.limits) }),
+		// One the application derives is not in a spec.
+		...(value.live === undefined || value.live.derived
+			? {}
+			: { live: { topics: [...value.live.topics] } }),
 	});
 	const useCases = entries(description.useCases, (value, name) => {
 		// A standard use case is given back as it was asked for, not as its steps.
@@ -997,6 +1005,7 @@ export function extractSpec(
 				access: _access,
 				idempotent: _idempotent,
 				limits: _limits,
+				live: _live,
 				...given
 			} = value.generic.options;
 			const generic = structuredClone(given) as Record<string, unknown>;

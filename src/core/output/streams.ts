@@ -12,6 +12,7 @@ import type { OperationDescriptor } from "./types/output.interface";
 import type {
 	StageStream,
 	StreamCaller,
+	StreamOperation,
 	StreamRequest,
 } from "./types/stream.interface";
 
@@ -38,6 +39,17 @@ interface StreamHost {
 		headers: Readonly<Record<string, string>>,
 		request: HttpRequest,
 	) => Readonly<Record<string, string>>;
+	/** The operation named so, and a call of it for the caller of a request. */
+	readonly operationOf: (name: string) =>
+		| {
+				readonly operation: OperationDescriptor;
+				readonly read: (
+					request: HttpRequest,
+					input: unknown,
+					again: boolean,
+				) => Promise<unknown>;
+		  }
+		| undefined;
 	/** The other route a GET of `path` reaches, if any. */
 	readonly taken: (path: string) => string | undefined;
 }
@@ -69,13 +81,16 @@ function keptRequestOf(request: HttpRequest): HttpRequest {
 			return headers.get(name);
 		},
 		native: request.native,
+		...(request.variable === undefined
+			? {}
+			: { variable: (name: string) => request.variable?.(name) }),
 	};
 }
 
 /** The routes of the streams the stages of an output add, compiled once. @internal */
 export function compileStreams(
 	streams: readonly StageStream[],
-	{ source, callerOf, fail, headersOf, taken }: StreamHost,
+	{ source, callerOf, fail, headersOf, operationOf, taken }: StreamHost,
 ): readonly Stream[] {
 	const paths = new Set<string>();
 	return streams.map(({ path, operation, statuses = {}, open }) => {
@@ -110,6 +125,28 @@ export function compileStreams(
 		};
 
 		const handle = async (given: HttpRequest): Promise<HttpResult> => {
+			/** The operation a call of which failed so, whose problem it is. */
+			const failed = new Map<unknown, OperationDescriptor>();
+			const called = (
+				request: HttpRequest,
+				name: string,
+			): StreamOperation | undefined => {
+				const found = operationOf(name);
+				return (
+					found && {
+						operation: found.operation,
+						async read(input, { again = false } = {}) {
+							try {
+								return await found.read(request, input, again);
+							} catch (error) {
+								if (opening) failed.set(error, found.operation);
+								throw error;
+							}
+						},
+					}
+				);
+			};
+			let opening = true;
 			try {
 				const request = keptRequestOf(given);
 				const asked: StreamRequest = {
@@ -121,7 +158,9 @@ export function compileStreams(
 						return one === undefined ? [] : [one];
 					},
 					caller: await callerFor(request),
+					signal: given.signal,
 					again: () => callerFor(request),
+					operation: (name) => called(request, name),
 				};
 				const stream = await open(asked);
 				const headers = headersOf(HEADERS, given);
@@ -132,6 +171,8 @@ export function compileStreams(
 				}
 				return { status: 200, headers, cookies: [], body: null, stream };
 			} catch (error) {
+				const query = failed.get(error);
+				if (query !== undefined) return fail(error, query, given);
 				const name = (error as { readonly name?: unknown } | undefined)?.name;
 				return fail(
 					error,
@@ -141,6 +182,9 @@ export function compileStreams(
 						? statuses[name]
 						: undefined,
 				);
+			} finally {
+				opening = false;
+				failed.clear();
 			}
 		};
 		return Object.freeze({ path, handle });

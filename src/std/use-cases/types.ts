@@ -48,6 +48,7 @@ import type { AnyTeam, Team } from "../../core/team/types/team.interface";
 import type { ServiceDeclaration } from "../../core/use-case/service";
 import type { AccessDeclaration } from "../../core/use-case/types/access.interface";
 import type { UseCaseLimit } from "../../core/use-case/types/limits.interface";
+import type { LiveDeclaration } from "../../core/use-case/types/live.interface";
 import type {
 	EntityOfRepository,
 	IUseCasePlugin,
@@ -158,6 +159,14 @@ export interface StdUseCaseOptions {
 	 * @experimental
 	 */
 	readonly limits?: readonly UseCaseLimit[];
+	/**
+	 * Only for `list` and `get`: the topics that change the answer, the `live`
+	 * of `useCaseOf`. Without it they are those the application publishes the
+	 * events of the entity to, when an output of it serves live queries.
+	 *
+	 * @experimental
+	 */
+	readonly live?: LiveDeclaration;
 }
 
 /**
