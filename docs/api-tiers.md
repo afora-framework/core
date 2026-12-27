@@ -262,6 +262,7 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `deliveriesOf` | value | experimental | `@afora/core/experimental` | The repository of `Delivery`. |
 | `EVENT_STREAM_MEDIA_TYPE` | value | experimental | `@afora/core/experimental` | `text/event-stream`. |
 | `eventStreamFrame` | value | experimental | `@afora/core/experimental` | Writes one server-sent event. |
+| `uncountedCallOf` | value | experimental | `@afora/core/experimental` | The options of a call that does not count in the `limits` of its use case. |
 | `eventStreamComment` | value | experimental | `@afora/core/experimental` | Writes a comment of a stream. |
 | `EventStreamFrame` | type | experimental | `@afora/core/experimental` | What `eventStreamFrame` takes. |
 | `LiveDeclaration` | type | experimental | `@afora/core/experimental` | The `live` of a use case. |
@@ -867,6 +868,7 @@ Every export of the entry (#305), with the condition its `// promote when:` comm
 | `LiveLink` | type | How a client follows live queries. | An application has followed live queries in production, over both links of `@afora/ws/client`. |
 | `LiveLinkRequest` | type | What a `LiveLink` is asked to follow. | With `LiveLink`. |
 | `liveTopicsOf` | value | The topics of a live query for an input. | With `LiveLink`. |
+| `uncountedCallOf` | value | The options of a call that does not count in the `limits` of its use case. | With `LiveLink`, for a sink that reads a query again. |
 | `StreamOperation` | type | An operation as the caller of a stream may read it. | With `sse` of `@afora/ws`. |
 | `StageStream` | type | What the `stream` of a transform gives. | With `sse` of `@afora/ws`. |
 | `StreamCaller` | type | Who asked for a stream. | With `sse` of `@afora/ws`. |

@@ -23,6 +23,7 @@ import {
 	StatusKey,
 	TenantScopesKey,
 	type TenantScopesReader,
+	UncountedKey,
 } from "../use-case/scope";
 import { withStatus } from "../use-case/status";
 import { scopeContextKeysOf } from "../use-case/tenant";
@@ -197,6 +198,17 @@ async function withTenantScopes(
 		: options;
 }
 
+/**
+ * `options` for a call the server makes on its own of what it already called
+ * for the same caller, such as the reads of a live query after its first: it
+ * passes every check of the operation, and is not counted in its `limits`.
+ * For a sink or a stage, which bounds those calls itself.
+ */
+export const uncountedCallOf = (
+	options: OperationCallOptions = {},
+): OperationCallOptions =>
+	({ ...options, [UncountedKey]: true }) as OperationCallOptions;
+
 /** The options of a call as an output that traces it gives them. */
 type TracedCallOptions = OperationCallOptions & {
 	readonly [CallerSpanKey]?: ITraceSpan;
@@ -310,6 +322,13 @@ function operationsOfCommand(
 						runtime: (UseCase as RuntimeHolder)[ApplicationRuntimeKey],
 						logger: () => resolveLogger(undefined, UseCase),
 					});
+		/** The guard of `limits` for a call, unless the server makes it again on its own. */
+		const limitOf = (options: OperationCallOptions | undefined) =>
+			(options as { readonly [UncountedKey]?: true } | undefined)?.[
+				UncountedKey
+			] === true
+				? undefined
+				: limit;
 		const described = Object.freeze({
 			kind: "operation" as const,
 			version: 1 as const,
@@ -346,7 +365,7 @@ function operationsOfCommand(
 					? async (input, given, span) => {
 							const options = await withTenantScopes(guard, given);
 							const call = guard.check(input, options);
-							await limit?.({
+							await limitOf(given)?.({
 								input,
 								context: call.options?.context,
 								principal: options?.principal,
@@ -363,7 +382,7 @@ function operationsOfCommand(
 					: // Only what an operation call carries reaches the command: never
 						// what a caller could add to it, such as a `replace`.
 						async (input, options, span) => {
-							await limit?.({
+							await limitOf(options)?.({
 								input,
 								context: options?.context,
 								principal: options?.principal,

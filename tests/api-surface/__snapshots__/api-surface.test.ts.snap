@@ -1789,7 +1789,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export interface StreamCaller { readonly principal: Principal | null; readonly expiresIn?: number; }",
   ],
   "(internal) StreamOperation": [
-    "export interface StreamOperation { readonly operation: OperationDescriptor; read(input: unknown): Promise<unknown>; }",
+    "export interface StreamOperation { readonly operation: OperationDescriptor; read(input: unknown, options?: { readonly again?: boolean; }): Promise<unknown>; }",
   ],
   "(internal) StreamRequest": [
     "export interface StreamRequest { header(name: string): string | undefined; query(name: string): readonly string[]; readonly caller: StreamCaller; again(): Promise<StreamCaller>; operation(name: string): StreamOperation | undefined; }",
@@ -5646,7 +5646,7 @@ exports[`adapters entry (contract) 1`] = `
     "export interface StreamCaller { readonly principal: Principal | null; readonly expiresIn?: number; }",
   ],
   "(internal) StreamOperation": [
-    "export interface StreamOperation { readonly operation: OperationDescriptor; read(input: unknown): Promise<unknown>; }",
+    "export interface StreamOperation { readonly operation: OperationDescriptor; read(input: unknown, options?: { readonly again?: boolean; }): Promise<unknown>; }",
   ],
   "(internal) StreamRequest": [
     "export interface StreamRequest { header(name: string): string | undefined; query(name: string): readonly string[]; readonly caller: StreamCaller; again(): Promise<StreamCaller>; operation(name: string): StreamOperation | undefined; }",
@@ -8023,7 +8023,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export interface StreamCaller { readonly principal: Principal | null; readonly expiresIn?: number; }",
   ],
   "StreamOperation": [
-    "export interface StreamOperation { readonly operation: OperationDescriptor; read(input: unknown): Promise<unknown>; }",
+    "export interface StreamOperation { readonly operation: OperationDescriptor; read(input: unknown, options?: { readonly again?: boolean; }): Promise<unknown>; }",
   ],
   "StreamRequest": [
     "export interface StreamRequest { header(name: string): string | undefined; query(name: string): readonly string[]; readonly caller: StreamCaller; again(): Promise<StreamCaller>; operation(name: string): StreamOperation | undefined; }",
@@ -8192,6 +8192,9 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "tracedDeliveriesOf": [
     "export declare function tracedDeliveriesOf(settings?: { readonly provider?: IRepositoryProvider; }): import("../core/repository/types/repository.interface.js").RepositoryOf<typeof TracedDelivery, readonly [ "findById", "findByKey", "findMany", "count", "explain", "create", "update", "delete" ], Readonly<Record<never, never>>>;",
+  ],
+  "uncountedCallOf": [
+    "uncountedCallOf: (options?: OperationCallOptions) => OperationCallOptions",
   ],
   "useCaseOriginOf": [
     "export declare function useCaseOriginOf(UseCase: unknown): UseCaseOriginInfo | undefined;",
@@ -10057,7 +10060,7 @@ exports[`testing entry (contract) 1`] = `
     "export interface StreamCaller { readonly principal: Principal | null; readonly expiresIn?: number; }",
   ],
   "(internal) StreamOperation": [
-    "export interface StreamOperation { readonly operation: OperationDescriptor; read(input: unknown): Promise<unknown>; }",
+    "export interface StreamOperation { readonly operation: OperationDescriptor; read(input: unknown, options?: { readonly again?: boolean; }): Promise<unknown>; }",
   ],
   "(internal) StreamRequest": [
     "export interface StreamRequest { header(name: string): string | undefined; query(name: string): readonly string[]; readonly caller: StreamCaller; again(): Promise<StreamCaller>; operation(name: string): StreamOperation | undefined; }",

@@ -40,8 +40,13 @@ export interface StreamOperation {
 	 * the caller is authenticated again, the `access` of the operation is
 	 * asked, and its context is read from the request of the stream. A
 	 * rejection of `open` with what it rejects with is the problem of the call.
+	 * With `again`, a call the server makes on its own of what the caller
+	 * already asked, it does not count in the `limits` of the use case.
 	 */
-	read(input: unknown): Promise<unknown>;
+	read(
+		input: unknown,
+		options?: { readonly again?: boolean },
+	): Promise<unknown>;
 }
 
 /**

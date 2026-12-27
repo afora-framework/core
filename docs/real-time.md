@@ -286,14 +286,16 @@ Each answer is read by the normal call, so it is always one the caller could hav
 
 - a change to a row the caller may not read sends nothing;
 - a row that stops matching is one signal, as it leaves the answer, and none after;
-- a caller who loses access gets no more signals, and the query ends;
+- a caller who loses access gets no more signals, and the query ends, whatever status the output gives the refusal;
 - a query is followed even when its topic is not in `topics`, as the caller never sees the topic's events.
 
-One case skips that read: when the caller may follow every topic of the query themselves (`topics`, then `authorize`) and the query has no context. They could see each event anyway, so the signal goes at once, even if the answer is the same. A query with a context, such as a tenant or an owner, is always read.
+One case skips that read: when the caller may follow every topic of the query themselves (`topics`, then `authorize`) and the query has no context. They could see each event anyway, so the signal goes at once, even if the answer is the same. A query with a context, such as a tenant or an owner, is always read. Without a read, access that was lost is noticed at the next check: within `checkSeconds` over a stream, and a minute over a WebSocket.
+
+A stream calls the query itself, not its route. A middleware of your server on that route, such as one on `/admin/*`, does not run, so whoever may open the stream can follow the query and learn whether it answers and when that changes. Say who may call it in its `access`, or put the middleware on the path of the stream too.
 
 An answer that differs at each call, such as one with the current time, sends a signal at each event. Leave that out of a live query.
 
-**What it costs.** One read for each client that follows, after an event, and no more than one each second for each query: the events that come meanwhile share the next read (`live: { everyMs: 1000 }`). At most 10 are read at once in each process, and the others wait (`maxReads: 10`). Between two events, each is read once a minute (`checkSeconds` of `sse`) to notice access that was lost. An event of one tenant makes the server read the queries of the others on the same topic too, though they are sent nothing. For many tenants or very busy topics, give the query a narrower topic. A read counts in the [`limits`](auth.md#limiting-calls) of the use case.
+**What it costs.** One read for each client that follows, after an event, and no more than one each second for each query: the events that come meanwhile share the next read (`live: { everyMs: 1000 }`). At most 10 are read at once in each process, and the others wait (`maxReads: 10`). Between two events, each is read once a minute (`checkSeconds` of `sse`) to notice access that was lost. An event of one tenant makes the server read the queries of the others on the same topic too, though they are sent nothing. For many tenants or very busy topics, give the query a narrower topic. Of these reads, only the one that opens the query counts in the [`limits`](auth.md#limiting-calls) of the use case, and so does each call of the client.
 
 **With several processes,** use `redisHub` and `outboxEvents`: the signal follows the commit, in every process. An event that is lost is found by the read of each minute.
 

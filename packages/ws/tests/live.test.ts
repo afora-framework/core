@@ -280,6 +280,26 @@ for (const [name, connect] of Object.entries(LINKS)) {
 			await until(() => app.hub.size("orders") === 0);
 		});
 
+		test("only the read that opens a query counts in the limits of its caller (#369)", async () => {
+			const app = shop(hono(HTTP), {
+				options: { checkSeconds: 1 },
+				limits: [{ max: 3, per: "subject", window: { hours: 1 } }],
+			});
+			const { api, follow } = clientFor(app, await as("ana"));
+			// The read that opens the query, and the one of the client itself.
+			const mine = follow("shop");
+			await until(() => mine.answers.length === 1);
+			for (let index = 0; index < 8; index += 1) {
+				await app.place(`theirs ${index}`, { shopId: "south" });
+				await Bun.sleep(30);
+			}
+			// The checks, with no event, do not count either.
+			await Bun.sleep(1200);
+			expect([mine.answers.length, mine.failure()]).toEqual([1, undefined]);
+			expect((await api.shop({})).total).toBe(0);
+			expect(api.shop({})).rejects.toThrow();
+		}, 10_000);
+
 		test("an event stored in one process reaches the query followed in another (#369)", async () => {
 			const broker = memoryBroker();
 			const [here, there] = [1, 2].map(() =>
@@ -383,6 +403,39 @@ describe("the work of live queries", () => {
 		await until(() => stream.seen.join("").includes("event: end"));
 		expect(app.hub.size("orders")).toBe(0);
 	});
+
+	test("a query ends when its access is lost, whatever status the output gives the refusal (#369)", async () => {
+		const app = shop(hono(HTTP), {
+			statuses: { Forbidden: 404, Unauthenticated: 404 },
+		});
+		const endpoint = app.socket();
+		const open = async (values: Headers) => {
+			const sent: unknown[] = [];
+			const session = endpoint.session(
+				{ send: (text) => sent.push(JSON.parse(text)) },
+				{ hub: app.hub, values },
+			);
+			await session.message(JSON.stringify({ id: 1, live: "ListShop" }));
+			return sent;
+		};
+		const values = await as("ana");
+		const all = [await open(values), await open({ ...values })];
+		expect(app.hub.size("orders")).toBe(2);
+		// One lost the scope, and the other its session.
+		Object.assign(values, await as("ana", "north", { scopes: [] }));
+		all.push(await open(await as("ana", "north", { expiresIn: 1 })));
+		await Bun.sleep(1100);
+		await app.place("after");
+		const [scope, still, expired] = all;
+		await until(() => app.hub.size("orders") === 1);
+		await quiet();
+		const end = [
+			{ id: 1, live: "1" },
+			{ live: "1", end: "forbidden" },
+		];
+		expect([scope, expired]).toEqual([end, end]);
+		expect(still).toEqual([{ id: 1, live: "1" }, { live: "1" }]);
+	}, 10_000);
 
 	test("what is not a live query is refused, whether it exists or not (#369)", async () => {
 		const app = shop(hono(HTTP));

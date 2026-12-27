@@ -7400,7 +7400,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 233 exports.
+Tier: experimental (may change in any release). 234 exports.
 
 ### AbstractProperty
 
@@ -9124,6 +9124,15 @@ cannot rely on, for an owner that lacks a scope of another role or
 *function* · tier: experimental · `import { tracedDeliveriesOf } from "@afora/core/experimental"`
 
 The repository of `TracedDelivery`, used as the one `deliveriesOf` makes.
+
+### uncountedCallOf
+
+*const* · tier: experimental · `import { uncountedCallOf } from "@afora/core/experimental"`
+
+`options` for a call the server makes on its own of what it already called
+for the same caller, such as the reads of a live query after its first: it
+passes every check of the operation, and is not counted in its `limits`.
+For a sink or a stage, which bounds those calls itself.
 
 ### useCaseOriginOf
 

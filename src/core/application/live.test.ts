@@ -12,6 +12,7 @@ import {
 	publishEvents,
 	repositoryOf,
 	StdUseCases,
+	useCaseOf,
 } from "../../index";
 
 // #369: the `live` a standard list or get gets from what the commands publish.
@@ -87,6 +88,69 @@ function topicsWith(
 	);
 }
 
+/** An application that writes orders in a use case, which another one of a command runs. */
+function nested() {
+	class Order extends entityOf(
+		blueprintOf((ctx) => ({ title: ctx.string })),
+		{ onCreate: () => Placed },
+	) {}
+	const Placed: EventDefinition = eventOf("placed", Order);
+	const Orders = repositoryOf({
+		entity: Order,
+		actions: ["create", "findPage"],
+		scans: "allow",
+	});
+	const std = StdUseCases.context;
+	const Place = std.create(Orders, { name: "Place" });
+	const nothing = blueprintOf(() => ({}));
+	class Import extends useCaseOf({
+		name: "Import",
+		blueprint: nothing,
+		response: nothing,
+		dependencies: { place: Place },
+	}) {
+		override async execute() {
+			return {};
+		}
+	}
+	class ImportAll extends useCaseOf({
+		name: "ImportAll",
+		blueprint: nothing,
+		response: nothing,
+		dependencies: { one: Import },
+	}) {
+		override async execute() {
+			return {};
+		}
+	}
+	const Reading = commandOf({
+		name: "Reading",
+		useCases: { list: std.list(Orders, { name: "ListOrders" }) },
+	});
+	const Imports = commandOf({
+		name: "Imports",
+		useCases: { all: ImportAll },
+		events: publishEvents({ publisher: "hub", topic: "imports" }),
+	});
+	const App = applicationOf({
+		name: "shop",
+		entities: { Order },
+		repositories: { Orders },
+		useCases: { Place, Import },
+		commands: { Reading, Imports },
+		outputs: {
+			Api: outputOf({ name: "Api", commands: [Reading], pipe: [live] }),
+		},
+		publishers: { hub: { publish() {} } },
+		provider: inMemoryProvider(),
+	});
+	return Object.fromEntries(
+		Object.values(App.describe().useCases).flatMap(({ name, live }) =>
+			live === undefined ? [] : [[name, live]],
+		),
+	);
+}
+
 const own = { ListOwn: { topics: ["mine"] } };
 const derived = (...topics: string[]) => ({ topics, derived: true });
 
@@ -107,6 +171,10 @@ describe("the topics a standard list or get derives", () => {
 			...own,
 			GetOrder: derived("orders/{input.id}"),
 		} as never);
+	});
+
+	test("have those of a command that writes through another use case (#369)", () => {
+		expect(nested()).toEqual({ ListOrders: derived("imports") } as never);
 	});
 
 	test("are none in an application that did not ask, or that does not publish them (#369)", () => {
