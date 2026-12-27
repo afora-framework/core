@@ -1,4 +1,4 @@
-import { ExceptionLayers, exceptionOf } from "@afora/core";
+import { ExceptionLayers, exceptionOf, type Issue } from "@afora/core";
 
 /** A message that is not a frame of the protocol (400); `details.reason` says why. */
 export const InvalidWsMessage = exceptionOf({
@@ -26,6 +26,48 @@ export const WsSubscriptionsUnavailable = exceptionOf({
 export const InvalidLiveQuery = exceptionOf({
 	layer: ExceptionLayers.Output,
 	name: "InvalidLiveQuery",
+	message: ({ reason }: { readonly reason: string }) => reason,
+});
+
+/** A room that is not declared, or that the `authorize` of the session refuses (403). */
+export const RoomForbidden = exceptionOf({
+	layer: ExceptionLayers.Output,
+	name: "RoomForbidden",
+	message: ({ room }: { readonly room: string }) =>
+		`The room "${room}" is not open to this caller.`,
+});
+
+/** An update, or a sign of life, for a room the session is not in (409). */
+export const NotInRoom = exceptionOf({
+	layer: ExceptionLayers.Output,
+	name: "NotInRoom",
+	message: ({ room }: { readonly room: string }) =>
+		`This session is not in the room "${room}": join it first.`,
+});
+
+/** A state the room does not take (400): `details.issues` when its blueprint refuses it. */
+export const InvalidRoomState = exceptionOf({
+	layer: ExceptionLayers.Output,
+	name: "InvalidRoomState",
+	message: ({
+		reason,
+	}: {
+		readonly reason: string;
+		readonly issues?: readonly Issue[];
+	}) => reason,
+});
+
+/** Past one of the limits of a room, or of the rooms of a session (429); `details.reason` says which. */
+export const RoomLimitReached = exceptionOf({
+	layer: ExceptionLayers.Output,
+	name: "RoomLimitReached",
+	message: ({ reason }: { readonly reason: string }) => reason,
+});
+
+/** The rooms given to `roomsOf`, or a call of it, cannot be served; `details.reason` says why. */
+export const InvalidRooms = exceptionOf({
+	layer: ExceptionLayers.Output,
+	name: "InvalidRooms",
 	message: ({ reason }: { readonly reason: string }) => reason,
 });
 

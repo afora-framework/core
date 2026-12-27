@@ -19,6 +19,7 @@ import { uncountedCallOf } from "@afora/core/experimental";
 import {
 	InvalidLiveQuery,
 	InvalidWsMessage,
+	RoomForbidden,
 	WsSubscriptionsUnavailable,
 	WsTopicForbidden,
 } from "./exceptions";
@@ -37,7 +38,10 @@ import {
 	type WsReply,
 	type WsRequest,
 	type WsRequestId,
+	type WsRoomEnd,
 } from "./protocol";
+import { type RoomRequest, roomSessionsOf } from "./room-session";
+import { type Rooms, roomsHostOf } from "./rooms";
 import { sse } from "./sse";
 import { areTopicPatterns, type TopicAuthorizer, topicGateOf } from "./topics";
 
@@ -82,6 +86,11 @@ export interface WebSocketHooks {
 	 * without either, those operations answer a 401 problem.
 	 */
 	readonly authenticator?: Authenticator;
+	/**
+	 * The rooms its sessions may join, of `roomsOf`. Without it, every room is
+	 * refused.
+	 */
+	readonly rooms?: Rooms;
 }
 
 /** What a session is opened with. */
@@ -108,8 +117,13 @@ export interface WsSessionOptions {
 export interface WsSession {
 	/** Reads a message and sends the reply to the socket; never throws. */
 	message(data: string | ArrayBuffer | Uint8Array): Promise<void>;
-	/** Leaves every topic; later messages are ignored. */
+	/** Leaves every topic and room; later messages are ignored. */
 	close(): void;
+	/**
+	 * Says that the client is there, as each of its messages does: call it when
+	 * the socket answers a ping. One that says nothing leaves its rooms.
+	 */
+	alive(): void;
 	/** The topics the session is subscribed to. */
 	readonly topics: readonly string[];
 }
@@ -217,6 +231,18 @@ const AUTHORIZE_MS = 30_000;
 /** How often a followed query is read with no event. */
 const CHECK_MS = 60_000;
 
+const ROOM_STATUSES: Readonly<Record<string, number>> = {
+	RoomForbidden: 403,
+	NotInRoom: 409,
+	InvalidRoomState: 400,
+	RoomLimitReached: 429,
+};
+const statusOfRoom = (error: unknown): number =>
+	(error instanceof Exception ? ROOM_STATUSES[error.name] : undefined) ?? 500;
+/** The room a request is about: its one key that is neither `id` nor `state`. */
+const roomOf = ({ id: _, ...request }: RoomRequest): string =>
+	String(Object.entries(request).find(([key]) => key !== "state")?.[1] ?? "");
+
 /** A subscribe that waits for `authorize`; `left` once an unsubscribe came after it. */
 interface Pending {
 	left: boolean;
@@ -254,6 +280,9 @@ interface Pending {
  *   `{ live: key }` then says that its answer changed, to read it again;
  *   `{ live: key, end }` that it is no longer followed, and
  *   `{ id?, unfollow: key }` leaves it.
+ * - With the hook `rooms`, `{ id?, join: "docs/42", state? }` joins a room its
+ *   caller has access to, `update`, `leave` and `stay` go on from there, and
+ *   `presence` and `count` read one; `roomsOf` says the rest.
  */
 export const websocket = sinkOf<
 	WebSocketEndpoint,
@@ -355,6 +384,22 @@ export const websocket = sinkOf<
 				operation,
 			});
 
+		/** Who calls an operation that asks for it. */
+		const callerOf = async (
+			operation: OperationDescriptor,
+			values: WsValues,
+			known: Principal | null | undefined,
+		): Promise<Principal | null> =>
+			known !== undefined
+				? known
+				: authenticator
+					? authenticator({
+							header: (name) => values[name],
+							cookie: () => undefined,
+							operation,
+						})
+					: null;
+
 		/** Calls `operation` as whoever the values and `known` say, or rejects. */
 		const run = async (
 			operation: OperationDescriptor,
@@ -378,16 +423,7 @@ export const websocket = sinkOf<
 				options_.context = coerceTextValues(operation.context, raw);
 			}
 			if (operation.access && operation.access.public !== true) {
-				options_.principal =
-					known !== undefined
-						? known
-						: authenticator
-							? await authenticator({
-									header: (name) => values[name],
-									cookie: () => undefined,
-									operation,
-								})
-							: null;
+				options_.principal = await callerOf(operation, values, known);
 			}
 			const response = await operation.invoke(
 				input ?? {},
@@ -395,6 +431,34 @@ export const websocket = sinkOf<
 			);
 			return outputValueOf(response) ?? null;
 		};
+
+		const rooms = hooks?.rooms;
+		const host = roomsHostOf(rooms);
+		if (rooms !== undefined && !host) {
+			throw new InvalidOutputStage({
+				source: "websocket",
+				details: { reason: "Expected the hook rooms to be made by roomsOf." },
+			});
+		}
+		const roomSession =
+			host &&
+			roomSessionsOf(host, host.bind(operations), {
+				principalOf: async (operation, values, known) =>
+					operation?.access && operation.access.public !== true
+						? callerOf(operation, values, known)
+						: (known ?? null),
+				run: (operation, input, values, principal, again) =>
+					run(operation, input, values, principal, undefined, again),
+				mapped: (key, values) => {
+					const source = mapping[key];
+					return source === undefined ? undefined : values[source];
+				},
+				problem: (error, operation) =>
+					operation
+						? problemOfCall(error, operation)
+						: problem(error, statusOfRoom(error)),
+				statuses: output.statuses,
+			});
 
 		const read = (
 			data: string | ArrayBuffer | Uint8Array | object,
@@ -457,13 +521,24 @@ export const websocket = sinkOf<
 			let closed = false;
 			/** Says that the session is gone to the queries it opens and follows. */
 			const over = new AbortController();
-			const send = (reply: WsReply | WsLivePush) => {
+			const send = (reply: WsReply | WsLivePush | WsRoomEnd | string) => {
+				if (closed) return;
 				try {
-					socket.send(JSON.stringify(reply));
+					socket.send(
+						typeof reply === "string" ? reply : JSON.stringify(reply),
+					);
 				} catch {
 					// The socket is gone: nothing to answer.
 				}
 			};
+
+			const inRooms = roomSession?.({
+				values,
+				known: sessionOptions.principal,
+				authorize,
+				signal: over.signal,
+				send,
+			});
 
 			const subscribe = async (
 				topic: string,
@@ -561,6 +636,7 @@ export const websocket = sinkOf<
 			return {
 				async message(data) {
 					if (closed) return;
+					inRooms?.alive();
 					try {
 						const read_ = read(data);
 						if ("reply" in read_) return send(read_.reply);
@@ -582,6 +658,14 @@ export const websocket = sinkOf<
 								asked.replied ??= replied;
 							}
 							return await replied;
+						}
+						if (!("unsubscribe" in request)) {
+							if (inRooms) return await inRooms.handle(request, id);
+							const error = new RoomForbidden({
+								source: "websocket",
+								details: { room: roomOf(request) },
+							});
+							return send({ id, problem: problem(error, 403) });
 						}
 						if (!hub) return send(unavailable(id));
 						const topic = request.unsubscribe;
@@ -607,6 +691,10 @@ export const websocket = sinkOf<
 					topics.clear();
 					for (const stop of queries.values()) stop?.();
 					queries.clear();
+					inRooms?.close();
+				},
+				alive() {
+					inRooms?.alive();
 				},
 				get topics() {
 					return [...topics];
