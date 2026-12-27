@@ -68,6 +68,7 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 - **Attempts are counted in the memory of each process** by default. With several instances, give a counter they share. See [Limiting attempts](auth.md#limiting-attempts).
 - **A verified email says who reads the mailbox, not who made the account.** Say in the message what to do about an account the reader did not make. See [A verified email](auth.md#a-verified-email).
 - **A sign-in with an identity provider never joins an account by its email.** Whoever has an account links the provider while signed in. See [An identity provider](auth.md#an-identity-provider).
+- **No standard use case unlinks an identity provider.** The application deletes the row, and keeps the last way in. See [An identity provider](auth.md#an-identity-provider).
 - **afora keeps no token of an identity provider,** so it calls none of its APIs for the person, and a sign-out there does not end the session here. An ID token has to be signed with RS256 or ES256. See [An identity provider](auth.md#an-identity-provider).
 - **The TOTP secret is encrypted only when you ask for it,** with `encrypted: ["secret", "pending"]` in the entity of the factors. See [A second factor](auth.md#a-second-factor).
 - **The signing secret of a stored webhook endpoint is not encrypted.** `WebhookEndpoint` is an entity of afora and takes no `encrypted` yet. Protect that table and its backups as you do other secrets. See [Outgoing webhooks](recipes/outgoing-webhooks.md).

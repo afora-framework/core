@@ -300,7 +300,7 @@ function inCore(
 	});
 	const Identities = (repositoryOf as Any)({
 		entity: entity("Identity", ["identity"]),
-		actions: ["findByIdentity", "create"],
+		actions: ["findByIdentity", "create", "delete"],
 	});
 	const Factors = (repositoryOf as Any)({
 		entity: entity("Factor", ["secondFactor"]),
