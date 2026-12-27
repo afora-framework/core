@@ -71,7 +71,7 @@ import {
 import { formulaOfEvent, formulaPlanOf, formulasOf } from "../formula/entity";
 import { FormulaConflict } from "../formula/exceptions";
 import { indexOriginsOf } from "../formula/indexes";
-import { replacedBy } from "../formula/replaced";
+import { joinedReplaced, replacedBy } from "../formula/replaced";
 import {
 	formulaAddingTo,
 	resourceBatchesOf,
@@ -1756,6 +1756,17 @@ function describeRegistry(
 		UseCase: AnyUseCaseClass,
 	): { origin?: FormulaOrigin; replaces?: FormulaReplaced } => {
 		const instead = replacedBy(UseCase);
+		const here = (
+			instead === undefined ? [] : [...registry.commands.values()]
+		).flatMap(({ value: command }) =>
+			resourceBatchesOf(command as AnyCommand).flatMap(({ given }) =>
+				Object.values(given).flatMap(({ useCase, replaces }) =>
+					replaces !== undefined && replacedBy(useCase) === instead
+						? [replaces]
+						: [],
+				),
+			),
+		);
 		const formula =
 			instead?.origin ??
 			useCaseOriginOf(UseCase)?.formula ??
@@ -1768,7 +1779,11 @@ function describeRegistry(
 				version,
 				...(option === undefined ? {} : { option }),
 			},
-			...(instead === undefined ? {} : { replaces: instead.described }),
+			...(instead === undefined
+				? {}
+				: {
+						replaces: joinedReplaced([here[0] ?? instead.described, ...here]),
+					}),
 		};
 	};
 	/** The resources of a command over entities with formulas, by repository. */
@@ -1781,7 +1796,7 @@ function describeRegistry(
 			: {
 					resources: Object.fromEntries(
 						batches.map((batch) => {
-							const { repository, path, actions, access, made } = batch;
+							const { repository, path, actions, access, made, given } = batch;
 							const operationOf = (operation: string) =>
 								servedAs(command.useCases, batch, operation);
 							const names = Object.fromEntries(
@@ -1791,6 +1806,17 @@ function describeRegistry(
 										? []
 										: [[operation, name]];
 								}),
+							);
+							const replaces = Object.entries(given).flatMap(
+								([operation, each]) =>
+									each.replaces === undefined
+										? []
+										: [
+												[
+													operationOf(operation) ?? operation,
+													each.replaces,
+												] as const,
+											],
 							);
 							return [
 								repositories.get(
@@ -1804,6 +1830,9 @@ function describeRegistry(
 									),
 									...(access === undefined ? {} : { access }),
 									...(Object.keys(names).length === 0 ? {} : { names }),
+									...(replaces.length === 0
+										? {}
+										: { replaces: Object.fromEntries(replaces) }),
 								},
 							];
 						}),

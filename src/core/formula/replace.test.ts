@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { Type } from "typebox";
 import {
 	type AnyFormula,
 	formulaOf,
@@ -12,9 +13,12 @@ import {
 	entityOf,
 	inMemoryProvider,
 	Publishable,
+	propertyOf,
 	repositoryOf,
 	resourceOf,
+	UseCaseEntityNotFound,
 	useCaseOf,
+	useCasePluginOf,
 } from "../../index";
 
 const Fields = blueprintOf((ctx) => ({ title: ctx.text }));
@@ -312,7 +316,341 @@ describe("a use case in the place of one of a formula", () => {
 	});
 });
 
+describe("what lets more through than the use case of a formula", () => {
+	const tenant = { ...editor, context: { org: "claims.org" } } as const;
+	const scoped = formulaOf("scoped", {
+		plugins: [Publishable],
+		useCases: {
+			publish: {
+				plugin: "publish",
+				route: { method: "post", path: "/{id}/publish" },
+				access: tenant,
+			},
+		},
+	});
+	/** Posts kept apart by `org`, and all of them in another repository, which `Mine` depends on. */
+	const tenants = (entry: Any, over: "Posts" | "All", more: object = {}) => {
+		class Post extends entityOf(
+			blueprintOf((ctx) => ({ title: ctx.text, org: ctx.text })),
+			{
+				name: "Post",
+				formulas: [{ use: scoped, replace: { publish: entry } }],
+			} as never,
+		) {}
+		const scope = { key: "org", context: "org" };
+		const Posts = repositoryOf({ entity: Post, actions, scope } as never);
+		const All = repositoryOf({ entity: Post, actions } as never);
+		const context = blueprintOf((ctx) => ({ org: ctx.text }));
+		const Mine = like(
+			{
+				blueprint: blueprintOf((ctx) => ({ id: ctx.id })),
+				response: blueprintOf(() => ({ item: Post })),
+				route: { method: "post", path: "/posts/{id}/publish" },
+				access: tenant,
+				errors: [UseCaseEntityNotFound],
+				dependencies: { repository: { Posts, All }[over] },
+			},
+			{ context, ...more },
+		);
+		const Desk = commandOf({
+			name: "Desk",
+			useCases: resourceOf(
+				Posts as Any,
+				{
+					path: "/posts",
+					actions: [],
+					useCases: { Mine },
+				} as never,
+			),
+		} as never);
+		return applicationOf({
+			name: "blog",
+			provider: inMemoryProvider(),
+			entities: { Post },
+			repositories: { Posts, All },
+			commands: { Desk },
+		} as never).describe().useCases.MyPublish?.replaces;
+	};
+
+	test("a tenant scope that is lost has to be said, and is told (#690)", () => {
+		expect(tenants("Mine", "Posts")).toEqual({ part: "publish" });
+		expect(refusal(() => tenants("Mine", "All"))).toContain(
+			'differs: ["scope"]',
+		);
+		expect(tenants({ use: "Mine", differs: ["scope"] }, "All")).toEqual({
+			part: "publish",
+			differs: ["scope"],
+			wider: [expect.stringContaining("without the scope")],
+		});
+	});
+
+	test("a key of the context that is lost is told (#690)", () => {
+		const without = { context: blueprintOf(() => ({})) };
+		expect(
+			refusal(() =>
+				tenants({ use: "Mine", differs: ["scope"] }, "All", without),
+			),
+		).toContain("context");
+		expect(
+			tenants({ use: "Mine", differs: ["scope", "context"] }, "All", without)
+				?.wider,
+		).toContainEqual(expect.stringContaining('"org"'));
+	});
+
+	test("another input, and an answer that shows a sensitive key, are told (#690)", () => {
+		const secret = {
+			fields: blueprintOf((ctx) => ({ title: ctx.text, code: ctx.text })),
+			entity: { sensitive: ["code"] },
+		};
+		const widerOf = (more: object, differs: readonly string[]) =>
+			blog(
+				{
+					replace: {
+						publish: { use: (Part: Any) => like(Part, more), differs },
+					},
+				},
+				secret,
+			).app.describe().useCases.MyPublish.replaces.wider;
+		const code = blueprintOf((ctx) => ({ code: ctx.text }));
+		expect(widerOf({ response: code }, ["response"])).toEqual([
+			expect.stringContaining('"code"'),
+		]);
+		const title = blueprintOf((ctx) => ({ title: ctx.text }));
+		expect(widerOf({ response: title }, ["response"])).toHaveLength(1);
+		const input = blueprintOf((ctx) => ({ id: ctx.id, all: ctx.boolean }));
+		expect(widerOf({ blueprint: input }, ["input"])).toHaveLength(1);
+	});
+
+	test("each command tells its own, whichever comes first (#690)", () => {
+		const open = formulaOf("open", {
+			plugins: [Publishable],
+			useCases: {
+				publish: {
+					plugin: "publish",
+					route: { method: "post", path: "/{id}/publish" },
+				},
+			},
+		});
+		class Post extends entityOf(Fields, {
+			name: "Post",
+			formulas: [
+				{ use: open, replace: { publish: { use: "Mine", access: editor } } },
+			],
+		} as never) {}
+		const Posts = repositoryOf({ entity: Post, actions } as never) as Any;
+		const Mine = like({
+			blueprint: blueprintOf((ctx) => ({ id: ctx.id })),
+			response: blueprintOf(() => ({ item: Post })),
+			route: { method: "post", path: "/posts/{id}/publish" },
+			access: editor,
+			errors: [UseCaseEntityNotFound],
+			dependencies: { repository: Posts },
+		});
+		const serve = (name: string, access: object) =>
+			commandOf({
+				name,
+				useCases: resourceOf(Posts, {
+					path: "/posts",
+					actions: [],
+					access: { publish: access },
+					useCases: { Mine },
+				} as never),
+			} as never);
+		const described = (commands: object) =>
+			applicationOf({
+				name: "blog",
+				provider: inMemoryProvider(),
+				entities: { Post },
+				repositories: { Posts },
+				commands,
+			} as never).describe() as Any;
+		const strict = () => serve("Strict", { scopes: ["editor", "admin"] });
+		const loose = () => serve("Loose", { public: true });
+		for (const make of [
+			() => ({ Strict: strict(), Loose: loose() }),
+			() => ({ Loose: loose(), Strict: strict() }),
+		]) {
+			const { useCases, commands } = described(make());
+			const wider = [expect.stringContaining("admin")];
+			expect(useCases.MyPublish.replaces.wider).toEqual(wider);
+			expect(commands.Strict.resources.Posts.replaces).toEqual({
+				publish: { part: "publish", differs: ["access"], wider },
+			});
+			expect(commands.Loose.resources.Posts.replaces).toEqual({
+				publish: { part: "publish", differs: ["access"] },
+			});
+		}
+		// What another application has of it is not told in this one.
+		expect(
+			described({ Loose: loose() }).useCases.MyPublish.replaces,
+		).not.toHaveProperty("wider");
+	});
+});
+
 describe("what runs around a use case of a formula", () => {
+	test("gets copies it cannot change anything with (#690)", async () => {
+		const Meta = propertyOf({
+			name: "meta",
+			schema: Type.Object({ role: Type.String() }),
+		} as never) as Any;
+		const keep = useCasePluginOf("keepMeta", {
+			compile: () => ({
+				name: "KeepMeta",
+				blueprint: blueprintOf(() => ({ meta: Meta })),
+				context: blueprintOf(() => ({ who: Meta })),
+				response: blueprintOf(() => ({ meta: Meta, who: Meta })),
+				steps: [{ return: { meta: "$input.meta", who: "$context.who" } }],
+			}),
+		} as never);
+		const metas = formulaOf("metas", {
+			useCases: { keep: { plugin: keep, access: { public: true } } },
+		} as never);
+		const change = ({ input, context, result }: Any) => {
+			for (const held of [input, context, result]) {
+				for (const key of Object.keys(held ?? {})) {
+					expect(() => {
+						held[key].role = "admin";
+					}).toThrow();
+				}
+			}
+		};
+		class Change extends useCaseOf({
+			name: "Change",
+			blueprint: blueprintOf(() => ({ meta: Meta })),
+			response: blueprintOf(() => ({})),
+		} as never) {
+			async execute(): Promise<Any> {
+				change({ input: this.input });
+				return {};
+			}
+		}
+		const sensitive = { meta: "It is read." };
+		for (const hook of [change, { use: change, sensitive }, Change]) {
+			const { app } = blog(
+				{},
+				{
+					entity: {
+						formulas: [
+							{ use: metas, before: { keep: hook }, after: { keep: hook } },
+						],
+					},
+					others: { Change },
+				},
+			);
+			const meta = { role: "member" };
+			const who = { role: "user" };
+			expect(
+				await app.commands.Desk.run("keep", { meta }, { context: { who } }),
+			).toEqual({ meta, who });
+		}
+	});
+
+	test("a record it may read is given as data, its values in clear (#690)", async () => {
+		let seen: Any;
+		const { app, Post } = blog(
+			{
+				after: {
+					publish: {
+						use: ({ result }: Any) => {
+							seen = result.item;
+						},
+						sensitive: { item: "It is sent." },
+					},
+				},
+			},
+			{
+				fields: blueprintOf((ctx) => ({ title: ctx.text, code: ctx.text })),
+				entity: { sensitive: ["code"] },
+			},
+		);
+		const made = await app.commands.Desk.run("create", {
+			title: "a",
+			code: "k-1",
+		});
+		const { id } = made.item;
+		await app.commands.Desk.run("publish", { id });
+		expect(seen).toMatchObject({ id, title: "a", code: "k-1" });
+		expect(seen).not.toBeInstanceOf(Post);
+		expect(Object.isFrozen(seen)).toBe(true);
+	});
+
+	test("the tokens of a sign in are masked, or refused, unless they say why (#690)", async () => {
+		const token = {
+			secret: { env: "REPLACE_TEST_SECRET" },
+			refresh: { expiresIn: 60 },
+		};
+		process.env.REPLACE_TEST_SECRET = "s".repeat(40);
+		const open = { public: true };
+		const accounts = (after: Any, others: object = {}) => {
+			class User extends entityOf(Fields, {
+				name: "User",
+				formulas: (ctx: Any) => [
+					{ use: ctx.authenticatable({ token }), after },
+				],
+			} as never) {}
+			const Users = repositoryOf({
+				entity: User,
+				actions: ["findById", "findByEmail", "create", "update"],
+			} as never) as Any;
+			const Door = commandOf({
+				name: "Door",
+				useCases: resourceOf(Users, {
+					path: "/users",
+					actions: [],
+					access: {
+						register: open,
+						login: open,
+						refresh: open,
+						logout: open,
+					},
+				} as never),
+			} as never);
+			return applicationOf({
+				name: "accounts",
+				provider: inMemoryProvider(),
+				entities: { User },
+				repositories: { Users },
+				useCases: others,
+				commands: { Door },
+			} as never) as Any;
+		};
+		const signIn = async (app: Any) => {
+			const account = { email: "a@example.com", password: "A-pass-word-1" };
+			await app.commands.Door.run("register", { title: "a", ...account });
+			const signed = await app.commands.Door.run("login", account);
+			const { refreshToken } = signed;
+			return [signed, await app.commands.Door.run("refresh", { refreshToken })];
+		};
+		const calls: Any[] = [];
+		const record = (call: Any) => void calls.push(call.result);
+		const answers = await signIn(accounts({ login: record, refresh: record }));
+		expect(calls).toHaveLength(2);
+		for (const { token, refreshToken } of answers) {
+			// The caller is answered them as they are.
+			expect(token.split(".")).toHaveLength(3);
+			expect(JSON.stringify(calls)).not.toContain(token);
+			expect(JSON.stringify(calls)).not.toContain(refreshToken);
+		}
+		class Audit extends useCaseOf({
+			name: "Audit",
+			blueprint: blueprintOf((ctx) => ({ token: ctx.text })),
+			response: blueprintOf(() => ({})),
+		} as never) {
+			async execute(): Promise<Any> {
+				calls.push(this.input);
+				return {};
+			}
+		}
+		for (const part of ["login", "refresh"]) {
+			expect(refusal(() => accounts({ [part]: Audit }, { Audit }))).toContain(
+				'takes "token"',
+			);
+		}
+		const why = { use: Audit, sensitive: { token: "It is checked." } };
+		const [signed] = await signIn(accounts({ login: why }, { Audit }));
+		expect(calls.at(-1)).toEqual({ token: signed.token });
+	});
+
 	test("before that throws stops it, and it never writes (#690)", async () => {
 		const seen: Any[] = [];
 		const { app, Post } = blog({

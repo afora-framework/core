@@ -1023,7 +1023,7 @@ export interface UseCaseDescription {
 	};
 	/** The formula it comes from, or the first that added options to it; present only for one of a formula. @experimental */
 	readonly origin?: FormulaOrigin;
-	/** The use case of that formula it takes the place of, and how it is not as it; present only for one that does. @experimental */
+	/** The use case of that formula it takes the place of, and how it is not as it in any command of the application (each tells its own in `resources`); present only for one that does. @experimental */
 	readonly replaces?: FormulaReplaced;
 }
 
@@ -1055,6 +1055,8 @@ export interface CommandDescription {
 					| Readonly<Record<string, AccessDeclaration | undefined>>;
 				/** The name the command has an operation as, by operation; present only for those it renames. */
 				readonly names?: Readonly<Record<string, string>>;
+				/** The use case of a formula that each operation of the command takes the place of, and how it is not as it there; present only when one does. */
+				readonly replaces?: Readonly<Record<string, FormulaReplaced>>;
 			}
 		>
 	>;

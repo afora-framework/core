@@ -130,16 +130,16 @@ function withFormulas(
 				access,
 			},
 		);
-		const UseCase =
+		const { useCase: UseCase, replaces } =
 			around?.replace === undefined
-				? Part
+				? { useCase: Part, replaces: undefined }
 				: replacementOf(Part, around.replace, target, repository, place.guards);
 		made[name] = UseCase;
 		given[name] = {
 			useCase: UseCase,
 			origins: [origin],
 			added: false,
-			...(UseCase === Part ? {} : { replaces: true as const }),
+			...(replaces === undefined ? {} : { replaces }),
 		};
 	}
 	const taken = placed.useCases.flatMap(({ around }) =>

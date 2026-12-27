@@ -6,7 +6,7 @@ import type { AnyUseCaseClass } from "../use-case/use-case";
 import { formulaPartsOf } from "./entity";
 import { FormulaConflict, InvalidFormula } from "./exceptions";
 import { textOf } from "./place";
-import type { FormulaOrigin } from "./types/formula.interface";
+import type { FormulaOrigin, FormulaReplaced } from "./types/formula.interface";
 
 /**
  * What a call of `resourceOf` gave a command, over an entity with formulas:
@@ -33,8 +33,8 @@ export interface ResourceBatch {
 				readonly origins: readonly FormulaOrigin[];
 				/** Whether it is a standard operation a formula added to. */
 				readonly added: boolean;
-				/** Whether it takes the place of the one of the formula. */
-				readonly replaces?: true;
+				/** How the class that takes the place of the one of the formula is not as it. */
+				readonly replaces?: FormulaReplaced;
 			}
 		>
 	>;

@@ -45,6 +45,7 @@ const REPLACEMENT_DIFFERENCES = [
 	"idempotent",
 	"limits",
 	"owner",
+	"scope",
 	"options",
 ] as const;
 

@@ -7,6 +7,8 @@ import type {
 	IBlueprintCollection,
 } from "../blueprint/types/blueprint.interface";
 import { parseField } from "../parse/parse";
+import { isProperty } from "../property/is-property";
+import { isScalarProperty } from "../record/json-blueprint";
 import {
 	maskCollection,
 	maskValueOf,
@@ -28,6 +30,8 @@ import type { UseCaseCompilation } from "../use-case/types/plugin.interface";
 import type { AnyUseCaseClass } from "../use-case/use-case";
 import { isUseCaseLike, type ReadHook, resolvedUse } from "./around";
 import { InvalidFormula } from "./exceptions";
+import { hookCopyOf } from "./hook-copy";
+import { losesScope, shownKeysOf } from "./replaced-wider";
 import { keepsFormulaOptions } from "./resource";
 import type {
 	FormulaHookFunction,
@@ -59,7 +63,7 @@ const refuseWith =
 		throw new InvalidFormula({ source, details: { reason } });
 	};
 
-/** `value` of `blueprint` with what is sensitive masked, but for the keys of `clear`. */
+/** A frozen copy of `value` of `blueprint` with what is sensitive masked, but for the keys of `clear`. */
 function shown(
 	blueprint: AnyBlueprint | undefined,
 	value: unknown,
@@ -72,11 +76,16 @@ function shown(
 		[...sensitiveKeysOf(blueprint), ...secretKeysOf(blueprint)],
 		true,
 	);
+	const { properties } = blueprint as {
+		readonly properties: IBlueprintCollection;
+	};
 	return Object.freeze(
 		Object.fromEntries(
 			Object.entries(masked).map(([key, item]) => [
 				key,
-				clear.includes(key) ? value[key] : item,
+				clear.includes(key)
+					? hookCopyOf(value[key], properties[key])
+					: hookCopyOf(item),
 			]),
 		),
 	);
@@ -148,14 +157,14 @@ function answeredKeys(
 	]);
 }
 
-/** The step of the hook `when`, over the use case `compiled`. */
+/** The steps of the hook `when`, over the use case `compiled`. */
 function hookStep(
 	when: "before" | "after",
 	{ use, sensitive }: ReadHook,
 	compiled: UseCaseCompilation,
 	result: unknown,
 	refuse: Refuse,
-): Step {
+): readonly Step[] {
 	const { blueprint, context } = compiled as {
 		readonly blueprint: AnyBlueprint;
 		readonly context?: AnyBlueprint;
@@ -207,22 +216,24 @@ function hookStep(
 					...base,
 					result: isBlueprint(response)
 						? shown(response, parsed.value, clear)
-						: maskValueOf(response as BlueprintField, parsed.value),
+						: hookCopyOf(maskValueOf(response as BlueprintField, parsed.value)),
 				}),
 			);
 		};
-		return when === "before"
-			? {
-					run: NAMES.before,
-					fn: (given: unknown, options: { readonly context?: unknown }) =>
-						call(given, undefined, options),
-					args: ["$input"],
-				}
-			: {
-					run: NAMES.after,
-					fn: call,
-					args: ["$input", result ?? null],
-				};
+		return [
+			when === "before"
+				? {
+						run: NAMES.before,
+						fn: (given: unknown, options: { readonly context?: unknown }) =>
+							call(given, undefined, options),
+						args: ["$input"],
+					}
+				: {
+						run: NAMES.after,
+						fn: call,
+						args: ["$input", result ?? null],
+					},
+		];
 	}
 
 	const taken: Record<string, unknown> = {};
@@ -246,8 +257,34 @@ function hookStep(
 		taken[key] = reference;
 	}
 	unusedOf((key) => Object.hasOwn(taken, key));
-	return { call: NAMES[when], input: taken };
+	const held = Object.entries(taken).filter(
+		([key]) => !isScalar(properties[key]),
+	);
+	if (held.length === 0) return [{ call: NAMES[when], input: taken }];
+	// An object or a record would be the one the use case goes on with.
+	const copies = `${NAMES[when]}Input`;
+	return [
+		{
+			run: copies,
+			fn: (...values: readonly unknown[]) =>
+				Object.fromEntries(
+					held.map(([key], index) => [key, hookCopyOf(values[index])]),
+				),
+			args: held.map(([, reference]) => reference),
+			as: copies,
+		},
+		{
+			call: NAMES[when],
+			input: {
+				...taken,
+				...Object.fromEntries(held.map(([key]) => [key, `$${copies}.${key}`])),
+			},
+		},
+	];
 }
+
+const isScalar = (field: BlueprintField | undefined): boolean =>
+	isProperty(field) && isScalarProperty(field);
 
 const isOptional = (field: BlueprintField): boolean =>
 	(field as { readonly optional?: boolean }).optional === true ||
@@ -332,7 +369,7 @@ export function hooksOf(
 						);
 					}
 				}
-				const step = hookStep(when, hook, compiled, result, refuse);
+				const added = hookStep(when, hook, compiled, result, refuse);
 				steps.splice(
 					when === "before"
 						? startOf(steps)
@@ -340,7 +377,7 @@ export function hooksOf(
 							? steps.length - 1
 							: steps.length,
 					0,
-					step,
+					...added,
 				);
 				if (isUseCaseLike(hook.use)) {
 					dependencies[name] = hook.use;
@@ -361,10 +398,26 @@ export function hooksOf(
 interface Replaced {
 	readonly origin: FormulaOrigin;
 	readonly repository: AnyRepository;
-	readonly described: FormulaReplaced;
+	/** How it is not as the part, in every resource that has it so far. */
+	described: FormulaReplaced;
 }
 
 const replaced = new WeakMap<object, Replaced>();
+/** What all of `each`, of the same part, say of it. @internal */
+export function joinedReplaced(
+	each: readonly [FormulaReplaced, ...FormulaReplaced[]],
+): FormulaReplaced {
+	const all = (key: "differs" | "wider") => {
+		const names = [...new Set(each.flatMap((one) => one[key] ?? []))];
+		return names.length === 0 ? {} : { [key]: Object.freeze(names) };
+	};
+	return Object.freeze({
+		part: each[0].part,
+		...all("differs"),
+		...all("wider"),
+	});
+}
+
 /** What each function made of each use case of a formula. */
 const replacements = new WeakMap<object, Map<unknown, unknown>>();
 
@@ -446,7 +499,11 @@ export function replacementOf(
 	{ origin, part, source, useCases }: AroundTarget,
 	repository: AnyRepository,
 	guards: Readonly<Record<string, unknown>>,
-): AnyUseCaseClass {
+): {
+	readonly useCase: AnyUseCaseClass;
+	/** How it is not as the part in this resource; `undefined` when it is the part. */
+	readonly replaces?: FormulaReplaced;
+} {
 	const at = `replace.${part} of the formula "${origin.formula}"`;
 	const refuse: Refuse = (reason) => refuseWith(source)(`${at} ${reason}`);
 	const given = resolvedUse(
@@ -467,12 +524,14 @@ export function replacementOf(
 			"must be a use case class, or a function that gives one of the class it is given",
 		);
 	}
-	if (UseCase === Part) return Part;
+	if (UseCase === Part) return { useCase: Part };
 
 	const found = differencesOf(UseCase, Part);
-	const lost = keepsGuards(UseCase, repository, guards)
+	const unkept = keepsGuards(UseCase, repository, guards)
 		? []
 		: guardNamesOf(guards);
+	const scope = losesScope(UseCase, repository) ? ["scope"] : [];
+	const lost = [...unkept, ...scope];
 	const undeclared = [
 		...found.filter((name) => name !== "access"),
 		...lost,
@@ -493,7 +552,7 @@ export function replacementOf(
 	}
 	if (undeclared.length > 0) {
 		refuse(
-			`has another ${listed(undeclared)} in "${UseCase.useCaseName}"${undeclared.some((name) => lost.includes(name)) ? ` (formulas add ${listed(Object.keys(guards))} to the part, and nothing says that the other use case keeps it)` : ""}: make the two the same, or say so, with { use, differs: ${JSON.stringify(undeclared)} }`,
+			`has another ${listed(undeclared)} in "${UseCase.useCaseName}"${undeclared.includes("scope") ? " (it depends on a repository of the entity that does not keep the tenants apart as the one of the part does)" : ""}${undeclared.some((name) => unkept.includes(name)) ? ` (formulas add ${listed(Object.keys(guards))} to the part, and nothing says that the other use case keeps it)` : ""}: make the two the same, or say so, with { use, differs: ${JSON.stringify(undeclared)} }`,
 		);
 	}
 
@@ -510,26 +569,62 @@ export function replacementOf(
 	}
 	const wider = [
 		...changes,
-		...lost.map((name) =>
+		...scope.map(
+			() =>
+				"it depends on a repository of the entity without the scope that keeps the tenants of the part apart",
+		),
+		...unkept.map((name) =>
 			name === "owner"
 				? "the formula keeps the part for the owner, and nothing says that this use case does"
 				: "nothing says that this use case keeps the options formulas add to the part",
 		),
 		...(found.includes("limits") ? ["it has other limits"] : []),
+		...(found.includes("input")
+			? ["it takes another input, which may reach more"]
+			: []),
+		...(found.includes("context") ? [contextChangeOf(Part, UseCase)] : []),
+		...(found.includes("response")
+			? answerChangesOf(Part, UseCase, repository)
+			: []),
 	];
 	const other = [
 		...found.filter((name) => name !== "access"),
 		...lost,
 		...(access !== undefined && found.includes("access") ? ["access"] : []),
 	];
-	replaced.set(UseCase, {
-		origin,
-		repository,
-		described: Object.freeze({
-			part,
-			...(other.length === 0 ? {} : { differs: Object.freeze(other) }),
-			...(wider.length === 0 ? {} : { wider: Object.freeze(wider) }),
-		}),
+	const replaces: FormulaReplaced = Object.freeze({
+		part,
+		...(other.length === 0 ? {} : { differs: Object.freeze(other) }),
+		...(wider.length === 0 ? {} : { wider: Object.freeze(wider) }),
 	});
-	return UseCase;
+	// Another resource may have it with another access: neither hides the other.
+	if (known === undefined) {
+		replaced.set(UseCase, { origin, repository, described: replaces });
+	} else known.described = joinedReplaced([known.described, replaces]);
+	return { useCase: UseCase, replaces };
+}
+
+/** How the context of `UseCase` may let through more than that of `Part`. */
+function contextChangeOf(
+	Part: AnyUseCaseClass,
+	UseCase: AnyUseCaseClass,
+): string {
+	const keysIn = ({ context }: AnyUseCaseClass): readonly string[] =>
+		Object.keys(context?.properties ?? {});
+	const lost = keysIn(Part).filter((key) => !keysIn(UseCase).includes(key));
+	return lost.length === 0
+		? "it takes another context, and may not tell its callers apart as the part does"
+		: `it does not take ${lost.map((key) => `"${key}"`).join(", ")} of the context, by which the part tells its callers apart`;
+}
+
+/** What the answer of `UseCase` may show that the one of `Part` does not. */
+function answerChangesOf(
+	Part: AnyUseCaseClass,
+	UseCase: AnyUseCaseClass,
+	repository: AnyRepository,
+): readonly string[] {
+	const shows = shownKeysOf(UseCase.response, Part.response, repository.entity);
+	return shows.length === 0
+		? ["it answers something else, which may show more"]
+		: shows.map((path) => `its answer shows "${path}", a sensitive key`);
 }
