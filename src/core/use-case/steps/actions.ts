@@ -17,6 +17,7 @@ import type { StepHost } from "./host";
 import { includeOptionsOf, lacksIncludes } from "./includes";
 import { isStepOf } from "./kind";
 import type { StepOutput, StepPosition } from "./list";
+import { orderPathOf, sensitiveOrder } from "./order";
 import { runPatchStep } from "./patch";
 import type { StepExpression } from "./types/expression.interface";
 
@@ -149,6 +150,8 @@ export interface StepFrame {
 	readonly context: unknown;
 	/** The dependencies as `execute` resolved them. */
 	readonly dependencies: Readonly<Record<string, unknown>>;
+	/** The dependencies as the use case declares them. */
+	readonly declared?: Readonly<Record<string, unknown>> | undefined;
 	/** The value of a reference, a literal or a mapping, in the scope of the step. */
 	readonly value: (raw: unknown) => unknown;
 	/** What an `enqueue` step stores a job with (see `stepHostOf`). */
@@ -205,6 +208,7 @@ export async function runStep(
 		useCaseName,
 		context,
 		dependencies,
+		declared,
 		value,
 		enqueue,
 		holds,
@@ -235,8 +239,24 @@ export async function runStep(
 			string,
 		];
 		const methods = dependencies[repository] as Record<string, Method>;
+		const args = list(step.args);
+		const ordered = sensitiveOrder(declared?.[repository], args[0], action);
+		if (ordered !== undefined) {
+			invalidUseCaseValue(
+				[
+					{
+						code: "invalid_type",
+						path: orderPathOf(step.args, ordered.index),
+						message: "cannot order by a sensitive key",
+						source: "orderBy",
+					},
+				],
+				useCaseName,
+				"input",
+			);
+		}
 		if (step.include !== undefined) {
-			const [query] = list(step.args);
+			const [query] = args;
 			const result = await (methods[action] as Method).call(methods, query, {
 				...includeOptionsOf(step.include, dependencies, value),
 				...(step.lock === true ? { lock: true } : {}),
@@ -251,7 +271,7 @@ export async function runStep(
 		return {
 			result: await (methods[action] as Method).call(
 				methods,
-				...list(step.args),
+				...args,
 				...(step.lock === true ? [{ lock: true }] : []),
 			),
 		};
