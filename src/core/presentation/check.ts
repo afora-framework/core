@@ -1,6 +1,6 @@
 /** Checks a presentation against the keys of what it presents. */
 
-/** What a presentation needs to know of one key. */
+/** What a presentation needs to know of one key. Experimental. */
 export interface PresentedKey {
 	/** Never shown: sensitive, or stored encrypted. */
 	readonly sensitive: boolean;
@@ -14,10 +14,13 @@ export interface PresentedKey {
 	readonly keys?: () => PresentedKeys;
 }
 
+/** The keys a presentation may name, by name. Experimental. */
 export type PresentedKeys = Readonly<Record<string, PresentedKey>>;
 
+/** What is presented. Experimental. */
 export type PresentedKind = "entity" | "blueprint" | "useCase";
 
+/** One problem of a presentation. Experimental. */
 export interface PresentationIssue {
 	readonly path: readonly (string | number)[];
 	readonly code:
