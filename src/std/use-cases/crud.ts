@@ -14,12 +14,11 @@ import { hasPlugin } from "../../core/record/plugin";
 import type { Condition } from "../../core/repository/conditions";
 import { ShowsCurrent } from "../../core/repository/current";
 import { planQuery } from "../../core/repository/plan";
+import { entityClassesOf } from "../../core/repository/references";
 import { inspectRepository } from "../../core/repository/state";
-import type { AnyRepository } from "../../core/repository/types/repository.interface";
 import { UseCaseEntityNotFound } from "../../core/use-case/exceptions";
 import { useCasePluginOf } from "../../core/use-case/plugin";
 import { isPlain } from "../../core/use-case/steps/references";
-import { useCaseTargetOf } from "../../core/use-case/target";
 import type {
 	UseCaseCompilation,
 	UseCaseFieldPlan,
@@ -31,6 +30,7 @@ import type {
 } from "../../core/use-case/use-case";
 import { Integer } from "../properties/primitives";
 import { builtFrom } from "./derived";
+import { heldChecks, ownerReferenceOf } from "./held";
 import { listFiltersOf, matchedOf } from "./list-filter";
 import { listSearchOf } from "./list-search";
 import {
@@ -340,6 +340,11 @@ export function createCompilation(
 		);
 	}
 	taken?.(chosen);
+	const checkHeld = heldChecks(target, owner, shared, notFound).after(
+		"$built",
+		chosen,
+	);
+	if (checkHeld.length > 0) used.add(notFound);
 
 	return {
 		...meta,
@@ -380,6 +385,7 @@ export function createCompilation(
 						as: "built",
 					}
 				: { build: target.entity, values, as: "built" },
+			...checkHeld,
 			{ create: "repository", value: "$built", as: "item" },
 			...made.after,
 			...hooks.after("$item"),
@@ -413,20 +419,6 @@ function filledWith(
 }
 
 /**
- * Where an entity of `repository` holds its owner, by the owner key of the
- * use case: the key, or the id of the entity it holds; `""` when it has no
- * such key.
- */
-function ownerReferenceOf(repository: AnyRepository, owner: Owner): string {
-	const plan = useCaseTargetOf(repository).fields.find(
-		(field) => field.key === owner.plan.key,
-	);
-	if (!plan) return "";
-	if (plan.kind === "entity") return `${plan.key}.id`;
-	return plan.kind === "property" ? plan.key : "";
-}
-
-/**
  * The keys of the option `relations: { <key>: { shared: true } }`: the
  * entities the input loads that need not be the caller's.
  */
@@ -443,7 +435,11 @@ function sharedOf(
 	}
 	const shared = new Set<string>();
 	for (const [key, relation] of Object.entries(relations)) {
-		if (target.field(key).kind !== "entity") {
+		const { kind, field } = target.field(key);
+		if (
+			kind === "entity-list" ||
+			entityClassesOf({ [key]: field }).size === 0
+		) {
 			target.unavailable(
 				`relations.${key} must name a key that holds an entity`,
 			);
@@ -602,8 +598,13 @@ export const list = useCasePluginOf<"list", ListMaker>("list", {
 			target.unavailable("the option orderBy must be a list of orders");
 		}
 		for (const order of orderBy as readonly { readonly key?: unknown }[]) {
-			const { key } = target.field(String(order?.key));
+			const { key, sensitive } = target.field(String(order?.key));
 			assertReadable(target, key, "orderBy");
+			if (sensitive) {
+				target.unavailable(
+					`orderBy "${key}" must be a key that is not sensitive, as the order tells its value`,
+				);
+			}
 		}
 		const index = indexOf(target, owner, filters, orderBy);
 		return {
@@ -710,7 +711,7 @@ export const update = useCasePluginOf<"update", UpdateMaker>("update", {
 		"Changes the change keys the input gives, leaving the others as they are, and stores the entity.",
 	requires: { actions: ["findById", "update"] },
 	compile: (target, options) => {
-		checkOptions(target, options, ["as", "owner", ...HOOKS]);
+		checkOptions(target, options, ["as", "owner", "relations", ...HOOKS]);
 		const owner = ownerOf(target, options);
 		const hooks = hooksOf(target, options);
 		const notFound = errorOf(
@@ -719,6 +720,7 @@ export const update = useCasePluginOf<"update", UpdateMaker>("update", {
 			"notFound",
 			UseCaseEntityNotFound,
 		);
+		const held = heldChecks(target, owner, sharedOf(target, options), notFound);
 		const changeable = target.changeKeys
 			.map((key) => target.field(key))
 			// An entity never moves to another tenant.
@@ -767,6 +769,9 @@ export const update = useCasePluginOf<"update", UpdateMaker>("update", {
 				...(plan.optional ? { clear: "null" } : {}),
 			});
 		}
+		const keys = plans.map((plan) => plan.key);
+		steps.unshift(...held.before("$item", keys));
+		steps.push(...held.after("$item", keys, "$heldBefore"));
 		const meta = metaOf(target, options, "Update");
 		const version = versionOf(target);
 		return {
