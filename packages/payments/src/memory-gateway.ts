@@ -55,7 +55,11 @@ export interface MemoryWebhookOptions {
 export type MemorySubscriptionChange = Partial<
 	Pick<
 		Subscription,
-		"status" | "plan" | "currentPeriodEnd" | "cancelAtPeriodEnd"
+		| "status"
+		| "plan"
+		| "currentPeriodEnd"
+		| "cancelAtPeriodEnd"
+		| "retriesEnded"
 	>
 >;
 
@@ -153,6 +157,7 @@ export function memoryGateway(
 			"findSubscription",
 			"subscriptionCheckout",
 			"customerPortal",
+			"changeSubscription",
 			"verifyWebhook",
 		],
 	);
@@ -296,6 +301,19 @@ export function memoryGateway(
 				redirectUrl: `https://pay.memory.example/portal/${randomAlphanumeric(32)}`,
 				expiresAt: new Date(Date.now() + 5 * 60 * 1000),
 			};
+		},
+		async changeSubscription(subscriptionId, plan) {
+			calls.push("changeSubscription");
+			const current = subscribed(subscriptionId);
+			if (current.status === "cancelled") {
+				throw new InvalidPaymentRequest({
+					source: "memory",
+					details: { reason: "The subscription is cancelled." },
+				});
+			}
+			const changed: Subscription = { ...current, plan };
+			subscriptions.set(subscriptionId, changed);
+			return changed;
 		},
 		async verifyWebhook(request) {
 			calls.push("verifyWebhook");
@@ -468,7 +486,16 @@ export function memoryGateway(
 										),
 									}
 								: {};
-			const subscription: Subscription = { ...current, ...moved, ...change };
+			const { retriesEnded, ...held } = current;
+			const next = { ...moved, ...change };
+			const subscription: Subscription = {
+				...held,
+				// It is said of the status it came with.
+				...(retriesEnded === undefined || next.status !== undefined
+					? {}
+					: { retriesEnded }),
+				...next,
+			};
 			subscriptions.set(subscriptionId, subscription);
 			sequence += 1;
 			const event = {

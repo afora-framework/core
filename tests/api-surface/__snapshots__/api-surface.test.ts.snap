@@ -8413,11 +8413,17 @@ exports[`experimental entry (not contract) 1`] = `
   "TeamInviteNotSent": [
     "TeamInviteNotSent: import("../../index.js").DeclaredExceptionClass<{ readonly failure: string; }>",
   ],
+  "TeamLimits": [
+    "export interface TeamLimits<Tenant = unknown> { readonly seats?: (tenant: Tenant) => number; readonly scopes?: { readonly prefix: string; readonly of: (tenant: Tenant) => readonly string[]; }; }",
+  ],
   "TeamNeedsOwner": [
     "TeamNeedsOwner: import("../../index.js").DeclaredExceptionClass<undefined>",
   ],
   "TeamRoles": [
     "export type TeamRoles = Readonly<Record<string, readonly string[]>>;",
+  ],
+  "TeamSeatsTaken": [
+    "TeamSeatsTaken: import("../../index.js").DeclaredExceptionClass<{ readonly seats: number; readonly members: number; readonly invited?: number; }>",
   ],
   "TeamSettings": [
     "export interface TeamSettings<Teams extends AnyRepository = AnyRepository, Members extends AnyRepository = AnyRepository, Accounts extends AnyRepository = AnyRepository, Roles extends TeamRoles = TeamRoles, Context extends string = string, Invitations extends AnyRepository | undefined = AnyRepository | undefined, Verified extends string | undefined = string | undefined> { readonly name: string; readonly teams: Teams; readonly members: Members; readonly accounts: Accounts; readonly context: Context; readonly roles: Roles; readonly owner: keyof Roles & string; readonly manage: string; readonly keys?: AnyRepository; readonly invitations?: Invitations; readonly verified?: Verified; }",
@@ -8548,6 +8554,9 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "limitCounterContract": [
     "export declare function limitCounterContract(runner: ContractRunner, makeCounter: () => LimitCounter | Promise<LimitCounter>, options?: LimitCounterContractOptions): void;",
+  ],
+  "limitsTeam": [
+    "export declare function limitsTeam<Plugin extends AnyRecordPlugin>(plugin: Plugin, given: TeamLimits<InstanceType<Plugin["record"]>>): Plugin;",
   ],
   "liveTopicsOf": [
     "export declare function liveTopicsOf(operation: { readonly input: AnyBlueprint; readonly live?: LiveDeclaration; }, input: unknown): readonly string[];",
@@ -10671,7 +10680,7 @@ exports[`testing entry (contract) 1`] = `
     "export interface FaultyProvider<Provider extends IRepositoryProvider> { readonly provider: Provider; readonly happened: Promise<void>; }",
   ],
   "FormulaContractCase": [
-    "export interface FormulaContractCase { readonly entity: (formulas: readonly FormulaEntry[]) => FormulaEntity; readonly options?: Readonly<Record<string, unknown>>; readonly repository?: (entity: FormulaEntity) => AnyRepository; readonly rows?: readonly Readonly<Record<string, unknown>>[]; }",
+    "export interface FormulaContractCase { readonly entity: (formulas: readonly FormulaEntry[]) => FormulaEntity; readonly options?: Readonly<Record<string, unknown>>; readonly repository?: (entity: FormulaEntity) => AnyRepository; readonly access?: Readonly<Record<string, unknown>>; readonly rows?: readonly Readonly<Record<string, unknown>>[]; }",
   ],
   "FormulaContractOptions": [
     "export interface FormulaContractOptions { readonly entries: unknown; readonly previous?: unknown; readonly cases: Readonly<Record<string, FormulaContractCase>>; }",

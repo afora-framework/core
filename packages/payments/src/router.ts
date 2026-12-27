@@ -159,6 +159,21 @@ export function paymentRouterOf<
 				details: { gateway: name, customer: request.customer },
 			});
 		},
+		async changeSubscription(subscriptionId, plan) {
+			declaring("changeSubscription");
+			for (const gateway of gateways) {
+				if (!gateway.has("changeSubscription")) continue;
+				try {
+					return await gateway.changeSubscription(subscriptionId, plan);
+				} catch (error) {
+					if (!(error instanceof PaymentNotFound)) throw error;
+				}
+			}
+			throw new PaymentNotFound({
+				source: name,
+				details: { gateway: name, id: subscriptionId },
+			});
+		},
 		async verifyWebhook(request) {
 			const route = request?.route;
 			if (route !== undefined) {

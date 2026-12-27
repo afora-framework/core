@@ -228,6 +228,7 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `teamOf` | value | Declares a team for the standard use cases of one ([Teams](teams.md)). | The use cases of a team are promoted, once a second application has run on them (#643). |
 | `Team`, `TeamRoles`, `TeamSettings` | type | What `teamOf` takes and gives. | With `teamOf`. |
 | `TeamNeedsOwner`, `TeamInviteNotSent`, `InvalidTeamDeclaration` | value | What the use cases of a team, and `teamOf`, throw. | With `teamOf`. |
+| `limitsTeam`, `TeamLimits`, `TeamSeatsTaken` | value, type | How many people a team takes, and scopes its members hold, said by a record plugin ([Teams](teams.md#seats-and-scopes-of-the-team), #658). | With `teamOf`. |
 | `EntityStorageSettings`            | type  | experimental | `@afora/core/experimental` | Moved before 27.0: type plumbing nothing names ([why](#moved-before-270)).                                             |
 | `EntityUniqueKey`                  | type  | stable       | `@afora/core`              | Type on the reader path: [Entities](entities.md).                                                                      |
 | `ExpiresAtField`                   | type  | stable       | `@afora/core`              | Type on the reader path: [Entities](entities.md).                                                                      |

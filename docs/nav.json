@@ -73,6 +73,11 @@
 					"type": "guide"
 				},
 				{
+					"title": "Plans, seats and meters",
+					"path": "docs/plans-and-seats.md",
+					"type": "guide"
+				},
+				{
 					"title": "Mail",
 					"path": "docs/mail.md",
 					"type": "guide"

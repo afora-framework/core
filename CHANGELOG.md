@@ -58,6 +58,15 @@
 - `keeps` of `formulaOf` also takes the reason of each part, `{ login: "..." }`: such a part cannot be replaced. `authenticatable` protects `register`, `login`, `refresh` and `changePassword`, which can still be left out (#690).
 - `accessChangesOf(before, after)`, experimental: whether an access lets more callers through than another, as `afora diff` and `afora upgrade-formula` tell it. What it cannot compare is `unknown`, never nothing (#689).
 
+### Plans and seats
+
+- **`@afora/payments/plans` sells an application by the team,** experimental (#658). `planned` declares the plans of a tenant with their seats, limits and flags, `seated` keeps a team within its seats, `billable` keeps its subscription as the gateway says it, with `subscribe`, `changePlan` and `manageBilling`, and `metered` counts uses by hour, day or month. A flag of a plan is a scope `plan:<flag>`, read from the tenant on each request. See [Plans, seats and meters](docs/plans-and-seats.md).
+- **A team can take a number of people.** `limitsTeam` lets a record plugin of the tenant say its seats, and scopes its members hold. Past the seats, `teamInvite` and `teamJoin` throw `TeamSeatsTaken`, a 409. Experimental. See [Seats and scopes of the team](docs/teams.md#seats-and-scopes-of-the-team) (#658).
+- `teamCreate` leaves out of its input the keys that the formulas of the entity leave out of `create` (#658).
+- A payment gateway can declare `changeSubscription`, which moves a subscription to another plan (#658).
+- A `Subscription` that is `past_due` may say `retriesEnded`: the gateway tries its payment no more. The Stripe adapter says it of `unpaid` (#658).
+- `formulaContract` takes a formula that requires another beside it, and the `access` its use cases ask for (#658).
+
 ### A store
 
 - **`@afora/store`, a new package, is a store as formulas,** experimental (#656). `sellable` and `stocked` for a product, `cart` for its cart and `orderable` for its order, paid through `@afora/payments`. Buyers of the last unit at once get one order and 409s, a total is computed on the server and never read from a request, and a webhook sent twice marks an order paid once. See [A store](docs/store.md).

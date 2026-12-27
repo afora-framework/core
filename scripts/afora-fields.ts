@@ -10,8 +10,8 @@ import { join } from "node:path";
 
 const root = join(import.meta.dir, "..");
 
-/** The packages with a catalog, and the module that exports its arrays. */
-export const CATALOG_PACKAGES: Readonly<Record<string, string>> = {
+/** The packages with a catalog, and the modules that export its arrays. */
+export const CATALOG_PACKAGES: Readonly<Record<string, string | string[]>> = {
 	drizzle: "src/index.ts",
 	dynamodb: "src/index.ts",
 	hono: "src/index.ts",
@@ -20,7 +20,7 @@ export const CATALOG_PACKAGES: Readonly<Record<string, string>> = {
 	elysia: "src/index.ts",
 	ws: "src/index.ts",
 	mcp: "src/index.ts",
-	payments: "src/std.ts",
+	payments: ["src/std.ts", "src/plans.ts"],
 	store: "src/index.ts",
 	mail: "src/smtp.ts",
 	storage: "src/std.ts",
@@ -41,13 +41,16 @@ const KEYS = [
 export async function fieldOf(
 	dir: string,
 ): Promise<Record<string, readonly unknown[]>> {
-	const module = (await import(
-		join(root, "packages", dir, CATALOG_PACKAGES[dir] as string)
-	)) as Record<string, unknown>;
 	const field: Record<string, readonly unknown[]> = {};
-	for (const key of KEYS) {
-		const value = module[key];
-		if (Array.isArray(value)) field[key] = value;
+	for (const file of [CATALOG_PACKAGES[dir] ?? []].flat()) {
+		const module = (await import(join(root, "packages", dir, file))) as Record<
+			string,
+			unknown
+		>;
+		for (const key of KEYS) {
+			const value = module[key];
+			if (Array.isArray(value)) field[key] = value;
+		}
 	}
 	return field;
 }

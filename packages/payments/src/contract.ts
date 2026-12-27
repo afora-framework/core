@@ -37,6 +37,7 @@ const ISSUES: Readonly<Partial<Record<PaymentCapability, number>>> = {
 	findSubscription: 559,
 	subscriptionCheckout: 557,
 	customerPortal: 558,
+	changeSubscription: 658,
 };
 
 /** What {@link paymentGatewayContract} takes besides the runner. */
@@ -76,7 +77,12 @@ export interface PaymentGatewayContractSettings<
 	 * The plan and customer of the subscription cases (ids at the gateway).
 	 * Without them, `subscribe` and `cancel` are not exercised.
 	 */
-	readonly subscription?: { readonly plan: string; readonly customer: string };
+	readonly subscription?: {
+		readonly plan: string;
+		readonly customer: string;
+		/** Another plan, for `changeSubscription`; `plan` with `_changed` after it unless given. */
+		readonly changedPlan?: string;
+	};
 	/**
 	 * Completes a `subscriptionCheckout` in the test environment, as someone
 	 * who subscribes would, and gives the id of the subscription. With it, the
@@ -555,6 +561,7 @@ export function paymentGatewayContract<Gateway extends PaymentGateway>(
 			"findSubscription",
 			"subscriptionCheckout",
 			"customerPortal",
+			"changeSubscription",
 			"verifyWebhook",
 		] as const) {
 			if (gateway.has(capability)) continue;
@@ -579,6 +586,8 @@ export function paymentGatewayContract<Gateway extends PaymentGateway>(
 									customer: "customer",
 									returnUrl: "https://shop.example/account",
 								}),
+							changeSubscription: () =>
+								service.changeSubscription("subscription", "plan"),
 							verifyWebhook: () =>
 								service.verifyWebhook({
 									header: () => undefined,
@@ -747,6 +756,41 @@ export function paymentGatewayContract<Gateway extends PaymentGateway>(
 					}
 				},
 			});
+		}
+		if (
+			gateway.has("changeSubscription") &&
+			!skipped.has("changeSubscription")
+		) {
+			cases.push({
+				name: "changeSubscription of an unknown subscription throws PaymentNotFound (#658)",
+				run: (service) =>
+					throwsOf(
+						"changeSubscription of an unknown subscription",
+						PaymentNotFound,
+						() => service.changeSubscription(unknownId, "plan"),
+					),
+			});
+			if (plan !== undefined && gateway.has("subscribe")) {
+				cases.push({
+					name: "changeSubscription moves the subscription to the plan, and keeps the rest (#658)",
+					async run(service, expect) {
+						const { plan: id, customer } = plan;
+						const { changedPlan = `${id}_changed` } = plan;
+						const subscription = await service.subscribe(id, customer);
+						const changed = await service.changeSubscription(
+							subscription.id,
+							changedPlan,
+						);
+						expect(changed.id).toBe(subscription.id);
+						expect(changed.plan).toBe(changedPlan);
+						expect(changed.customer).toBe(customer);
+						if (gateway.has("findSubscription")) {
+							const found = await service.findSubscription(subscription.id);
+							expect(found.plan).toBe(changedPlan);
+						}
+					},
+				});
+			}
 		}
 		if (gateway.has("findSubscription") && !skipped.has("findSubscription")) {
 			cases.push({

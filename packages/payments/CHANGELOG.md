@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `@afora/payments/plans`, experimental: the formulas `planned`, `seated`, `billable` and `metered`, and the use cases `subscribe`, `changePlan`, `manageBilling`, `billingEvent`, `meterUse` and `usageGet`. See [Plans, seats and meters](../../docs/plans-and-seats.md) (#658).
+- The capability `changeSubscription` moves a subscription in force to another plan. The Stripe adapter and `memoryGateway` have it, and the contract kit checks it (#658).
+- `retriesEnded` of a `Subscription`, optional: `true` on one that is `past_due` when the gateway tries its payment no more. The Stripe adapter gives it for `unpaid`, whose `status` is still `past_due`, and `raise` of `memoryGateway` takes it (#658).
+
 ## 27.2.0-beta.5 — 2026-12-25
 
 A candidate of 27.2.0, with no changes since 27.2.0-beta.4. See the [root CHANGELOG](../../CHANGELOG.md).
