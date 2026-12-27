@@ -68,6 +68,11 @@
 					"type": "guide"
 				},
 				{
+					"title": "A store",
+					"path": "docs/store.md",
+					"type": "guide"
+				},
+				{
 					"title": "Mail",
 					"path": "docs/mail.md",
 					"type": "guide"
@@ -92,7 +97,11 @@
 					"path": "docs/guarantees.md",
 					"type": "guide"
 				},
-				{ "title": "Known limits", "path": "docs/limits.md", "type": "reference" },
+				{
+					"title": "Known limits",
+					"path": "docs/limits.md",
+					"type": "reference"
+				},
 				{
 					"title": "Writing a package",
 					"path": "docs/writing-a-package.md",
@@ -354,6 +363,11 @@
 				{
 					"title": "@afora/payments",
 					"path": "packages/payments/README.md",
+					"type": "reference"
+				},
+				{
+					"title": "@afora/store",
+					"path": "packages/store/README.md",
 					"type": "reference"
 				},
 				{

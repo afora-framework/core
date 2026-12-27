@@ -48,6 +48,12 @@
 - `keeps` of `formulaOf` also takes the reason of each part, `{ login: "..." }`: such a part cannot be replaced. `authenticatable` protects `register`, `login`, `refresh` and `changePassword`, which can still be left out (#690).
 - `accessChangesOf(before, after)`, experimental: whether an access lets more callers through than another, as `afora diff` and `afora upgrade-formula` tell it. What it cannot compare is `unknown`, never nothing (#689).
 
+### A store
+
+- **`@afora/store`, a new package, is a store as formulas,** experimental (#656). `sellable` and `stocked` for a product, `cart` for its cart and `orderable` for its order, paid through `@afora/payments`. Buyers of the last unit at once get one order and 409s, a total is computed on the server and never read from a request, and a webhook sent twice marks an order paid once. See [A store](docs/store.md).
+- **`examples/store` is a store with no use case written by hand,** driven over HTTP from an anonymous cart to a refund (#656).
+- `formulaContract` serves a formula whose use cases hold a row with `lock: true`, in a command with a transaction. It refused them (#656).
+
 ### Queues
 
 - **A queue of jobs can live outside the database** (experimental). `queues: { emails: { backend: sqsQueue({ url }) } }` sends its jobs to Amazon SQS, and `app.queues` runs them; the use case, its input and `enqueue` do not change. A job of a transaction is stored with what the call writes and sent after the commit, with the same id. Queues without a `backend` stay in the database, as before. See [A queue outside the database](docs/jobs.md#a-queue-outside-the-database) (#488).
