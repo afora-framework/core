@@ -135,6 +135,21 @@ Of [`@afora/store`](store.md):
 - **Deleting an order gives no stock back:** cancel it before. See [The status](store.md#the-status).
 - **An update of a product sold at that moment is a 409,** since both change one row. Repeat it. See [`stocked`](store.md#stocked).
 
+## Plans and seats
+
+Of [`@afora/payments/plans`](plans-and-seats.md):
+
+- **It needs a provider with transactions, row locks and writes over many rows:** memory and `@afora/drizzle`, not `@afora/dynamodb`. See [Plans, seats and meters](plans-and-seats.md).
+- **A plan has one price,** and its id is written in the declaration. A yearly price is another plan, and an account of the gateway for tests has its own ids. See [`planned`](plans-and-seats.md#planned).
+- **Plans are checked when they are read or a use case is made, not by `afora check`:** a `free` that is not declared, or one price in two plans. The access and the options of `billable` too. See [`billable`](plans-and-seats.md#billable).
+- **The end of a late renewal is the gateway's.** Set the account to cancel the subscription, or to mark it unpaid, after the retries: one left past due keeps its plan without end. See [What the gateway says](plans-and-seats.md#what-the-gateway-says).
+- **`billingEvent` and `changePlan` hold the row of the tenant and a connection while they ask the gateway,** up to 10 seconds for each question. A gateway that is slow delays the other writes of that tenant, and many such webhooks at once can take every connection of the pool. See [What the gateway says](plans-and-seats.md#what-the-gateway-says).
+- **Deleting a tenant cancels nothing at the gateway.** Cancel its subscription first, and never give its id to another tenant. See [What the gateway says](plans-and-seats.md#what-the-gateway-says).
+- **The gateway does not know the seats.** A subscription is of one unit of its price, whatever the number of members. See [`seated`](plans-and-seats.md#seated).
+- **A meter counts and refuses, and bills nothing.** See [`metered`](plans-and-seats.md#metered).
+- **Rows of past periods stay.** Purge them with a [schedule](schedules.md) of yours.
+- **An event the gateway never delivers changes nothing.** Repeat it there: it is safe to send any event again. See [What the gateway says](plans-and-seats.md#what-the-gateway-says).
+
 ## Running it
 
 - **`/ready` asks the providers of the data only,** not queues, publishers or remote services. See [Health and readiness](recipes/container.md#health-and-readiness).

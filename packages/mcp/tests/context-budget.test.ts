@@ -449,6 +449,7 @@ const SAMPLE_BUDGET = {
 	// Raised with the stage `sse` (#674).
 	// Raised with the four use cases of a sign-in with a provider and their plugin (#340).
 	// Raised with the sink `messages` (#489).
+	// Raised with `relations` of the standard update (27.1.0-rc.4).
 	// Raised with the five use cases of files: export, import and their jobs (#665).
 	leanCallWithCatalog: 6_901,
 };

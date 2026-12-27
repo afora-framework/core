@@ -78,6 +78,7 @@ A property validates one value, a blueprint is a shape made of properties, a rec
 | [Views over contracts](views.md)                    | Showing each call of a use-case contract in a view, with `@afora/mvc`.             |
 | [Payments](payments.md)                             | Taking payments over any gateway, card and Pix, with `@afora/payments`.            |
 | [A store](store.md)                                 | Products, stock, carts and paid orders as formulas, with `@afora/store`.           |
+| [Plans, seats and meters](plans-and-seats.md)        | The plan, the seats, the subscription and the limits of a tenant as formulas, with `@afora/payments/plans`. |
 | [Mail](mail.md)                                     | Sending mail through one contract, in memory or over SMTP, with `@afora/mail`.     |
 | [File storage](storage.md)                          | Storing uploaded files in memory, on a disk or on S3, with `@afora/storage`.       |
 | [Cache](cache.md)                                   | Caching JSON values in memory or Redis, with `@afora/cache`.                       |

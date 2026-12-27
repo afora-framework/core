@@ -11,11 +11,15 @@ import {
 } from "./catalog";
 import { changeShapeOf, changeSourceOf, checkChangeStep } from "./change-step";
 import { checkEmailLink, checkVerifiedInput } from "./email-link";
-import { checkEncryptedOptions, maskedKeysOf } from "./encrypted";
+import {
+	checkEncryptedOptions,
+	encryptedKeysOf,
+	maskedKeysOf,
+} from "./encrypted";
 import { ENSURE_KINDS } from "./ensure-kinds";
 import { checkExpression } from "./expression";
 import { checkRefreshToken } from "./generic-token";
-import { fieldsOfDecl, flagOf } from "./graph";
+import { entitiesIn, fieldsOfDecl, flagOf } from "./graph";
 import { checkIdempotent } from "./idempotency";
 import { checkInclude } from "./include";
 import { checkIncrement } from "./increment";
@@ -518,6 +522,17 @@ function entityHoldingKeysOf(decl: Decl, scope: Scope): Set<string> {
 	return held;
 }
 
+/** Why nothing a caller sees is ordered by the sensitive `key`. */
+const sensitiveOrder = (key: string): string =>
+	`"${key}" is sensitive, and the order would tell its value: order by another key.`;
+
+/** The keys nothing is ordered by as they are sensitive. An encrypted one is told by the checks of `encrypted`. */
+function sensitiveOrderKeysOf(decl: Decl, scope: Scope): Set<string> {
+	const keys = sensitiveKeysOf(decl, scope);
+	for (const key of encryptedKeysOf(decl.spec)) keys.delete(key);
+	return keys;
+}
+
 /** The sensitive keys of an entity declaration: its option, its properties and its plugins'. */
 export function sensitiveKeysOf(decl: Decl, scope: Scope): Set<string> {
 	const sensitive = new Set<string>(maskedKeysOf(decl.spec));
@@ -873,7 +888,11 @@ function checkGenericUseCase(
 		if (key === "relations") {
 			const held =
 				entity?.kind === "entity"
-					? entityHoldingKeysOf(entity, scope)
+					? new Set(
+							Object.entries(fieldsOfDecl(entity) ?? {})
+								.filter(([, field]) => entitiesIn({ field }, scope).size > 0)
+								.map(([name]) => name),
+						)
 					: undefined;
 			if (!isObject(value)) {
 				invalid(
@@ -1068,6 +1087,11 @@ function checkGenericUseCase(
 					key,
 					'"orderBy" must be a list of { "key": a key of the entity, "direction"?: "asc" | "desc" }.',
 				);
+			} else if (entity?.kind === "entity") {
+				const sensitive = sensitiveOrderKeysOf(entity, scope);
+				for (const { key: name } of value) {
+					if (sensitive.has(name)) invalid(key, sensitiveOrder(name));
+				}
 			}
 		}
 		if (key === "before" || key === "after") {
@@ -2250,6 +2274,18 @@ function checkList(
 															"unknown_key",
 															`"${order.key}" is not a key of "${entity?.name}".`,
 															{ name: order.key, among: entityKeys },
+														),
+													);
+												}
+												if (
+													entity?.kind === "entity" &&
+													sensitiveOrderKeysOf(entity, scope).has(order.key)
+												) {
+													issues.push(
+														issue(
+															[...orderPath, "key"],
+															"invalid_args",
+															sensitiveOrder(order.key),
 														),
 													);
 												}

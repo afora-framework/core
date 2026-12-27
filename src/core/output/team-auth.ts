@@ -3,6 +3,7 @@ import {
 	inspectRepository,
 	repositoryDeclarationOf,
 } from "../repository/state";
+import { tenantPrefixesOf, tenantScopesOf } from "../team/limits";
 import {
 	accountIdOf,
 	findMember,
@@ -119,13 +120,40 @@ export function teamAuthOf(
 			` also reads the team of the call, and its repository is not among those it is given: register the "teams" of the team "${team.name}" in the application that serves the output, or give it in the repositories of the hooks of the sink`,
 		);
 	}
+	const prefixes = tenantPrefixesOf(team);
+	// What only the row of the team gives counts from nowhere else.
+	const own = (scopes: readonly string[]): readonly string[] =>
+		prefixes.length === 0
+			? scopes
+			: scopes.filter(
+					(scope) => !prefixes.some((prefix) => scope.startsWith(prefix)),
+				);
 	return {
 		strip: (principal) =>
 			apiKeyOriginOf(principal) === undefined
-				? { ...principal, tenants: {} }
+				? { ...principal, scopes: own(principal.scopes), tenants: {} }
 				: principal,
 		read: async (principal, tenant) => {
-			if (apiKeyOriginOf(principal) !== undefined) return principal;
+			if (apiKeyOriginOf(principal) !== undefined) {
+				if (prefixes.length === 0) return principal;
+				// A key keeps its own scopes, and has those of its team as it is now.
+				const name = String(tenant);
+				const kept = principal.tenants;
+				const held = kept && Object.hasOwn(kept, name) ? kept[name] : undefined;
+				const id = teamIdOf(team, tenant, settings.source);
+				const found =
+					held === undefined || id === undefined
+						? undefined
+						: await teams.findById(id);
+				return {
+					...principal,
+					scopes: own(principal.scopes),
+					tenants:
+						held === undefined || found === undefined || found.isDeleted
+							? {}
+							: { [name]: [...own(held), ...tenantScopesOf(team, found)] },
+				};
+			}
 			const account = accountIdOf(team, principal.subject, settings.source);
 			const teamId = teamIdOf(team, tenant, settings.source);
 			// Together, so that the second read adds no wait: a team that was
@@ -143,7 +171,13 @@ export function teamAuthOf(
 				tenants:
 					member && alive
 						? Object.fromEntries([
-								[String(tenant), scopesOfRole(team, member.role)],
+								[
+									String(tenant),
+									[
+										...scopesOfRole(team, member.role),
+										...tenantScopesOf(team, held),
+									],
+								],
 							])
 						: {},
 			};

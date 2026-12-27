@@ -3373,9 +3373,7 @@ The plugins of `StdUseCases`, by name.
 The standard use cases, by name, for the `useCases` of `commandOf` to
 pick from, as `(ctx) => ({ create: ctx.create(Posts) })`: `create`, `get`,
 `list`, `update`, `delete` and `restore` for any entity; `search` for one
-whose repository has an index with `search`; `export` and `import` for a
-listing as a CSV or JSON Lines file, with `exportRun`, `importRun` and
-`transferStatus` for the large ones that a job runs; `publish`,
+whose repository has an index with `search`; `publish`,
 `unpublish`, `archive`, `unarchive`, `tag` and `untag` for the entities
 with those record plugins; `register`, `login` and `changePassword`
 for the authenticatable ones, and `refresh` and `logout` for the tokens of `login`;
@@ -7403,7 +7401,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 297 exports.
+Tier: experimental (may change in any release). 296 exports.
 
 ### AbstractProperty
 
@@ -8742,12 +8740,6 @@ The option `attempts` of `login`, `emailLinkStart` and `passwordResetStart`: how
 may make in a window of time, before a 429 (`UseCaseLimitReached`).
 Experimental: it may change in any release.
 
-### StdExportOptions
-
-*interface* · tier: experimental · `import type { StdExportOptions } from "@afora/core/experimental"`
-
-The options of `export`: those of `list` that say what it matches, and the file.
-
 ### StdFormulaContext
 
 *type* · tier: experimental · `import type { StdFormulaContext } from "@afora/core/experimental"`
@@ -8767,13 +8759,6 @@ The standard formulas, which `formulas` of `entityOf` picks from, as
 
 The standard formulas, by name: a written interface, so that one costs a
 type check only when it is used.
-
-### StdImportOptions
-
-*type* · tier: experimental · `import type { StdImportOptions } from "@afora/core/experimental"`
-
-The options of `import` and of `importRun`, which takes the same ones: the
-file, and those of `create` that each row is created by.
 
 ### StdOAuthProvider
 
@@ -8923,6 +8908,12 @@ The mail service failed to send an invitation (`teamInviteSend`), and the
 job tries again. As in `EmailLinkNotSent`, `details.failure` is the name of
 its error and never its message, which may quote the link.
 
+### TeamLimits
+
+*interface* · tier: experimental · `import type { TeamLimits } from "@afora/core/experimental"`
+
+What a record plugin of a tenant says of the team it is: read from its row, never from a request.
+
 ### TeamNeedsOwner
 
 *const* · tier: experimental · `import { TeamNeedsOwner } from "@afora/core/experimental"`
@@ -8934,6 +8925,13 @@ The change would leave a team with no owner (`teamRole`, `teamRemove`). A 409.
 *type* · tier: experimental · `import type { TeamRoles } from "@afora/core/experimental"`
 
 The roles of a team: the scopes each one holds, by the name the application gives it.
+
+### TeamSeatsTaken
+
+*const* · tier: experimental · `import { TeamSeatsTaken } from "@afora/core/experimental"`
+
+Every seat of the team is taken, by its members and the open invitations
+(`teamInvite`, `teamJoin`). A 409. `details` counts them, for who manages.
 
 ### TeamSettings
 
@@ -8957,18 +8955,6 @@ column before, from a statement of your own (`app.migrate` does not add it);
 until then, keep `Delivery`. Register it in the
 place of `Delivery`, with the repository `tracedDeliveriesOf` makes:
 `entities: { Delivery: TracedDelivery }`.
-
-### TransferIssue
-
-*interface* · tier: experimental · `import type { TransferIssue } from "@afora/core/experimental"`
-
-A row of the file that was refused.
-
-### TransferStorage
-
-*interface* · tier: experimental · `import type { TransferStorage } from "@afora/core/experimental"`
-
-What the option `storage` needs of a service, as `Storage` of `@afora/storage` has.
 
 ### UseCaseLimit
 
@@ -9406,6 +9392,15 @@ window its first count opens, that no two calls at the same time get the
 same count, and what `undo` and `reset` do. Pass the `describe`, `it` and
 `expect` of your runner and a factory of counters, which may share a store:
 every case counts under keys of its own.
+
+### limitsTeam
+
+*function* · tier: experimental · `import { limitsTeam } from "@afora/core/experimental"`
+
+Says what `plugin`, a record plugin of a tenant, decides of its team: how
+many people it takes, and what its members may do besides their role. The
+use cases of the team and `auth.team` of a sink read it from the row of the
+team on each call. Gives the plugin back. Experimental.
 
 ### liveTopicsOf
 
