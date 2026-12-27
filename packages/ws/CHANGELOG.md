@@ -4,6 +4,9 @@
 
 - `redisHub({ client })`, in the entry `@afora/ws/redis` (experimental): a hub that reaches the sockets of every process, over the publish and subscribe of Redis, with the client given by the application (#673).
 - `hubContract`, in the entry `@afora/ws/testing` (experimental): the test kit of a `WsHub`, passed by `wsHub()`, `redisHub()` and the recipes of the README for Bun's `server.publish` and a Durable Object (#673).
+- `sse(options, hooks?)` (experimental): a stage before a sink that serves HTTP, which adds a stream of server-sent events with those of the hub (#674).
+- An event that comes from an outbox has the id of its delivery in the push, `eventId` (#674).
+- `authorize` of a session is given its principal, as a third argument (#674).
 
 ## 27.2.0-beta.5 — 2026-12-25
 

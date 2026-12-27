@@ -98,7 +98,7 @@ export const aforaProjectTool: ToolDefinition = {
 		): Promise<View> => {
 			const found =
 				checked ??
-				(await extractFromApp(project.root, app as string)
+				(await extractFromApp(project, app as string)
 					.then((extracted) => validateInProject(project, extracted))
 					.catch(() => undefined));
 			const missing = (found?.notes ?? [])

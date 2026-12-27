@@ -59,6 +59,7 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 - **An idempotent call without a transaction can make its change twice,** if the process stops between the change and its answer. Anything outside the database is in the same case: give the other service a key of its own. See [Exactly once, or almost](idempotency.md#exactly-once-or-almost).
 - **`wsHub()` reaches the sockets of one process.** For several, use `redisHub` of `@afora/ws/redis` (experimental). See [More than one process](real-time.md#6-more-than-one-process).
 - **What a process misses while Redis is away is not sent to it later,** and events of two processes have no order between them. Send what must arrive through the [outbox](recipes/outbox.md). See [More than one process](real-time.md#6-more-than-one-process).
+- **A stream of `sse` resumes only from an outbox,** and may repeat an event; without one, it starts with `reset` and the client reads the state again. It counts its limits in each process, opens no span, is not in the document of `contracts`, and does not run on `@afora/lambda`. See [Server-sent events](real-time.md#7-without-a-websocket-server-sent-events).
 
 ## Access and accounts
 
@@ -82,6 +83,9 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 - **`list` cannot hold back what is not published, nor ask for one tag.** Write a use case of your own for the listing. See [`publishable`, `archivable` and `taggable`](formulas.md#publishable-archivable-and-taggable).
 - **`create` takes `tags`** though not `publishedAt` or `archivedAt`. When tags decide who sees something, write `create` by hand with `omit: ["tags"]`. See [`publishable`, `archivable` and `taggable`](formulas.md#publishable-archivable-and-taggable).
 - **`ownable` guards changes, not reads.** `get` and `list` stay open to whoever may call them: give them an access of their own when reads are private. See [`ownable`](formulas.md#ownable).
+- **A formula of a package is data for an `afora.json`.** One made with `give`, or with an option that is a function, works in TypeScript only. The options of a use case plugin of a package are not checked by `afora check`, only when the application loads. What its use cases do is the word of the package: the access it tells is written in your code, and the rest is code to read. See [A package of formulas](writing-a-package.md#a-package-of-formulas).
+- **Two packages cannot give a formula, or a plugin, of one name** to the same `afora.json`. See [Catalogs](cli.md#catalogs).
+- **`afora eject` does not write out jobs, subscriptions, events or views.** Leave those parts out with `without` first, and write them by hand; views and events are code. See [afora eject](cli.md#afora-eject).
 - **Ejecting a formula goes one way:** a newer version of it no longer changes what was written out. Keep the spec under version control. See [afora eject](cli.md#afora-eject).
 
 ## Running it

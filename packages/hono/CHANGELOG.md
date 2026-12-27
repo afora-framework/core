@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Serves the streams of the stages before it, such as `sse` of `@afora/ws` (#674).
+
 ## 27.2.0-beta.5 — 2026-12-25
 
 A candidate of 27.2.0, with no changes since 27.2.0-beta.4. See the [root CHANGELOG](../../CHANGELOG.md).

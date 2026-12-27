@@ -27,6 +27,14 @@
 
 - **`redisHub({ client })`, from `@afora/ws/redis`, reaches the sockets of every process** (experimental). It is a `WsHub` over the publish and subscribe of Redis, with the client you already use and no Redis library as a dependency. While Redis is away, sockets keep their topics and events reach those of their own process; when it returns, no subscription is lost. See [More than one process](docs/real-time.md#6-more-than-one-process) (#673).
 - **`hubContract`, from `@afora/ws/testing`, checks a `WsHub` of your own** (experimental). The README of `@afora/ws` has a hub over Bun's `server.publish` and one for a Durable Object, both checked with it (#673).
+- **`sse`, from `@afora/ws`, adds a stream of server-sent events to an output** (experimental): `GET /events?topic=tasks/42` on Hono, Fastify, Express and Elysia, fed by the same hub as the sockets and behind the same access. It ends with the credentials of its caller, and with an outbox a client that reconnects gets what it missed ([Real time](docs/real-time.md#7-without-a-websocket-server-sent-events)) (#674).
+- **A transform can add a stream to the sink that serves HTTP** (experimental): the `stream` of `transformOf`, and `eventStreamFrame` to write one, from `@afora/core/experimental` (#674).
+
+### Formulas
+
+- **A package exports formulas,** experimental (#654). An entity picks one from the catalog of the package in TypeScript, and an `afora.json` names it as it names a standard one, once the package is installed: `afora add`, `explain`, `eject`, `extract` and `afora_catalog` know it. What each formula is and requires is data in the `package.json` of the package, made by `formulaEntriesOf`, so nothing of the package runs to read it. `formulaOption` puts an option in a part without code, a catalog has `recordPlugins` and `useCasePlugins` by name, and `formulaContract` of `@afora/core/testing` checks a package, its data against its code included. `afora new package --kind formula` writes one that passes ([A package of formulas](docs/writing-a-package.md#a-package-of-formulas)).
+- **What a package says of its formulas is checked before it is used,** experimental (#654). Every name in it is an identifier, its `module` is the package itself, and the access it gives each operation is written in the generated code. `check` and `add` hold the jobs, subscriptions and events of a formula to the rules of those written by hand, and refuse one that lacks a `delivery` or a transaction. The data names the events a formula gives, by when they are raised.
+- A use case that a formula makes with the plugin of a standard operation is named after its part, `TopPost` for `top` made by `"list"`, so a resource can serve both. Give it `options.name` to keep another name (#654).
 
 ## 27.2.0-beta.5 — 2026-12-25
 

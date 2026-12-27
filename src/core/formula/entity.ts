@@ -116,6 +116,24 @@ type Resolved = Readonly<
 	Record<(typeof CYCLES)[number], readonly EventDefinition[]>
 >;
 
+/** The names of the events `events`, those of a formula, makes for `entity`. @internal */
+export function eventNamesOf(
+	events: (entity: FormulaEntity) => EntityEvents,
+	entity: FormulaEntity,
+): Partial<Record<(typeof CYCLES)[number], readonly string[]>> {
+	const made = events(entity);
+	return Object.fromEntries(
+		CYCLES.flatMap((cycle) => {
+			const reference = made[cycle];
+			const names =
+				reference === undefined
+					? []
+					: definitionsOf(reference).map(({ name }) => name);
+			return names.length === 0 ? [] : [[cycle, names]];
+		}),
+	);
+}
+
 /**
  * The events `own` of the entity `source` with those its formulas give, made
  * for `entity` when an event is first read: an event names the class, which

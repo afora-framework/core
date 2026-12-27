@@ -773,12 +773,20 @@ export function canonicalJobs(spec: Json): {
 export function describedJobs(description: {
 	readonly name: string;
 	readonly queues?: Readonly<Record<string, { readonly from: string }>>;
-	readonly jobs?: Readonly<Record<string, { readonly from: string }>>;
+	readonly jobs?: Readonly<
+		Record<string, { readonly from: string; readonly origin?: unknown }>
+	>;
 }): ReturnType<typeof canonicalJobs> {
-	const own = (declared: Readonly<Record<string, { from: string }>> = {}) =>
+	// Those of a formula are of the formula.
+	const own = (
+		declared: Readonly<Record<string, { from: string; origin?: unknown }>> = {},
+	) =>
 		Object.fromEntries(
 			Object.entries(declared)
-				.filter(([, { from }]) => from === description.name)
+				.filter(
+					([, { from, origin }]) =>
+						from === description.name && origin === undefined,
+				)
 				.map(([name, { from: _, ...settings }]) => [name, settings]),
 		);
 	return canonicalJobs({

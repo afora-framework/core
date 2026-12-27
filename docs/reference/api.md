@@ -3579,7 +3579,7 @@ How a span ended.
 
 *type* · tier: stable · `import type { TransformFactory } from "@afora/core"`
 
-Makes a stage from JSON options.
+Makes a stage from JSON `options` and, for a stage with a `stream`, `hooks` (see `SinkFactory`).
 
 ### TransformSettings
 
@@ -5444,7 +5444,9 @@ another model holds it, as `{ $ref: "#/components/schemas/User" }`.
 
 *function* · tier: stable · `import { transformOf } from "@afora/core"`
 
-A factory of transform stages: `select({ tags: ["public"] })`.
+A factory of transform stages: `select({ tags: ["public"] })`. One with a
+`stream` adds a route to the sink that serves the output over HTTP, and
+takes the `hooks` that route needs as a second argument.
 
 ### useApplication
 
@@ -6818,7 +6820,7 @@ The last stage: builds something concrete out of the operations.
 *type* · tier: adapters · `import type { StageDescription } from "@afora/core/adapters"`
 
 What a stage is, out of band: a name and JSON options, or opaque. `hooks`
-is `true` on a sink given hooks (code, which the description leaves out).
+is `true` on a stage given hooks (code, which the description leaves out).
 
 ### TextCondition
 
@@ -7398,7 +7400,13 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 206 exports.
+Tier: experimental (may change in any release). 228 exports.
+
+### AbstractProperty
+
+*class* · tier: experimental · `import { AbstractProperty } from "@afora/core/experimental"`
+
+A property instance; `Value` is the value of its schema, as in `ISchema`.
 
 ### AccountEmailNotSent
 
@@ -7470,6 +7478,12 @@ Reads the API keys `apiKeyCreate` makes (see `apiKeysOf`).
 *interface* · tier: experimental · `import type { ApiKeysOptions } from "@afora/core/experimental"`
 
 Where the keys of `apiKeyCreate` are, for {@link ApiKeys}.
+
+### Callable
+
+*const* · tier: experimental · `import { Callable } from "@afora/core/experimental"`
+
+Brands a `CallableProperty` with the property it stands for.
 
 ### Cipher
 
@@ -7618,6 +7632,12 @@ What `stop` takes.
 
 Stores deliveries, in the transaction of the call when it was made for one.
 
+### EVENT_STREAM_MEDIA_TYPE
+
+*const* · tier: experimental · `import { EVENT_STREAM_MEDIA_TYPE } from "@afora/core/experimental"`
+
+The media type of a stream of server-sent events.
+
 ### EmailLinkMailer
 
 *interface* · tier: experimental · `import type { EmailLinkMailer } from "@afora/core/experimental"`
@@ -7661,6 +7681,20 @@ An entity has `encrypted` keys and there is no key to encrypt them with.
 
 What `entityOf` stores under `EntitySettings`.
 
+### EventStreamFrame
+
+*interface* · tier: experimental · `import type { EventStreamFrame } from "@afora/core/experimental"`
+
+One event of a `text/event-stream`.
+
+### FormulaCatalogEntry
+
+*interface* · tier: experimental · `import type { FormulaCatalogEntry } from "@afora/core/experimental"`
+
+A formula of a package as data: an entry of `formulas` in the `"afora"`
+field of its `package.json`, which codegen and the MCP server read without
+running the package. Made from the code by `formulaEntriesOf`.
+
 ### FormulaConflict
 
 *const* · tier: experimental · `import { FormulaConflict } from "@afora/core/experimental"`
@@ -7688,6 +7722,12 @@ The class of the entity, as a formula makes events and views of it.
 
 What `formulas` of an entity lists: a formula, or one with parts left out.
 
+### FormulaFieldData
+
+*type* · tier: experimental · `import type { FormulaFieldData } from "@afora/core/experimental"`
+
+A field as an `afora.json` writes it, or `{ schema }` for a property of the package.
+
 ### FormulaKeyKind
 
 *type* · tier: experimental · `import type { FormulaKeyKind } from "@afora/core/experimental"`
@@ -7705,6 +7745,12 @@ The entity a formula is applied to, as `give` reads it.
 *interface* · tier: experimental · `import type { FormulaModelKey } from "@afora/core/experimental"`
 
 What a formula reads of a key of the entity it is applied to: never its values.
+
+### FormulaOptionData
+
+*type* · tier: experimental · `import type { FormulaOptionData } from "@afora/core/experimental"`
+
+An option of a formula of a package.
 
 ### FormulaOptionSpec
 
@@ -7751,6 +7797,12 @@ The kinds of parts of a formula, but for its record plugins.
 What a formula gives besides its record plugins. Every name is given once in
 a formula, whatever its part, so that `without` can tell it.
 
+### FormulaPartsData
+
+*interface* · tier: experimental · `import type { FormulaPartsData } from "@afora/core/experimental"`
+
+What a formula of a package gives; its events and views are code, so only their names are here.
+
 ### FormulaPlace
 
 *interface* · tier: experimental · `import type { FormulaPlace } from "@afora/core/experimental"`
@@ -7762,6 +7814,12 @@ Where a resource serves the use cases of the formulas of its entity.
 *interface* · tier: experimental · `import type { FormulaPlan } from "@afora/core/experimental"`
 
 What the formulas of an entity give it, in the order it lists them.
+
+### FormulaRecordPluginData
+
+*interface* · tier: experimental · `import type { FormulaRecordPluginData } from "@afora/core/experimental"`
+
+A record plugin of a package: the keys it adds, and the names of its members.
 
 ### FormulaRequirement
 
@@ -7801,6 +7859,22 @@ What `formulaOf` takes after the name.
 *interface* · tier: experimental · `import type { FormulaUseCase } from "@afora/core/experimental"`
 
 A use case a formula gives: a use case plugin, made for the repository of the entity.
+
+### FormulaUseCaseData
+
+*interface* · tier: experimental · `import type { FormulaUseCaseData } from "@afora/core/experimental"`
+
+A use case of a formula of a package; `plugin` is the name of a standard one, or of one of `useCasePlugins`.
+
+### FormulaUseCasePluginData
+
+*interface* · tier: experimental · `import type { FormulaUseCasePluginData } from "@afora/core/experimental"`
+
+A use case plugin of a package: what it asks of the repository.
+
+### FormulasByName
+
+*type* · tier: experimental · `import type { FormulasByName } from "@afora/core/experimental"`
 
 ### IFormula
 
@@ -8324,6 +8398,13 @@ The blueprint of `Properties` that keeps only the keys of `Mask`.
 `Value` with only the keys of `Mask`, in objects, records (by `toJSON`, with
 the keys their blueprint requires) and lists.
 
+### StageStream
+
+*interface* · tier: experimental · `import type { StageStream } from "@afora/core/experimental"`
+
+A route that answers with a stream, which a stage of an output adds to the
+sink that serves it over HTTP: `GET {path}`.
+
 ### StdApiKeyOptions
 
 *interface* · tier: experimental · `import type { StdApiKeyOptions } from "@afora/core/experimental"`
@@ -8427,6 +8508,36 @@ does a string that starts with `$`.
 When a step that failed runs again: up to `times` more (1 to 10), `delay`
 milliseconds apart (0 to 10,000; none by default), for the exceptions named
 in `when` only.
+
+### StoredEvent
+
+*interface* · tier: experimental · `import type { StoredEvent } from "@afora/core/experimental"`
+
+An event an outbox still keeps, with the id its publisher got.
+
+### StoredEvents
+
+*interface* · tier: experimental · `import type { StoredEvents } from "@afora/core/experimental"`
+
+Reads again what an outbox gave a publisher.
+
+### StoredFields
+
+*type* · tier: experimental · `import type { StoredFields } from "@afora/core/experimental"`
+
+`StoredField` of every field of a collection.
+
+### StreamCaller
+
+*interface* · tier: experimental · `import type { StreamCaller } from "@afora/core/experimental"`
+
+Who asked for a stream, as the sink authenticated them.
+
+### StreamRequest
+
+*interface* · tier: experimental · `import type { StreamRequest } from "@afora/core/experimental"`
+
+A request for a stream, already let in by the `access` of its operation.
 
 ### SubscriptionDescription
 
@@ -8660,6 +8771,21 @@ which store the entity `Delivery`. Time is a `manualClock`: nothing waits.
 The name and options of a policy made by `eventPolicyOf`; `undefined` for
 any other value, such as a handler written by hand.
 
+### eventStreamComment
+
+*const* · tier: experimental · `import { eventStreamComment } from "@afora/core/experimental"`
+
+A comment, which a client ignores: what keeps a quiet stream open.
+
+### eventStreamFrame
+
+*function* · tier: experimental · `import { eventStreamFrame } from "@afora/core/experimental"`
+
+An event as `text/event-stream` writes it. `data` is given back whole, each
+of its lines in a field of its own (`\r` and `\r\n` arrive as `\n`), so no
+value can end the event and start another; `id` and `event` lose their line
+breaks. For anything that writes such a stream.
+
 ### formulaCatalogOf
 
 *function* · tier: experimental · `import { formulaCatalogOf } from "@afora/core/experimental"`
@@ -8669,6 +8795,30 @@ pick from, as `(ctx) => [ctx.publishable]`. A formula that takes options is
 a function of them there.
 
 **Throws** {
+
+### formulaEntriesOf
+
+*function* · tier: experimental · `import { formulaEntriesOf } from "@afora/core/experimental"`
+
+The formulas of `catalog` as data: the `formulas` of the `"afora"` field of
+the `package.json` of the package that exports it as `export`, by which an
+`afora.json` names them. `module` says where it is imported from, when that
+is not the package itself.
+
+**Throws** {
+
+**Example**
+
+```ts
+import { formulaCatalogOf, formulaEntriesOf, formulaOf } from "@afora/core/experimental";
+
+const Formulas = formulaCatalogOf(
+	formulaOf("dated", { indexes: { byDate: { where: ["createdAt"] } } }),
+);
+
+formulaEntriesOf(Formulas, { export: "Formulas" });
+// [{ name: "dated", export: "Formulas", version: "1.0.0", gives: { indexes: { byDate: { where: ["createdAt"] } } } }]
+```
 
 ### formulaOf
 
@@ -8712,6 +8862,29 @@ new Note({ body: "Hi" }).pin().pinned; // true
 
 The formula `descriptor`, one of `formulasOf`, describes: what tells one
 from another of the same name.
+
+### formulaOption
+
+*const* · tier: experimental · `import { formulaOption } from "@afora/core/experimental"`
+
+The value of the option `name` of a formula, to write in its parts where the
+value goes. It is data, `{ "$option": name }`, so a formula made with it can
+be read without running it, as one of a package is; `give` can do more, and
+is code. In a list, an option of type `"keys"` gives each of its names. What
+holds an optional option that was not given is left out.
+
+**Example**
+
+```ts
+import { formulaOf, formulaOption } from "@afora/core/experimental";
+
+const listedBy = formulaOf("listedBy", {
+	options: { key: { type: "key", kinds: ["text"] } },
+	indexes: { byKey: { where: [formulaOption("key")] } },
+});
+
+listedBy.options.key.type; // "key"
+```
 
 ### formulaPlanOf
 
@@ -9020,7 +9193,7 @@ const { name } = await Greet.run({ name: "Ana" });
 
 ## @afora/core/testing
 
-Tier: testing. 54 exports.
+Tier: testing. 57 exports.
 
 ### ClockSpan
 
@@ -9063,6 +9236,18 @@ What the constructor of `Class` takes.
 *interface* · tier: testing · `import type { FaultyProvider } from "@afora/core/testing"`
 
 What `faultyProvider` gives. Experimental.
+
+### FormulaContractCase
+
+*interface* · tier: testing · `import type { FormulaContractCase } from "@afora/core/testing"`
+
+An entity a formula of the catalog under test is applied to.
+
+### FormulaContractOptions
+
+*interface* · tier: testing · `import type { FormulaContractOptions } from "@afora/core/testing"`
+
+What {@link formulaContract} takes besides the runner and the catalog.
 
 ### Guarantee
 
@@ -9377,6 +9562,64 @@ const notesOver = (over: typeof store) =>
 void notesOver(provider).create({ title: "a" }); // never answers
 await happened;
 await notesOver(store).count(); // 1
+```
+
+### formulaContract
+
+*function* · tier: testing · `import { formulaContract } from "@afora/core/testing"`
+
+The contract test of the formulas a package exports in a catalog of
+`formulaCatalogOf`: what makes each work in TypeScript and in an
+`afora.json` alike, as cases of `runner`. What its use cases do on real
+input stays the tests of its author.
+
+- `entries`, the `formulas` of the `"afora"` field of the `package.json`,
+  say what the code says, so that codegen and the MCP server, which read
+  them and never run the package, tell the truth;
+- each formula applies to the entity of its case, and an entity without
+  what it requires is refused, with `FormulaRequirementMissing`;
+- beside another formula that gives the same it is refused, with
+  `FormulaConflict`;
+- `resourceOf` serves its use cases: each plugin of the package gives the
+  class the name, the route and the access it is called with;
+- none of its use cases has the name of a standard operation, which the same
+  resource may serve;
+- the events of the entity of its case are those its data names;
+- its options go through JSON and give the same parts.
+
+**Example**
+
+```ts
+import { describe, expect, it } from "bun:test";
+import { blueprintOf, entityOf } from "@afora/core";
+import { formulaCatalogOf, formulaOf } from "@afora/core/experimental";
+import { formulaContract } from "@afora/core/testing";
+
+const Formulas = formulaCatalogOf(
+	formulaOf("dated", { indexes: { byDate: { where: ["createdAt"] } } }),
+);
+// In a package: import manifest from "../package.json/index.js", then manifest.afora.formulas.
+const entries = [
+	{
+		name: "dated",
+		export: "Formulas",
+		version: "1.0.0",
+		gives: { indexes: { byDate: { where: ["createdAt"] } } },
+	},
+];
+
+formulaContract({ describe, it, expect }, Formulas, {
+	entries,
+	cases: {
+		dated: {
+			entity: (formulas) =>
+				entityOf(blueprintOf((ctx) => ({ title: ctx.text })), {
+					name: "Post",
+					formulas,
+				}),
+		},
+	},
+});
 ```
 
 ### guaranteeEntities
