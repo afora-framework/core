@@ -17,6 +17,21 @@ const CONTROLS =
 /** `text` in one line, with no character a terminal, a compiler or a reader takes for something else. */
 export const visible = (text: string): string => text.replace(CONTROLS, " ");
 
+/** The same characters, one at a time, but for the tab and the line breaks of a text of many lines. */
+const UNPRINTED =
+	// biome-ignore lint/suspicious/noControlCharactersInRegex: they are what it takes out.
+	/(?!\r\n)[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g;
+
+/**
+ * `text` as it is printed: each of those characters as its `\uXXXX`, which
+ * shows it, and is the same value in JSON and in a string of the code.
+ */
+export const printed = (text: string): string =>
+	text.replace(
+		UNPRINTED,
+		(char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
+	);
+
 /** A description of a package, in one line and no longer than it needs. */
 export const shortened = (text: string): string => {
 	const line = visible(text);

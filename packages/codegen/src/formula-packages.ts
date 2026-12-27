@@ -70,14 +70,27 @@ const listIn = (value: unknown, at: string): readonly unknown[] =>
 /** The field `data` tells, as the core has it. */
 function fieldOf(data: FormulaFieldData, at: string): unknown {
 	if (isObject(data) && Object.hasOwn(data, "schema")) {
-		const { name, schema, optional, sensitive, unique } = data;
-		return propertyOf({
+		const { name, schema, optional, sensitive, unique, default: given } = data;
+		const values = objectIn(schema, `${at}.schema`).enum;
+		if (
+			given !== undefined &&
+			!(Array.isArray(values) && values.includes(given))
+		) {
+			refuse(`the default of "${at}" is not one of its values`);
+		}
+		const Property = propertyOf({
 			name: String(name ?? "property"),
 			schema: Type.Unsafe(objectIn(schema, `${at}.schema`)),
 			...(optional === true ? { optional } : {}),
 			...(sensitive === true ? { sensitive } : {}),
 			...(unique === true ? { unique } : {}),
-		} as never);
+			...(given === undefined ? {} : { default: given }),
+		} as never) as unknown as { readonly type: object };
+		// What `enumOf` marks: a standard create gives it to a key left out.
+		if (given !== undefined) {
+			Object.assign(Property.type, { inputDefault: given });
+		}
+		return Property;
 	}
 	const issues: SpecIssue[] = [];
 	const field = parseField(data, [at], issues);

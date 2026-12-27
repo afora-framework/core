@@ -449,7 +449,7 @@ Without them, `GET {path}?live=ListTasks:{"status":"open"}` (encoded) follows a 
 
 ### Rooms and presence
 
-`roomsOf({ hub, rooms, maxRooms?, checkSeconds? })` (experimental) declares rooms whose members know of each other; give them to the sink, `websocket(options, { rooms })`. Each key of `rooms` is a name, `"lobby"`, or a pattern, `"docs/{id}"`:
+`roomsOf({ name, hub, rooms, maxRooms?, checkSeconds? })` (experimental) declares rooms whose members know of each other. Rooms of two declarations, told apart by `name`, share no member; give them to the sink, `websocket(options, { rooms })`. Each key of `rooms` is a name, `"lobby"`, or a pattern, `"docs/{id}"`:
 
 | Of a room           | Meaning                                                                                                     | Default |
 | ------------------- | ----------------------------------------------------------------------------------------------------------- | ------- |

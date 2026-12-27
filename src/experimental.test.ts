@@ -169,6 +169,7 @@ describe("@afora/core/experimental", () => {
 			"queueContract",
 			"recentTracer",
 			"scheduleProblemOf",
+			"sensitivePathOf",
 			"sliceOf",
 			"sliceValue",
 			"stdFormulaEntriesOf",

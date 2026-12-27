@@ -135,7 +135,9 @@ function noteOf(adapted: Adapted, names: ReadonlySet<string>): string {
 async function cardsFor(need: string, project: Project) {
 	const found = await specOf(project);
 	const checked =
-		"spec" in found ? await validateInProject(project, found.spec) : undefined;
+		"spec" in found
+			? await validateInProject(project, found.spec, undefined, { lock: false })
+			: undefined;
 	const extended = checked?.extended ?? {};
 	const names = new Set(
 		"spec" in found ? namesInScope(found.spec, extended) : [],

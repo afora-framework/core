@@ -10,10 +10,12 @@ import {
 	type OperationDescriptor,
 	outputValueOf,
 } from "@afora/core/adapters";
+import { sensitivePathOf } from "@afora/core/experimental";
 import { InvalidRoomState, InvalidRooms } from "./exceptions";
 import type { WsHub } from "./hub";
 import { openRoom, type Room, type RoomPresence } from "./room";
 import type { WsValues } from "./sink";
+import { ROOM_TOPIC } from "./topics";
 
 // biome-ignore lint/suspicious/noExplicitAny: a blueprint of any properties
 type AnyBlueprint = IBlueprint<any, any>;
@@ -68,6 +70,12 @@ export interface RoomDeclaration {
 
 /** What {@link roomsOf} takes. */
 export interface RoomsSettings {
+	/**
+	 * Which rooms these are, the same in every process of the application. Two
+	 * declarations over one hub have two names, and no member in common, even in
+	 * rooms of the same name.
+	 */
+	readonly name: string;
 	/** The hub of the application: with `redisHub`, the rooms are of every process. */
 	readonly hub: WsHub;
 	/** By name: `"lobby"`, or a pattern whose parameters are whole segments, `"docs/{id}"`. */
@@ -114,7 +122,7 @@ const OF_KIND = [
 	"updatesPerSecond",
 	"maxStateBytes",
 ];
-const OF_ALL = ["hub", "rooms", "maxRooms", "checkSeconds"];
+const OF_ALL = ["name", "hub", "rooms", "maxRooms", "checkSeconds"];
 const PARAMETER = /^\{([A-Za-z_$][\w$]*)\}$/;
 const encoder = new TextEncoder();
 
@@ -133,19 +141,20 @@ function numberOf(given: object, key: keyof typeof NUMBERS, where: string) {
 		: refuse(`Expected ${where}.${key} to be a whole number from 1 to ${max}.`);
 }
 
-/** Whether a schema holds a sensitive key, at any depth. */
-const holdsSecret = (schema: unknown): boolean =>
-	typeof schema === "object" &&
-	schema !== null &&
-	((schema as { readonly writeOnly?: unknown }).writeOnly === true ||
-		Object.values(schema).some(holdsSecret));
-
 function checkBlueprint(value: unknown, where: string): void {
 	if (typeof (value as AnyBlueprint | undefined)?.safeParse !== "function") {
 		refuse(`Expected ${where} to be a blueprint.`);
 	}
-	if (holdsSecret(toOpenAPI(value as AnyBlueprint, { input: true }))) {
-		refuse(`${where} holds a sensitive key, and every member is sent it.`);
+	checkSecrets(value as AnyBlueprint, where);
+}
+
+/** Refuses a blueprint that holds what a response of it would mask. */
+function checkSecrets(value: AnyBlueprint, where: string): void {
+	const secret = sensitivePathOf(value);
+	if (secret !== undefined) {
+		refuse(
+			`${where} holds the sensitive key "${secret}", and every member is sent it.`,
+		);
 	}
 }
 
@@ -153,6 +162,8 @@ function checkBlueprint(value: unknown, where: string): void {
 export interface RoomKind {
 	readonly pattern: string;
 	readonly declaration: RoomDeclaration;
+	/** Tells it from a kind of another declaration, in any process. */
+	readonly mark: string;
 	readonly segments: readonly string[];
 	readonly parameters: readonly string[];
 	readonly leaveAfterMs: number;
@@ -160,6 +171,40 @@ export interface RoomKind {
 	readonly updatesPerSecond: number;
 	readonly maxStateBytes: number;
 }
+
+/** 64 bits of `text`, as text: the same in every process. Two declarations are not chosen to collide. */
+function digestOf(text: string): string {
+	let one = 0x811c9dc5;
+	let two = 0x9e3779b9;
+	for (const byte of encoder.encode(text)) {
+		one = Math.imul(one ^ byte, 0x01000193);
+		two = Math.imul(two ^ byte, 0x5bd1e995);
+		two ^= two >>> 15;
+	}
+	return [one, two]
+		.map((half) => (half >>> 0).toString(16).padStart(8, "0"))
+		.join("");
+}
+
+/**
+ * What a declaration says of who is let in and what is shown, in short:
+ * processes that say another thing, such as those of the version before, do
+ * not share members.
+ */
+const markOf = (
+	pattern: string,
+	{ access, tenant, state, member }: RoomDeclaration,
+): string =>
+	digestOf(
+		JSON.stringify([
+			pattern,
+			access,
+			tenant ?? null,
+			...[state, member?.view].map((blueprint) =>
+				blueprint ? toOpenAPI(blueprint) : null,
+			),
+		]),
+	);
 
 function kindOf(pattern: string, declaration: RoomDeclaration): RoomKind {
 	const where = `rooms["${pattern}"]`;
@@ -210,6 +255,7 @@ function kindOf(pattern: string, declaration: RoomDeclaration): RoomKind {
 	return {
 		pattern,
 		declaration,
+		mark: markOf(pattern, declaration),
 		segments,
 		parameters,
 		leaveAfterMs: numberOf(declaration, "leaveAfterSeconds", where) * 1000,
@@ -240,11 +286,15 @@ export interface RoomsHost {
 				readonly input: Readonly<Record<string, string>>;
 		  }
 		| undefined;
+	/** What the messages of a room go through. */
+	topicOf(kind: RoomKind, name: string, tenant: string | null): string;
 	/** The room, opened when it is not: `hold` it before anything is awaited. */
 	open(kind: RoomKind, name: string, tenant: string | null): Room;
 }
 
 const hosts = new WeakMap<object, RoomsHost>();
+/** The names of the declarations over each hub. */
+const namesOf = new WeakMap<object, Set<string>>();
 
 /** What is behind `rooms`, or `undefined` when `roomsOf` did not make it. */
 export const roomsHostOf = (rooms: unknown): RoomsHost | undefined =>
@@ -360,6 +410,8 @@ export async function roomMemberOf(
  * `websocket(options, { rooms })`, and to the use cases that read it, as a
  * service. Experimental.
  *
+ * - Rooms are told apart by the `name` of their declaration, their tenant and
+ *   their own name.
  * - A client joins with `{ id, join: "docs/42", state }` over its WebSocket
  *   when the operation of `access` answers it and the `authorize` of the
  *   session, if any, allows it. It is sent who is there, and from then on who
@@ -372,7 +424,10 @@ export async function roomMemberOf(
  * @experimental
  */
 export function roomsOf(settings: RoomsSettings): Rooms {
-	const { hub, rooms: declared } = settings ?? {};
+	const { name: own, hub, rooms: declared } = settings ?? {};
+	if (typeof own !== "string" || own === "" || own.length > 64) {
+		refuse("Expected roomsOf.name to be a text of 1 to 64 characters.");
+	}
 	if (typeof hub?.subscribe !== "function") {
 		refuse("Expected roomsOf.hub to be the hub of the application.");
 	}
@@ -398,19 +453,47 @@ export function roomsOf(settings: RoomsSettings): Rooms {
 		(one, other) => one.parameters.length - other.parameters.length,
 	);
 
+	const maxRooms = numberOf(settings, "maxRooms", "roomsOf");
+	const checkMs = numberOf(settings, "checkSeconds", "roomsOf") * 1000;
+	const names = namesOf.get(hub) ?? new Set();
+	if (names.has(own)) {
+		refuse(
+			`Another roomsOf over this hub is named "${own}": give what the first returns to both outputs, or this one another name.`,
+		);
+	}
+	namesOf.set(hub, names.add(own));
+
 	/** Made on first use: Workers give no random values while a module loads. */
 	let self: string | undefined;
 	const open = new Map<string, Room>();
-	/** Whether the names of a kind are of a tenant, as its operation says. */
-	const tenanted = new Map<RoomKind, boolean>();
+	/** What the `access` of each kind asks, once an output was built with it. */
+	const asked = new Map<RoomKind, RoomAccess | undefined>();
 	const host: RoomsHost = {
-		maxRooms: numberOf(settings, "maxRooms", "roomsOf"),
-		checkMs: numberOf(settings, "checkSeconds", "roomsOf") * 1000,
+		maxRooms,
+		checkMs,
 		bind(operations) {
 			const found = new Map<RoomKind, RoomAccess>();
 			for (const kind of kinds) {
+				// A record declared after the rooms may have made a key sensitive.
+				const { state, member } = kind.declaration;
+				const where = `rooms["${kind.pattern}"]`;
+				if (state) checkSecrets(state, `${where}.state`);
+				if (member) checkSecrets(member.view, `${where}.member.view`);
 				const access = accessOf(kind, operations);
-				tenanted.set(kind, access?.tenant !== undefined);
+				const before = asked.get(kind);
+				if (
+					before &&
+					(before.operation.useCase !== access?.operation.useCase ||
+						before.tenant !== access.tenant)
+				) {
+					throw new InvalidOutputStage({
+						source: "websocket",
+						details: {
+							reason: `The room "${kind.pattern}" asks another operation "${access?.operation.id}" in another output: declare rooms of their own for this one.`,
+						},
+					});
+				}
+				asked.set(kind, access);
 				if (access) found.set(kind, access);
 			}
 			return found;
@@ -431,15 +514,17 @@ export function roomsOf(settings: RoomsSettings): Rooms {
 			}
 			return undefined;
 		},
+		topicOf: (kind, name, tenant) =>
+			`${ROOM_TOPIC}${JSON.stringify([own, kind.mark, tenant, name])}`,
 		open(kind, name, tenant) {
-			const key = JSON.stringify([tenant, name]);
+			const key = host.topicOf(kind, name, tenant);
 			const found = open.get(key);
 			if (found) return found;
 			self ??= crypto.randomUUID();
 			const room = openRoom({
 				hub,
 				self,
-				tenant,
+				topic: key,
 				name,
 				leaveAfterMs: kind.leaveAfterMs,
 				maxMembers: kind.maxMembers,
@@ -456,13 +541,13 @@ export function roomsOf(settings: RoomsSettings): Rooms {
 		take: (room: Room) => T,
 	): Promise<T> => {
 		const kind = host.find(name)?.kind ?? refuse(`There is no room "${name}".`);
-		const own = tenanted.get(kind);
-		if (own === undefined) {
+		if (!asked.has(kind)) {
 			refuse("Build the output whose websocket has these rooms first.");
 		}
-		if (own !== (tenant !== undefined)) {
+		const tenanted = asked.get(kind)?.tenant !== undefined;
+		if (tenanted !== (tenant !== undefined)) {
 			refuse(
-				own
+				tenanted
 					? `Say the tenant of the room "${name}": { tenant }.`
 					: `The room "${name}" is of no tenant.`,
 			);

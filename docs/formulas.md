@@ -728,9 +728,11 @@ A spec that `extends` this one is another application. What the formula gave the
 
 ## Versions
 
-A formula has a version, and a new one of it may change an application whose spec did not change. `afora.lock.json`, beside the spec, records what each applied formula gave when you accepted it. `afora add` writes the entry, and [`afora check`](cli.md#afora-check) refuses a version that is not the accepted one, with the list of what changed. [`afora upgrade-formula publishable`](cli.md#afora-upgrade-formula) shows what that means here, with access that widens first, and records it once you confirm. A formula the lock does not have is not refused: `check` asks you to record it with the same command. Commit the file.
+A formula has a version, and a new one of it may change an application whose spec did not change. `afora.lock.json`, beside the spec, records what each applied formula gave when you accepted it. `afora add` writes the entry, and [`afora check`](cli.md#afora-check) refuses a version that is not the accepted one, with the list of what changed. [`afora upgrade-formula publishable`](cli.md#afora-upgrade-formula) shows what that means here, with access that widens first, and records it once you confirm. A formula the lock does not have is not refused: `check` asks you to record it with the same command. The tools of `@afora/mcp` hold a spec to the same lock: while a formula is not the accepted one, they write no spec that applies it and generate no code. Commit the file.
 
-A formula of a package is also compared by what it gives, so one that changed and kept its version is refused too: its keys, those of the record plugins it names or requires included, its parts and their access, the sensitive keys it uses, the versions of its plugins and the module it comes from. The comparison is strict: what `afora` does not know how to compare counts as a change. Code is not compared, so a version that changes only the body of an `upgrade` or of a use case is told by its number alone.
+A formula of a package is also compared by what it gives, so one that changed and kept its version is refused too: its keys, those of the record plugins it names or requires included, the default an enum gives a key that is left out, its parts and their access, the sensitive keys it uses, the versions of its plugins and the module it comes from. The comparison is strict: what `afora` does not know how to compare counts as a change. Code is not compared, so a version that changes only the body of an `upgrade` or of a use case is told by its number alone.
+
+The data of a package made before afora told the default of an enum declared as a class (`class Role extends enumOf(...) {}`) says nothing of it, and neither does a lock recorded from it. That alone is never refused: `check` warns with `formula_not_recorded` and names the default of now, and `upgrade-formula` records it. From then on another default is a change like any other.
 
 **The version of a standard formula is its own**, not that of `@afora/core`: it rises when what the formula gives does, a major for what breaks an application or its rows, a minor for what only adds. A release of `@afora/core` that changes no formula asks for nothing.
 
@@ -957,7 +959,7 @@ Without the entry, the formula is refused with `FormulaSensitiveKey`. The check 
 
 ## Seeing what a formula gives
 
-**Before.** [`afora add`](cli.md#afora-add) shows what a formula, a standard one or one of an installed package, would give an entity, and writes it only when you confirm. What anyone may call, and what still needs an access, comes first:
+**Before.** [`afora add`](cli.md#afora-add) shows what a formula, a standard one or one of an installed package, would give an entity, and writes it only when you confirm. What anyone may call, what gives a caller rights or writes a value the caller does not choose, and what still needs an access come first, and each use case is listed with its options:
 
 ```bash
 bunx afora add publishable --to Post --dry

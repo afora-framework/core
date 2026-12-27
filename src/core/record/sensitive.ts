@@ -15,7 +15,9 @@ import { secretKeysOf, sensitiveKeysOf } from "./mask";
  * The path of the first sensitive key of `blueprint`, at any depth of
  * blueprints, lists, variants and records; `undefined` when it has none.
  * Sensitive is what a record or a response of it would mask, and what the
- * input of a standard use case takes as a secret. With `only`, looks below those keys of `blueprint` alone. @internal
+ * input of a standard use case takes as a secret. With `only`, looks below those keys of `blueprint` alone.
+ *
+ * @experimental
  */
 export function sensitivePathOf(
 	blueprint: AnyBlueprint,

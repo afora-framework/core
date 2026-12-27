@@ -33,6 +33,7 @@ import { discoverCatalog, mergeCatalogs, replacedLine } from "./discover";
 import { ENV_FORMATS, environmentText, environmentVariablesOf } from "./env";
 import { extractSpec } from "./extract";
 import { addCommand, ejectCommand, explainCommand } from "./formula-command";
+import { printed } from "./formula-data";
 import { checkFormulaLock, lockedFormulas, lockFileOf } from "./formula-lock";
 import { removeCommand } from "./formula-remove";
 import { upgradeCommand } from "./formula-upgrade";
@@ -309,6 +310,39 @@ export const printReporter: Reporter = (event) => {
 		else console.error(line.text);
 	}
 };
+
+/** `event` with what is said in it as it is printed, whatever a package or a spec has in its texts. */
+function printedEvent(event: CodegenEvent): CodegenEvent {
+	const issues = (list: readonly SpecIssue[]): readonly SpecIssue[] =>
+		list.map((issue) => ({
+			...issue,
+			path: issue.path.map((key) =>
+				typeof key === "string" ? printed(key) : key,
+			),
+			message: printed(issue.message),
+			...(issue.suggestion === undefined
+				? {}
+				: { suggestion: printed(issue.suggestion) }),
+		}));
+	switch (event.kind) {
+		case "line":
+			return { ...event, text: printed(event.text) };
+		case "issues":
+			return { ...event, issues: issues(event.issues) };
+		case "warnings":
+			return { ...event, warnings: issues(event.warnings) };
+		case "file":
+			return {
+				...event,
+				path: printed(event.path),
+				...(event.reason === undefined
+					? {}
+					: { reason: printed(event.reason) }),
+			};
+		default:
+			return event;
+	}
+}
 
 /** The reporter of the current call of `main`. */
 let reporter: Reporter = printReporter;
@@ -1144,7 +1178,8 @@ export async function main(
 	options: MainOptions = {},
 ): Promise<number> {
 	bin = options.bin ?? DEFAULT_BIN;
-	reporter = options.reporter ?? printReporter;
+	const given = options.reporter ?? printReporter;
+	reporter = (event) => given(printedEvent(event));
 	const args = [...argv];
 	const command = args.shift();
 	try {

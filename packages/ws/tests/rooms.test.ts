@@ -192,7 +192,7 @@ describe("joining a room", () => {
 			{ send: (text) => sent.push(JSON.parse(text)) },
 			{ hub: app.hub },
 		);
-		const topic = `\0rooms/${JSON.stringify([null, "lobby"])}`;
+		const topic = app.topic("lobby");
 		expect(app.hub.size(topic)).toBe(1);
 		await session.message(JSON.stringify({ subscribe: topic }));
 		expect(sent[0]?.problem?.status).toBe(403);
@@ -202,6 +202,7 @@ describe("joining a room", () => {
 describe("checks of access that hang", () => {
 	const roomsWith = (answerMs: number) => {
 		const rooms = roomsOf({
+			name: "hangs",
 			hub: wsHub(),
 			rooms: { "a/{id}": { access: { public: true } } },
 			checkSeconds: 1,
@@ -506,7 +507,7 @@ describe("the limits of rooms", () => {
 			status: 429,
 		});
 		await app.rooms.count("lobby");
-		expect(app.hub.size(`\0rooms/${JSON.stringify([null, "lobby"])}`)).toBe(0);
+		expect(app.hub.size(app.topic("lobby"))).toBe(0);
 	});
 
 	test("joins sent at once do not pass the limit together (#672)", async () => {
@@ -553,7 +554,9 @@ describe("the limits of rooms", () => {
 			[{ a: { ...open, other: 1 } }, "other"],
 			[{ "a/{x}": open, "a/{y}": open }, "same rooms"],
 		] as const) {
-			expect(() => roomsOf({ hub, rooms: rooms as never })).toThrow(reason);
+			expect(() =>
+				roomsOf({ name: "office", hub, rooms: rooms as never }),
+			).toThrow(reason);
 		}
 		for (const [doc, reason] of [
 			[{ access: "Desk.nope" }, "Desk.nope"],
@@ -651,7 +654,7 @@ describe("rooms over several processes", () => {
 		const client = app.connect(ana);
 		await client.ask({ join: room, state: { cursor: 1 } });
 		const say = (message: object) =>
-			app.hub.publish(`\0rooms/${JSON.stringify([null, room])}`, {
+			app.hub.publish(app.topic(room), {
 				name: "room",
 				command: "",
 				operation: "",
@@ -675,7 +678,7 @@ describe("rooms over several processes", () => {
 		const room = `docs/${await app.doc("ana")}`;
 		const said = new Map<string, number>();
 		let behind = 0;
-		app.hub.subscribe(`\0rooms/${JSON.stringify([null, room])}`, {
+		app.hub.subscribe(app.topic(room), {
 			send(text) {
 				const { set, beat } = JSON.parse(text).event.entity;
 				for (const { id, v } of set ?? []) said.set(id, v);
@@ -696,7 +699,7 @@ describe("rooms over several processes", () => {
 		const app = office();
 		const client = app.connect(ana);
 		await client.ask({ join: "lobby" });
-		const topic = `\0rooms/${JSON.stringify([null, "lobby"])}`;
+		const topic = app.topic("lobby");
 		const say = (entity: unknown) =>
 			app.hub.publish(topic, {
 				name: "room",
