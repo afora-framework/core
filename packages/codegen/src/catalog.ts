@@ -1,5 +1,10 @@
 import * as core from "@afora/core";
-import { type AnyRecordPlugin, Std, StdRecordPlugins } from "@afora/core";
+import {
+	type AnyRecordPlugin,
+	Std,
+	StdRecordPlugins,
+	type UseCasePluginRequires,
+} from "@afora/core";
 import {
 	ENTITY_IDENTITY_KEYS,
 	RESERVED_ENTITY_KEYS,
@@ -842,6 +847,19 @@ export function knownUseCases(): readonly GenericUseCaseInfo[] {
 	];
 }
 
+/** The keys the store reads for the use case `name`, and those it copies, as its plugin says. */
+export function storedKeysOf(
+	name: string,
+): Pick<UseCasePluginRequires, "reads" | "copies"> {
+	return (
+		installedFormulas().useCasePlugins.get(name) ??
+		(Object.hasOwn(core.StdUseCases.plugins, name)
+			? core.StdUseCases.plugins[name as keyof typeof core.StdUseCases.plugins]
+					.requires
+			: {})
+	);
+}
+
 /** The info of a standard use case, or of one a formula of a package brings, by name. */
 export function genericUseCase(name: string): GenericUseCaseInfo | undefined {
 	return knownUseCases().find((useCase) => useCase.name === name);
@@ -931,18 +949,26 @@ export function scalarPluginKeys(name: string): readonly string[] {
 	});
 }
 
-/** The keys each Std record plugin fills from the others when they are left out, as the core has it. */
-const DERIVED: Readonly<Record<string, readonly string[]>> = {
-	accountLink: ["slot"],
-	teamInvitation: ["invitation"],
-	identity: ["identity"],
-	teamMember: ["membership"],
+/** The keys each Std record plugin fills from the others when they are left out, with those they copy, as the core has it. */
+const DERIVED: Readonly<
+	Record<string, Readonly<Record<string, readonly string[]>>>
+> = {
+	accountLink: { slot: ["purpose", "subject"] },
+	teamInvitation: { invitation: ["teamId", "email"] },
+	identity: { identity: ["issuer", "subject"] },
+	teamMember: { membership: ["teamId", "memberId"] },
 };
+
+/** The key of the Std record plugin `name` that holds a copy of its key `key`, in clear and unique. */
+export const pluginCopyOf = (name: string, key: string): string | undefined =>
+	Object.entries(
+		Object.hasOwn(DERIVED, name) ? (DERIVED[name] ?? {}) : {},
+	).find(([, from]) => from.includes(key))?.[0];
 
 /** The keys the Std record plugin `name` derives (the `membership` of `teamMember`), which an input may leave out. */
 export const derivedPluginKeys = (name: string): readonly string[] =>
 	Object.hasOwn(DERIVED, name)
-		? (DERIVED[name] ?? [])
+		? Object.keys(DERIVED[name] ?? {})
 		: Object.keys(
 				(
 					installedFormulas().recordPlugins.get(name)?.plugin.record as

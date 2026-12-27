@@ -23,7 +23,14 @@ import type { RunOptions } from "./auth";
 import { listingOf } from "./crud";
 import { encodeRow } from "./csv";
 import { matchedOf } from "./list-filter";
-import { checkOptions, errorOf, fields, metaOf, type Options } from "./shared";
+import {
+	checkOptions,
+	errorOf,
+	fields,
+	metaOf,
+	type Options,
+	OWNER_KEY,
+} from "./shared";
 import {
 	anyJsonKeysOf,
 	CONTENT_TYPES,
@@ -167,7 +174,10 @@ const readsByCursor = (target: UseCaseTargetInfo): void => {
 export const export_ = useCasePluginOf<"export", ExportMaker>("export", {
 	description:
 		"A listing as a CSV or JSON Lines file; a job past inlineRows. Experimental.",
-	requires: { actions: ["findCursor"] },
+	requires: {
+		actions: ["findCursor"],
+		reads: { repository: [OWNER_KEY, { option: "orderBy.key" }] },
+	},
 	compile: (target, options) => {
 		readsByCursor(target);
 		checkOptions(target, options, [
@@ -355,7 +365,10 @@ export const exportRun = useCasePluginOf<"exportRun", ExportRunMaker>(
 	"exportRun",
 	{
 		description: "The run of the job of export. Experimental.",
-		requires: { actions: ["findCursor"] },
+		requires: {
+			actions: ["findCursor"],
+			reads: { repository: [{ option: "orderBy.key" }] },
+		},
 		compile: (target, options) => {
 			readsByCursor(target);
 			checkOptions(target, options, [

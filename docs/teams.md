@@ -702,7 +702,7 @@ export const Sized = limitsTeam(recordPluginOf("sized", SizedRecord), {
 ```
 
 - **`seats`** counts the members and the open invitations. Past it, `teamInvite` and `teamJoin` throw `TeamSeatsTaken`, a 409. Joining takes the seat of its own invitation. Nobody is removed when the number gets smaller.
-- **`scopes`** start with `prefix`. No role may have one that does, and [`auth.team`](#the-role-in-the-rest-of-the-api) leaves out those of a token.
+- **`scopes`** start with `prefix`. No role may have one that does, and [`auth.team`](#the-role-in-the-rest-of-the-api) leaves out those of a token. An API key never holds one of its own: `apiKeyCreate` refuses it in `scopes`, and one stored in a key is dropped when the key is read. A key has those of its team where `auth.team` reads them.
 
 `teamCreate` leaves out of its input what the [formulas](formulas.md) of the entity leave out of `create`.
 

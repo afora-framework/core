@@ -3,7 +3,6 @@ import { blueprintBuilderOf } from "../../core/blueprint/blueprint";
 import { optionalOf } from "../../core/blueprint/optional";
 import type { BlueprintField } from "../../core/blueprint/types/blueprint.interface";
 import { isVersionedEntityClass } from "../../core/entity/abstract-entity";
-import { isEncryptedKey } from "../../core/entity/encrypted";
 import { isDeclaredException } from "../../core/exception/exception";
 import { hasPlugin } from "../../core/record/plugin";
 import { assertVersion } from "../../core/repository/current";
@@ -370,15 +369,11 @@ export function ownerOf(
 	};
 }
 
-/** Refuses the key of `plan`, which `use` matches or orders by in the store, when it is encrypted. */
-export function assertReadable(
-	target: UseCaseTargetInfo,
-	key: string,
-	use: string,
-): void {
-	if (!isEncryptedKey(target.entity, key)) return;
-	target.unavailable(`${use} "${key}" is encrypted: the store cannot read it`);
-}
+/** The key of the option `owner`, for the use cases that match it in the store. */
+export const OWNER_KEY = { option: "owner.key", or: "ownerId" } as const;
+
+/** The key of the token version, for the use cases that add to it or match it in the store. */
+export const VERSION_KEY = { option: "token.versionFrom" } as const;
 
 /** The context blueprint an owner needs, if there is one. */
 export function contextOf(

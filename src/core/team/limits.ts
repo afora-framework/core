@@ -10,7 +10,7 @@ export interface TeamLimits<Tenant = unknown> {
 	/**
 	 * Scopes every member holds in the team, besides those of their role. Each
 	 * starts with `prefix`, and nothing else gives a scope that does: no role,
-	 * no token.
+	 * no token, no API key.
 	 */
 	readonly scopes?: {
 		readonly prefix: string;
@@ -60,6 +60,23 @@ export const tenantPrefixesOf = (
 	team: Pick<AnyTeam, "teams">,
 ): readonly string[] =>
 	limitsOf(team).flatMap(({ scopes }) => scopes?.prefix ?? []);
+
+/** The prefixes of the teams that were declared. */
+const reserved = new Set<string>();
+
+/** Records what only the row of a team of `team` gives, for whoever reads no team. */
+export function reserveScopesOf(team: Pick<AnyTeam, "teams">): void {
+	for (const prefix of tenantPrefixesOf(team)) reserved.add(prefix);
+}
+
+/**
+ * Whether only the row of a team gives `scope`: an API key never holds it,
+ * since it would keep it when the team no longer does.
+ */
+export const isTenantScope = (scope: string): boolean => {
+	for (const prefix of reserved) if (scope.startsWith(prefix)) return true;
+	return false;
+};
 
 /** The scopes every member of `tenant` holds there. */
 export const tenantScopesOf = (

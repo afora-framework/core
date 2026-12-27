@@ -84,6 +84,13 @@ export const TEAM_ACTIONS = {
 } as const;
 type TeamRepository = keyof typeof TEAM_ACTIONS;
 
+/** The keys the store matches for the use cases of a team, by the repository of each: none is encrypted. */
+const READS: Partial<Record<TeamRepository, readonly string[]>> = {
+	members: ["teamId", "role"],
+	invitations: ["teamId", "email", "invitedBy"],
+	keys: ["createdBy"],
+};
+
 /** Every team in scope, inherited ones first; a name may come twice. */
 function teamDeclsOf(
 	spec: Json,
@@ -304,6 +311,16 @@ function checkTeam(
 			continue;
 		}
 		checkRepository(key, team[key], scope, path, issues);
+		const held = entityOf(team[key], scope);
+		const encrypted = READS[key]?.find((read) =>
+			stringsOf(held?.spec.encrypted).includes(read),
+		);
+		if (encrypted !== undefined) {
+			report(
+				[key],
+				`"${encrypted}" of "${held?.name}" is encrypted, and the store has to match it: take it out of "encrypted".`,
+			);
+		}
 	}
 	const entity = entityOf(team.members, scope);
 	if (entity !== undefined) {

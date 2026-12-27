@@ -104,6 +104,7 @@ export const meterUse = useCasePluginOf("meterUse", {
 	requires: {
 		actions: ["findBySlot", "create", "incrementMany"],
 		plugins: ["metered"],
+		reads: { repository: ["used"] },
 	},
 	compile: (target, options) => {
 		const { base, load, meters, scope } = metersIn(target, options, "MeterUse");

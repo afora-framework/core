@@ -23,6 +23,11 @@
 - **`cipher` in `configure`, in `withRuntime` and in the `runtime` of an application,** experimental: AES-256-GCM of Web Crypto by default, with the keys of `AFORA_ENCRYPTION_KEYS`; `aesGcmCipher` of `@afora/core/experimental` takes them from anywhere else. `app.start()` fails when an entity has encrypted keys and there is no key (#197).
 - The secrets of a second factor are stored encrypted when the entity of the factors has `encrypted: ["secret", "pending"]` (#197).
 - `providerContract` has the cases of encrypted keys; `encryption: false` leaves them out (#197).
+- **A use case that reads or copies an encrypted key is refused when it is declared,** by the core and by `validateSpec`: each standard use case, those of a team and those of the formulas of afora, `@afora/store` and `@afora/payments` state the keys they match, order, add to or copy. A plugin of yours states them with `requires.reads` and `requires.copies`, experimental.
+- **A key that afora derives a unique key from cannot be encrypted:** the parts of the `identity` of an identity, of the `membership` of a member and of the `invitation` of an invitation.
+- **`app.migrate` empties what was kept to search a key by, once the key is encrypted:** the folded text and the words of `@afora/drizzle`, the index keys and the markers of `@afora/dynamodb`. `check` counts a row that still has them as `upgraded`.
+- While `acceptPlain` lists a key, a text that only starts as an encrypted value does is read and encrypted as any other. One in the whole form of an encrypted value that does not open is refused, and `check` says why.
+- `emailVerifyFinish` works on an account whose `password` is encrypted.
 
 ### Audit log
 
@@ -32,10 +37,13 @@
 - The standard use cases `auditOf`, the history of one entity, and `auditLog`, filtered by principal, entity, operation, action and time, answer pages by a cursor. Both need an `access` that is not public, and with `tenant` a call reads the entries of its tenant only (#367).
 - An entry holds up to 128 KB of values: past it, a key is told as changed with `tooLarge` and no value. A key made sensitive later is hidden in the entries already kept, when they are read (#367).
 - `auditedAs(repository, name)` names a script in the entries of what it writes, and `auditContract` checks a provider of your own (#367).
+- The entries of an entity that was renamed, and of a key that was, hide what its present declaration makes sensitive or encrypted, and `auditOf` gives those told under a previous name.
 
 ### Accounts
 
 - **Sign in with an identity provider,** experimental: `oauthStart` and `oauthCallback` run the code flow of OpenID Connect, or of OAuth 2.0 with a user info address, with PKCE, `state` and `nonce` always on, and answer as `login` does, with its sessions and second factor. `oauthLinkStart` and `oauthLink` add a provider to the account of whoever is signed in. An account is found by the issuer and the subject, never by the email. A password reset removes those of the account: `passwordResetFinish` takes `identities`, and `changePassword` may. The plugin `identity` keeps them, `provider` is data in `afora.json`, and a provider that fails is an `IdentityProviderFailed` (502). See [An identity provider](docs/auth.md#an-identity-provider) (#340).
+- **An API key never holds a scope that only the row of a team gives,** such as `plan:reports`: `apiKeyCreate` refuses it when it is declared and when a key is made, `validateSpec` too, and one stored is dropped when the key is read. With `auth.team` a key has the scopes of the plan its team is on.
+- `changePassword` and `passwordResetFinish` with `sessions` end the stored sessions before they store the password, and once more after it, so a failure between the two leaves no session open.
 
 ### Repositories
 

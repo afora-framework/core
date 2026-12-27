@@ -35,7 +35,6 @@ import { listFiltersOf, matchedOf } from "./list-filter";
 import { listSearchOf } from "./list-search";
 import {
 	asOf,
-	assertReadable,
 	capitalize,
 	checkOptions,
 	contextOf,
@@ -52,6 +51,7 @@ import {
 	loadSteps,
 	metaOf,
 	type Options,
+	OWNER_KEY,
 	type Owner,
 	ownerOf,
 	type Step,
@@ -526,7 +526,6 @@ export function listingOf(
 	verb: string,
 ) {
 	const owner = ownerOf(target, options);
-	if (owner) assertReadable(target, owner.plan.key, "owner.key");
 	const filters = keysOf(target, options, "where");
 	const filtered = new Set<string>();
 	for (const plan of filters) {
@@ -587,7 +586,6 @@ export function listingOf(
 	}
 	for (const order of orderBy as readonly { readonly key?: unknown }[]) {
 		const { key, sensitive } = target.field(String(order?.key));
-		assertReadable(target, key, "orderBy");
 		if (sensitive) {
 			target.unavailable(
 				`orderBy "${key}" must be a key that is not sensitive, as the order tells its value`,
@@ -600,7 +598,10 @@ export function listingOf(
 /** Gives a page of entities. */
 export const list = useCasePluginOf<"list", ListMaker>("list", {
 	description: "Gives a page of entities: { items, total, limit, offset }.",
-	requires: { actions: ["findPage"] },
+	requires: {
+		actions: ["findPage"],
+		reads: { repository: [OWNER_KEY, { option: "orderBy.key" }] },
+	},
 	compile: (target, options) => {
 		checkOptions(target, options, [
 			"owner",
@@ -897,7 +898,7 @@ function restoreVersion(
 export const restore = useCasePluginOf<"restore", RestoreMaker>("restore", {
 	description:
 		"Brings back the soft-deleted entity of an id; for a repository with soft deletion and the restore action.",
-	requires: { actions: ["restore"] },
+	requires: { actions: ["restore"], reads: { repository: [OWNER_KEY] } },
 	compile: (target, options) => {
 		checkOptions(target, options, ["as", "owner", ...HOOKS]);
 		const owner = ownerOf(target, options);
@@ -927,7 +928,6 @@ export const restore = useCasePluginOf<"restore", RestoreMaker>("restore", {
 						: 'for a repository with a scope, it needs the action "exists", to read the deleted entity and its tenant',
 				);
 			}
-			if (owner) assertReadable(target, owner.plan.key, "owner.key");
 			checks.push(
 				{
 					find: "repository.exists",

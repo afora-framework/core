@@ -1,4 +1,5 @@
 import { currentTime } from "../core/clock";
+import { copying } from "../core/entity/derivation";
 import { keepPluginKeys, recordPluginOf } from "../core/record/plugin";
 import { recordPluginCatalogOf } from "../core/record/plugin-catalog";
 import { recordOf } from "../core/record/record";
@@ -280,7 +281,9 @@ export class AccountLinkRecord extends recordOf(
 		sensitive: ["digest", "seal"],
 		change: ["email", "digest", "requestedAt", "expiresAt", "uses", "seal"],
 		derive: {
-			slot: ({ purpose, subject }) => accountSlotOf(purpose, subject),
+			slot: copying(["purpose", "subject"], ({ purpose, subject }) =>
+				accountSlotOf(purpose, subject),
+			),
 		},
 	},
 ) {}
@@ -407,7 +410,9 @@ export class IdentityRecord extends recordOf(
 		unique: ["identity"],
 		sensitive: ["subject", "identity"],
 		derive: {
-			identity: ({ issuer, subject }) => identityOf(issuer, subject),
+			identity: copying(["issuer", "subject"], ({ issuer, subject }) =>
+				identityOf(issuer, subject),
+			),
 		},
 	},
 ) {}
@@ -439,7 +444,9 @@ export class TeamMemberRecord extends recordOf(
 	{
 		unique: ["membership"],
 		derive: {
-			membership: ({ teamId, memberId }) => membershipOf(teamId, memberId),
+			membership: copying(["teamId", "memberId"], ({ teamId, memberId }) =>
+				membershipOf(teamId, memberId),
+			),
 		},
 	},
 ) {
@@ -480,7 +487,9 @@ export class TeamInvitationRecord extends recordOf(
 		unique: ["invitation"],
 		sensitive: ["digest"],
 		derive: {
-			invitation: ({ teamId, email }) => membershipOf(teamId, email),
+			invitation: copying(["teamId", "email"], ({ teamId, email }) =>
+				membershipOf(teamId, email),
+			),
 		},
 	},
 ) {

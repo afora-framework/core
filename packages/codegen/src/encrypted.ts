@@ -4,13 +4,15 @@
  * moved. An encrypted key is masked as a `sensitive` one is, and the store
  * cannot read it.
  */
-import { identityKeysOf } from "./catalog";
+import type { UseCaseKeyRead, UseCaseStoredKeys } from "@afora/core";
+import { identityKeysOf, pluginCopyOf, storedKeysOf } from "./catalog";
 import { fieldsOfDecl, typesIn } from "./graph";
 import type { Field } from "./model";
 import { type Decl, issue, type Scope } from "./scope";
 import { sequenceKeysOf } from "./sequence";
 import { isObject } from "./spec/field";
 import type { SpecIssue } from "./spec/types";
+import { entityOf } from "./team";
 import { uniqueKeysOf } from "./unique-keys";
 import { conditionsIn } from "./where-operators";
 
@@ -68,6 +70,11 @@ export function checkEncrypted(
 	/** Why the store has to read `key`, if it has to. */
 	const refusal = (key: string): string | undefined => {
 		const field = fields[key];
+		const copy = stringsIn(decl.spec.plugins)
+			.map((plugin) => pluginCopyOf(plugin, key))
+			.find((found) => found !== undefined);
+		if (copy !== undefined)
+			return `"${copy}" holds a copy of "${key}", in clear and unique, for the store to find the row by: it cannot be encrypted.`;
 		if (assigned.includes(key))
 			return `"${key}" is assigned by afora, which reads it stored: it cannot be encrypted.`;
 		if (unique.has(key))
@@ -326,44 +333,92 @@ export function describedEncryption({
 	};
 }
 
-/** The standard use cases that match the owner in the store; the others compare the entity they loaded. */
-const MATCHES_OWNER = [
-	"list",
-	"export",
-	"restore",
-	"sessionList",
-	"sessionRevoke",
-	"sessionRevokeAll",
-];
+/** The entity `key` of `entity` holds, alone or in a list. */
+function heldBy(entity: Decl, key: string, scope: Scope): Decl | undefined {
+	const field = fieldsOfDecl(entity)?.[key];
+	if (field === undefined) return undefined;
+	const [name, ...others] = typesIn({ [key]: field });
+	const held =
+		name === undefined || others.length > 0 ? undefined : scope.decls.get(name);
+	return held?.kind === "entity" ? held : undefined;
+}
+
+/** The keys `read` names, with the option that does, if one does. */
+function namedBy(
+	read: UseCaseKeyRead,
+	options: Json,
+): { readonly key: string; readonly option?: string }[] {
+	if (typeof read === "string") return [{ key: read }];
+	const path = read.option.split(".");
+	const last = path.pop() as string;
+	let holders: unknown[] = [options];
+	for (const segment of path) {
+		holders = holders.flatMap((held) => (isObject(held) ? held[segment] : []));
+	}
+	return holders.flatMap((held) => {
+		const key = isObject(held) ? (held[last] ?? read.or) : undefined;
+		return typeof key === "string"
+			? [{ key, option: read.option.split(".")[0] as string }]
+			: [];
+	});
+}
 
 /**
- * Tells `fail` of each encrypted key of `entity` that the options of the
- * standard use case `generic` match or order by in the store.
+ * Reports each key that the standard use case `generic`, or that of a formula
+ * of a package, has the store read and is encrypted, and each it would copy
+ * in clear and is masked, as the core refuses them (`requires.reads` and
+ * `requires.copies` of its plugin).
  */
-export function checkEncryptedOptions(
+export function checkStoredKeys(
 	generic: string | undefined,
 	entity: Decl | undefined,
-	options: Json | undefined,
-	fail: (option: string, message: string) => void,
+	options: unknown,
+	path: Path,
+	scope: Scope,
+	issues: SpecIssue[],
 ): void {
-	const keys = encryptedKeysOf(entity?.spec ?? {});
-	if (keys.length === 0 || options === undefined) return;
-	const refuse = (option: string, key: unknown): void => {
-		if (typeof key !== "string" || !keys.includes(key)) return;
-		fail(
-			option,
-			`"${key}" is encrypted in "${entity?.name}", and the store cannot read it, which "${option}" of "${generic}" needs.`,
-		);
+	if (generic === undefined || entity?.kind !== "entity") return;
+	const given = isObject(options) ? options : {};
+	const { reads = {}, copies = {} } = storedKeysOf(generic);
+	const each = (
+		stored: UseCaseStoredKeys,
+		keysOf: (spec: Json) => readonly string[],
+		why: (key: string, entity: string) => string,
+	): void => {
+		for (const [at, keys] of Object.entries(stored)) {
+			const [first = "", ...through] = at.split(".");
+			let held =
+				first === "repository" ? entity : entityOf(given[first], scope);
+			for (const key of through) held = held && heldBy(held, key, scope);
+			if (held === undefined) continue;
+			const masked = keysOf(held.spec);
+			for (const { key, option } of keys.flatMap((read) =>
+				namedBy(read, given),
+			)) {
+				if (!masked.includes(key)) continue;
+				const from = option ?? (first === "repository" ? undefined : first);
+				issues.push(
+					issue(
+						from === undefined
+							? [...path, "repository"]
+							: [...path, "options", from],
+						"invalid_generic_option",
+						why(key, held.name),
+					),
+				);
+			}
+		}
 	};
-	const { owner, orderBy } = options;
-	if (isObject(owner) && MATCHES_OWNER.includes(String(generic))) {
-		refuse("owner", owner.key ?? "ownerId");
-	}
-	if (
-		["list", "export", "exportRun"].includes(String(generic)) &&
-		Array.isArray(orderBy)
-	) {
-		for (const order of orderBy)
-			if (isObject(order)) refuse("orderBy", order.key);
-	}
+	each(
+		reads,
+		encryptedKeysOf,
+		(key, name) =>
+			`"${key}" is encrypted in "${name}", and the store cannot read it, which "${generic}" needs.`,
+	);
+	each(
+		copies,
+		maskedKeysOf,
+		(key, name) =>
+			`"${key}" is ${encryptedKeysOf((scope.decls.get(name) as Decl).spec).includes(key) ? "encrypted" : "sensitive"} in "${name}", and what "${generic}" gives or stores would hold a copy in clear.`,
+	);
 }

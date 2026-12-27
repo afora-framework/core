@@ -25,6 +25,7 @@ import {
 	load,
 	metaOf,
 	type Options,
+	PRICED,
 	type ProductsPlan,
 	type ProductsRepository,
 	priceOf,
@@ -76,6 +77,9 @@ function checkOrder(target: Target): void {
 		);
 	}
 }
+
+/** The stock an order takes, and gives back. */
+const STOCK = { "repository.cart.product": ["stock"] } as const;
 
 /** The carts and the products of an order. */
 function storeOf(target: Target, products: readonly string[]) {
@@ -213,7 +217,12 @@ const drafting =
 export const orderPlace = useCasePluginOf("orderPlace", {
 	description:
 		"Turns the cart of the caller into an order in one transaction: takes the stock, copies the prices, numbers the order and empties the cart.",
-	requires: { actions: ["create"], plugins: ["orderable"] },
+	requires: {
+		actions: ["create"],
+		plugins: ["orderable"],
+		reads: STOCK,
+		copies: { "repository.cart.product": PRICED },
+	},
 	compile: (target, { expiresIn, ...options }) => {
 		checkOrder(target);
 		const minutes = minutesOf(target, expiresIn);
@@ -307,7 +316,11 @@ const own = (lock = false) => [
 /** The last orders of the caller. */
 export const orderMine = useCasePluginOf("orderMine", {
 	description: "The last 100 orders of the caller, the newest first.",
-	requires: { actions: ["findMany"], plugins: ["orderable"] },
+	requires: {
+		actions: ["findMany"],
+		plugins: ["orderable"],
+		reads: { repository: ["customerId"] },
+	},
 	compile: (target, options) => ({
 		...metaOf(target, options, "OrderMine"),
 		context: CALLER,
@@ -371,7 +384,11 @@ const cancelling = (target: Target, options: Options, verb: string) => {
 export const orderCancel = useCasePluginOf("orderCancel", {
 	description:
 		"Cancels an order of the caller that is not paid, and gives its stock back.",
-	requires: { actions: ["findById", "update"], plugins: ["orderable"] },
+	requires: {
+		actions: ["findById", "update"],
+		plugins: ["orderable"],
+		reads: STOCK,
+	},
 	compile: (target, options) => {
 		const { base, steps } = cancelling(target, options, "OrderCancel");
 		return {
@@ -404,7 +421,11 @@ const onlyJob = {
 export const orderExpire = useCasePluginOf("orderExpire", {
 	description:
 		"Cancels an order whose time to pay is over and gives its stock back: the run of its job, refused when called otherwise.",
-	requires: { actions: ["findById", "update"], plugins: ["orderable"] },
+	requires: {
+		actions: ["findById", "update"],
+		plugins: ["orderable"],
+		reads: STOCK,
+	},
 	compile: (target, options) => {
 		const { base, steps } = cancelling(target, options, "OrderExpire");
 		return {
@@ -669,7 +690,11 @@ const returnMoney = (target: Target, id: string, paymentId: string) => ({
 export const orderReturnMoney = useCasePluginOf("orderReturnMoney", {
 	description:
 		"Asks the gateway for a refund an order was told to make: the run of its job, refused when called otherwise.",
-	requires: { actions: ["findById", "update"], plugins: ["orderable"] },
+	requires: {
+		actions: ["findById", "update"],
+		plugins: ["orderable"],
+		reads: STOCK,
+	},
 	compile: (target, { payments, ...options }) => {
 		checkOrder(target);
 		const { plan } = storeOf(target, ["incrementMany"]);
@@ -758,6 +783,7 @@ export const orderPaid = useCasePluginOf("orderPaid", {
 	requires: {
 		actions: ["findById", "findMany", "update"],
 		plugins: ["orderable"],
+		reads: { ...STOCK, repository: ["paymentId"] },
 	},
 	compile: (target, { webhook = PATHS, payments, ...options }) => {
 		checkOrder(target);

@@ -25,7 +25,7 @@ import {
 	type TableIndex,
 } from "./create-table";
 import { driverFailure, shielded } from "./driver-error";
-import { foldedColumnsOf, keptColumnsOf } from "./folded";
+import { copyNamesOf, foldedColumnsOf, keptColumnsOf } from "./folded";
 import { distinctUniqueNameOf, storedNameOf, uniqueNameOf } from "./names";
 import {
 	type DrizzleProviderOptions,
@@ -1171,7 +1171,17 @@ async function foldedStatementsOf(
 	const postgres = isPostgres(table);
 	const name = getTableName(table);
 	const none = { before: [], columns: [], indexes: [] };
-	if (kept.length === 0 && !textOfTable.has(table)) return none;
+	const encrypted = [
+		...((
+			context.entity as {
+				readonly [EntitySettings]?: {
+					readonly encryption?: { readonly keys: ReadonlySet<string> };
+				};
+			}
+		)[EntitySettings]?.encryption?.keys ?? []),
+	];
+	const derives = textOfTable.has(table);
+	if (kept.length === 0 && !derives && encrypted.length === 0) return none;
 	const existing = new Set(
 		(await existingColumns(db, name, postgres)).map((each) =>
 			foldOf(each, postgres),
@@ -1179,6 +1189,15 @@ async function foldedStatementsOf(
 	);
 	if (existing.size === 0) return none;
 	const { dialect } = settings;
+	// Whether a key was searched before it was encrypted, which may have been the
+	// last of the table: what found its words goes with it.
+	const left = copyNamesOf(
+		{ entity: context.entity, columns: columnsOf(table) },
+		encrypted,
+		dialect,
+	);
+	const derived =
+		derives || left.some((column) => existing.has(foldOf(column, postgres)));
 	const columns = kept
 		.map(({ column }) => columnNameOf(column, dialect))
 		.filter((column) => !existing.has(foldOf(column, postgres)))
@@ -1209,7 +1228,6 @@ async function foldedStatementsOf(
 				: []),
 		]),
 	);
-	const derived = textOfTable.has(table);
 	const searches = derived
 		? await searchesOf(db, table, postgres, taken, declared)
 		: { lacking: false, stale: [] };

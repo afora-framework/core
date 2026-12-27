@@ -163,7 +163,12 @@
 						],
 						"plugins": [
 							"stocked"
-						]
+						],
+						"reads": {
+							"repository": [
+								"stock"
+							]
+						}
 					},
 					{
 						"name": "release",
@@ -175,7 +180,12 @@
 						],
 						"plugins": [
 							"stocked"
-						]
+						],
+						"reads": {
+							"repository": [
+								"stock"
+							]
+						}
 					}
 				],
 				"gives": {
@@ -260,7 +270,13 @@
 						],
 						"plugins": [
 							"cart"
-						]
+						],
+						"copies": {
+							"repository.product": [
+								"name",
+								"price"
+							]
+						}
 					},
 					{
 						"name": "cartPut",
@@ -273,7 +289,13 @@
 						],
 						"plugins": [
 							"cart"
-						]
+						],
+						"copies": {
+							"repository.product": [
+								"name",
+								"price"
+							]
+						}
 					},
 					{
 						"name": "cartOpen",
@@ -295,7 +317,13 @@
 						],
 						"plugins": [
 							"cart"
-						]
+						],
+						"copies": {
+							"repository.product": [
+								"name",
+								"price"
+							]
+						}
 					},
 					{
 						"name": "cartGuestPut",
@@ -308,7 +336,13 @@
 						],
 						"plugins": [
 							"cart"
-						]
+						],
+						"copies": {
+							"repository.product": [
+								"name",
+								"price"
+							]
+						}
 					},
 					{
 						"name": "cartClaim",
@@ -322,7 +356,13 @@
 						],
 						"plugins": [
 							"cart"
-						]
+						],
+						"copies": {
+							"repository.product": [
+								"name",
+								"price"
+							]
+						}
 					}
 				],
 				"gives": {
@@ -600,7 +640,18 @@
 						],
 						"plugins": [
 							"orderable"
-						]
+						],
+						"reads": {
+							"repository.cart.product": [
+								"stock"
+							]
+						},
+						"copies": {
+							"repository.cart.product": [
+								"name",
+								"price"
+							]
+						}
 					},
 					{
 						"name": "orderMine",
@@ -611,7 +662,12 @@
 						],
 						"plugins": [
 							"orderable"
-						]
+						],
+						"reads": {
+							"repository": [
+								"customerId"
+							]
+						}
 					},
 					{
 						"name": "orderMineGet",
@@ -646,7 +702,12 @@
 						],
 						"plugins": [
 							"orderable"
-						]
+						],
+						"reads": {
+							"repository.cart.product": [
+								"stock"
+							]
+						}
 					},
 					{
 						"name": "orderPaid",
@@ -659,7 +720,15 @@
 						],
 						"plugins": [
 							"orderable"
-						]
+						],
+						"reads": {
+							"repository.cart.product": [
+								"stock"
+							],
+							"repository": [
+								"paymentId"
+							]
+						}
 					},
 					{
 						"name": "orderRefund",
@@ -683,7 +752,12 @@
 						],
 						"plugins": [
 							"orderable"
-						]
+						],
+						"reads": {
+							"repository.cart.product": [
+								"stock"
+							]
+						}
 					},
 					{
 						"name": "orderReturnMoney",
@@ -695,7 +769,12 @@
 						],
 						"plugins": [
 							"orderable"
-						]
+						],
+						"reads": {
+							"repository.cart.product": [
+								"stock"
+							]
+						}
 					}
 				],
 				"gives": {

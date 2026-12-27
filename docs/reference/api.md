@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 674 exports.
+Tier: stable. 677 exports.
 
 ### Access
 
@@ -3870,6 +3870,14 @@ The input of a use case class, as its constructor takes it: the input of its
 
 What a use case made by a plugin throws for credentials that do not match, unless given another error.
 
+### UseCaseKeyRead
+
+*type* · tier: stable · `import type { UseCaseKeyRead } from "@afora/core"`
+
+A key: by its name, or the one an option names, by its path
+(`"owner.key"`, `"orderBy.key"` for each of a list). `or` is the key when
+the option is given without it.
+
 ### UseCaseLimitReached
 
 *const* · tier: stable · `import { UseCaseLimitReached } from "@afora/core"`
@@ -3912,6 +3920,12 @@ The plain, JSON form of a use case plugin, as `plugin.toJSON()` gives it.
 *interface* · tier: stable · `import type { UseCasePluginRequirements } from "@afora/core"`
 
 What a use case plugin needs of the repository it is made for.
+
+### UseCasePluginRequires
+
+*type* · tier: stable · `import type { UseCasePluginRequires } from "@afora/core"`
+
+What a use case plugin requires, as it tells it.
 
 ### UseCasePluginSettings
 
@@ -3982,6 +3996,13 @@ A `UseCaseStep` as `describe()` gives it: classes by name, functions as `opaque`
 *interface* · tier: stable · `import type { UseCaseStepsSettings } from "@afora/core"`
 
 `UseCaseSettings` with the `steps` that are its `execute`.
+
+### UseCaseStoredKeys
+
+*type* · tier: stable · `import type { UseCaseStoredKeys } from "@afora/core"`
+
+Keys by where they are: `"repository"`, or the option that takes another
+one, then the keys that hold an entity: `"repository.product"`.
 
 ### UseCaseTarget
 

@@ -58,7 +58,11 @@ export const withdraw = useCasePluginOf(
 const stocking = (verb: "Reserve" | "Release", description: string) =>
 	({
 		description,
-		requires: { actions: ["findById", "incrementMany"], plugins: ["stocked"] },
+		requires: {
+			actions: ["findById", "incrementMany"],
+			plugins: ["stocked"],
+			reads: { repository: ["stock"] },
+		},
 		compile: (target, options) => {
 			checkStock(target);
 			const move = async (

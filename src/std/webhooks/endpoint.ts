@@ -1,5 +1,6 @@
 import { Type } from "typebox";
 import { isStale } from "../../core/delivery/write";
+import { isEncryptedKey } from "../../core/entity/encrypted";
 import type { PublishedEvent } from "../../core/event-policy/types/event-policy.interface";
 import { Exception } from "../../core/exception/exception";
 import { propertyOf } from "../../core/property/property";
@@ -160,6 +161,12 @@ function problemOf(
 	}
 	if (info.scope !== undefined) {
 		return "The repository has a scope, and an event is delivered outside of a call: use one of the same entity without it, and say in tenant whose the event is.";
+	}
+	const encrypted = ["active", "tenant"].find((key) =>
+		isEncryptedKey(info.entity, key),
+	);
+	if (encrypted !== undefined) {
+		return `"${encrypted}" of the entity is encrypted, and the store has to match it: take it out of encrypted.`;
 	}
 	const belongs = Object.hasOwn(properties, "tenant");
 	if (belongs && tenant === undefined) {

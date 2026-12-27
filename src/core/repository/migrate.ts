@@ -10,7 +10,12 @@ import { safeParseStored } from "../parse/stored";
 import type { Issue } from "../parse/types/parse.interface";
 import { recordNameOf } from "../record/name";
 import { hasPlugin } from "../record/plugin";
-import { isStaleRow, migratingProviderOf, unreadableRow } from "./encrypted";
+import {
+	isStaleRow,
+	migratingProviderOf,
+	sealedKeysOf,
+	unreadableRow,
+} from "./encrypted";
 import {
 	InvalidRepositoryData,
 	InvalidRepositoryDeclaration,
@@ -422,12 +427,13 @@ function stateOf(
 	return removal ? "removalPending" : "upToDate";
 }
 
-/** Counts a row, as it was found or left. */
+/** Counts a row, as it was found or left; `copied` when the store had its encrypted values in clear beside them. */
 function count(
 	tally: Tally,
 	plan: UpcastPlan,
 	item: Upcasted,
 	destructive: boolean,
+	copied: boolean,
 ): void {
 	tally.scanned += 1;
 	if ("invalid" in item) {
@@ -435,7 +441,30 @@ function count(
 		return;
 	}
 	for (const key of item.report.removed) tally.removedKeys.add(key);
-	tally[stateOf(plan, item, destructive)] += 1;
+	tally[copied ? "upgraded" : stateOf(plan, item, destructive)] += 1;
+}
+
+/** Of the rows `ids`, those the store has a copy in clear of; with `apply` it is gone after. */
+type CopiesInClear = (
+	ids: readonly unknown[],
+	apply: boolean,
+) => Promise<readonly unknown[]>;
+
+/**
+ * What finds the text a provider kept beside a key to search it by, once the
+ * key is encrypted: `copiesInClear(context, { keys })`, a method of its own,
+ * gives it, or `undefined` for a table with none.
+ */
+async function copiesInClearOf(
+	state: RepositoryState,
+	provider: IRepositoryProvider,
+	context: RepositoryContext,
+): Promise<CopiesInClear | undefined> {
+	const keys = sealedKeysOf(state.entity);
+	const { copiesInClear } = provider as { readonly copiesInClear?: unknown };
+	return keys.length === 0 || typeof copiesInClear !== "function"
+		? undefined
+		: await copiesInClear.call(provider, context, { keys });
 }
 
 /**
@@ -513,7 +542,9 @@ export async function migrateRepository(
 	}
 
 	const rewrite = rewriteOf(provider, context, versioned);
+	const copiesIn = await copiesInClearOf(state, provider, context);
 	await walk(provider, context, pageSize, async (rows) => {
+		const settled: Upcasted[] = [];
 		for (const item of await upcastPage(state, plan, rows)) {
 			let current = item;
 			for (let attempt = 1; ; attempt++) {
@@ -526,7 +557,7 @@ export async function migrateRepository(
 							)
 						: SETTLED;
 				if (stored === SETTLED) {
-					count(tally, plan, current, destructive);
+					settled.push(current);
 					break;
 				}
 				// Removed since it was read: there is nothing to bring up.
@@ -541,6 +572,19 @@ export async function migrateRepository(
 				}
 				[current] = (await upcastPage(state, plan, [stored])) as [Upcasted];
 			}
+		}
+		// After the value is encrypted: a run stopped between the two finds them
+		// again. A row that cannot be read keeps what may be all that is left.
+		const good = settled.flatMap((item) =>
+			"current" in item ? [item.row.id] : [],
+		);
+		const copied = new Set(
+			copiesIn === undefined || good.length === 0
+				? []
+				: (await copiesIn(good, apply)).map(String),
+		);
+		for (const item of settled) {
+			count(tally, plan, item, destructive, copied.has(String(item.row.id)));
 		}
 		return 0;
 	});

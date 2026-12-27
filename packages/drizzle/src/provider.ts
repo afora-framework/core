@@ -64,6 +64,8 @@ import {
 import { driverFailure, isOutOfRange, shielded } from "./driver-error";
 import {
 	assertFilled,
+	type CopiesInClear,
+	copiesInClearOf,
 	type DeclaredText,
 	declaredTextOf,
 	type FillOptions,
@@ -288,6 +290,18 @@ export type DrizzleProvider = IRepositoryProvider & {
 		context: RepositoryContext,
 		options?: FillOptions,
 	): Promise<number | undefined>;
+	/**
+	 * What finds, among the rows of some ids, those whose folded text or words
+	 * of an encrypted key are still in the table, from before it was encrypted,
+	 * and sets them to null with `apply`. `undefined` for a table with none.
+	 * `app.migrate` calls it.
+	 *
+	 * @internal
+	 */
+	copiesInClear(
+		context: RepositoryContext,
+		options: { readonly keys: readonly string[] },
+	): Promise<CopiesInClear | undefined>;
 };
 
 /**
@@ -1152,7 +1166,8 @@ type Guard = <Result>(
 const SEARCHED = " search";
 
 /** What `providerOver` gives. */
-type Over = IRepositoryProvider & Pick<DrizzleProvider, "fillText">;
+type Over = IRepositoryProvider &
+	Pick<DrizzleProvider, "fillText" | "copiesInClear">;
 
 /** One executor (a database or a transaction) as an `IRepositoryProvider`. */
 function providerOver(
@@ -1999,6 +2014,21 @@ function providerOver(
 				throw notFound(context, id);
 			}),
 		transaction: hooks.transaction,
+		copiesInClear: (context, { keys }) => {
+			const mapping = mappingOf(settings, context);
+			const id = columnOf(mapping, "id");
+			return copiesInClearOf(
+				mapping,
+				settings.dialect,
+				(work) => guarded(context, "copiesInClear", work),
+				(ids) =>
+					inArray(
+						id,
+						ids.map((each) => toColumn(id, each)),
+					),
+				keys,
+			);
+		},
 		fillText: async (context, options) => {
 			const mapping = mappingOf(settings, context);
 			if (mapping.kept.length === 0) return undefined;
