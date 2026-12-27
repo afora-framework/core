@@ -1,5 +1,6 @@
 import {
 	InvalidStorageDeclaration,
+	InvalidStorageRequest,
 	StorageTransportFailed,
 } from "../exceptions";
 import { storageOf } from "../storage";
@@ -60,6 +61,16 @@ export interface S3StorageOptions {
 const BUCKET = /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/;
 const REGION = /^[a-z0-9-]{1,32}$/;
 const BACKEND = "s3";
+/** The most bytes of one `PutObject`: 5 GiB. */
+const MAX_PUT_BYTES = 5 * 1024 ** 3;
+/**
+ * S3 refuses a request with an `x-amz-*` header its URL did not sign. Some
+ * compatible services take it, and `x-amz-copy-source` would turn the upload
+ * into a copy of another object. This condition, signed, is one no source
+ * meets; without a copy it means nothing.
+ */
+const NO_COPY = { "x-amz-copy-source-if-match": '"none"' };
+const AWS_HOST = /(^|\.)amazonaws\.com(\.cn)?$/;
 
 const declare = (reason: string): never => {
 	throw new InvalidStorageDeclaration({
@@ -137,7 +148,9 @@ function originOf(endpoint: string, insecure: boolean): URL {
  * Node >= 22 and Workers. `put` is a `PutObject` with the SHA-256 of the
  * body signed, `get` a `GetObject` (a `NoSuchKey` is `undefined`), `exists`
  * a `HeadObject`, `delete` a `DeleteObject`, and `url` a presigned
- * `GetObject` URL valid for `expiresIn` seconds. Any other answer throws
+ * `GetObject` URL valid for `expiresIn` seconds. `uploadUrl` is a presigned
+ * `PutObject` whose content type, length and `If-None-Match: *` are signed,
+ * so it stores one object, once, and `stat` a `HeadObject`. Any other answer throws
  * `StorageTransportFailed` with the status and the S3 error code, never the
  * message. Experimental: see the promotion condition in `docs/storage.md`.
  *
@@ -298,6 +311,55 @@ export function s3Storage(options: S3StorageOptions): StorageService {
 				date: new Date(),
 				expiresIn,
 			});
+		},
+		async uploadUrl(key, { contentType, bytes, expiresIn }) {
+			if (bytes > MAX_PUT_BYTES) {
+				throw new InvalidStorageRequest({
+					source: BACKEND,
+					details: {
+						reason: `The bytes of uploadUrl is at most ${MAX_PUT_BYTES} for S3.`,
+					},
+				});
+			}
+			const headers = {
+				"content-type": contentType,
+				"if-none-match": "*",
+				...(AWS_HOST.test(origin.hostname) ? {} : NO_COPY),
+			};
+			const url = await presignedUrlOf({
+				method: "PUT",
+				url: urlOf(key),
+				region,
+				service: "s3",
+				credentials: await credentialsOf(),
+				date: new Date(),
+				expiresIn,
+				headers: { ...headers, "content-length": String(bytes) },
+			});
+			return Object.freeze({
+				url,
+				method: "PUT" as const,
+				headers: Object.freeze(headers),
+			});
+		},
+		async stat(key) {
+			const response = await send("HEAD", key);
+			await response.body?.cancel();
+			if (response.status === 404) return undefined;
+			const length = response.headers.get("content-length");
+			if (response.status !== 200 || length === null) {
+				throw new StorageTransportFailed({
+					source: BACKEND,
+					details: { backend: BACKEND, status: response.status },
+				});
+			}
+			const contentEncoding = response.headers.get("content-encoding");
+			return {
+				bytes: Number(length),
+				contentType:
+					response.headers.get("content-type") ?? "application/octet-stream",
+				...(contentEncoding === null ? {} : { contentEncoding }),
+			};
 		},
 	});
 }

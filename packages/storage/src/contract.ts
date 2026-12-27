@@ -21,7 +21,8 @@ export interface StorageContractSettings<
 	readonly create: ServiceFactory<Storage>;
 	/**
 	 * Reads each URL the storage gives with `fetch` and checks it gives the
-	 * bytes stored: for a backend with signed URLs, run against a real server.
+	 * bytes stored, and sends uploads to each URL of `uploadUrl`: for a backend
+	 * with signed URLs, run against a real server.
 	 * `false` by default (the URL is only checked to be an absolute http one).
 	 */
 	readonly fetchUrls?: boolean;
@@ -90,6 +91,10 @@ const typeOf = (blob: Blob | undefined): string | undefined =>
 
 const bytesOf = async (blob: Blob) => new Uint8Array(await blob.arrayBuffer());
 
+/** Whether the storage has `uploadUrl` and `stat`: one written without `storageOf` before them has not. */
+const hasUploads = (storage: Partial<StorageService>): boolean =>
+	storage.uploadUrl !== undefined && storage.stat !== undefined;
+
 /** Every byte value, twice, so an encoding that changes a byte is seen. */
 const ALL_BYTES = (() => {
 	const bytes = new Uint8Array(512);
@@ -107,7 +112,9 @@ const ALL_BYTES = (() => {
  * `getOrThrow`), that a key of `keyOf` works, that `url` gives `undefined`
  * or an absolute http(s) URL, and that every unsafe key (`..`, an absolute
  * path, a backslash, NUL, too long, and the rest of {@link UNSAFE_KEYS}) is
- * refused with `InvalidStorageKey` by each method. Each case writes under a
+ * refused with `InvalidStorageKey` by each method. With `fetchUrls`, it also
+ * checks that the storage refuses an upload of another size or type, and one
+ * to a key that holds an object. Each case writes under a
  * prefix of its own and removes what it wrote, so it can run against a
  * shared bucket.
  *
@@ -313,6 +320,101 @@ export function storageContract<Storage extends StorageService>(
 				await throwsOf("put with no media type", InvalidStorageRequest, () =>
 					storage.put(key, new Blob(["x"]), { contentType: "plain" }),
 				);
+			},
+		},
+		{
+			name: "stat gives the size and the content type, and undefined for a missing key (#487)",
+			async run(storage, expect) {
+				if (!hasUploads(storage)) return;
+				const key = `${prefixOf()}/stat.csv`;
+				expect(await storage.stat(key)).toBe(undefined);
+				await storage.put(key, new Blob(["a,b,c"]), {
+					contentType: "text/csv",
+				});
+				const found = await storage.stat(key);
+				expect(found?.key).toBe(key);
+				expect(found?.bytes).toBe(5);
+				expect(essenceOf(found?.contentType ?? "")).toBe("text/csv");
+				await storage.delete(key);
+			},
+		},
+		{
+			name: "uploadUrl gives undefined or a PUT to an absolute http(s) URL, and refuses a type, a size or an expiresIn it cannot sign (#487)",
+			async run(storage, expect) {
+				if (!hasUploads(storage)) return;
+				const key = `${prefixOf()}/sent.txt`;
+				const wanted = { contentType: "text/plain", bytes: 4 };
+				const upload = await storage.uploadUrl(key, wanted);
+				if (upload !== undefined) {
+					expect(upload.method).toBe("PUT");
+					if (!/^https?:$/.test(new URL(upload.url).protocol)) {
+						fail("uploadUrl", "gave something that is not an http(s) URL.");
+					}
+				}
+				for (const [what, refused] of [
+					["no media type", { contentType: "plain" }],
+					["a CRLF content type", { contentType: "text/plain\r\nX: 1" }],
+					["a negative size", { bytes: -1 }],
+					["a fraction of a byte", { bytes: 1.5 }],
+					["no size", { bytes: undefined as unknown as number }],
+					["expiresIn 0", { expiresIn: 0 }],
+					["an expiresIn over an hour", { expiresIn: 3601 }],
+				] as const) {
+					await throwsOf(`uploadUrl with ${what}`, InvalidStorageRequest, () =>
+						storage.uploadUrl(key, { ...wanted, ...refused }),
+					);
+				}
+			},
+		},
+		{
+			name: "an upload stores the size and type signed, once, and nothing else (#487)",
+			async run(storage, expect) {
+				if (!settings.fetchUrls || !hasUploads(storage)) return;
+				const key = `${prefixOf()}/upload.txt`;
+				const upload = await storage.uploadUrl(key, {
+					contentType: "text/plain",
+					bytes: 5,
+				});
+				if (upload === undefined) return;
+				const { url, method, headers } = upload;
+				const send = async (body: string, extra = {}) => {
+					const response = await fetch(url, {
+						method,
+						headers: { ...headers, ...extra },
+						body: new TextEncoder().encode(body),
+					});
+					await response.arrayBuffer();
+					return response.ok;
+				};
+				expect(await send("four")).toBe(false);
+				expect(await send("sixsix")).toBe(false);
+				expect(await send("fives", { "content-type": "text/html" })).toBe(
+					false,
+				);
+				expect(await storage.exists(key)).toBe(false);
+				expect(await send("fives")).toBe(true);
+				expect(await send("other")).toBe(false);
+				expect(await (await storage.get(key))?.text()).toBe("fives");
+				expect(await storage.stat(key)).toEqual({
+					key,
+					bytes: 5,
+					contentType: "text/plain",
+				});
+				await storage.delete(key);
+			},
+		},
+		{
+			name: "every unsafe key is refused with InvalidStorageKey by uploadUrl and stat (#487)",
+			async run(storage) {
+				if (!hasUploads(storage)) return;
+				for (const [key, what] of UNSAFE_KEYS) {
+					await throwsOf(`uploadUrl with ${what}`, InvalidStorageKey, () =>
+						storage.uploadUrl(key, { contentType: "text/plain", bytes: 1 }),
+					);
+					await throwsOf(`stat with ${what}`, InvalidStorageKey, () =>
+						storage.stat(key),
+					);
+				}
 			},
 		},
 		{

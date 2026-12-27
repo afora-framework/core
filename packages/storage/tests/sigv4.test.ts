@@ -173,6 +173,40 @@ describe("SigV4 against the AWS test vectors", () => {
 		);
 	});
 
+	test("a presigned URL that signs only host is the one made before headers could be signed (#487)", async () => {
+		// Made by the signer of 27.2.0-beta.5, with a session token.
+		const before =
+			"https://uploads.s3.eu-west-1.amazonaws.com/a/b.txt?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAIOSFODNN7EXAMPLE%2F20130524%2Feu-west-1%2Fs3%2Faws4_request&X-Amz-Date=20130524T000000Z&X-Amz-Expires=900&X-Amz-Security-Token=token%2Fwith%2Bsigns%3D&X-Amz-SignedHeaders=host&X-Amz-Signature=f7b550998aba0737fb9aca0f8541fc3379223d358365d2daec1606525cfbe834";
+		const settings = {
+			...s3,
+			credentials: { ...s3.credentials, sessionToken: "token/with+signs=" },
+			region: "eu-west-1",
+			method: "GET",
+			url: new URL("https://uploads.s3.eu-west-1.amazonaws.com/a/b.txt"),
+			expiresIn: 900,
+		};
+		expect(await presignedUrlOf(settings)).toBe(before);
+		expect(await presignedUrlOf({ ...settings, headers: {} })).toBe(before);
+	});
+
+	test("a presigned URL signs the headers given, in lower case and sorted (#487)", async () => {
+		const settings = {
+			...s3,
+			method: "PUT",
+			url: new URL("https://examplebucket.s3.amazonaws.com/test.txt"),
+			expiresIn: 60,
+		};
+		const sign = (headers: Record<string, string>) =>
+			presignedUrlOf({ ...settings, headers });
+		const url = await sign({ "If-None-Match": "*", "content-length": "5" });
+		expect(new URL(url).searchParams.get("X-Amz-SignedHeaders")).toBe(
+			"content-length;host;if-none-match",
+		);
+		expect(url).not.toBe(
+			await sign({ "If-None-Match": "*", "content-length": "6" }),
+		);
+	});
+
 	test("uriEncode keeps the unreserved characters and encodes the rest in upper-case hex (#331)", () => {
 		expect(uriEncode("a-b_c.d~e/f g+h*é", true)).toBe(
 			"a-b_c.d~e/f%20g%2Bh%2A%C3%A9",

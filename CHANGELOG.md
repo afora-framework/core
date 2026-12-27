@@ -8,6 +8,7 @@
 - **`@afora/hono` and `@afora/express` match a fixed path before one with a parameter that would hide it,** as Elysia and Fastify already did. `GET /files/export`, declared after `GET /files/{id}`, was never reached: now it answers, with its own `access`, which may be public. The route with the parameter no longer gets that value, so an entity whose slug is `export` is not read there. Before you update, look for a fixed path declared after one with a parameter that matches it, and check its `access`. The order of the other routes is the same (#662).
 - **A JWT whose payload is not valid UTF-8 is refused,** with a 401. It was read with replacement characters in its claims. The tokens afora signs are always valid UTF-8, so only one signed by another program can be concerned (#340).
 - **`validateSpec` refuses `sessions` without `token.refresh`** in `login`, `loginVerify` and `emailLinkFinish`, and in `emailLinkFinish` a key of `create.values` that is the email, part of the identity (`id`, `createdAt`), or in neither the fields nor the plugins of the entity. The generated code already threw when it was loaded (#340).
+- **A `StorageService` written by hand, without `storageOf`, needs `uploadUrl` and `stat` to type-check.** At run time nothing changes, and a backend given to `storageOf` needs neither (#487).
 
 ### Formulas
 
@@ -54,6 +55,12 @@
 - `queueBackendOf` makes a backend of your own, `queueContract` checks it with the cases the database and SQS pass, and `memoryQueue` is one for tests. `testApplicationOf` puts it in the place of every backend (#488).
 - `afora.json` takes the `backend` of a queue, `{ "use": "sqs", "options": { "url": "..." } }`, found through the new `queues` of the `"afora"` field of a package. It is checked, generated, extracted back and shown by `describe()` and `afora_project` (#488).
 - Nothing the sender of a message wrote is in the log or in a trace, two queues of an application cannot be the same one outside, and a message that is given again while it runs is not run twice in one process (#488).
+
+### Data and files
+
+- **A browser can send a file straight to the storage** (experimental). `uploadUrl(key, { contentType, bytes })` of `@afora/storage` signs one upload to S3, R2 or MinIO: the storage refuses another size or type, and never replaces an object already there. A signed upload is valid for an hour at most (#487).
+- `stat(key)` of `@afora/storage` gives the size and content type of an object without downloading it from S3 (experimental, #487).
+- The recipe [Uploading from the browser straight to the storage](docs/recipes/direct-upload.md): the use cases, the browser, the CORS rules of the bucket, and a schedule that removes the uploads never finished (#487).
 
 ## 27.2.0-beta.5 — 2026-12-25
 

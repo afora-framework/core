@@ -44,7 +44,8 @@ export const StorageTransportFailed = exceptionOf({
 /**
  * A request refused before the backend runs: a body that is not a `Blob`,
  * a content type that is not a media type, an `expiresIn` that is not a
- * whole number of seconds between 1 and 604800. `reason` says which.
+ * whole number of seconds between 1 and 604800 (3600 for `uploadUrl`), a
+ * size `uploadUrl` cannot sign. `reason` says which.
  */
 export const InvalidStorageRequest = exceptionOf({
 	layer: ExceptionLayers.Service,
