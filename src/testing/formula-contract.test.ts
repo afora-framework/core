@@ -17,6 +17,7 @@ import {
 	Requests,
 	Reviews,
 } from "../std/formulas/entries.fixtures";
+import { Ratings, RatingsBefore } from "../std/formulas/versions.fixtures";
 import {
 	type FormulaContractCase,
 	type FormulaContractOptions,
@@ -260,5 +261,58 @@ describe("formulaContract", () => {
 		expect(() =>
 			formulaEntriesOf(formulaCatalogOf(picky), { export: "Formulas" }),
 		).toThrow("its events cannot be made");
+	});
+});
+
+describe("formulaContract, between two versions", () => {
+	const previous = formulaEntriesOf(RatingsBefore, { export: "Ratings" });
+	const failuresAt = (version: string, given = onTitle) => {
+		const { plugins } = Ratings.formulas.rated;
+		const { gives } = formulaEntriesOf(Ratings, { export: "Ratings" })[0] ?? {};
+		const catalog = formulaCatalogOf(
+			version === "2.0.0"
+				? Ratings.formulas.rated
+				: formulaOf("rated", {
+						version,
+						plugins,
+						drops: ["note"],
+						indexes: gives?.indexes as never,
+					}),
+		);
+		return failuresOf(catalog, {
+			entries: formulaEntriesOf(catalog, { export: "Ratings" }),
+			previous,
+			cases: { rated: given },
+		});
+	};
+
+	test("refuses a breaking change in a minor, and takes it in a major (#689)", async () => {
+		const [failure, ...more] = await failuresAt("1.1.0");
+		expect(more).toEqual([]);
+		expect(failure).toContain("1.1.0 breaks what 1.0.0 gave");
+		expect(failure).toContain("useCase rate: is gone");
+		expect(await failuresAt("2.0.0")).toEqual([]);
+	});
+
+	test("reads the rows of its case, stored by earlier versions (#689)", async () => {
+		const at = "2026-01-02T03:04:05.000Z";
+		const rows = [{ title: "A", ratedAt: at, note: "good" }, { title: "B" }];
+		expect(await failuresAt("2.0.0", { ...onTitle, rows })).toEqual([]);
+		const [failure] = await failuresAt("2.0.0", {
+			...onTitle,
+			rows: [{ title: "A", ratedAt: 1 }],
+		});
+		expect(failure).toContain("scoredAt");
+	});
+
+	test("refuses an upgrade that changes a row in shape already (#689)", async () => {
+		const failures = await contractOf(
+			formulaOf("counted", {
+				upgrade: (row) => ({ ...row, title: `${row.title}!` }),
+			}),
+			{ ...onTitle, rows: [{ title: "A" }] },
+		);
+		expect(failures).toHaveLength(1);
+		expect(failures[0]).toContain("changes a row that is in shape already");
 	});
 });

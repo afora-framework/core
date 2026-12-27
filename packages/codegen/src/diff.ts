@@ -5,6 +5,7 @@
  * weaker access treats as weaker.
  */
 
+import { accessChangesOf } from "@afora/core/experimental";
 import { completeSpec } from "./complete";
 import { pipeIsCode, selectedBy } from "./derive";
 import { encryptedKeysOf } from "./encrypted";
@@ -51,6 +52,8 @@ export interface ApiDiffSide {
 	readonly value: unknown;
 	/** The specs it extends, as `loadSpec` gives them. */
 	readonly extended?: Readonly<Record<string, ResolvedSpec>>;
+	/** The catalogs this side is read with, when they are not those of the other: the formulas of another version. */
+	readonly options?: CodegenOptions;
 }
 
 type Data = Readonly<Record<string, unknown>>;
@@ -542,88 +545,8 @@ function compareAccess(
 	after: unknown,
 	report: Report,
 ) {
-	if (same(before, after)) return;
-	const effects = said(report, (to) => rankAccess(name, before, after, to));
-	// What no rule read is still a change of who may call.
-	if (effects.length === 0) {
-		report(
-			"unknown",
-			"changed",
-			"operation",
-			name,
-			`access: ${accessSummary(before)} -> ${accessSummary(after)}`,
-		);
-	}
-}
-
-function rankAccess(
-	name: string,
-	before: unknown,
-	after: unknown,
-	report: Report,
-) {
-	const say = (effect: ApiChangeEffect, detail: string) =>
+	for (const { effect, detail } of accessChangesOf(before, after)) {
 		report(effect, "changed", "operation", name, detail);
-	const from = accessKind(before);
-	const to = accessKind(after);
-	if (from !== "restricted" || to !== "restricted") {
-		const effect =
-			from === "restricted"
-				? "weaker"
-				: to === "restricted"
-					? "stronger"
-					: "unknown";
-		say(effect, `access: ${accessSummary(before)} -> ${accessSummary(after)}`);
-		return;
-	}
-	const old = data(before);
-	const next = data(after);
-	const scopes = list(old.scopes);
-	const nextScopes = list(next.scopes);
-	for (const scope of scopes) {
-		if (!nextScopes.includes(scope))
-			say("weaker", `access lost the scope ${text(scope)}`);
-	}
-	for (const scope of nextScopes) {
-		if (!scopes.includes(scope))
-			say("stronger", `access requires the scope ${text(scope)}`);
-	}
-	requirement("the owner requirement", old.owner, next.owner, say);
-	requirement(
-		"the verified email requirement",
-		old.verified,
-		next.verified,
-		say,
-	);
-	const context = data(old.context);
-	const nextContext = data(next.context);
-	for (const key of keysOf(context, nextContext)) {
-		requirement(
-			`the context key "${key}"`,
-			context[key],
-			nextContext[key],
-			// A key asked for is not always a restriction: it may carry who calls.
-			(effect, detail) =>
-				say(effect === "stronger" ? "unknown" : effect, detail),
-		);
-	}
-	// A tenant also lets scopes held in it alone count: adding one is not a restriction.
-	if (!same(old.tenant, next.tenant)) {
-		say(
-			next.tenant === undefined ? "weaker" : "unknown",
-			next.tenant === undefined
-				? "access lost its tenant"
-				: `access tenant: ${text(old.tenant)} -> ${text(next.tenant)}`,
-		);
-	}
-	const known = ["scopes", "owner", "context", "tenant", "verified"];
-	for (const key of keysOf(old, next)) {
-		if (!known.includes(key) && !same(old[key], next[key])) {
-			say(
-				"unknown",
-				`access "${key}": ${text(old[key])} -> ${text(next[key])}`,
-			);
-		}
 	}
 }
 
@@ -1743,8 +1666,8 @@ export function diffApi(
 	after: ApiDiffSide,
 	options: CodegenOptions = {},
 ): ApiDiff {
-	const old = modelOf(before, options);
-	const next = modelOf(after, options);
+	const old = modelOf(before, before.options ?? options);
+	const next = modelOf(after, after.options ?? options);
 	if (old.kind !== next.kind) {
 		throw new TypeError(
 			`compare two specs or two describe() outputs, not a ${old.kind} and a ${next.kind}`,

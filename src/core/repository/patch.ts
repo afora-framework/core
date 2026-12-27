@@ -131,9 +131,12 @@ export function patchRefusalOf(
 	if (hooks !== undefined && hooks.length > 0) {
 		return why("has a record plugin that runs on a change");
 	}
-	if (Object.keys(settings?.upgrade ?? {}).length > 0) {
+	if (
+		Object.keys(settings?.upgrade ?? {}).length > 0 ||
+		(settings?.formulaUpgrades ?? []).length > 0
+	) {
 		return why(
-			"has upgrade steps, which a row of an older version needs first",
+			"has upgrade steps, its own or of a formula, which a row of an older version needs first",
 		);
 	}
 	return undefined;

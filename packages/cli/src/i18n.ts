@@ -24,6 +24,8 @@ interface CommandWords {
 	readonly diff: string;
 	readonly add: string;
 	readonly eject: string;
+	readonly "upgrade-formula": string;
+	readonly remove: string;
 	readonly explain: string;
 	readonly diagram: string;
 	readonly env: string;
@@ -127,6 +129,9 @@ export const en: Messages = {
 		diff: "compare the API of two specs or two describe() outputs",
 		add: "show what a standard formula gives an entity, then write it",
 		eject: "write what a formula gives an entity as declarations",
+		"upgrade-formula":
+			"show what a new version of a formula changes, then accept it",
+		remove: "take a formula out of an entity, and keep its data",
 		explain: "list each part of an entity and where it comes from",
 		diagram: "print a diagram of the application",
 		env: "list the environment variables the spec declares",
@@ -216,6 +221,9 @@ export const pt: Messages = {
 		diff: "compara a API de duas especificações ou de duas saídas de describe()",
 		add: "mostra o que uma fórmula padrão dá a uma entidade e depois escreve",
 		eject: "escreve como declarações o que uma fórmula dá a uma entidade",
+		"upgrade-formula":
+			"mostra o que uma nova versão de uma fórmula muda e depois a aceita",
+		remove: "tira uma fórmula de uma entidade e mantém os dados dela",
 		explain: "lista cada parte de uma entidade e de onde ela vem",
 		diagram: "imprime um diagrama da aplicação",
 		env: "lista as variáveis de ambiente que a especificação declara",

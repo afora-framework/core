@@ -214,7 +214,9 @@ formulaContract({ describe, it, expect }, ReviewFormulas, {
 });
 ```
 
-It checks that the `package.json` says what the code says; that each formula applies to its entity, and is refused by one without what it requires and beside a formula that gives the same; that `resourceOf` serves its use cases with the name, the route and the access they are given, none with the name of a standard operation; that the events are those the data names; and that its options survive JSON. What a use case does with real input stays a test of yours. A formula that requires `tenant` needs the `repository` of its case, one with a `scope`.
+It checks that the `package.json` says what the code says; that each formula applies to its entity, and is refused by one without what it requires and beside a formula that gives the same; that `resourceOf` serves its use cases with the name, the route and the access they are given, none with the name of a standard operation; that the events are those the data names; and that its options survive JSON. What a use case does with real input stays a test of yours. Pass the data of the last release in `previous` and the kit also compares the two: a change that breaks an application takes a major version, any other a minor or a patch, and a key that is gone or renamed needs its `drops` or `renamedFrom`. `rows` of a case are rows as earlier versions stored them, and each must be read. See [Versions](formulas.md#versions).
+
+A formula that requires `tenant` needs the `repository` of its case, one with a `scope`.
 
 ## The rules
 
