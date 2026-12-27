@@ -304,6 +304,8 @@ export function sqsQueue(options: SqsQueueOptions): QueueBackend {
 			maxBytes: options.maxBytes,
 			insecure,
 		},
+		// AWS names one queue by more than one host.
+		address: `${AWS_HOST.test(url.hostname) ? region : url.host}${url.pathname}`,
 		opaque: credentials !== undefined || options.fetch !== undefined,
 		capabilities: {
 			maxDelay: MAX_DELAY * 1000,

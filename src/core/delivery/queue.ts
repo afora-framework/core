@@ -45,7 +45,7 @@ export function queueBackendOf(settings: QueueBackendSettings): QueueBackend {
 			details: { reason },
 		});
 	};
-	const { name, opaque = false, capabilities, messagesOf } = settings;
+	const { name, opaque = false, address, capabilities, messagesOf } = settings;
 	if (typeof name !== "string" || !NAME.test(name)) {
 		fail("Expected the name of a queue backend to be an identifier.");
 	}
@@ -56,6 +56,9 @@ export function queueBackendOf(settings: QueueBackendSettings): QueueBackend {
 	}
 	if (messagesOf !== undefined && typeof messagesOf !== "function") {
 		fail("Expected messagesOf of the queue backend to be a function.");
+	}
+	if (address !== undefined && typeof address !== "string") {
+		fail("Expected the address of the queue backend to be a text.");
 	}
 	const problem = capabilitiesProblem(capabilities);
 	if (problem !== undefined) fail(problem);
@@ -76,6 +79,7 @@ export function queueBackendOf(settings: QueueBackendSettings): QueueBackend {
 		name,
 		options,
 		opaque,
+		...(address === undefined ? {} : { address }),
 		capabilities: Object.freeze({ maxDelay, uniqueKeys, ordering, maxBytes }),
 		send: (message) => settings.send(message),
 		receive: (wanted) => settings.receive(wanted),
@@ -108,9 +112,14 @@ export interface JobMessage {
 	readonly trace?: string;
 }
 
-/** Visible ASCII: what a message says of itself goes to the log and to a trace. */
 const ID = /^[\x21-\x7e]{1,128}$/;
-const TRACE = /^[\x21-\x7e]{1,256}$/;
+/** The ids of spans, as W3C traceparent and `memoryTracer` write them: no text of a sender gets in a trace. */
+const TRACE = /^(?:[0-9a-f-]{1,128}|memory-\d{1,15})$/;
+/** An id that can be no text of a sender, so that a log may have it. */
+const LOGGED_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+/** Whether the log may have `id`, which whoever wrote the message chose. @internal */
+export const isLoggedId = (id: string): boolean => LOGGED_ID.test(id);
 
 /** The body of the message of a job. @internal */
 export function jobBodyOf({ id, job, input, trace }: JobMessage): string {

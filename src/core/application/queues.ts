@@ -61,6 +61,24 @@ export function queuedJobProblem(
 		: `jobs.${name}.${key} is not used: the queue "${job.queue}" is on "${backend.name}", which owns the attempts of its messages. Set them there, and leave ${key} out.`;
 }
 
+/** Why two of `queues` cannot be: they are one queue outside, where each would receive the jobs of the other. */
+export function sharedQueueOf(queues: Queues): string | undefined {
+	const seen = new Map<unknown, string>();
+	for (const [name, { backend }] of Object.entries(queues)) {
+		if (backend === undefined) continue;
+		const key =
+			backend.address === undefined
+				? backend
+				: JSON.stringify([backend.name, backend.address]);
+		const other = seen.get(key);
+		if (other !== undefined) {
+			return `The queues "${other}" and "${name}" are the same one of "${backend.name}", and each would receive the jobs of the other: give each a queue of its own.`;
+		}
+		seen.set(key, name);
+	}
+	return undefined;
+}
+
 /** Why the backend of the queue of `job` cannot do what an `enqueue` step asks. */
 export function enqueueStepProblem(
 	job: string,

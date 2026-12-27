@@ -25,6 +25,7 @@ import type {
 import { deliveryWriterOf } from "../delivery/write";
 import { formulaOfDeclaration } from "../formula/application";
 import { frozenJson, type JsonValue } from "../json";
+import { safeIssuesOf } from "../output/safe-issues";
 import type { Issue } from "../parse/types/parse.interface";
 import { sensitivePathOf } from "../record/sensitive";
 import { type RuntimeServices, withApplicationRuntime } from "../runtime-scope";
@@ -70,6 +71,7 @@ import {
 	queuedJobProblem,
 	relayTargetOf,
 	sendJob,
+	sharedQueueOf,
 	testQueueOf,
 } from "./queues";
 import type {
@@ -290,6 +292,8 @@ export function jobsOf(given: JobsSource): ApplicationJobs {
 			: delivery.from === source
 				? { ...waited, ...top, ...delivery.queues }
 				: { ...waited, ...delivery.queues, ...top };
+	const shared = sharedQueueOf(settings);
+	if (shared !== undefined) invalid(shared);
 	for (const name of Object.keys(delivery?.queues ?? {})) {
 		if (delivery?.from === source && backendOf(top, name) !== undefined) {
 			invalid(
@@ -923,20 +927,37 @@ export function jobRunnerOf(settings: JobRunnerSettings): JobRunner {
 		payload: JsonValue,
 		delivery: { readonly id: string; readonly attempt: number },
 		span: ITraceSpan | undefined,
+		/** What is wrong with the input, in words a log may have. */
+		wordsOf: (blueprint: AnyBlueprint, issues: readonly Issue[]) => string = (
+			_,
+			issues,
+		) => issuesSummaryOf(issues),
 	): Promise<void> => {
-		const reject = (what: string, issues: readonly Issue[]): never => {
+		const reject = (
+			what: string,
+			blueprint: AnyBlueprint,
+			issues: readonly Issue[],
+		): never => {
 			throw new DeliveryRejected({
 				source: job.name,
 				details: {
-					reason: `The stored input no longer ${what} "${job.settings.run}"${issuesSummaryOf(issues)}`,
+					reason: `The stored input no longer ${what} "${job.settings.run}"${wordsOf(blueprint, issues)}`,
 				},
 			});
 		};
 		const parsed = job.useCase.blueprint.safeParse(payload as never);
-		if (parsed.issues) return reject("fits", parsed.issues);
+		if (parsed.issues)
+			return reject("fits", job.useCase.blueprint, parsed.issues);
 		const context = contextFor(job, parsed.value);
 		const refused = contextIssuesOf(job, context);
-		if (refused) reject("gives the context of", refused);
+		if (refused) {
+			const blueprint = job.operation?.command.context ?? job.useCase.context;
+			reject(
+				"gives the context of",
+				(blueprint ?? job.useCase.blueprint) as AnyBlueprint,
+				refused,
+			);
+		}
 		const { operation } = job;
 		if (operation !== undefined) {
 			await settings.boundCommand(operation.command).run(
@@ -999,7 +1020,15 @@ export function jobRunnerOf(settings: JobRunnerSettings): JobRunner {
 			const job = jobs.get(name);
 			return job === undefined || job.queue !== queue
 				? undefined
-				: (input, delivery, span) => run(job, input, delivery, span);
+				: (input, delivery, span) =>
+						// Anyone who may write to the queue wrote it.
+						run(
+							job,
+							input,
+							delivery,
+							span,
+							(blueprint, issues) => `: ${safeIssuesOf(blueprint, issues)}.`,
+						);
 		},
 	};
 }

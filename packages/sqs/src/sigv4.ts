@@ -62,7 +62,7 @@ export async function signedHeadersOf(
 	const headers: Record<string, string> = {
 		"content-type": "application/x-amz-json-1.0",
 		"x-amz-date": amzDate,
-		...(credentials.sessionToken === undefined
+		...(!credentials.sessionToken
 			? {}
 			: { "x-amz-security-token": credentials.sessionToken }),
 		"x-amz-target": request.target,
