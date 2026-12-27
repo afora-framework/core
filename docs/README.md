@@ -112,6 +112,7 @@ One page per concept, the spec of its behavior. Reading them in this order works
 | [Exceptions](exceptions.md)                          | Layers, `trace`, `guard`.                                                                                  |
 | [Deliveries](deliveries.md)                          | `app.deliveries`: running what is stored, retries, the lease, at least once, stopping. Experimental.       |
 | [Idempotency](idempotency.md)                        | `idempotent` and `Idempotency-Key`: a call sent again gets the first answer. Experimental.                 |
+| [Audit log](audit.md)                                | `audit`: who changed what, and when, stored with the change; reading it. Experimental.                     |
 | [Subscriptions](subscriptions.md)                    | `subscriptions`: an operation that runs when an event is raised, `$event`, what is checked. Experimental.  |
 | [Jobs](jobs.md)                                      | `jobs` and `queues`: running a use case later, `enqueue`, keys, delays, retries. Experimental.             |
 | [Messages from another system](queue-messages.md)    | `messages`: an operation run by each message of a queue. Experimental.                                    |

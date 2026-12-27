@@ -1,6 +1,5 @@
 import { currentTime } from "../clock";
 import { Exception } from "../exception/exception";
-import { encryptedProviderOf } from "../repository/encrypted";
 import {
 	RepositoryConcurrencyConflict,
 	RepositoryEntityNotFound,
@@ -11,6 +10,7 @@ import {
 	runtimeOfRepository,
 	stateOf,
 } from "../repository/state";
+import { callProviderOf } from "../repository/tenant";
 import type { IRepositoryProvider } from "../repository/types/repository.interface";
 import { withApplicationRuntime } from "../runtime-scope";
 import { type ITraceSpan, spanIdOf } from "../tracing/tracing";
@@ -42,10 +42,7 @@ export function scopedTo<Repository extends object>(
 			? {}
 			: {
 					provider: {
-						value: encryptedProviderOf(
-							stateOf(repository),
-							scopedProvider(scope, provider),
-						),
+						value: callProviderOf(stateOf(repository), scope),
 					},
 				}),
 	}) as Repository;

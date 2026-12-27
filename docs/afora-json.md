@@ -1901,6 +1901,41 @@ A `{name}` segment of a route path is a scalar key of the input, read from the p
 
 `idempotency` generates the repository `IdempotencyKeys` and registers it with the entity `IdempotencyKey`, so no declaration may take either name (`name_collision`), and a catalog provider that makes tables gets one for it. `provider` is a key of `providers`; `"idempotency": {}` uses the provider of the application. For a command with `"transaction": true` it has to be the provider of its repositories (`invalid_idempotency`). `retention` goes from one minute to 100 years, one day by default. A spec inherits the `idempotency` of one it extends, and has only one (`idempotency_conflict`). Extraction gives both keys back.
 
+### An audit log
+
+`"audit": true` on a repository leaves an entry for each of its writes, and the top-level `audit` says where they are kept (experimental, see [Audit log](audit.md)):
+
+```json afora:partial
+{
+	"audit": { "provider": "main", "retention": { "days": 365 }, "tenant": "projectId" },
+	"repositories": {
+		"Posts": {
+			"entity": "Post",
+			"actions": ["findById", "create", "update"],
+			"scope": { "key": "projectId", "context": "projectId" },
+			"audit": true
+		}
+	},
+	"useCases": {
+		"PostHistory": {
+			"generic": "auditOf",
+			"repository": "AuditEntries",
+			"options": { "entity": "Post" },
+			"access": { "scopes": ["audit:read"] },
+			"route": { "method": "get", "path": "/posts/{id}/history" }
+		},
+		"ReadLog": {
+			"generic": "auditLog",
+			"repository": "AuditEntries",
+			"access": { "scopes": ["audit:read"] },
+			"route": { "method": "get", "path": "/audit" }
+		}
+	}
+}
+```
+
+`audit` generates the repository `AuditEntries`, registers it with the entity `AuditEntry`, and lets `auditOf` and `auditLog` name it. They may also name a repository you declare over `AuditEntry`, as one without `tenant` for the operator, which only reads: a write, `audit` or `parents` there is `invalid_audit`. Any standard use case over the log needs an `access` that is not public (`invalid_access`). No declaration may take either name (`name_collision`), and a catalog provider that makes tables gets one for it. Every key is optional: `"audit": {}` uses the provider of the application, keeps the entries for good and has no tenants. `retention` goes from one day to 100 years. `tenant` is the context key of the `scope` of the audited repositories, and `provider` the one they use; what does not fit, a scope key that is a number, or another repository that writes the same entity without `"audit": true`, is `invalid_audit`, and an audited repository without the top-level key `missing_audit`. A spec inherits the `audit` of one it extends, and has only one (`audit_conflict`). Extraction gives both keys back, and `afora diff` tells a repository that stops being audited as `weaker`.
+
 A use case that reads with `get`, sets cookies, takes a sensitive value or gives tokens cannot be idempotent (`invalid_idempotent`). For a use case written in the spec, a sensitive value inside a record or a nested blueprint is found when the use case is declared, not by the validator.
 
 ### Limits of a use case

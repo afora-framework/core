@@ -76,6 +76,7 @@ import type {
 	Text,
 } from "../properties/primitives";
 import type { DateTime } from "../properties/time";
+import type { AuditLogMaker, AuditOfMaker } from "./audit.types";
 
 type EntityOf<Repository> = Repository extends {
 	readonly entity: infer Entity extends AnyRepositoryEntity;
@@ -2603,6 +2604,10 @@ export interface StdUseCaseContext {
 	readonly teamJoin: TeamJoinMaker;
 	readonly teamRole: TeamRoleMaker;
 	readonly teamRemove: TeamRemoveMaker;
+	/** @experimental */
+	readonly auditOf: AuditOfMaker;
+	/** @experimental */
+	readonly auditLog: AuditLogMaker;
 }
 
 /** The plugins of `StdUseCases`, by name. */

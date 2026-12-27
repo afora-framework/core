@@ -361,6 +361,33 @@
 			"additionalProperties": false,
 			"description": "Where idempotent use cases keep answers; provider is a key of providers."
 		},
+		"audit": {
+			"type": "object",
+			"properties": {
+				"provider": {
+					"type": "string"
+				},
+				"retention": {
+					"type": "object",
+					"patternProperties": {
+						"^(days|hours|minutes|seconds)$": {
+							"type": "number",
+							"exclusiveMinimum": 0
+						}
+					},
+					"additionalProperties": false,
+					"minProperties": 1,
+					"description": "1 day to 100 years; kept for good without it."
+				},
+				"tenant": {
+					"type": "string",
+					"pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
+					"description": "The context key of the scope of the audited repositories."
+				}
+			},
+			"additionalProperties": false,
+			"description": "Where the entries of repositories with \"audit\": true are kept: gives the repository AuditEntries, which auditOf and auditLog read. Experimental; docs/audit.md."
+		},
 		"queues": {
 			"type": "object",
 			"patternProperties": {
@@ -2113,6 +2140,11 @@
 							},
 							"additionalProperties": false,
 							"description": "Keeps tenants apart: reads, writes and unique keys stay in the tenant the context gives. A use case depending on it declares the context key."
+						},
+						"audit": {
+							"type": "boolean",
+							"default": false,
+							"description": "Each write leaves an entry in the audit log: who, what, when, the values before and after, none sensitive. Needs the top-level audit."
 						}
 					},
 					"additionalProperties": false
@@ -2645,7 +2677,7 @@
 							"properties": {
 								"generic": {
 									"type": "string",
-									"description": "A standard use case (afora_catalog useCases): create, get, list, update, delete, restore, publish, unpublish, archive, unarchive, tag, untag, register, login, changePassword, refresh, logout, sessionList, sessionRevoke, sessionRevokeAll, loginVerify, totpStart, totpConfirm, totpStop, totpRecovery, emailLinkStart, emailLinkSend, emailLinkFinish, oauthStart, oauthCallback, oauthLinkStart, oauthLink, passwordResetStart, passwordResetSend, passwordResetFinish, emailVerifyStart, emailVerifySend, emailVerifyFinish, changeEmail, apiKeyCreate, apiKeyRevoke, teamCreate, teamInvite, teamInviteSend, teamInvitations, teamJoin, teamRole or teamRemove; health or ready (GET /health, /ready); or one a formula of a package brings."
+									"description": "A standard use case (afora_catalog useCases): create, get, list, update, delete, restore, publish, unpublish, archive, unarchive, tag, untag, register, login, changePassword, refresh, logout, sessionList, sessionRevoke, sessionRevokeAll, loginVerify, totpStart, totpConfirm, totpStop, totpRecovery, emailLinkStart, emailLinkSend, emailLinkFinish, oauthStart, oauthCallback, oauthLinkStart, oauthLink, passwordResetStart, passwordResetSend, passwordResetFinish, emailVerifyStart, emailVerifySend, emailVerifyFinish, changeEmail, apiKeyCreate, apiKeyRevoke, teamCreate, teamInvite, teamInviteSend, teamInvitations, teamJoin, teamRole, teamRemove, auditOf or auditLog; health or ready (GET /health, /ready); or one a formula of a package brings."
 								},
 								"repository": {
 									"type": "string",

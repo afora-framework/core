@@ -1,6 +1,7 @@
 import { useCaseCatalogOf } from "../../core/use-case/plugin-catalog";
 import type { IUseCaseCatalog } from "../../core/use-case/types/plugin.interface";
 import { apiKeyCreate, apiKeyRevoke } from "./api-key";
+import { auditLog, auditOf } from "./audit";
 import { changePassword, login, logout, refresh, register } from "./auth";
 import { create, delete_, get, list, restore, update } from "./crud";
 import { emailLinkFinish, emailLinkSend, emailLinkStart } from "./email-link";
@@ -59,7 +60,7 @@ import {
  * `emailVerifyFinish` and `changeEmail` for an email that is proven; `apiKeyCreate` and `apiKeyRevoke` for the keys of an API;
  * `teamCreate`, `teamRole` and `teamRemove` for the members of a team, and
  * `teamInvite`, `teamInviteSend`, `teamInvitations` and `teamJoin` for who is
- * invited to one.
+ * invited to one; `auditOf` and `auditLog` for the audit log.
  * `StdUseCases.context` is that `ctx`.
  */
 // Annotated: inferring the catalog from twenty plugins is costly to check.
@@ -113,4 +114,6 @@ export const StdUseCases: IUseCaseCatalog<StdUseCasePlugins> = useCaseCatalogOf(
 	teamJoin,
 	teamRole,
 	teamRemove,
+	auditOf,
+	auditLog,
 ) as unknown as IUseCaseCatalog<StdUseCasePlugins>;

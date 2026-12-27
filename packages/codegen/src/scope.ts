@@ -1,3 +1,4 @@
+import { auditDeclarations } from "./audit";
 import { catalog } from "./catalog";
 import { resumeFormulasOf } from "./formula-installed";
 import { type JobDecl, jobsInScope } from "./jobs";
@@ -31,6 +32,8 @@ export interface Decl {
 	readonly origin: string;
 	/** For an inherited declaration: the reference of the extended spec it comes through. */
 	readonly via?: string;
+	/** For what a setting of the spec gives, with no declaration: whether the core has it or the generated `repositories.ts`. */
+	readonly builtIn?: "core" | "generated";
 }
 
 /** A key of the top-level `providers`, of the spec or of one it extends. */
@@ -370,6 +373,9 @@ export function scopeOf(
 			decls.set(name, decl);
 			byObject.set(value, decl);
 		}
+	}
+	for (const decl of auditDeclarations(spec, extendedRefs)) {
+		if (!decls.has(decl.name)) decls.set(decl.name, decl);
 	}
 	// Every declaration is known: a view is read from its source.
 	resolveViews(decls);
