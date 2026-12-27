@@ -203,7 +203,7 @@ function keep(
 	tenant.follow(
 		subscription,
 		gives && paid === undefined
-			? `The subscription ${subscription.id} is of the price ${subscription.plan}, which no plan has.`
+			? `is of the price ${subscription.plan}, which no plan has.`
 			: undefined,
 	);
 	tenant.moveTo(gives ? paid : undefined);
@@ -370,21 +370,37 @@ export const billingEvent = useCasePluginOf("billingEvent", {
 			const gateway = gatewayOf(run);
 			const told = await gateway.findSubscription(subscriptionId);
 			if (tenant.subscriptionId !== subscriptionId) {
+				/** Writes what is wrong with it; the one the tenant has stays. */
+				const flagged = async (issue?: string): Promise<"other" | "none"> => {
+					const before = tenant.billingIssue;
+					if (tenant.flagBilling(told.id, issue).billingIssue === before)
+						return "none";
+					await tenantsOf(run).update(tenant);
+					return "other";
+				};
 				// One that never was, or is no more, takes nothing from the one it has.
-				if (!isInForce(told.status)) return "none";
+				if (!isInForce(told.status)) return flagged();
 				if (tenant.isSubscribed && tenant.subscriptionId !== undefined) {
 					// The event that ended the one it has may still be on its way.
 					const held = await gateway.findSubscription(tenant.subscriptionId);
 					if (isInForce(held.status)) {
-						const issue = `There is another subscription in force, ${told.id}: cancel one of the two at the gateway.`;
-						if (tenant.billingIssue === issue) return "none";
-						tenant.flagBilling(issue);
-						await tenantsOf(run).update(tenant);
-						return "other";
+						return flagged(
+							"is in force beside the one of the tenant: cancel one of the two at the gateway.",
+						);
 					}
 				}
 			}
-			if (!keep(tenant, told, declared)) return "none";
+			let isChanged = keep(tenant, told, declared);
+			if (!isInForce(told.status)) {
+				// Another one that is paid takes the place of the one that ended.
+				for (const id of tenant.flaggedSubscriptions) {
+					const other = await gateway.findSubscription(id);
+					if (!isInForce(other.status)) continue;
+					isChanged = keep(tenant, other, declared) || isChanged;
+					break;
+				}
+			}
+			if (!isChanged) return "none";
 			await tenantsOf(run).update(tenant);
 			return "changed";
 		};

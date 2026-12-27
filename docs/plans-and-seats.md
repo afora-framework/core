@@ -116,7 +116,7 @@ The return from the page proves nothing: the plan starts with the webhook. `bill
 | `incomplete`, or `cancelled`            | The free one.                                                  |
 | in force with a price no plan has       | The free one, and `billingIssue` says so.                      |
 
-**One subscription counts.** Two pages opened at once can both be paid. The first in force stays, and `billingIssue` names the other for you to cancel at the gateway. When the first ends, an event of the other gives its plan.
+**One subscription counts.** Two pages opened at once can both be paid. The first in force stays, and `billingIssue` names the other for you to cancel at the gateway. That stays written until one of the two ends. When the first does, the other takes its place, with its plan.
 
 `billingIssue` is for who runs the application: read it in code, since answers mask it. Have the output verify the signature of the webhook, as in [the webhooks of a store](store.md#the-webhook).
 

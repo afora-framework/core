@@ -108,7 +108,7 @@ export class BillableRecord extends recordOf(
 		/** When it renews, or ends when it is to be cancelled. */
 		currentPeriodEnd: ctx.optional.dateTime,
 		cancelAtPeriodEnd: ctx.optional.boolean,
-		/** What someone has to look at: another subscription, or a price of no plan. */
+		/** What someone has to look at, a line for each subscription: another one in force, or a price of no plan. */
 		billingIssue: ctx.optional.string,
 	})),
 	{
@@ -121,19 +121,37 @@ export class BillableRecord extends recordOf(
 		return isInForce(this.subscriptionStatus);
 	}
 
+	/** The subscriptions that `billingIssue` says something of. */
+	get flaggedSubscriptions(): readonly string[] {
+		return (this.billingIssue?.split("\n") ?? []).map((line) =>
+			line.slice(0, line.indexOf(": ")),
+		);
+	}
+
 	/** Keeps a subscription as the gateway tells it, and what is wrong with it. */
 	follow(subscription: Subscription, issue?: string): this {
-		return this.set("customerId", subscription.customer)
+		// One it leaves is over, and so is what was wrong with it.
+		if (this.subscriptionId !== undefined)
+			this.flagBilling(this.subscriptionId);
+		return this.flagBilling(subscription.id, issue)
+			.set("customerId", subscription.customer)
 			.set("subscriptionId", subscription.id)
 			.set("subscriptionStatus", subscription.status)
 			.set("currentPeriodEnd", subscription.currentPeriodEnd?.toISOString())
-			.set("cancelAtPeriodEnd", subscription.cancelAtPeriodEnd)
-			.set("billingIssue", issue);
+			.set("cancelAtPeriodEnd", subscription.cancelAtPeriodEnd);
 	}
 
-	/** Says what is wrong; the subscription stays. */
-	flagBilling(issue: string): this {
-		return this.set("billingIssue", issue);
+	/** Says what is wrong with a subscription, or that nothing is; what is said of others stays. */
+	flagBilling(subscriptionId: string, issue?: string): this {
+		const start = `${subscriptionId}: `;
+		const lines = (this.billingIssue?.split("\n") ?? []).filter(
+			(line) => !line.startsWith(start),
+		);
+		if (issue !== undefined) lines.push(`${start}${issue}`);
+		return this.set(
+			"billingIssue",
+			lines.length === 0 ? undefined : lines.join("\n"),
+		);
 	}
 }
 

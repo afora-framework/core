@@ -156,6 +156,49 @@ test("a second subscription does not take the place of the one in force, and one
 	expect(kept.billingIssue).toBeUndefined();
 });
 
+test("what is written of a second subscription stays until that one ends (#658)", async () => {
+	const app = await plansApp();
+	const { id } = await app.tenantOf("one");
+	const first = await app.subscribed(id, "pro");
+	const second = await app.subscribed(id, "small");
+	await app.told(first.event);
+	await app.told(second.event);
+	const issue = async () => (await app.read(id)).billingIssue;
+	await app.told(app.gateway.raise("subscription.updated", first.id));
+	expect(await issue()).toContain(second.id);
+	await app.told(
+		app.gateway.raise("subscription.updated", first.id, { plan: "price_old" }),
+	);
+	expect(await issue()).toContain(second.id);
+	expect(await issue()).toContain("price_old");
+	await app
+		.run("changePlan", { plan: "pro" }, { workspaceId: id })
+		.catch(() => undefined);
+	const ended = app.gateway.raise("subscription.cancelled", second.id);
+	expect(await app.told(ended)).toEqual(["other"]);
+	expect(await app.told(ended)).toEqual(["none"]);
+	expect(await issue()).toBeUndefined();
+	expect((await app.read(id)).currentPlan).toBe("pro");
+});
+
+test("when the subscription in force ends, another that is paid takes its place (#658)", async () => {
+	const app = await plansApp();
+	const { id } = await app.tenantOf("one");
+	const first = await app.subscribed(id, "pro");
+	const second = await app.subscribed(id, "small");
+	await app.told(first.event);
+	await app.told(second.event);
+	const ended = app.gateway.raise("subscription.cancelled", first.id);
+	expect(await app.told(ended)).toEqual(["changed"]);
+	expect(await app.told(ended)).toEqual(["none"]);
+	const tenant = await app.read(id);
+	expect(tenant).toMatchObject({
+		currentPlan: "small",
+		subscriptionId: second.id,
+	});
+	expect(tenant.billingIssue).toBeUndefined();
+});
+
 test("a subscription is of the tenant who opened its page, whatever an event says (#658)", async () => {
 	const app = await plansApp();
 	const one = await app.tenantOf("one");
