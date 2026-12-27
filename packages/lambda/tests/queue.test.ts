@@ -18,7 +18,10 @@ let stop = async (): Promise<void> => {};
 afterEach(() => stop());
 
 /** An application that reads the queue of another system, and what it was asked of SQS. */
-function shop(handler: (id: string) => unknown = () => {}) {
+function shop(
+	handler: (id: string) => unknown = () => {},
+	concurrency: number | undefined = 1,
+) {
 	const ran: { orderId: string; id?: string; attempt?: number }[] = [];
 	const asked: string[] = [];
 	class Receive extends useCaseOf({
@@ -42,7 +45,7 @@ function shop(handler: (id: string) => unknown = () => {}) {
 		commands: { Orders },
 		queues: {
 			orders: {
-				concurrency: 1,
+				concurrency,
 				backend: sqsQueue({
 					url: URL_,
 					region: "us-east-1",
@@ -161,6 +164,39 @@ describe("lambdaQueueHandler", () => {
 			batchItemFailures: [{ itemIdentifier: "m2" }, { itemIdentifier: "m3" }],
 		});
 		expect(ran.length).toBe(1);
+	});
+
+	test("answers before the end with what still runs among the failed, also when it is used again (#489)", async () => {
+		const ends = Date.now() + 1000;
+		let end = () => {};
+		const slow = new Promise<void>((resolve) => {
+			end = resolve;
+		});
+		const { handler, ran } = shop(
+			(id) => (id === "slow" ? slow : undefined),
+			5,
+		);
+		const event = eventOf({
+			m1: { id: "a" },
+			m2: { id: "slow" },
+			m3: { id: 7 },
+			m4: { id: "b" },
+		});
+		expect(
+			await handler(
+				event,
+				contextOf(() => ends - Date.now()),
+			),
+		).toEqual({ batchItemFailures: [{ itemIdentifier: "m2" }] });
+		expect(Date.now()).toBeLessThan(ends);
+		expect(
+			await handler(
+				eventOf({ m2: { id: "slow" }, m5: { id: "c" } }),
+				contextOf(),
+			),
+		).toEqual({ batchItemFailures: [{ itemIdentifier: "m2" }] });
+		expect(ran.map(({ orderId }) => orderId)).toEqual(["a", "slow", "b", "c"]);
+		end();
 	});
 
 	test("an event of another queue fails the invocation (#489)", async () => {

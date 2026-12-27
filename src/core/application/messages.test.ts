@@ -236,7 +236,7 @@ describe("messages of another system", () => {
 		expect(ran).toEqual([]);
 	});
 
-	test("what a failure says of the message is not in the log or a span (#489)", async () => {
+	test("the line of a message that failed, and its spans, have the names of the errors only (#489)", async () => {
 		const { App, send, written } = shop({
 			handler: async (id) => {
 				throw new TypeError(`no order ${id}`);
@@ -298,6 +298,85 @@ describe("messages of another system", () => {
 		expect(ran.map(({ id }) => id)).toEqual(["a", "b", "c"]);
 	});
 
+	test("a batch is answered in time: what still runs is among the failed, and holds no other back (#489)", async () => {
+		const platform = (heldFor = 0) =>
+			queueBackendOf({
+				...memoryQueue(),
+				name: "platform",
+				messagesOf: (event) =>
+					(event as { ids?: string[] }).ids?.map((id) => ({
+						id,
+						body: JSON.stringify(id === "bad" ? {} : order(id)),
+						attempt: 1,
+						receipt: "",
+						heldFor,
+					})),
+			});
+		let end = () => {};
+		const slow = new Promise<void>((resolve) => {
+			end = resolve;
+		});
+		const { App, ran, log } = shop({
+			backend: platform() as never,
+			handler: async (id) => {
+				if (id === "slow") await slow;
+				if (id === "down") throw new Error("no");
+			},
+			settings: {},
+		});
+		let over = false;
+		const until = () => over;
+		const first = App.queues.deliver(
+			{ ids: ["a", "slow", "bad", "down", "b"] },
+			{ until },
+		);
+		while (ran.length < 4) await Bun.sleep(1);
+		await Bun.sleep(5);
+		over = true;
+		expect(await first).toEqual({ failed: ["slow", "down"] });
+		// The process is used again: it does not wait for the old one, nor runs it twice.
+		over = false;
+		expect(
+			await App.queues.deliver({ ids: ["slow", "c", "d", "e", "f", "g"] }),
+		).toEqual({ failed: ["slow"] });
+		expect(ran.filter(({ id }) => id === "slow").length).toBe(1);
+		end();
+		await App.stop();
+		expect(
+			log.entries.filter(({ event }) => event === "queue-done").length,
+		).toBe(8);
+	});
+
+	test("a message that still runs does not keep the next of a full queue waiting past the end (#489)", async () => {
+		const backend = queueBackendOf({
+			...memoryQueue(),
+			name: "platform",
+			messagesOf: () =>
+				["slow", "a"].map((id) => ({
+					id,
+					body: JSON.stringify(order(id)),
+					attempt: 1,
+					receipt: "",
+					heldFor: 0,
+				})),
+		});
+		let end = () => {};
+		const slow = new Promise<void>((resolve) => {
+			end = resolve;
+		});
+		const { App, ran } = shop({
+			handler: () => slow,
+			settings: { queues: { orders: { backend, concurrency: 1 } } },
+		});
+		let over = false;
+		const answer = App.queues.deliver({}, { until: () => over });
+		while (ran.length === 0) await Bun.sleep(1);
+		over = true;
+		expect(await answer).toEqual({ failed: ["slow", "a"] });
+		expect(ran.length).toBe(1);
+		end();
+	});
+
 	test("an idempotent operation makes its change once for each message (#489)", async () => {
 		const Keys = idempotencyKeysOf();
 		const { App, ran } = shop({
@@ -314,6 +393,42 @@ describe("messages of another system", () => {
 		await handle({ id: "m1", body, attempt: 2 });
 		await handle({ id: "m2", body });
 		expect(ran.map(({ id }) => id)).toEqual(["m1", "m2"]);
+	});
+
+	test("an idempotent operation takes any id and any queue, and no message without an id (#489)", async () => {
+		const Keys = idempotencyKeysOf();
+		const { App, ran } = shop({
+			options: { ...mapped, queue: "mail" },
+			useCase: { idempotent: true },
+			settings: {
+				entities: { IdempotencyKey },
+				repositories: { Keys },
+				idempotency: { repository: Keys },
+				queues: { mail: { backend: memoryQueue() } },
+			},
+		});
+		const { handle } = App.outputs.Incoming.build();
+		const body = JSON.stringify(order("a"));
+		const ids = ["1", "a b", "é", "x".repeat(300)];
+		for (const id of ids) await handle({ id, body });
+		expect(ran.map(({ id }) => id)).toEqual(ids);
+		await expect(handle({ id: "", body })).rejects.toThrow("id");
+		await expect(handle({ body } as never)).rejects.toThrow("id");
+		expect(ran.length).toBe(ids.length);
+	});
+
+	test("two queues in memory never give the same id (#489)", async () => {
+		const idOf = async () => {
+			const backend = memoryQueue();
+			await backend.send({ id: "x", body: "{}" });
+			const [message] = await backend.receive({
+				max: 1,
+				wait: 0,
+				signal: new AbortController().signal,
+			});
+			return message?.id;
+		};
+		expect(await idOf()).not.toBe((await idOf()) as string);
 	});
 });
 
@@ -358,6 +473,106 @@ describe("who a message runs as", () => {
 		expect(() => declare({ ...principal, admin: true })).toThrow("principal");
 	});
 
+	test("one no message could run as is refused at declaration (#489)", () => {
+		const context = blueprintOf((ctx) => ({ shopId: ctx.string }));
+		const declare = (
+			asks: object,
+			more: object,
+			options: object = {},
+			command: object = {},
+		) =>
+			shop({
+				useCase: { access: asks },
+				command,
+				options: {
+					...mapped,
+					principal: { subject: "erp", ...more },
+					...options,
+				},
+			});
+		// A proven email.
+		expect(() => declare({ verified: true }, {})).toThrow("emailVerified");
+		expect(() =>
+			declare({ verified: true }, { emailVerified: true }),
+		).not.toThrow();
+
+		// A claim that fills the context.
+		const filled = { context: { shopId: "claims.shop" } };
+		expect(() => declare(filled, {}, {}, { context })).toThrow("shopId");
+		expect(() =>
+			declare(
+				filled,
+				{},
+				{ context: { shopId: "$message.shop" } },
+				{ context },
+			),
+		).toThrow("shopId");
+		expect(() =>
+			declare(filled, { claims: { shop: { a: 1 } } }, {}, { context }),
+		).toThrow("shopId");
+		expect(() =>
+			declare(filled, { claims: { shop: "s1" } }, {}, { context }),
+		).not.toThrow();
+
+		// The claim, or the subject, that owns.
+		const owned = { owner: { input: "orderId", claim: "order" } };
+		expect(() => declare(owned, {})).toThrow("owner");
+		expect(() => declare(owned, { claims: { order: "a" } })).not.toThrow();
+		const constant = { input: { orderId: "a" } };
+		expect(() =>
+			declare({ owner: { input: "orderId" } }, {}, constant),
+		).toThrow("owner");
+		expect(() =>
+			declare(owned, { claims: { order: "a" } }, constant),
+		).not.toThrow();
+
+		// A tenant.
+		const tenant = { scopes: ["w"], tenant: { context: "shopId" } };
+		const at = (shopId: string) => ({ context: { shopId } });
+		const held = { tenants: { s1: ["w"], s2: ["r"] } };
+		for (const [more, options] of [
+			[{}, at("s1")],
+			[held, at("s2")],
+			[held, at("")],
+			[{}, at("$message.shop")],
+			[{ tenants: { s2: ["r"] } }, at("$message.shop")],
+		] as const) {
+			expect(() => declare(tenant, more, options, { context })).toThrow('"w"');
+		}
+		for (const [more, options] of [
+			[held, at("s1")],
+			[held, at("$message.shop")],
+			[{ scopes: ["w"] }, at("$message.shop")],
+		] as const) {
+			expect(() => declare(tenant, more, options, { context })).not.toThrow();
+		}
+	});
+
+	test("a context the command does not hand to the use case is refused, and a message checked by both (#489)", async () => {
+		const own = blueprintOf((ctx) => ({
+			shopId: ctx.string,
+			till: ctx.integer,
+		}));
+		expect(() =>
+			shop({
+				useCase: { context: own },
+				command: { context: blueprintOf((ctx) => ({ shopId: ctx.string })) },
+				options: { ...mapped, context: { shopId: "s1" } },
+			}),
+		).toThrow("till");
+		const { App, ran, send } = shop({
+			useCase: { context: own },
+			options: {
+				...mapped,
+				context: { shopId: "s1", till: "$message.till" },
+			},
+		});
+		await send({ ...order("a"), till: 1 });
+		await send({ ...order("b"), till: "one" });
+		expect(await App.queues.drain()).toMatchObject({ done: 1, rejected: 1 });
+		expect(ran.length).toBe(1);
+	});
+
 	test("the context is declared, or taken from the message and checked (#489)", async () => {
 		const context = blueprintOf((ctx) => ({
 			shopId: ctx.string,
@@ -390,6 +605,12 @@ describe("what applicationOf refuses of an output of messages", () => {
 		[{ ...mapped, queue: "nowhere" }, '"nowhere"'],
 		[{ ...mapped, operation: "Orders.nothing" }, '"Orders.nothing"'],
 		[{ ...mapped, input: { nothing: "$message.a" } }, '"nothing"'],
+		[{ ...mapped, input: { total: "$message.total" } }, "orderId (required)"],
+		[{ ...mapped, input: { ...mapped.input, total: "3" } }, "total"],
+		[
+			{ ...mapped, input: { orderId: "a", lines: [{ sku: "$message.sku" }] } },
+			"lines.0.amount (required)",
+		],
 		[{ ...mapped, input: { orderId: "$input.a" } }, "$message"],
 		[{ ...mapped, input: { orderId: "$message..a" } }, "$message"],
 		[{ ...mapped, input: [] }, "input"],
@@ -445,6 +666,49 @@ describe("what applicationOf refuses of an output of messages", () => {
 				options: { ...mapped, context: { token: "abc" } },
 			}),
 		).toThrow('"token"');
+	});
+});
+
+describe("a sensitive constant", () => {
+	const Card = blueprintOf((ctx) => ({
+		token: ctx.optional.password,
+		holder: ctx.string,
+	}));
+	const declare = (card: unknown, cards?: unknown) =>
+		shop({
+			useCase: {
+				blueprint: blueprintOf((ctx) => ({
+					card: Card,
+					cards: ctx.optionalOf(ctx.listOf(Card)),
+				})),
+			},
+			options: { ...mapped, input: { card, ...(cards ? { cards } : {}) } },
+		});
+
+	test("is refused at any depth, whatever is beside it, and is in no error (#489)", () => {
+		const holder = "$message.holder";
+		for (const [given, others, path] of [
+			[{ token: "s3cret", holder }, undefined, "card.token"],
+			[{ token: "s3cret", holder: "x" }, undefined, "card.token"],
+			[{ token: { literal: "$s3cret" }, holder }, undefined, "card.token"],
+			[{ holder }, [{ holder }, { token: "s3cret", holder }], "cards.1.token"],
+		] as const) {
+			let text = "";
+			try {
+				declare(given, others);
+			} catch (error) {
+				text = String(error);
+			}
+			expect(text).toContain(`"${path}"`);
+			expect(text).not.toContain("s3cret");
+		}
+	});
+
+	test("what is taken from the message, and the constants beside a sensitive key, are not (#489)", () => {
+		expect(() =>
+			declare({ token: "$message.token", holder: "x" }),
+		).not.toThrow();
+		expect(() => declare({ holder: "x" })).not.toThrow();
 	});
 });
 

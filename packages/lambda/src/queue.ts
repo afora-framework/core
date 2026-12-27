@@ -45,8 +45,9 @@ const MARGIN = 5000;
  * - It answers with the messages that failed, and only those are delivered
  *   again. **The event source mapping needs `ReportBatchItemFailures`**:
  *   without it Lambda takes the answer for a success, and deletes them.
- * - Near the end of the invocation no message is started, and those that were
- *   not are given back.
+ * - It answers before the invocation ends: near it no message is started, and
+ *   those not started or still running are among the failed. One that was
+ *   running may have ended all the same, and is delivered again.
  * - `app.start()` runs before the first batch, once; when it fails, the
  *   invocation fails and the next one tries again.
  *
@@ -63,7 +64,7 @@ export function lambdaQueueHandler(app: QueueApp): LambdaQueueHandler {
 	};
 }
 
-/** When to start no message any more, by the time `context` says is left. */
+/** When to answer, by the time `context` says is left. */
 function untilOf(context: LambdaContext): { until?: () => boolean } {
 	const left = (): number =>
 		(

@@ -31,7 +31,7 @@ import { withStatus } from "../use-case/status";
 import { scopeContextKeysOf } from "../use-case/tenant";
 import type { LiveDeclaration } from "../use-case/types/live.interface";
 import type { AnyUseCaseClass } from "../use-case/use-case";
-import { accessGuardOf, guardedInvoke } from "./access";
+import { accessGuardOf, guardedInvoke, handedContext } from "./access";
 import { DuplicateOperation, InvalidOutputStage } from "./exceptions";
 import { idempotentRunOf, type KeyedRunOptions } from "./idempotency";
 import { limitGuardOf } from "./limits";
@@ -425,6 +425,9 @@ function operationsOfCommand(
 		});
 		if (UseCase.access !== undefined && !isPublicAccess(UseCase.access)) {
 			guardedInvoke.add(described.invoke);
+		}
+		if (command.context !== undefined && UseCase.context !== undefined) {
+			handedContext.set(described.invoke, UseCase.context);
 		}
 		return described;
 	});

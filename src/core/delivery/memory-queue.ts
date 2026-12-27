@@ -35,7 +35,8 @@ export interface MemoryQueue extends QueueBackend {
 
 interface Kept {
 	readonly message: OutgoingQueueMessage;
-	readonly number: number;
+	/** A random one: an id is never that of a message of another queue, or of an earlier process. */
+	readonly id: string;
 	dueAt: number;
 	attempt: number;
 	/** The receipt of the last time it was received: an older one settles nothing. */
@@ -61,7 +62,6 @@ export function memoryQueue(options: MemoryQueueOptions = {}): MemoryQueue {
 	} = options;
 	const kept: Kept[] = [];
 	const dead: OutgoingQueueMessage[] = [];
-	let count = 0;
 	let arrived = new AbortController();
 
 	const wake = () => {
@@ -85,9 +85,9 @@ export function memoryQueue(options: MemoryQueueOptions = {}): MemoryQueue {
 			}
 			one.attempt++;
 			one.dueAt = now + heldFor;
-			one.receipt = `${one.number}:${one.attempt}`;
+			one.receipt = `${one.id}:${one.attempt}`;
 			taken.push({
-				id: String(one.number),
+				id: one.id,
 				body: one.message.body,
 				attempt: one.attempt,
 				receipt: one.receipt,
@@ -110,7 +110,7 @@ export function memoryQueue(options: MemoryQueueOptions = {}): MemoryQueue {
 			if (same !== undefined) return same.message.id;
 			kept.push({
 				message,
-				number: ++count,
+				id: crypto.randomUUID(),
 				dueAt: currentTime() + (message.delay ?? 0),
 				attempt: 0,
 				receipt: "",

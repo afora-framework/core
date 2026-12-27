@@ -1,20 +1,16 @@
-import type { AnyBlueprint } from "../blueprint/types/blueprint.interface";
 import { DeliveryRejected } from "../delivery/exceptions";
 import type { JsonValue } from "../json";
-import type { Issue } from "../parse/types/parse.interface";
-import { sensitivePathOf } from "../record/sensitive";
 import type { ITraceSpan } from "../tracing/tracing";
-import { holdsScope, isPublicAccess } from "../use-case/access";
 import { CallerSpanKey, CurrentDeliveryKey } from "../use-case/scope";
 import {
-	isLiteralEscape,
 	isPlain,
 	type ParsedReference,
-	parseReference,
 	walkValue,
 } from "../use-case/steps/references";
 import type { Principal } from "../use-case/types/access.interface";
 import { InvalidOutputStage } from "./exceptions";
+import { digestOf } from "./idempotency";
+import { checkCaller, checkInput, issuesOf, mappedOf } from "./message-checks";
 import { safeIssuesOf } from "./safe-issues";
 import { sinkOf } from "./stage";
 import type {
@@ -69,7 +65,7 @@ export interface MessagesHooks {
 
 /** A message to handle: what the queue calls it, and its text. */
 export interface MessageToHandle {
-	/** The same however many times the message is delivered. */
+	/** The same however many times the message is delivered, and never empty. */
 	readonly id: string;
 	/** JSON text. */
 	readonly body: string;
@@ -185,48 +181,6 @@ function valueAt(message: unknown, path: readonly string[]): unknown {
 	return value;
 }
 
-/** `mapping` with its references looked up; a key whose value is not there is left out. */
-function mappedOf(
-	mapping: unknown,
-	lookup: (reference: ParsedReference) => unknown,
-): unknown {
-	if (typeof mapping === "string") {
-		const reference = parseReference(mapping);
-		return reference === undefined ? mapping : lookup(reference);
-	}
-	if (isLiteralEscape(mapping)) return mapping.literal;
-	if (Array.isArray(mapping)) {
-		return mapping.map((item) => mappedOf(item, lookup));
-	}
-	if (!isPlain(mapping)) return mapping;
-	return Object.fromEntries(
-		Object.entries(mapping).flatMap(([key, item]) => {
-			const value = mappedOf(item, lookup);
-			return value === undefined ? [] : [[key, value] as const];
-		}),
-	);
-}
-
-/** Whether `value` takes something of the message. */
-function isTaken(value: unknown): boolean {
-	let taken = false;
-	const see = () => {
-		taken = true;
-	};
-	walkValue(value, see, see as never);
-	return taken;
-}
-
-const issuesOf = (
-	blueprint: AnyBlueprint,
-	value: unknown,
-): readonly Issue[] | undefined =>
-	(
-		blueprint as unknown as {
-			safeParse(value: unknown): { readonly issues?: readonly Issue[] };
-		}
-	).safeParse(value).issues;
-
 /** The body as JSON: one with a key that would set a prototype is refused, however it is written. */
 function parsedOf(body: string, reject: (reason: string) => never): unknown {
 	let hostile = false;
@@ -287,12 +241,7 @@ export const messages = sinkOf<MessageEndpoint, MessagesOptions, MessagesHooks>(
 					);
 				}
 			}
-			checkConstants("input", input ?? {}, operation.input, invalid);
-
-			const access =
-				operation.access === undefined || isPublicAccess(operation.access)
-					? undefined
-					: operation.access;
+			if (input !== undefined) checkInput(input, operation, invalid);
 			const principal: Principal | undefined =
 				options.principal === undefined
 					? undefined
@@ -300,54 +249,20 @@ export const messages = sinkOf<MessageEndpoint, MessagesOptions, MessagesHooks>(
 							...options.principal,
 							scopes: options.principal.scopes ?? [],
 						});
-			if (access !== undefined && principal === undefined) {
-				invalid(
-					`"${id}" has an access, and a message has no user: say who its messages run as in messages.principal, e.g. { "subject": "orders-queue", "scopes": [] }.`,
-				);
-			}
-			if (principal !== undefined && access?.tenant === undefined) {
-				const missing = (access?.scopes ?? []).filter(
-					(scope) => !holdsScope(principal, scope),
-				);
-				if (missing.length > 0) {
-					invalid(
-						`"${id}" asks for ${missing.map((scope) => `"${scope}"`).join(", ")}, which messages.principal does not have.`,
-					);
-				}
-			}
-
-			/** The keys of the context the access fills from the principal, whatever is given. */
-			const filled = Object.keys(access?.context ?? {});
-			const ofContext = operation.context;
-			if (ofContext === undefined) {
-				if (options.context !== undefined) {
-					invalid(`messages.context is not used: "${id}" declares no context.`);
-				}
-			} else {
-				checkConstants("context", context, ofContext, invalid);
-			}
-			const contextIssues = (value: unknown, but: readonly string[] = []) =>
-				ofContext === undefined
-					? []
-					: (issuesOf(ofContext, value) ?? []).filter(
-							({ path: [top] }) =>
-								!filled.includes(String(top)) && !but.includes(String(top)),
-						);
-			const constants = contextIssues(
-				mappedOf(context, () => undefined),
-				// Known only with the message, and checked then.
-				Object.keys(context).filter((key) => isTaken(context[key])),
+			const contextProblem = checkCaller(
+				operation,
+				principal,
+				options,
+				invalid,
 			);
-			if (ofContext !== undefined && constants.length > 0) {
-				invalid(
-					`"${id}" runs with a context a message has no user to give: say it in messages.context. Not valid: ${safeIssuesOf(ofContext, constants)}.`,
-				);
-			}
 
 			const handler: Handler = async ({ id: message, body, attempt }, span) => {
 				const reject = (reason: string): never => {
 					throw new DeliveryRejected({ source: id, details: { reason } });
 				};
+				if (typeof message !== "string" || message === "") {
+					reject("The message has no id, which tells it when it comes again.");
+				}
 				const value = parsedOf(body, reject);
 				const lookup = ({ path }: ParsedReference) => valueAt(value, path);
 				let given: unknown = value;
@@ -362,37 +277,33 @@ export const messages = sinkOf<MessageEndpoint, MessagesOptions, MessagesHooks>(
 						);
 					}
 				}
-				const checked = (
-					what: string,
-					blueprint: AnyBlueprint,
-					find: () => readonly Issue[] | undefined,
-				) => {
-					let issues: readonly Issue[] | undefined;
+				const check = (what: string, find: () => string | undefined) => {
+					let problem: string | undefined;
 					try {
-						issues = find();
+						problem = find();
 					} catch {
 						reject(`The message cannot be read as the ${what} of "${id}".`);
 					}
-					if (issues !== undefined && issues.length > 0) {
+					if (problem !== undefined) {
 						reject(
-							`The message does not fit the ${what} of "${id}": ${safeIssuesOf(blueprint, issues)}.`,
+							`The message does not fit the ${what} of "${id}": ${problem}.`,
 						);
 					}
 				};
-				checked("input", operation.input, () =>
-					issuesOf(operation.input, given),
-				);
+				check("input", () => {
+					const issues = issuesOf(operation.input, given);
+					return issues.length === 0
+						? undefined
+						: safeIssuesOf(operation.input, issues);
+				});
 				const contextValue = mappedOf(context, lookup);
-				if (ofContext !== undefined) {
-					checked("context", ofContext, () => contextIssues(contextValue));
-				}
+				check("context", () => contextProblem(contextValue));
 				await operation.invoke(given, {
-					...(ofContext === undefined ? {} : { context: contextValue }),
+					...(operation.context === undefined ? {} : { context: contextValue }),
 					...(principal === undefined ? {} : { principal }),
 					...(operation.idempotent
-						? {
-								idempotencyKey: `message:${encodeURIComponent(queue)}:${message}`,
-							}
+						? // Of one length, whatever the broker calls the two.
+							{ idempotencyKey: `message:${await digestOf([queue, message])}` }
 						: {}),
 					[CurrentDeliveryKey]: Object.freeze({ id: message, attempt }),
 					...(span === undefined ? {} : { [CallerSpanKey]: span }),
@@ -409,27 +320,3 @@ export const messages = sinkOf<MessageEndpoint, MessagesOptions, MessagesHooks>(
 		},
 	},
 );
-
-/** Refuses a key `blueprint` does not have, and a constant `describe()` would show of a sensitive one. */
-function checkConstants(
-	name: "input" | "context",
-	mapping: MessageMapping,
-	blueprint: AnyBlueprint,
-	invalid: (reason: string) => never,
-): void {
-	const keys = Object.keys(mapping);
-	const unknown = keys.find((key) => !Object.hasOwn(blueprint.properties, key));
-	if (unknown !== undefined) {
-		invalid(
-			`messages.${name} gives "${unknown}", which is not a key of the ${name} of the operation.`,
-		);
-	}
-	const constants = keys.filter((key) => !isTaken(mapping[key]));
-	const secret =
-		constants.length === 0 ? undefined : sensitivePathOf(blueprint, constants);
-	if (secret !== undefined) {
-		invalid(
-			`messages.${name} gives the sensitive key "${secret}", which app.describe() would show.`,
-		);
-	}
-}
