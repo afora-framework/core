@@ -175,50 +175,57 @@ export function checkEmailLink(
 				'"emailLinkFinish" needs "token", the same "login" takes: { "secret": { "env": "JWT_SECRET" } }.',
 			);
 		}
-		const { create } = options;
-		if (create !== undefined && create !== false) {
-			if (
-				create !== true &&
-				!(
-					isObject(create) &&
-					Object.keys(create).every((key) => key === "values")
-				)
-			) {
-				invalid("create", '"create" must be true or { "values" }.');
-			} else if (entity !== undefined && holdsPassword(entity)) {
-				invalid(
-					"create",
-					`"create" cannot make "${entity.name}", which keeps a password nobody chose: sign up with "register".`,
-				);
-			} else if (entity?.kind === "entity") {
-				const values =
-					isObject(create) && isObject(create.values) ? create.values : {};
-				const missing = Object.entries(fieldsOfDecl(entity) ?? {})
-					.filter(
-						([key, field]) =>
-							isObject(entity.spec.fields) &&
-							Object.hasOwn(entity.spec.fields, key) &&
-							key !== "email" &&
-							field.optional !== true &&
-							// The repository assigns its number.
-							field.kind !== "sequence" &&
-							!Object.hasOwn(deriveOf(entity.spec), key) &&
-							!Object.hasOwn(values, key),
-					)
-					.map(([key]) => `"${key}"`);
-				if (missing.length > 0) {
-					invalid(
-						"create",
-						`"create" needs a value for the required ${missing.join(", ")} of "${entity.name}": give it in "create.values", or make it optional.`,
-					);
-				}
-			}
-		}
+		checkCreate(options.create, entity, invalid);
 		return;
 	}
 	checkMessage(options, scope, invalid);
 	if (options.signUp !== undefined && typeof options.signUp !== "boolean") {
 		invalid("signUp", '"signUp" must be true or false.');
+	}
+}
+
+/** Checks the option `create` of what signs in: `true` or `{ values }`, with every required key that nothing else gives. */
+export function checkCreate(
+	create: unknown,
+	entity: Decl | undefined,
+	invalid: (key: string | undefined, message: string) => void,
+): void {
+	if (create !== undefined && create !== false) {
+		if (
+			create !== true &&
+			!(
+				isObject(create) && Object.keys(create).every((key) => key === "values")
+			)
+		) {
+			invalid("create", '"create" must be true or { "values" }.');
+		} else if (entity !== undefined && holdsPassword(entity)) {
+			invalid(
+				"create",
+				`"create" cannot make "${entity.name}", which keeps a password nobody chose: sign up with "register".`,
+			);
+		} else if (entity?.kind === "entity") {
+			const values =
+				isObject(create) && isObject(create.values) ? create.values : {};
+			const missing = Object.entries(fieldsOfDecl(entity) ?? {})
+				.filter(
+					([key, field]) =>
+						isObject(entity.spec.fields) &&
+						Object.hasOwn(entity.spec.fields, key) &&
+						key !== "email" &&
+						field.optional !== true &&
+						// The repository assigns its number.
+						field.kind !== "sequence" &&
+						!Object.hasOwn(deriveOf(entity.spec), key) &&
+						!Object.hasOwn(values, key),
+				)
+				.map(([key]) => `"${key}"`);
+			if (missing.length > 0) {
+				invalid(
+					"create",
+					`"create" needs a value for the required ${missing.join(", ")} of "${entity.name}": give it in "create.values", or make it optional.`,
+				);
+			}
+		}
 	}
 }
 
@@ -311,7 +318,7 @@ export function checkMessage(
 }
 
 /** Whether `url` may be the page of a link: https (http for localhost), without credentials or a fragment. */
-function isPage(url: string): boolean {
+export function isPage(url: string): boolean {
 	if (!URL.canParse(url) || url.includes("#")) return false;
 	const { protocol, hostname, username, password } = new URL(url);
 	const local = ["localhost", "127.0.0.1", "[::1]"].includes(hostname);
@@ -456,7 +463,7 @@ const listed = (list: unknown, name: string): boolean =>
 	Array.isArray(list) && list.includes(name);
 
 /** Whether the entity keeps a password: by the plugin, or in a field of its own. */
-const holdsPassword = ({ spec }: Decl): boolean =>
+export const holdsPassword = ({ spec }: Decl): boolean =>
 	listed(spec.plugins, "authenticatable") ||
 	(isObject(spec.fields) &&
 		Object.values(spec.fields).some((field) =>

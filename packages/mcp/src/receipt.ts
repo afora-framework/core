@@ -253,6 +253,8 @@ const OWNERLESS = new Set([
 	"emailLinkStart",
 	"emailLinkSend",
 	"emailLinkFinish",
+	"oauthStart",
+	"oauthCallback",
 	"passwordResetStart",
 	"passwordResetSend",
 	"passwordResetFinish",

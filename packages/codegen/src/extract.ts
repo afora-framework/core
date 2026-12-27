@@ -26,6 +26,7 @@ import { describedJobs, jobDependencyOf } from "./jobs";
 import type { Field, VariantTarget } from "./model";
 import { withLists } from "./nested-steps";
 import { canonicalField, compactSpec } from "./normalize";
+import { isOAuth } from "./oauth";
 import { isPasswordReset } from "./password-reset";
 import { canonicalProbe } from "./probes";
 import { describedDerive } from "./record-derive";
@@ -987,11 +988,12 @@ export function extractSpec(
 					: { description: value.description }),
 				...(value.tags.length > 0 ? { tags: [...value.tags] } : {}),
 				...(value.deprecated ? { deprecated: true } : {}),
-				// The class of an email link has the cookie of the browser in its route
+				// The class of an email link, or of a provider, has the cookie of the browser in its route
 				// too, and those of a link have one when none is declared: the route is
 				// the one it was given.
 				...routing(
 					isEmailLink(value.generic.name) ||
+						isOAuth(value.generic.name) ||
 						isPasswordReset(value.generic.name) ||
 						isEmailVerify(value.generic.name)
 						? { ...value, route: value.generic.options.route }

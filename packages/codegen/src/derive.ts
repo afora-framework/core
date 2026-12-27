@@ -14,6 +14,7 @@ import { includesOfStep } from "./include";
 import { enqueuesJobs, useCasesOfJobs } from "./jobs";
 import { MANY_KINDS } from "./many-kinds";
 import { everyStepOf, isStepOf } from "./nested-steps";
+import { identityActionsOf } from "./oauth";
 import { isProbeKind } from "./probes";
 import { isImportObject } from "./provider";
 import { lockOf } from "./read-lock";
@@ -293,12 +294,19 @@ function usesOfGeneric(spec: Json, path: Path, uses: Uses, scope: Scope): void {
 	for (const action of factorActionsOf(info.name)) {
 		uses.add(options.factors, action, [...path, "options", "factors"]);
 	}
+	for (const action of identityActionsOf(info.name)) {
+		uses.add(options.identities, action, [...path, "options", "identities"]);
+	}
 	if (
-		info.name === "emailLinkFinish" &&
+		(info.name === "emailLinkFinish" || info.name === "oauthCallback") &&
 		options.create !== undefined &&
 		options.create !== false
 	) {
 		own("create", [...path, "options", "create"]);
+		// An account whose identity was not stored is taken back.
+		if (info.name === "oauthCallback") {
+			own("delete", [...path, "options", "create"]);
+		}
 	}
 	if (
 		info.name === "passwordResetFinish" ||
@@ -623,7 +631,12 @@ export function repositoriesReached(
 			if (typeof repository === "string") pending.push(repository);
 			if (isObject(options)) {
 				pending.push(
-					...stringsOf([options.sessions, options.links, options.factors]),
+					...stringsOf([
+						options.sessions,
+						options.links,
+						options.factors,
+						options.identities,
+					]),
 				);
 			}
 		} else if (decl?.kind === "repository") {

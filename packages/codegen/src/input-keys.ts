@@ -82,6 +82,8 @@ const OWN_SECRETS: Readonly<Record<string, readonly string[]>> = {
 	changePassword: ["currentPassword", "password"],
 	refresh: ["refreshToken"],
 	emailLinkFinish: ["token", "browser"],
+	oauthCallback: ["code", "state", "flow"],
+	oauthLink: ["code", "state", "flow"],
 	passwordResetFinish: ["token", "password"],
 	changeEmail: ["currentPassword"],
 	loginVerify: ["challenge", "code"],
@@ -229,6 +231,7 @@ function tokenKeysOf(spec: Json): { made: string[]; version: string[] } {
 		"login",
 		"refresh",
 		"emailLinkFinish",
+		"oauthCallback",
 		"loginVerify",
 	].includes(String(spec.generic));
 	return {

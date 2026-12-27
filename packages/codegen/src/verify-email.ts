@@ -1,7 +1,7 @@
 /**
  * The standard use cases of a verified email: `emailVerifyStart`, which a job
  * answers with `emailVerifySend`, `emailVerifyFinish` and `changeEmail`, with
- * the options `verify` of `register` and `verified` of `login`, and
+ * the options `verify` of `register` and `verified` of `login` and `oauthCallback`, and
  * `auth.verified` of a sink. The rules are those the core holds at
  * declaration, told before anything is generated.
  */
@@ -132,7 +132,10 @@ export function checkVerifyEmail(
 		given.expiresIn === undefined
 			? undefined
 			: lifeProblem(given.expiresIn, longest, text);
-	if (generic === "login" && options.verified !== undefined) {
+	if (
+		(generic === "login" || generic === "oauthCallback") &&
+		options.verified !== undefined
+	) {
 		if (options.verified !== true) {
 			invalid("verified", '"verified" must be true.');
 		} else checkEntity(entity, "verified", invalid);
