@@ -1,4 +1,5 @@
 import { applicationOf } from "../core/application/application";
+import { currentTime } from "../core/clock";
 import { CurrentDelivery } from "../core/delivery/current";
 import { InvalidDeliveryRequest } from "../core/delivery/engine-exceptions";
 import { type JobEnqueueOptions, jobOf } from "../core/delivery/job";
@@ -8,6 +9,7 @@ import type {
 } from "../core/delivery/types/queue.interface";
 import { timerWait } from "../core/delivery/worker";
 import { Exception } from "../core/exception/exception";
+import { clock } from "../core/logger/logger";
 import { inMemoryProvider } from "../core/repository/in-memory";
 import type { IRepositoryProvider } from "../core/repository/types/repository.interface";
 import { useCaseOf } from "../core/use-case/use-case";
@@ -109,8 +111,8 @@ function mailApplication(
 		},
 		/** Sends what is stored and runs what is queued, until `ended` or 20 seconds. */
 		work: async (ended: () => boolean): Promise<void> => {
-			const until = Date.now() + 20_000;
-			while (!ended() && Date.now() < until) {
+			const until = clock() + 20_000;
+			while (!ended() && clock() < until) {
 				await app.deliveries.drain();
 				await app.queues.drain();
 				if (!ended()) await timerWait(50, never);
@@ -235,14 +237,14 @@ export function queueContract(
 
 		it("holds a job back for its delay", async () => {
 			const one = await fixture();
-			const from = Date.now();
+			const from = clock();
 			await one.enqueue("ana", { delay: { seconds: 3 } });
 			await settled(one);
 			expect(one.ran).toEqual([]);
 			await one.work(() => one.ran.length > 0);
 			expect(one.ran.length).toBe(1);
 			// A queue may count in whole seconds, from the one before.
-			expect(Date.now() - from > 2900).toBe(true);
+			expect(clock() - from > 2900).toBe(true);
 		});
 	});
 
@@ -261,7 +263,9 @@ export function queueContract(
 			expect(await refusalOf(one.enqueue("x".repeat(maxBytes)))).toBe(true);
 			expect(
 				await refusalOf(
-					one.enqueue("late", { at: new Date(Date.now() + maxDelay + 60_000) }),
+					one.enqueue("late", {
+						at: new Date(currentTime() + maxDelay + 60_000),
+					}),
 				),
 			).toBe(true);
 			if (uniqueKeys) {
@@ -311,8 +315,8 @@ export function queueContract(
 				await one.backend.send({ id: `m${index}`, body });
 			}
 			let rejected = 0;
-			const until = Date.now() + 20_000;
-			while (rejected < bodies.length && Date.now() < until) {
+			const until = clock() + 20_000;
+			while (rejected < bodies.length && clock() < until) {
 				rejected += (await one.app.queues.drain()).rejected;
 			}
 			expect(rejected).toBe(bodies.length);
@@ -346,12 +350,12 @@ export function queueContract(
 		it("ends a receive that is aborted", async () => {
 			const { backend } = await fixture();
 			const stop = new AbortController();
-			const from = Date.now();
+			const from = clock();
 			setTimeout(() => stop.abort(), 100);
 			await backend
 				.receive({ max: 1, wait: 10_000, signal: stop.signal })
 				.catch(() => []);
-			expect(Date.now() - from < 5000).toBe(true);
+			expect(clock() - from < 5000).toBe(true);
 		});
 	});
 }

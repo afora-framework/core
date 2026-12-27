@@ -1,4 +1,5 @@
 import { currentTime } from "../clock";
+import { clock } from "../logger/logger";
 import { queueBackendOf } from "./queue";
 import type {
 	OutgoingQueueMessage,
@@ -118,11 +119,11 @@ export function memoryQueue(options: MemoryQueueOptions = {}): MemoryQueue {
 			return undefined;
 		},
 		async receive({ max, wait, signal }) {
-			const until = Date.now() + wait;
+			const until = clock() + wait;
 			for (;;) {
 				if (signal.aborted) return [];
 				const taken = take(max);
-				const left = until - Date.now();
+				const left = until - clock();
 				if (taken.length > 0 || left <= 0) return taken;
 				const next = Math.min(...kept.map(({ dueAt }) => dueAt));
 				await timerWait(
