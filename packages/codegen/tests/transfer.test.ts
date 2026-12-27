@@ -120,6 +120,110 @@ const draft = (change: (spec: Draft) => void): Draft => {
 const issuesOf = (value: unknown) =>
 	validateSpec(value).map((i) => `${i.code}@${i.path.join(".")}`);
 
+const useCase = (c: Draft, name: string): Draft => c.useCases[name].options;
+
+describe("files in afora.json, held as the core holds them (#665)", () => {
+	const both = (change: (options: Draft) => void) => (c: Draft) => {
+		change(useCase(c, "ImportNotes"));
+		change(useCase(c, "RunImport"));
+	};
+
+	test.each<[string, string, (c: Draft) => void]>([
+		...["nope", "id", "createdAt", "ownerId", "token"].map(
+			(column): [string, string, (c: Draft) => void] => [
+				`an import column "${column}"`,
+				"ImportNotes.options.columns",
+				(c) => {
+					useCase(c, "ImportNotes").columns = ["title", column];
+				},
+			],
+		),
+		[
+			"an export column that is no key",
+			"ExportNotes.options.columns",
+			(c) => {
+				useCase(c, "ExportNotes").columns = ["nope"];
+			},
+		],
+		[
+			"an import with a job and no findById",
+			"ImportNotes.options.job",
+			(c) => {
+				c.repositories.Notes.actions = ["findByTitle", "create", "findCursor"];
+			},
+		],
+		[
+			"a column of any JSON in CSV",
+			"ImportNotes.options.columns",
+			(c) => {
+				c.entities.Note.fields.data = "json?";
+				both((options) => {
+					options.columns = ["title", "count", "data"];
+				})(c);
+			},
+		],
+		[
+			"an export column of any JSON in CSV",
+			"ExportNotes.options.columns",
+			(c) => {
+				c.entities.Note.fields.data = "json?";
+				useCase(c, "ExportNotes").columns = ["data"];
+			},
+		],
+		[
+			"a run with another mode",
+			"ImportNotes.options.job",
+			(c) => {
+				useCase(c, "RunImport").mode = "valid";
+			},
+		],
+		[
+			"a run with other columns",
+			"ImportNotes.options.job",
+			(c) => {
+				useCase(c, "RunImport").columns = ["title"];
+			},
+		],
+		[
+			"a run with another maxRows",
+			"ImportNotes.options.job",
+			(c) => {
+				useCase(c, "RunImport").maxRows = 20_000;
+			},
+		],
+		[
+			"a run with another delimiter",
+			"ExportNotes.options.job",
+			(c) => {
+				useCase(c, "RunExport").delimiter = ";";
+			},
+		],
+		[
+			"a run with another order",
+			"ExportNotes.options.job",
+			(c) => {
+				useCase(c, "RunExport").orderBy = [{ key: "count" }];
+			},
+		],
+	])("refuses %s (#665)", (_, at, change) => {
+		expect(issuesOf(draft(change))).toContain(
+			`invalid_generic_option@useCases.${at}`,
+		);
+	});
+
+	test("takes a run that says a default the other leaves out (#665)", () => {
+		expect(
+			issuesOf(
+				draft((c) => {
+					useCase(c, "RunImport").mode = "all";
+					useCase(c, "RunImport").maxRows = 10_000;
+					useCase(c, "RunExport").format = "csv";
+				}),
+			),
+		).toEqual([]);
+	});
+});
+
 describe("files in afora.json (#665)", () => {
 	test("is valid, and fits the schema (#665)", () => {
 		expect(issuesOf(spec)).toEqual([]);
