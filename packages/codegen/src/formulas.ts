@@ -25,11 +25,13 @@ import {
 	formulasOf,
 	InvalidFormula,
 	InvalidFormulaOption,
+	joinedFormulaOptions,
 	keepsFormulaOptions,
 	OpaqueFormulaKey,
 	operationNamesOf,
 	placeFormulas,
 	StdFormulas,
+	TRANSFER_TAKES,
 	withFormulaIndexes,
 } from "@afora/core/experimental";
 import { recordPlugin } from "./catalog";
@@ -631,7 +633,7 @@ class Expander {
 			this.requirements(repository);
 		}
 		this.byHand();
-		this.importedColumns();
+		this.files();
 		for (const command of ownOf(this.scope, "command")) {
 			if (command.spec.resources !== undefined) this.resources(command);
 		}
@@ -731,40 +733,102 @@ class Expander {
 		}
 	}
 
-	/** Refuses a column of an import that a formula leaves out of `create`, or sets there. */
-	private importedColumns(): void {
+	/**
+	 * Refuses, over an entity with formulas, what the core refuses of `export`
+	 * and `import`: an option of a formula that they cannot take, or one given
+	 * otherwise, a column a formula leaves out of `create`, and a file that
+	 * belongs to nobody.
+	 */
+	private files(): void {
 		for (const { name, spec, kind } of this.scope.decls.values()) {
 			if (kind !== "useCase") continue;
-			if (spec.generic !== "import" && spec.generic !== "importRun") continue;
+			const { generic } = spec;
+			const operation =
+				generic === "export"
+					? "list"
+					: generic === "import" || generic === "importRun"
+						? "create"
+						: undefined;
+			if (operation === undefined) continue;
 			const entity = this.scope.decls.get(String(spec.repository))?.spec.entity;
 			const plan = typeof entity === "string" ? this.planOf(entity) : undefined;
-			const declared = this.scope.decls.get(String(entity))?.spec.fields ?? {};
-			const columns = (spec.options as { columns?: unknown } | undefined)
-				?.columns;
-			if (!Array.isArray(columns)) continue;
-			for (const part of plan?.parts ?? []) {
-				if (part.kind !== "operation" || part.name !== "create") continue;
-				const { omit = [], values = {} } = part.value as {
-					readonly omit?: readonly string[];
-					readonly values?: Readonly<Record<string, unknown>>;
-				};
-				const left = new Set([...omit, ...Object.keys(values)]);
-				const column = columns.find(
-					(column): column is string =>
-						typeof column === "string" &&
-						(left.has(column) ||
-							(!Object.hasOwn(declared as object, column) &&
-								left.has(column.replace(/Id$/, "")))),
-				);
-				if (column === undefined) continue;
+			if (!plan) continue;
+			const invalid = (key: string | undefined, message: string): void => {
 				this.expansion.issues.push(
 					issue(
-						["useCases", name, "options", "columns"],
+						["useCases", name, "options", ...(key === undefined ? [] : [key])],
 						"invalid_generic_option",
-						`"${column}" is left out of create by the formula "${part.origin.formula}" of "${String(entity)}": no file gives it.`,
+						message,
 					),
 				);
+			};
+			const written = (spec.options ?? {}) as Record<string, unknown>;
+			const { options, problem } = joinedFormulaOptions(
+				plan.parts,
+				operation,
+				{ ...written, ...(spec.access ? { access: spec.access } : {}) },
+				TRANSFER_TAKES[operation === "list" ? "export" : "import"],
+			);
+			if (problem !== undefined) {
+				invalid(undefined, `"${name}": ${problem}.`);
+				continue;
 			}
+			if (
+				written.job !== undefined &&
+				options.owner === undefined &&
+				options.requester === undefined
+			) {
+				invalid(
+					undefined,
+					'A file belongs to who asked for it: give "owner", or "requester": { "context": "userId" }.',
+				);
+			}
+			if (operation === "create") {
+				this.importedColumns(String(entity), plan, options, invalid);
+			}
+		}
+	}
+
+	/** A column of an import that a formula leaves out of `create`, sets there or fills with the owner. */
+	private importedColumns(
+		entity: string,
+		plan: FormulaPlan,
+		options: Readonly<Record<string, unknown>>,
+		invalid: (key: string, message: string) => void,
+	): void {
+		const { columns } = options;
+		if (!Array.isArray(columns)) return;
+		const declared = (this.scope.decls.get(entity)?.spec.fields ??
+			{}) as object;
+		for (const part of plan.parts) {
+			if (part.kind !== "operation" || part.name !== "create") continue;
+			const {
+				omit = [],
+				values = {},
+				owner,
+			} = part.value as {
+				readonly omit?: readonly string[];
+				readonly values?: Readonly<Record<string, unknown>>;
+				readonly owner?: { readonly key?: string };
+			};
+			const left = new Set([
+				...omit,
+				...Object.keys(values),
+				...(owner === undefined ? [] : [owner.key ?? "ownerId"]),
+			]);
+			const column = columns.find(
+				(column): column is string =>
+					typeof column === "string" &&
+					(left.has(column) ||
+						(!Object.hasOwn(declared, column) &&
+							left.has(column.replace(/Id$/, "")))),
+			);
+			if (column === undefined) continue;
+			invalid(
+				"columns",
+				`"${column}" is left out of create by the formula "${part.origin.formula}" of "${entity}": no file gives it.`,
+			);
+			return;
 		}
 	}
 

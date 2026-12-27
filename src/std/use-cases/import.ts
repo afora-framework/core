@@ -11,8 +11,11 @@ import {
 } from "../../core/entity/abstract-entity";
 import { ExceptionLayers } from "../../core/exception/enums/exception-layers";
 import { Exception, UNEXPECTED_ERROR } from "../../core/exception/exception";
-import { formulaPartsOf, formulasOf } from "../../core/formula/entity";
-import { joinedOptions } from "../../core/formula/place";
+import { formulaPartsOf } from "../../core/formula/entity";
+import {
+	joinedFormulaOptions,
+	TRANSFER_TAKES,
+} from "../../core/formula/resource";
 import { ownInputOf } from "../../core/record/mask";
 import { sensitivePathOf } from "../../core/record/sensitive";
 import { atomicOf } from "../../core/use-case/atomic";
@@ -119,10 +122,26 @@ const SHARED = [
 /** What `import` and `importRun` read of their options, checked. */
 function planOf(
 	target: UseCaseTargetInfo,
-	options: Options,
+	given: Options,
 	verb: "Import" | "ImportRun",
 ) {
-	checkOptions(target, options, SHARED);
+	checkOptions(target, given, SHARED);
+	// What the formulas of the entity give `create` holds here, as for a
+	// resource: each row is created by them.
+	const parts = formulaPartsOf(target.entity, "operation");
+	const joined = joinedFormulaOptions(
+		parts,
+		"create",
+		given,
+		TRANSFER_TAKES.import,
+	);
+	if (joined.problem !== undefined) target.unavailable(joined.problem);
+	// The job runs for who asked: it has no access of its own.
+	const options = (
+		verb === "ImportRun"
+			? { ...joined.options, access: given.access }
+			: joined.options
+	) as Options;
 	const columns = columnNamesOf(target, options);
 	const { format, delimiter } = formatOf(target, options);
 	const { mode = "all" } = options;
@@ -137,18 +156,8 @@ function planOf(
 		maxIssues: countOf(target, options, "maxIssues", MAX_ISSUES),
 	};
 	const owner = ownerOf(target, options, { self: false });
-	// The rule of the formula ownable, which gives no option of its own here: a
-	// file must not say who owns its rows.
-	if (
-		owner === undefined &&
-		formulasOf(target.entity).some(({ name }) => name === "ownable")
-	) {
-		target.unavailable(
-			'its entity has the formula ownable: give owner: { context: "userId" }',
-		);
-	}
 	const ids = generatesIds(target.entity) && !assignsIdsOnInsert(target.entity);
-	let createOptions: Record<string, unknown> = {};
+	const createOptions: Record<string, unknown> = {};
 	for (const key of [...CREATE, "before", "dependencies", "throws", "errors"]) {
 		if (options[key] !== undefined) createOptions[key] = options[key];
 	}
@@ -165,22 +174,24 @@ function planOf(
 	// What the formulas of the entity leave out of `create`, or set there, is no
 	// column: a resource makes its `create` with the same.
 	const leftOut = new Map<string, string>();
-	for (const { name, value, origin } of formulaPartsOf(
-		target.entity,
-		"operation",
-	)) {
+	for (const { name, value, origin } of parts) {
 		if (name !== "create") continue;
-		const { omit = [], values = {} } = value as {
+		const {
+			omit = [],
+			values = {},
+			owner: owned,
+		} = value as {
 			readonly omit?: readonly string[];
 			readonly values?: Readonly<Record<string, unknown>>;
+			readonly owner?: { readonly key?: string };
 		};
-		for (const key of [...omit, ...Object.keys(values)]) {
+		for (const key of [
+			...omit,
+			...Object.keys(values),
+			...(owned === undefined ? [] : [owned.key ?? "ownerId"]),
+		]) {
 			leftOut.set(key, origin.formula);
 		}
-		createOptions = {
-			...joinedOptions({ omit }, createOptions),
-			values: { ...values, ...(createOptions.values as object | undefined) },
-		};
 	}
 	const created = createCompilation(
 		target,
@@ -282,6 +293,7 @@ function planOf(
 		...CREATE.map((key) => options[key]),
 	]);
 	return {
+		options,
 		meta,
 		columns,
 		secret,
@@ -851,7 +863,7 @@ export const importRun = useCasePluginOf<"importRun", ImportRunMaker>(
 			}
 			const notFound = errorOf(
 				target,
-				options,
+				plan.options,
 				"notFound",
 				UseCaseEntityNotFound,
 			);

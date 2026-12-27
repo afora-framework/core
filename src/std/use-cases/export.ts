@@ -4,6 +4,11 @@
  */
 import { optionalOf } from "../../core/blueprint/optional";
 import { isEncryptedKey } from "../../core/entity/encrypted";
+import { formulaPartsOf } from "../../core/formula/entity";
+import {
+	joinedFormulaOptions,
+	TRANSFER_TAKES,
+} from "../../core/formula/resource";
 import { ownInputOf } from "../../core/record/mask";
 import { UseCaseEntityNotFound } from "../../core/use-case/exceptions";
 import { compiledPairs } from "../../core/use-case/job-pair";
@@ -178,9 +183,9 @@ export const export_ = useCasePluginOf<"export", ExportMaker>("export", {
 		actions: ["findCursor"],
 		reads: { repository: [OWNER_KEY, { option: "orderBy.key" }] },
 	},
-	compile: (target, options) => {
+	compile: (target, given) => {
 		readsByCursor(target);
-		checkOptions(target, options, [
+		checkOptions(target, given, [
 			"owner",
 			"where",
 			"filter",
@@ -194,6 +199,16 @@ export const export_ = useCasePluginOf<"export", ExportMaker>("export", {
 			"storage",
 			"requester",
 		]);
+		// What the formulas of the entity give `list` holds here: the file has
+		// the rows its listing would.
+		const joined = joinedFormulaOptions(
+			formulaPartsOf(target.entity, "operation"),
+			"list",
+			given,
+			TRANSFER_TAKES.export,
+		);
+		if (joined.problem !== undefined) target.unavailable(joined.problem);
+		const options = joined.options as Options;
 		const { owner, filters, meta, optional, search, orderBy } = listingOf(
 			target,
 			options,
@@ -392,7 +407,23 @@ export const exportRun = useCasePluginOf<"exportRun", ExportRunMaker>(
 				3600,
 				MAX_EXPIRES_IN,
 			);
-			const { orderBy = [{ key: "createdAt", direction: "desc" }] } = options;
+			// The order of the listing a formula gives, as that of `export`: the
+			// rest is kept in the state of the transfer.
+			const joined = joinedFormulaOptions(
+				formulaPartsOf(target.entity, "operation").map((part) => ({
+					...part,
+					value:
+						(part.value as Options).orderBy === undefined
+							? {}
+							: { orderBy: (part.value as Options).orderBy },
+				})),
+				"list",
+				options,
+				TRANSFER_TAKES.export,
+			);
+			if (joined.problem !== undefined) target.unavailable(joined.problem);
+			const { orderBy = [{ key: "createdAt", direction: "desc" }] } =
+				joined.options as Options;
 			if (!Array.isArray(orderBy) || orderBy.some((order) => !isPlain(order))) {
 				target.unavailable("the option orderBy must be a list of orders");
 			}

@@ -27,7 +27,7 @@ export const jobPairOf = (target: unknown): JobPair | undefined =>
 	(target as { readonly [JobPair]?: JobPair } | undefined)?.[JobPair];
 
 /** Whether two options say the same: data by value, the rest by identity. */
-function same(left: unknown, right: unknown): boolean {
+export function sameOption(left: unknown, right: unknown): boolean {
 	if (Object.is(left, right)) return true;
 	if (typeof left !== "object" || typeof right !== "object") return false;
 	if (left === null || right === null) return false;
@@ -37,7 +37,7 @@ function same(left: unknown, right: unknown): boolean {
 	}
 	const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
 	return [...keys].every((key) =>
-		same(
+		sameOption(
 			(left as Record<string, unknown>)[key],
 			(right as Record<string, unknown>)[key],
 		),
@@ -50,6 +50,6 @@ export function differingOption(
 	run: JobPair,
 ): string | undefined {
 	return Object.keys({ ...ask.options, ...run.options }).find(
-		(name) => !same(ask.options[name], run.options[name]),
+		(name) => !sameOption(ask.options[name], run.options[name]),
 	);
 }

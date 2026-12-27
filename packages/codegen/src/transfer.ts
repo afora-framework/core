@@ -14,6 +14,11 @@ import { entityKeysOf, sensitiveKeysOf } from "./use-case";
 
 type Json = Record<string, unknown>;
 
+const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/** The key of the input of a row with the id a job stores it under. */
+const ROW_ID = "importedId";
+
 const NAMES = ["export", "exportRun", "import", "importRun", "transferStatus"];
 
 /** Whether `generic` is a use case of a file. */
@@ -86,7 +91,12 @@ export function checkTransfer(
 		}
 	}
 	const owned = isObject(options.owner) || isObject(options.requester);
-	if ((generic === "transferStatus" || (job !== undefined && !run)) && !owned) {
+	// The formulas of the entity may give the owner: theirs is checked apart.
+	if (
+		(generic === "transferStatus" ||
+			(job !== undefined && !run && entity?.spec.formulas === undefined)) &&
+		!owned
+	) {
 		invalid(
 			undefined,
 			'A file belongs to who asked for it: give "owner", or "requester": { "context": "userId" }.',
@@ -98,7 +108,8 @@ export function checkTransfer(
 		!(
 			isObject(requester) &&
 			Object.keys(requester).join() === "context" &&
-			typeof requester.context === "string"
+			typeof requester.context === "string" &&
+			IDENTIFIER.test(requester.context)
 		)
 	) {
 		invalid("requester", '"requester" must be { "context": "userId" }.');
@@ -132,16 +143,6 @@ export function checkTransfer(
 		invalid("mode", '"mode" must be "all" or "valid".');
 	}
 
-	if (
-		(generic === "import" || generic === "importRun") &&
-		options.owner === undefined &&
-		isOwnable(entity)
-	) {
-		invalid(
-			"owner",
-			`"${entity?.name}" has the formula "ownable": give "owner": { "context": "userId" }.`,
-		);
-	}
 	if (generic === "export" || generic === "import" || generic === "importRun") {
 		checkColumns(spec, options, entity, scope, invalid);
 	}
@@ -158,14 +159,6 @@ export function checkTransfer(
 		checkRunJob(spec, `${generic}Run`, job, scope, invalid);
 	}
 }
-
-/** Whether the entity lists the formula `ownable`. */
-const isOwnable = (entity: Decl | undefined): boolean =>
-	Array.isArray(entity?.spec.formulas) &&
-	entity.spec.formulas.some(
-		(entry) =>
-			entry === "ownable" || (isObject(entry) && entry.use === "ownable"),
-	);
 
 /** The names an input of `create` takes columns by: what `spec` does not fill itself. */
 function createInputOf(
@@ -259,6 +252,16 @@ function checkColumns(
 	]);
 	const taken = exporting ? undefined : createInputOf(spec, entity, scope);
 	const fields = fieldsOfDecl(entity) ?? {};
+	// The id the entity makes itself comes to each row under this key.
+	if (
+		taken?.has(ROW_ID) &&
+		!["key", "serial"].includes(String(entity.spec.id))
+	) {
+		invalid(
+			undefined,
+			`Two keys of "${entity.name}" take the input "${ROW_ID}", which an import keeps for the id of each row: name the key otherwise.`,
+		);
+	}
 	for (const column of columns as string[]) {
 		const bare = column.endsWith("Id") ? column.slice(0, -2) : column;
 		if (kept && [column, bare].some((name) => sensitive.has(name))) {
