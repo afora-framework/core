@@ -158,7 +158,17 @@ jobs:
           --health-interval 2s
           --health-timeout 5s
           --health-retries 15
+      # redisHub between processes, and a connection that is cut (packages/ws)
+      redis:
+        image: redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
     env:
+      AFORA_REDIS_URL: redis://localhost:6379
       AFORA_POSTGRES_URL: postgres://postgres:afora@localhost:5432/postgres
       DYNAMODB_ENDPOINT: http://localhost:8000
       AWS_REGION: local

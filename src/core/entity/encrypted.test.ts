@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { blueprintOf } from "../../std/blueprint";
 import { entityOf } from "../../std/entity";
+import { recordOf } from "../../std/record";
 import { InvalidEncryptedKey } from "../encryption/exceptions";
 import { encryptionIn } from "./encrypted";
-
 import { sequenceOf } from "./sequence-of";
 
 const reasonOf = (declare: () => unknown): string => {
@@ -147,5 +147,35 @@ describe("the option encrypted of an entity", () => {
 				}),
 			),
 		).toContain("twice");
+	});
+
+	test("a copy of a key of an entity it holds has to be encrypted too (#197)", () => {
+		class Patient extends entityOf(
+			blueprintOf((ctx) => ({ document: ctx.string, city: ctx.string })),
+			{ name: "Patient", encrypted: ["document"] },
+		) {}
+		const visit = (options: object) => () =>
+			entityOf(
+				blueprintOf((ctx) => ({ patient: Patient, copy: ctx.string })),
+				{ name: "Visit", ...options } as never,
+			);
+		const document = { derive: { copy: "patient.document" } };
+		expect(visit({ ...document, sensitive: ["copy"] })).toThrow(
+			'"copy" is derived from "patient.document", which is encrypted',
+		);
+		expect(visit({ ...document, encrypted: ["copy"] })).not.toThrow();
+		expect(visit({ derive: { copy: "patient.city" } })).not.toThrow();
+
+		// A record is stored with the entity that holds it.
+		class Summary extends recordOf(
+			blueprintOf((ctx) => ({ patient: Patient, copy: ctx.string })),
+			{ ...document, sensitive: ["copy"] } as never,
+		) {}
+		const chart = (options: object) => () =>
+			entityOf(
+				blueprintOf((ctx) => ({ all: ctx.listOf(Summary) })),
+				{ name: "Chart", ...options } as never,
+			);
+		expect(chart({})).toThrow('list "all" in encrypted too');
 	});
 });

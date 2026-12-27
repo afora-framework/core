@@ -147,6 +147,8 @@ configure({
 
 It is called once for each encrypted value read or written, so a page of 50 rows with two encrypted keys is 100 calls: a service on the network should give a data key that the cipher keeps in memory. `app.start()` encrypts and opens one value for each repository that has encrypted keys, and fails if it cannot. `configure` with no `cipher` leaves the one in force, and `resetRuntime()` puts the default back, which reads the variable again.
 
+The repositories of an application use its cipher, or that of `configure` when it gives none, also when a use case of another application calls them: only a `withRuntime` around the call comes before it.
+
 ## `configure` and `resetRuntime`
 
 `configure({ hasher, idGenerator, random, clock, counter, cipher })` replaces any of the services; a service it is not given stays as it is. The services are global to the process (or the isolate), so call `configure` once, at start, before the first password or id is made, and not per request.

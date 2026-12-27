@@ -5,7 +5,7 @@
  * cannot read it.
  */
 import { identityKeysOf } from "./catalog";
-import { fieldsOfDecl } from "./graph";
+import { fieldsOfDecl, typesIn } from "./graph";
 import type { Field } from "./model";
 import { type Decl, issue, type Scope } from "./scope";
 import { sequenceKeysOf } from "./sequence";
@@ -107,20 +107,95 @@ export function checkEncrypted(
 			),
 		);
 	}
-	for (const [key, source] of Object.entries(
-		isObject(decl.spec.derive) ? decl.spec.derive : {},
-	)) {
-		const from = String(source).split(".")[0] as string;
-		if (keys.includes(from) && !keys.includes(key)) {
-			issues.push(
-				issue(
-					[...path, "derive", key],
-					"invalid_encrypted",
-					`"${key}" is derived from "${from}", and would hold it in clear: list "${key}" in "encrypted" too.`,
-				),
-			);
+	for (const { key, copy, from } of copiesIn(decl, fields, keys, scope)) {
+		issues.push(
+			issue(
+				copy === key ? [...path, "derive", key] : [...path, "fields", key],
+				"invalid_encrypted",
+				`"${copy}" is derived from "${from}", which is encrypted, and would hold it in clear: list "${key}" in "encrypted" too.`,
+			),
+		);
+	}
+}
+
+type Fields = Readonly<Record<string, Field>>;
+
+/** A key that would hold in clear what another stores encrypted, and the path it is derived from. */
+interface Copy {
+	readonly key: string;
+	/** The derived key: `key`, or one of the records it holds. */
+	readonly copy: string;
+	readonly from: string;
+}
+
+/** Whether `path`, from `fields` of `decl`, goes through an encrypted key: one of `keys`, or one of an entity held. */
+function readsEncrypted(
+	path: readonly string[],
+	fields: Fields,
+	keys: readonly string[],
+	scope: Scope,
+): boolean {
+	let held: Fields | undefined = fields;
+	let encrypted = keys;
+	for (const segment of path) {
+		if (encrypted.includes(segment)) return true;
+		const field: Field | undefined = held?.[segment];
+		const decl: Decl | undefined =
+			field?.kind === "type" ? scope.decls.get(field.type) : undefined;
+		encrypted = decl?.kind === "entity" ? encryptedKeysOf(decl.spec) : [];
+		held = field?.kind === "inline" ? field.fields : decl && fieldsOfDecl(decl);
+	}
+	return false;
+}
+
+/** The keys of the entity `decl`, out of `keys`, that hold a copy of an encrypted key, in the records it holds too. */
+function copiesIn(
+	decl: Decl,
+	fields: Fields,
+	keys: readonly string[],
+	scope: Scope,
+): Copy[] {
+	const derivedIn = (
+		{ spec }: Decl,
+		own: Fields,
+		sealed: readonly string[],
+	): (readonly [string, string])[] =>
+		Object.entries(isObject(spec.derive) ? spec.derive : {}).flatMap(
+			([key, source]) =>
+				typeof source === "string" &&
+				!sealed.includes(key) &&
+				readsEncrypted(
+					Object.hasOwn(own, source) ? [source] : source.split("."),
+					own,
+					sealed,
+					scope,
+				)
+					? [[key, source] as const]
+					: [],
+		);
+	const found: Copy[] = derivedIn(decl, fields, keys).map(([key, from]) => ({
+		key,
+		copy: key,
+		from,
+	}));
+	for (const [key, field] of Object.entries(fields)) {
+		if (keys.includes(key)) continue;
+		const seen = new Set<string>();
+		const pending = typesIn({ [key]: field });
+		for (let name = pending.pop(); name !== undefined; name = pending.pop()) {
+			const held = scope.decls.get(name);
+			const inner = held && fieldsOfDecl(held);
+			// An entity is stored by its id.
+			if (inner === undefined || held?.kind === "entity" || seen.has(name))
+				continue;
+			seen.add(name);
+			pending.push(...typesIn(inner));
+			for (const [copy, from] of derivedIn(held as Decl, inner, [])) {
+				found.push({ key, copy: `${key}.${copy}`, from });
+			}
 		}
 	}
+	return found;
 }
 
 /** Checks that a repository names no encrypted key of `entity` where its store has to read it. */
@@ -233,4 +308,42 @@ export function describedEncryption({
 		...(encrypted.length > 0 ? { encrypted: [...encrypted] } : {}),
 		...(acceptPlain.length > 0 ? { acceptPlain: [...acceptPlain] } : {}),
 	};
+}
+
+/** The standard use cases that match the owner in the store; the others compare the entity they loaded. */
+const MATCHES_OWNER = [
+	"list",
+	"restore",
+	"sessionList",
+	"sessionRevoke",
+	"sessionRevokeAll",
+];
+
+/**
+ * Tells `fail` of each encrypted key of `entity` that the options of the
+ * standard use case `generic` match or order by in the store.
+ */
+export function checkEncryptedOptions(
+	generic: string | undefined,
+	entity: Decl | undefined,
+	options: Json | undefined,
+	fail: (option: string, message: string) => void,
+): void {
+	const keys = encryptedKeysOf(entity?.spec ?? {});
+	if (keys.length === 0 || options === undefined) return;
+	const refuse = (option: string, key: unknown): void => {
+		if (typeof key !== "string" || !keys.includes(key)) return;
+		fail(
+			option,
+			`"${key}" is encrypted in "${entity?.name}", and the store cannot read it, which "${option}" of "${generic}" needs.`,
+		);
+	};
+	const { owner, orderBy } = options;
+	if (isObject(owner) && MATCHES_OWNER.includes(String(generic))) {
+		refuse("owner", owner.key ?? "ownerId");
+	}
+	if (generic === "list" && Array.isArray(orderBy)) {
+		for (const order of orderBy)
+			if (isObject(order)) refuse("orderBy", order.key);
+	}
 }

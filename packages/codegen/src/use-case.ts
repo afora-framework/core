@@ -9,7 +9,7 @@ import {
 } from "./catalog";
 import { changeShapeOf, changeSourceOf, checkChangeStep } from "./change-step";
 import { checkEmailLink, checkVerifiedInput } from "./email-link";
-import { maskedKeysOf } from "./encrypted";
+import { checkEncryptedOptions, maskedKeysOf } from "./encrypted";
 import { ENSURE_KINDS } from "./ensure-kinds";
 import { checkExpression } from "./expression";
 import { checkRefreshToken } from "./generic-token";
@@ -704,6 +704,7 @@ function checkGenericUseCase(
 	checkApiKey(spec, entity, repository, invalid);
 	checkSessions(spec, info?.options ?? [], entity, repository, scope, invalid);
 	checkSecondFactor(decl, entity, scope, invalid);
+	checkEncryptedOptions(info?.name, entity, options, invalid);
 	checkVerifiedInput(decl, entity, scope, invalid);
 	checkOverMembers(spec, entity, repository, scope, invalid);
 	checkInvitation(spec, entity, repository, scope, invalid);

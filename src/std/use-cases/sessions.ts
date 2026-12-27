@@ -25,6 +25,7 @@ import {
 	sessionsWhere,
 } from "./session-store";
 import {
+	assertReadable,
 	checkOptions,
 	contextOf,
 	distinct,
@@ -50,6 +51,7 @@ type Row = Readonly<Record<string, unknown>>;
 /** The option `owner`, checked: whose sessions they are is the `subject`. */
 function callerOwnerOf(target: UseCaseTargetInfo, options: Options): Owner {
 	const owner = ownerOf(target, options);
+	assertReadable(target, "subject", "the key");
 	return owner?.plan.key === "subject"
 		? owner
 		: target.unavailable(

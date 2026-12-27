@@ -12,19 +12,20 @@ import {
 	ValueNotEncrypted,
 } from "../encryption/exceptions";
 import type { Cipher } from "../encryption/types/cipher.interface";
-import { EntitySettings } from "../entity/abstract-entity";
+import { EntitySettings, SCHEMA_VERSION_KEY } from "../entity/abstract-entity";
 import { type EntityEncryption, encryptionIn } from "../entity/encrypted";
 import type { EntityStorageSettings } from "../entity/types/entity.interface";
 import { Exception } from "../exception/exception";
 import { isProperty } from "../property/is-property";
 import { recordNameOf } from "../record/name";
-import { withApplicationRuntime } from "../runtime-scope";
+import { type RuntimeServices, withApplicationRuntime } from "../runtime-scope";
+import { rawTypeOf } from "../schema/schema";
 import {
 	InvalidRepositoryData,
 	InvalidRepositoryDeclaration,
 	InvalidRepositoryQuery,
 } from "./exceptions";
-import { findState, type RepositoryState } from "./state";
+import { findState, isBoundState, type RepositoryState } from "./state";
 import { ExpectedRow, expectedRowOf } from "./stored-row";
 import type { ProviderQuery, RepositoryIndex } from "./types/query.interface";
 import type {
@@ -41,11 +42,16 @@ interface Sealing extends EntityEncryption {
 	readonly renamedFrom: ReadonlyMap<string, string>;
 	/** The previous keys, which a row not migrated yet holds. */
 	readonly previousKeys: ReadonlyMap<string, string>;
+	/** The previous key of each key that is not encrypted, by which one it became. */
+	readonly inClear: ReadonlyMap<string, string>;
+	readonly entity: object;
 	/** Whether `key` is one of the entity. */
 	declares(key: string): boolean;
+	/** The field of `key`, one of the entity. */
+	fieldOf(key: string): BlueprintField;
 	/**
-	 * Keys the entity no longer has that held an encrypted value of its own.
-	 * `app.migrate` keeps them in the row, so they are sealed again.
+	 * Keys the entity no longer has that held an encrypted value of its own, in
+	 * any row: what to seal of data that is not known to come from one row.
 	 */
 	readonly dropped: Set<string>;
 }
@@ -68,11 +74,14 @@ function sealingOf(entity: object): Sealing | undefined {
 	).blueprint as { readonly properties: IBlueprintCollection };
 	const renamedFrom = new Map<string, string>();
 	const previousKeys = new Map<string, string>();
-	for (const key of encryption.keys) {
-		const older = olderKeyOf(properties[key] as BlueprintField);
+	const inClear = new Map<string, string>();
+	for (const [key, field] of Object.entries(properties)) {
+		const older = olderKeyOf(field as BlueprintField);
 		if (older === undefined) continue;
-		renamedFrom.set(key, older);
-		if (!Object.hasOwn(properties, older)) previousKeys.set(older, key);
+		const isEncrypted = encryption.keys.has(key);
+		if (isEncrypted) renamedFrom.set(key, older);
+		if (Object.hasOwn(properties, older)) continue;
+		(isEncrypted ? previousKeys : inClear).set(older, key);
 	}
 	const settings = (
 		entity as { readonly [EntitySettings]?: EntityStorageSettings }
@@ -82,7 +91,10 @@ function sealingOf(entity: object): Sealing | undefined {
 		names: [recordNameOf(entity), ...(settings?.previousNames ?? [])],
 		renamedFrom,
 		previousKeys,
+		inClear,
+		entity,
 		declares: (key) => Object.hasOwn(properties, key),
+		fieldOf: (key) => properties[key] as BlueprintField,
 		dropped: new Set(),
 	};
 	sealings.set(entity, sealing);
@@ -160,15 +172,21 @@ interface Opened {
 	readonly stale: boolean;
 }
 
-/** What `stored` holds, bound to one of `names` and of `keys`; `undefined` when it does not open. */
+/** Why a value did not open. */
+type Closed = string;
+
+const NOT_OPENED =
+	"the cipher does not have the key it was encrypted with, or it was changed, or it was written for another key or entity.";
+
+/** What `stored` holds, bound to one of `names` and of `keys`, or why it does not open. */
 async function openedValue(
 	cipher: Cipher,
 	names: readonly string[],
 	keys: readonly string[],
 	stored: string,
-): Promise<Opened | undefined> {
+): Promise<Opened | Closed> {
 	const envelope = openedOf(stored);
-	if (envelope === undefined) return undefined;
+	if (envelope === undefined) return NOT_OPENED;
 	const { keyId, data } = envelope;
 	for (const [n, name] of names.entries()) {
 		for (const [k, key] of keys.entries()) {
@@ -176,13 +194,54 @@ async function openedValue(
 				cipher.decrypt(data, { keyId, aad: boundTo(keyId, name, key) }),
 			);
 			if (bytes === undefined) continue;
+			let value: unknown;
+			try {
+				value = JSON.parse(new TextDecoder().decode(bytes));
+			} catch {
+				// Without what was thrown: it quotes the value.
+				return "what it holds is not JSON, so it was not encrypted by afora, or the cipher gave back other bytes.";
+			}
 			return {
-				value: JSON.parse(new TextDecoder().decode(bytes)),
+				value,
 				stale: n > 0 || k > 0 || keyId !== cipher.currentKeyId(),
 			};
 		}
 	}
-	return undefined;
+	return NOT_OPENED;
+}
+
+/** Whether a value of `field` may be a text. */
+function takesText(field: BlueprintField): boolean {
+	const property = fieldOf(field);
+	if (!isProperty(property)) return false;
+	const visit = (schema: unknown): boolean => {
+		const { type, anyOf, ...rest } = schema as {
+			readonly type?: unknown;
+			readonly const?: unknown;
+			readonly enum?: readonly unknown[];
+			readonly anyOf?: readonly unknown[];
+		};
+		if (anyOf !== undefined) return anyOf.some(visit);
+		const values = rest.enum ?? (rest.const === undefined ? [] : [rest.const]);
+		return values.length > 0
+			? values.some((value) => typeof value === "string")
+			: type === undefined || type === "string";
+	};
+	return visit(rawTypeOf(property.type.schema));
+}
+
+/**
+ * `stored`, a value in clear of `field`: a store keeps an encrypted key in a
+ * text, so what is not one is there as JSON. It stays as it is otherwise, for
+ * the entity to refuse.
+ */
+function plainValue(field: BlueprintField, stored: unknown): unknown {
+	if (typeof stored !== "string" || takesText(field)) return stored;
+	try {
+		return JSON.parse(stored);
+	} catch {
+		return stored;
+	}
 }
 
 /** What `app.migrate` has to know of the rows it is given, which a call does not. */
@@ -209,6 +268,34 @@ export const isStaleRow = (row: RepositoryData): boolean =>
 export const unreadableRow = (row: RepositoryData): Exception | undefined =>
 	migrated.unreadable.get(row);
 
+/** The keys of an opened row that the entity no longer has and that were encrypted in it. */
+const carried = new WeakMap<object, ReadonlySet<string>>();
+
+/**
+ * Says that `data` is `row`, given by a repository, in another shape: what was
+ * encrypted in that row under a key the entity no longer has is encrypted
+ * again as `data` is written, and what was in clear there stays so. Gives `data`.
+ */
+export function carriedFrom(
+	row: RepositoryData,
+	data: RepositoryData,
+): RepositoryData {
+	const keys = carried.get(row);
+	if (keys !== undefined) carried.set(data, keys);
+	return data;
+}
+
+/** Whether `row` is still to go through a step of `upgrade` of `entity`, which reads what it holds. */
+function awaitsStep(entity: object, row: RepositoryData): boolean {
+	const settings = (
+		entity as { readonly [EntitySettings]?: EntityStorageSettings }
+	)[EntitySettings];
+	const stored = row[SCHEMA_VERSION_KEY] ?? 1;
+	return Object.keys(settings?.upgrade ?? {}).some(
+		(version) => Number(version) > Number(stored),
+	);
+}
+
 /** `row`, as the store of the repository `source` gave it, with its encrypted values opened. */
 async function openedRow(
 	source: string,
@@ -219,31 +306,46 @@ async function openedRow(
 ): Promise<RepositoryData> {
 	const { names, keys, acceptPlain, renamedFrom, previousKeys } = sealing;
 	const opened: Record<string, unknown> = { ...row };
+	const others = new Set<string>();
+	carried.set(opened, others);
 	let stale = false;
 	const open = async (key: string, stored: unknown): Promise<void> => {
 		if (isMissing(stored)) return;
 		const current = keys.has(key) ? key : previousKeys.get(key);
-		if (current === undefined) {
-			// Of a key the entity had: an `upgrade` step may read it.
-			if (sealing.declares(key) || !isSealed(stored)) return;
-			const found = await openedValue(cipher, names, [key], stored);
-			if (found === undefined) return;
-			sealing.dropped.add(key);
-			opened[key] = found.value;
-			return;
-		}
 		const unreadable = (reason: string): never => {
 			throw new EncryptedValueUnreadable({
 				source: names[0],
 				details: { key, reason },
 			});
 		};
+		if (current === undefined) {
+			// Of a key the entity had: an `upgrade` step may read it.
+			if (sealing.declares(key) || !isSealed(stored)) return;
+			const renamed = sealing.inClear.get(key);
+			if (renamed !== undefined) {
+				unreadable(
+					`it is "${renamed}" now, which is not in encrypted and would hold it in clear: list "${renamed}" there.`,
+				);
+			}
+			const found = await openedValue(cipher, names, [key], stored);
+			if (typeof found === "string") {
+				// Nothing reads it but a step: the row keeps it as it is.
+				if (awaitsStep(sealing.entity, row)) unreadable(found);
+				return;
+			}
+			sealing.dropped.add(key);
+			others.add(key);
+			opened[key] = found.value;
+			stale ||= found.stale;
+			return;
+		}
 		if (!isSealed(stored)) {
 			if (!acceptPlain.has(current)) {
 				unreadable(
 					'it is stored in clear. To encrypt the rows of a table that has it so, list it in "acceptPlain" and run app.migrate({ mode: "apply" }).',
 				);
 			}
+			opened[key] = plainValue(sealing.fieldOf(current), stored);
 			stale = true;
 			return;
 		}
@@ -254,11 +356,7 @@ async function openedRow(
 			older === undefined ? [key] : [key, older],
 			stored,
 		);
-		if (found === undefined) {
-			return unreadable(
-				"the cipher does not have the key it was encrypted with, or it was changed, or it was written for another key or entity.",
-			);
-		}
+		if (typeof found === "string") return unreadable(found);
 		opened[key] = found.value;
 		stale ||= found.stale;
 	};
@@ -282,11 +380,18 @@ async function openedRow(
 	return opened;
 }
 
-/** The cipher the calls of `state` use now. */
-const cipherOf = ({ runtime }: RepositoryState): Cipher =>
-	runtime === undefined
-		? currentCipher()
-		: withApplicationRuntime(runtime, currentCipher);
+/** The services of an application that gives none. */
+const NO_SERVICES: RuntimeServices = Object.freeze({});
+
+/**
+ * The cipher the calls of `state` use now. For the repository of an
+ * application, never that of another application whose use case calls it: the
+ * rows would not open for their own.
+ */
+const cipherOf = (state: RepositoryState): Cipher =>
+	isBoundState(state)
+		? withApplicationRuntime(state.runtime ?? NO_SERVICES, currentCipher)
+		: currentCipher();
 
 type Operations = Partial<Record<keyof IRepositoryProvider, unknown>>;
 
@@ -301,8 +406,17 @@ function sealedOperations(
 	const [entity] = sealing.names;
 	// Looked up as a call starts, while its runtime services are in force.
 	const cipherNow = (): Cipher => cipherOf(state);
-	const isSealing = (key: string) =>
-		sealing.keys.has(key) || sealing.dropped.has(key);
+	/**
+	 * Whether `value`, of `key` of `data`, is to be sealed: a key the entity
+	 * encrypts, by its name or its previous one, and any other that was opened.
+	 */
+	const isSealing = (data: object, key: string, value: unknown): boolean => {
+		if (sealing.keys.has(key) || sealing.previousKeys.has(key)) return true;
+		const others = carried.get(data);
+		return others === undefined
+			? sealing.dropped.has(key) && !isSealed(value)
+			: others.has(key);
+	};
 	async function sealed<Data extends RepositoryData | undefined>(
 		cipher: Cipher,
 		data: Data,
@@ -310,7 +424,7 @@ function sealedOperations(
 		if (data === undefined) return data;
 		const entries = await Promise.all(
 			Object.entries(data)
-				.filter(([key]) => isSealing(key))
+				.filter(([key, value]) => isSealing(data, key, value))
 				.map(
 					async ([key, value]) =>
 						[key, await sealedValue(cipher, entity, key, value)] as const,
@@ -330,7 +444,8 @@ function sealedOperations(
 			});
 		}
 	};
-	const readable = ({ where, orderBy }: ProviderQuery = {}): void => {
+	const readable = ({ where, orderBy, group }: ProviderQuery = {}): void => {
+		if (group !== undefined) refuse([group.key], "grouped by");
 		const branches = (where as { readonly or?: unknown } | undefined)?.or;
 		refuse(Object.keys(where ?? {}), "in where");
 		if (Array.isArray(branches)) {
@@ -355,6 +470,8 @@ function sealedOperations(
 			readable(query);
 			const cipher = cipherNow();
 			const found = await provider.findMany(context, query);
+			// A number for each group, and not rows.
+			if (query?.group?.count === true) return found;
 			return Promise.all(found.map((row) => opened(cipher, row)));
 		},
 		async count(context, query) {
@@ -606,7 +723,7 @@ export async function checkCiphers(
 		const [key] = [...sealing.keys] as [string];
 		const sealed = await sealedValue(cipher, name, key, name);
 		const opened = await openedValue(cipher, [name], [key], sealed as string);
-		if (opened?.value === name) continue;
+		if (typeof opened !== "string" && opened.value === name) continue;
 		throw new InvalidEncryptionKeys({
 			source: name,
 			details: { reason: "the cipher does not open what it encrypts." },

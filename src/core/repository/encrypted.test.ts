@@ -5,6 +5,7 @@ import {
 	applicationOf,
 	blueprintOf,
 	commandOf,
+	configure,
 	type EventDefinition,
 	Exception,
 	entityOf,
@@ -16,6 +17,7 @@ import {
 	propertyOf,
 	publishEvents,
 	repositoryOf,
+	resetRuntime,
 	useCaseOf,
 } from "../../index";
 import { Delivery, deliveriesOf } from "../../std/delivery";
@@ -821,4 +823,355 @@ test("a value that is not JSON is refused, and nothing is stored (#197)", async 
 	);
 	expect(error.name).toBe("ValueNotEncrypted");
 	expect(store.seen()).toBe("[]");
+});
+
+describe("what is opened is sealed again, and what does not open goes nowhere", () => {
+	const both = aesGcmCipher({
+		keys: { b: keyOf(2), a: keyOf(1) },
+		current: "b",
+	});
+	const onlyB = aesGcmCipher({ keys: { b: keyOf(2) }, current: "b" });
+
+	// biome-ignore lint/suspicious/noExplicitAny: one application for entities of any shape
+	type Any = any;
+	/** An application of `Client` over the store of `provider`. */
+	const clients = (
+		provider: IRepositoryProvider,
+		Client: Any,
+		cipher: Cipher = CIPHER,
+	) => {
+		const app = applicationOf({
+			name: "clinic",
+			provider,
+			entities: { Client },
+			repositories: {
+				Clients: repositoryOf({
+					entity: Client,
+					actions: [
+						"create",
+						"findById",
+						...(Client.options.change?.length > 0 ? ["patch"] : []),
+					],
+				} as Any),
+			},
+			runtime: { cipher },
+		} as Any) as Any;
+		return { app, all: app.repositories.Clients };
+	};
+
+	class Before extends entityOf(
+		blueprintOf((ctx) => ({ doc: ctx.string, name: ctx.string })),
+		{ name: "Client", encrypted: ["doc"], change: ["doc", "name"] },
+	) {}
+	class After extends entityOf(
+		blueprintOf((ctx) => ({
+			document: ctx.string.with({ renamedFrom: "doc" }),
+			title: ctx.string.with({ renamedFrom: "name" }),
+		})),
+		{
+			name: "Client",
+			encrypted: ["document"],
+			change: ["document", "title"],
+		},
+	) {}
+
+	/** A row with both names of its encrypted key, as a process of the version before leaves it. */
+	async function rowWithBoth(plain = false) {
+		const store = watchedProvider();
+		const { id } = await clients(store.provider, Before).all.create({
+			doc: "old-secret",
+			name: "x",
+		});
+		const [row] = await store.rows("ClientRepository");
+		await store.write("ClientRepository", {
+			...row,
+			doc: plain ? "old-secret" : row?.doc,
+			document: row?.doc,
+		} as RepositoryData);
+		return { store, id };
+	}
+
+	test("app.migrate seals the previous name of a key kept beside the new one (#197)", async () => {
+		const { store, id } = await rowWithBoth();
+		const { app, all } = clients(store.provider, After, both);
+		await app.migrate({ mode: "apply" });
+		const [row] = await store.rows("ClientRepository");
+		expect(row?.doc).toMatch(/^afora:enc:1:b:/);
+		expect(row?.document).toMatch(/^afora:enc:1:b:/);
+		expect(store.seen()).not.toContain("old-secret");
+		expect((await all.findById(id)).document).toBe("old-secret");
+		const again = await app.migrate({ mode: "apply" });
+		expect(again.entities.Client).toMatchObject({
+			upgraded: 0,
+			removalPending: 1,
+			invalid: [],
+		});
+	});
+
+	test("a patch that brings the row up seals it too (#197)", async () => {
+		const { store, id } = await rowWithBoth();
+		const { all } = clients(store.provider, After);
+		expect((await all.patch(id, { title: "t" })).document).toBe("old-secret");
+		expect((await store.rows("ClientRepository"))[0]?.doc).toMatch(SEALED);
+		expect(store.seen()).not.toContain("old-secret");
+	});
+
+	test("a previous name in clear is sealed with acceptPlain, once (#197)", async () => {
+		const { store } = await rowWithBoth(true);
+		class Moving extends entityOf(
+			blueprintOf((ctx) => ({
+				document: ctx.string.with({ renamedFrom: "doc" }),
+				name: ctx.string,
+			})),
+			{ name: "Client", encrypted: ["document"], acceptPlain: ["document"] },
+		) {}
+		const { app } = clients(store.provider, Moving);
+		await app.migrate({ mode: "apply" });
+		expect((await store.rows("ClientRepository"))[0]?.doc).toMatch(SEALED);
+		const again = await app.migrate({ mode: "apply" });
+		expect(again.entities.Client.upgraded).toBe(0);
+	});
+
+	test("a key that does not open never reaches an upgrade step (#197)", async () => {
+		const store = watchedProvider();
+		class V1 extends entityOf(
+			blueprintOf((ctx) => ({ full: ctx.string })),
+			{ name: "Client", encrypted: ["full"] },
+		) {}
+		class V2 extends entityOf(
+			blueprintOf((ctx) => ({ first: ctx.string })),
+			{
+				name: "Client",
+				encrypted: ["first"],
+				schemaVersion: 2,
+				upgrade: {
+					2: (data) => ({ ...data, first: String(data.full).split(" ")[0] }),
+				},
+			},
+		) {}
+		const { id } = await clients(store.provider, V1).all.create({
+			full: "Ana Lima",
+		});
+		const before = await store.rows("ClientRepository");
+		const lost = clients(store.provider, V2, onlyB);
+		const failure = await failureOf(lost.all.findById(id));
+		expect(failure).toBeInstanceOf(InvalidRepositoryData);
+		const report = await lost.app.migrate({ mode: "apply", destructive: true });
+		expect(report.entities.Client).toMatchObject({ upgraded: 0 });
+		expect(report.entities.Client.invalid).toHaveLength(1);
+		expect(await store.rows("ClientRepository")).toEqual(before);
+
+		// With the key back, nothing was lost, and a row past the step asks nothing.
+		const { app, all } = clients(store.provider, V2, both);
+		await app.migrate({ mode: "apply" });
+		expect((await all.findById(id)).first).toBe("Ana");
+	});
+
+	test("a key the entity lost is sealed once, only where it was (#197)", async () => {
+		const store = watchedProvider();
+		class V1 extends entityOf(
+			blueprintOf((ctx) => ({ n: ctx.string, old: ctx.string })),
+			{ name: "Client", encrypted: ["old"] },
+		) {}
+		class V2 extends entityOf(
+			blueprintOf((ctx) => ({
+				n: ctx.string,
+				m: ctx.string.with({ fill: "-" }),
+				k: ctx.optionalOf(ctx.string),
+			})),
+			{ name: "Client", encrypted: ["k"] },
+		) {}
+		await clients(store.provider, V1, onlyB).all.create({ n: "b", old: "OLD" });
+		await clients(store.provider, V1).all.create({ n: "a", old: "OLD" });
+		await clients(store.provider, V1).all.create({ n: "clear", old: "OLD" });
+		const rows = async () =>
+			Object.fromEntries(
+				(await store.rows("ClientRepository")).map((row) => [row.n, row]),
+			) as Record<string, RepositoryData>;
+		const before = await rows();
+		await store.write("ClientRepository", {
+			...before.clear,
+			old: "CLEAR",
+		} as RepositoryData);
+		await clients(store.provider, V2, onlyB).app.migrate({ mode: "apply" });
+		const after = await rows();
+		expect(after.b?.m).toBe("-");
+		expect(after.b?.old).toMatch(/^afora:enc:1:b:/);
+		// The cipher has no key "a": the text stays as it was.
+		expect(after.a?.old).toBe(before.a?.old);
+		expect(after.clear?.old).toBe("CLEAR");
+	});
+
+	test("a renamed key left out of encrypted is refused, and not stored in clear (#197)", async () => {
+		const store = watchedProvider();
+		class V1 extends entityOf(
+			blueprintOf((ctx) => ({ doc: ctx.string, note: ctx.string })),
+			{ name: "Client", encrypted: ["doc", "note"] },
+		) {}
+		class Forgotten extends entityOf(
+			blueprintOf((ctx) => ({
+				document: ctx.string.with({ renamedFrom: "doc" }),
+				note: ctx.string,
+			})),
+			{ name: "Client", encrypted: ["note"] },
+		) {}
+		await clients(store.provider, V1).all.create({
+			doc: "first-secret",
+			note: "n",
+		});
+		const { app } = clients(store.provider, Forgotten);
+		const report = await app.migrate({ mode: "apply" });
+		expect(report.entities.Client.upgraded).toBe(0);
+		expect(report.entities.Client.invalid[0].issues[0].message).toContain(
+			'"document" now, which is not in encrypted',
+		);
+		expect(store.seen()).not.toContain("first-secret");
+	});
+
+	test("a value that opens and is not JSON is told without it (#197)", async () => {
+		const store = watchedProvider();
+		const raw: Cipher = {
+			...CIPHER,
+			decrypt: async (data, use) => {
+				const bytes = await CIPHER.decrypt(data, use);
+				return bytes && new TextEncoder().encode("Maria Silva");
+			},
+		};
+		const { id } = await clients(store.provider, Before).all.create({
+			doc: "x",
+			name: "x",
+		});
+		const { app, all } = clients(store.provider, Before, raw);
+		const failure = await failureOf(all.findById(id));
+		expect(failure).toBeInstanceOf(InvalidRepositoryData);
+		expect(toldBy(failure)).not.toContain("Maria");
+		const report = await app.migrate({ mode: "check" });
+		expect(report.entities.Client.invalid).toHaveLength(1);
+		expect(toldBy(report)).not.toContain("Maria");
+	});
+
+	test("acceptPlain reads what is not a text from the text of its column (#197)", async () => {
+		const store = watchedProvider();
+		const shape = {
+			name: "Client",
+			encrypted: ["doc", "weight", "tags", "address"],
+		} as const;
+		const blueprint = blueprintOf((ctx) => ({
+			doc: ctx.string,
+			weight: ctx.number,
+			tags: ctx.listOf(ctx.string),
+			address: blueprintOf((c) => ({ city: c.string })),
+		}));
+		class Strict extends entityOf(blueprint, shape) {}
+		class Moving extends entityOf(blueprint, {
+			...shape,
+			acceptPlain: ["doc", "weight", "tags", "address"],
+		}) {}
+		const { id } = await clients(store.provider, Strict).all.create({
+			doc: "1",
+			weight: 1,
+			tags: ["a"],
+			address: { city: "a" },
+		});
+		const [row] = await store.rows("ClientRepository");
+		await store.write("ClientRepository", {
+			...row,
+			doc: "111",
+			weight: "70.5",
+			tags: '["x"]',
+			address: '{"city":"y"}',
+		} as RepositoryData);
+		const { app } = clients(store.provider, Moving);
+		const report = await app.migrate({ mode: "apply" });
+		expect(report.entities.Client).toMatchObject({ upgraded: 1, invalid: [] });
+		const read = await clients(store.provider, Strict).all.findById(id);
+		expect([read.doc, read.weight, read.tags, read.address.city]).toEqual([
+			"111",
+			70.5,
+			["x"],
+			"y",
+		]);
+	});
+});
+
+test("an include that counts reads no row, whatever the keys are called (#197)", async () => {
+	class Clinic extends entityOf(
+		blueprintOf((ctx) => ({ name: ctx.string })),
+		{ name: "Clinic" },
+	) {}
+	class Donor extends entityOf(
+		blueprintOf((ctx) => ({
+			clinicId: ctx.id,
+			count: ctx.integer,
+			group: ctx.string,
+		})),
+		{ name: "Donor", encrypted: ["count", "group"] },
+	) {}
+	const Clinics = repositoryOf({
+		entity: Clinic,
+		actions: ["create", "findMany"],
+	});
+	const Donors = repositoryOf({
+		entity: Donor,
+		actions: ["create", "findMany"],
+		parents: { clinicId: { repository: Clinics, onDelete: "cascade" } },
+	});
+	const { repositories } = applicationOf({
+		name: "clinic",
+		entities: { Clinic, Donor },
+		repositories: { Clinics, Donors },
+		runtime: { cipher: CIPHER },
+	});
+	const one = await repositories.Clinics.create({ name: "one" });
+	await repositories.Clinics.create({ name: "two" });
+	await repositories.Donors.create({ clinicId: one.id, count: 1, group: "O" });
+	const found = await repositories.Clinics.findMany(
+		{ orderBy: [{ key: "name", direction: "asc" }] },
+		{ include: { donors: { repository: repositories.Donors, count: true } } },
+	);
+	expect(found.map(({ donors }) => donors)).toEqual([1, 0]);
+});
+
+test("an application encrypts with its own cipher, also when another calls it (#197)", async () => {
+	const B = aesGcmCipher({ keys: { b: keyOf(2) }, current: "b" });
+	class Note extends entityOf(
+		blueprintOf((ctx) => ({ body: ctx.string })),
+		{ name: "Note", encrypted: ["body"] },
+	) {}
+	const store = watchedProvider();
+	configure({ cipher: B });
+	try {
+		const notes = applicationOf({
+			name: "notes",
+			provider: store.provider,
+			entities: { Note },
+			repositories: {
+				Notes: repositoryOf({ entity: Note, actions: ["create", "findById"] }),
+			},
+		});
+		class Write extends useCaseOf({
+			name: "Write",
+			blueprint: blueprintOf((ctx) => ({ body: ctx.string })),
+			response: blueprintOf((ctx) => ({ id: ctx.string })),
+		}) {
+			override async execute() {
+				const { id } = await notes.repositories.Notes.create({ body: "x" });
+				return { id: String(id) };
+			}
+		}
+		const caller = applicationOf({
+			name: "caller",
+			commands: {
+				Desk: commandOf({ name: "Desk", useCases: { write: Write } }),
+			},
+			runtime: { cipher: CIPHER },
+		});
+		const { id } = await caller.commands.Desk.run("write", { body: "x" });
+		expect((await store.rows("NoteRepository"))[0]?.body).toMatch(
+			/^afora:enc:1:b:/,
+		);
+		expect((await notes.repositories.Notes.findById(id))?.body).toBe("x");
+	} finally {
+		resetRuntime();
+	}
 });

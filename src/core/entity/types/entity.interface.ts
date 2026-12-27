@@ -438,11 +438,14 @@ export type EntityConstructorWithId<
 /**
  * What `entityBuilderOf` returns: `entityOf`, declaring entities with the
  * identity it was given, whose `options.plugins` picks from `Context`.
+ * `PluginKey` is the keys of those plugins, for `encrypted`: written out, it
+ * spares the type check of every entity from reading them all.
  */
 export type EntityBuilder<
 	Identity extends IEntityIdentity,
 	Context = Record<never, never>,
 	Formulas = Record<never, never>,
+	PluginKey extends string = ContextPluginKey<Context>,
 > = <
 	Properties extends IBlueprintCollection &
 		Partial<Record<EntityIdentityKey, never>>,
@@ -457,10 +460,7 @@ export type EntityBuilder<
 	const Id extends IdStrategy | undefined = undefined,
 	Derived extends RecordKey<Properties> = never,
 	const Applied extends readonly FormulaEntry[] = [],
-	const Encrypted extends readonly (
-		| RecordKey<Properties>
-		| ContextPluginKey<Context>
-	)[] = [],
+	const Encrypted extends readonly (RecordKey<Properties> | PluginKey)[] = [],
 >(
 	blueprint: IBlueprint<Properties, boolean>,
 	options?: EntityOptions<

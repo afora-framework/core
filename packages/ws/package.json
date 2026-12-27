@@ -7,6 +7,7 @@
 		"afora-sink",
 		"websocket",
 		"realtime",
+		"redis",
 		"events",
 		"pubsub"
 	],
@@ -27,6 +28,16 @@
 			"types": "./dist/index.d.ts",
 			"import": "./dist/index.js",
 			"default": "./dist/index.js"
+		},
+		"./redis": {
+			"types": "./dist/redis.d.ts",
+			"import": "./dist/redis.js",
+			"default": "./dist/redis.js"
+		},
+		"./testing": {
+			"types": "./dist/testing.d.ts",
+			"import": "./dist/testing.js",
+			"default": "./dist/testing.js"
 		},
 		"./package.json": "./package.json"
 	},
@@ -54,7 +65,7 @@
 	},
 	"scripts": {
 		"typecheck": "bun check",
-		"build": "rm -rf dist && bun build ./src/index.ts --outdir ./dist --target node --format esm --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
+		"build": "rm -rf dist && bun build ./src/index.ts ./src/redis.ts ./src/testing.ts --outdir ./dist --target node --format esm --splitting --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
 		"test": "bun test"
 	},
 	"devDependencies": {

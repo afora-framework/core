@@ -1,8 +1,11 @@
+import { isBlueprint } from "../blueprint/is-blueprint";
+import { isBlueprintList } from "../blueprint/list";
 import { recordFieldOf } from "../blueprint/record-field";
 import type {
 	BlueprintField,
 	IBlueprintCollection,
 } from "../blueprint/types/blueprint.interface";
+import { isBlueprintVariant } from "../blueprint/variant";
 import { InvalidEncryptedKey } from "../encryption/exceptions";
 import { derivedKeysOf } from "../record/derived-keys";
 import { EntitySettings, EntityUniqueKeys } from "./abstract-entity";
@@ -22,6 +25,11 @@ interface EncryptionOptions {
 export interface EntityEncryption {
 	readonly keys: ReadonlySet<string>;
 	readonly acceptPlain: ReadonlySet<string>;
+}
+
+/** A class with a blueprint. */
+interface Holder {
+	readonly blueprint: { readonly properties: IBlueprintCollection };
 }
 
 function invalid(source: string, reason: string): never {
@@ -53,6 +61,77 @@ export function sensitiveWithEncrypted(
 	return [...new Set([...sensitive, ...keys])];
 }
 
+/** The blueprint `field` holds, with the class of its record; `undefined` for a value, a list or a variant. */
+function heldBy(field: BlueprintField | undefined): Holder | undefined {
+	const record = recordFieldOf(field)?.record;
+	if (record !== undefined) return record as unknown as Holder;
+	return isBlueprint(field) ? { blueprint: field } : undefined;
+}
+
+/**
+ * What `Class` derives, in a key out of `keys`, those it encrypts, from an
+ * encrypted key: its own, or that of an entity it holds, at any depth.
+ */
+function copyOf(
+	Class: Holder,
+	keys: ReadonlySet<string>,
+): { readonly key: string; readonly from: string } | undefined {
+	for (const { key, path = [] } of derivedKeysOf(Class)?.steps ?? []) {
+		if (keys.has(key)) continue;
+		let held: Holder | undefined = Class;
+		let encrypted: ReadonlySet<string> | undefined = keys;
+		for (const segment of path) {
+			if (encrypted?.has(segment)) return { key, from: path.join(".") };
+			held = heldBy(held?.blueprint.properties[segment]);
+			encrypted = encryptionIn(held)?.keys;
+		}
+	}
+	return undefined;
+}
+
+/** `copyOf` of the records `field` holds, stored with the entity, at any depth. */
+function copyIn(
+	field: BlueprintField,
+	seen = new Set<object>(),
+): ReturnType<typeof copyOf> {
+	const within = (fields: readonly unknown[]) => {
+		for (const inner of fields) {
+			const found = copyIn(inner as BlueprintField, seen);
+			if (found !== undefined) return found;
+		}
+		return undefined;
+	};
+	if (isBlueprintList(field)) return within([field.item]);
+	if (isBlueprintVariant(field)) return within(Object.values(field.variants));
+	const held = heldBy(field);
+	// An entity is stored by its id.
+	if (held === undefined || EntityClassBrand in held) return undefined;
+	if (seen.has(held.blueprint)) return undefined;
+	seen.add(held.blueprint);
+	return (
+		copyOf(held, new Set()) ?? within(Object.values(held.blueprint.properties))
+	);
+}
+
+/** Throws `InvalidEncryptedKey` when `Entity`, which encrypts `keys`, derives one it does not from an encrypted key. */
+function assertCopiesEncrypted(
+	source: string,
+	Entity: Holder,
+	keys: ReadonlySet<string>,
+): void {
+	const refuse = (key: string, copy: string, from: string): never =>
+		invalid(
+			source,
+			`"${copy}" is derived from "${from}", which is encrypted, and would hold it in clear: list "${key}" in encrypted too.`,
+		);
+	const own = copyOf(Entity, keys);
+	if (own !== undefined) refuse(own.key, own.key, own.from);
+	for (const [key, field] of Object.entries(Entity.blueprint.properties)) {
+		const copy = keys.has(key) ? undefined : copyIn(field as BlueprintField);
+		if (copy !== undefined) refuse(key, `${key}.${copy.key}`, copy.from);
+	}
+}
+
 /**
  * What the entity `Entity`, declared with `options`, encrypts; `undefined`
  * when nothing. `assigned` are the keys afora gives values to, and stores in
@@ -70,6 +149,7 @@ export function encryptionOf(
 	if (other !== undefined) {
 		invalid(source, `acceptPlain names "${other}", which is not in encrypted.`);
 	}
+	assertCopiesEncrypted(source, Entity as Holder, keys);
 	if (keys.size === 0) return undefined;
 	if (options.name === undefined) {
 		invalid(
@@ -103,15 +183,6 @@ export function encryptionOf(
 			invalid(
 				source,
 				`"${key}" holds an entity, which is stored by its id: encrypt the keys of that entity.`,
-			);
-		}
-	}
-	for (const { key, path } of derivedKeysOf(Entity)?.steps ?? []) {
-		const from = path?.[0];
-		if (from !== undefined && keys.has(from) && !keys.has(key)) {
-			invalid(
-				source,
-				`"${key}" is derived from "${from}", and would hold it in clear: list "${key}" in encrypted too.`,
 			);
 		}
 	}

@@ -249,15 +249,12 @@ export function entityBuilderOf<
 			).options.unique,
 		});
 
-		const encryption =
-			options.encrypted === undefined && options.acceptPlain === undefined
-				? undefined
-				: encryptionOf(DeclaredEntity, options, [
-						...ENTITY_IDENTITY_KEYS,
-						...added,
-						...Object.keys(sequences ?? {}),
-						...Object.values(sequences ?? {}).flatMap(({ per }) => per ?? []),
-					]);
+		const encryption = encryptionOf(DeclaredEntity, options, [
+			...ENTITY_IDENTITY_KEYS,
+			...added,
+			...Object.keys(sequences ?? {}),
+			...Object.values(sequences ?? {}).flatMap(({ per }) => per ?? []),
+		]);
 		Object.defineProperty(DeclaredEntity, EntityLifetime, { value: lifetime });
 		Object.defineProperty(DeclaredEntity, EntityComplete, { value: complete });
 		Object.defineProperty(DeclaredEntity, EntitySettings, {

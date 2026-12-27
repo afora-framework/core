@@ -23,13 +23,20 @@ function invalidKeys(source: string, reason: string): never {
 	throw new InvalidEncryptionKeys({ source, details: { reason } });
 }
 
-/** The 32 bytes of `text`; the reason it is refused for never holds it. */
-function keyBytesOf(source: string, id: string, text: unknown): Uint8Array {
+/**
+ * The 32 bytes of `text`, the key at `position`; the reason it is refused for
+ * holds neither it nor its id, which is the key when the two were swapped.
+ */
+function keyBytesOf(
+	source: string,
+	position: number,
+	text: unknown,
+): Uint8Array {
 	const bytes = typeof text === "string" ? fromBase64Url(text) : undefined;
 	if (bytes?.length !== KEY_BYTES) {
 		invalidKeys(
 			source,
-			`the key "${id}" must be ${KEY_BYTES} bytes in base64 (openssl rand -base64 32).`,
+			`key ${position} must be ${KEY_BYTES} bytes in base64 (openssl rand -base64 32), given as id:key.`,
 		);
 	}
 	return bytes;
@@ -128,9 +135,9 @@ export function aesGcmCipher(options: AesGcmCipherOptions): Cipher {
 		invalidKeys(source, "expected { keys: { id: key }, current: id }.");
 	}
 	const bytes = new Map<string, Uint8Array>();
-	for (const [id, text] of Object.entries(keys)) {
+	for (const [index, [id, text]] of Object.entries(keys).entries()) {
 		if (!isKeyId(id)) invalidKeys(source, ID_REASON);
-		bytes.set(id, keyBytesOf(source, id, text));
+		bytes.set(id, keyBytesOf(source, index + 1, text));
 	}
 	if (typeof current !== "string" || !bytes.has(current)) {
 		invalidKeys(source, "current must be the id of one of keys.");
@@ -146,13 +153,14 @@ const ID_REASON =
 function cipherOfVariable(text: string): Cipher {
 	const keys = new Map<string, Uint8Array>();
 	let current: string | undefined;
-	for (const item of text.split(",")) {
+	for (const [index, item] of text.split(",").entries()) {
 		const entry = item.trim();
 		const at = entry.indexOf(":");
 		const id = entry.slice(0, Math.max(at, 0));
 		if (!isKeyId(id)) invalidKeys(KEYS_VARIABLE, ID_REASON);
-		if (keys.has(id)) invalidKeys(KEYS_VARIABLE, `the id "${id}" is twice.`);
-		keys.set(id, keyBytesOf(KEYS_VARIABLE, id, entry.slice(at + 1)));
+		if (keys.has(id))
+			invalidKeys(KEYS_VARIABLE, `the id of key ${index + 1} is twice.`);
+		keys.set(id, keyBytesOf(KEYS_VARIABLE, index + 1, entry.slice(at + 1)));
 		current ??= id;
 	}
 	return cipherOf(KEYS_VARIABLE, keys, current as string);

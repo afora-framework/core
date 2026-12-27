@@ -17,6 +17,11 @@
 
 - `@afora/drizzle` on Postgres: a `findCursor` or `forEachPage` served by an index with an `orderBy` reads its page from the index. It sorted every row tied on the key, which for a key most rows lack is most of them. A cursor by a `Serial` id reads the primary key, where it sorted the table on each page. The rows and their order are the same (#500).
 
+### Real time
+
+- **`redisHub({ client })`, from `@afora/ws/redis`, reaches the sockets of every process** (experimental). It is a `WsHub` over the publish and subscribe of Redis, with the client you already use and no Redis library as a dependency. While Redis is away, sockets keep their topics and events reach those of their own process; when it returns, no subscription is lost. See [More than one process](docs/real-time.md#6-more-than-one-process) (#673).
+- **`hubContract`, from `@afora/ws/testing`, checks a `WsHub` of your own** (experimental). The README of `@afora/ws` has a hub over Bun's `server.publish` and one for a Durable Object, both checked with it (#673).
+
 ## 27.2.0-beta.5 — 2026-12-25
 
 The fifth beta of 27.2. A behavior is one declaration: an entity that lists a formula, such as `publishable` or `ownable`, gets its keys, and the resource that serves it gets the use cases and the routes; a formula of your own can bring events too. `afora add --dry` shows what a formula gives before anything is written, and `afora eject` writes it out as declarations that are yours. Queries take ranges, `or` and `not`, and text without regard to case or accents; a repository counts and adds up by group, and writes many rows at once under a limit you must give. For applications with accounts, there are the forgotten password, the verified email, the sessions of a caller and a second factor with TOTP. An event can declare its payload and go out as a signed webhook, a new project comes with what it needs to run in a container, and `afora diff` tells whether a change to a spec opens an operation that was closed. The guarantees are now checked with calls at once and processes that stop, in memory and on SQLite, Postgres and DynamoDB Local, and a page lists the [known limits](docs/limits.md).

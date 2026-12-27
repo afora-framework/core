@@ -14,6 +14,7 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 - **Text written outside afora keeps its old folded form.** After SQL of your own, or a deploy where an instance of the previous version still wrote, run `app.migrate` again. See [Text](repositories.md#text).
 - **Expired and soft-deleted rows keep their unique values.** Remove the row to free the value. See [Records that expire](repositories.md#records-that-expire).
 - **An encrypted key is not searched, ordered, indexed, added up or unique.** Keep a digest made with a secret beside it to find a row. See [To find a row by an encrypted value](entities.md#to-find-a-row-by-an-encrypted-value).
+- **The keys that the standard use cases find a row by cannot be encrypted:** the `subject` of a session, the `createdBy` of an API key, the `email`, `teamId` and `invitedBy` of an invitation, those of a member of a team. `sessionList` and the others of the sessions refuse it when declared, and the rest when they run. See [Encrypted keys](entities.md#encrypted-keys).
 - **An encrypted value is not bound to its row,** so who can write to the table can move it to another row of the same column. It shows whether there is a value and about how long it is, and a `patchMany` stores the same text in every row it writes. See [Encrypted keys](entities.md#encrypted-keys).
 - **The schema lock does not record `encrypted`.** A row in clear is refused when it is read, not at `start({ lock })`. See [A table that already has the values in clear](entities.md#a-table-that-already-has-the-values-in-clear).
 - **The types know the keys of the plugins of the `ctx`, not of a plugin class given by itself,** in `encrypted`. See [Encrypted keys](entities.md#encrypted-keys).
@@ -53,7 +54,8 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 - **By default an event is handled after the commit, so a process that stops in between loses it.** Where an event must not be lost, use [`outboxEvents`](recipes/outbox.md) (experimental).
 - **What is delivered later runs at least once,** jobs and subscriptions included. Make it safe to repeat, with the id of the delivery. See [At least once](deliveries.md#at-least-once).
 - **An idempotent call without a transaction can make its change twice,** if the process stops between the change and its answer. Anything outside the database is in the same case: give the other service a key of its own. See [Exactly once, or almost](idempotency.md#exactly-once-or-almost).
-- **`wsHub()` reaches the sockets of one process.** For several instances, implement `WsHub` over a broker. See [More than one process](real-time.md#6-more-than-one-process).
+- **`wsHub()` reaches the sockets of one process.** For several, use `redisHub` of `@afora/ws/redis` (experimental). See [More than one process](real-time.md#6-more-than-one-process).
+- **What a process misses while Redis is away is not sent to it later,** and events of two processes have no order between them. Send what must arrive through the [outbox](recipes/outbox.md). See [More than one process](real-time.md#6-more-than-one-process).
 
 ## Access and accounts
 

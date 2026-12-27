@@ -68,7 +68,7 @@ import {
 } from "./conditions";
 import { assertVersion, ShowsCurrent } from "./current";
 import { decodeCursor, encodeCursor } from "./cursor";
-import { assertNotEncrypted, encrypts } from "./encrypted";
+import { assertNotEncrypted, carriedFrom, encrypts } from "./encrypted";
 import {
 	InvalidRepositoryDeclaration,
 	InvalidRepositoryEntity,
@@ -1511,9 +1511,12 @@ async function bringUpRenamed(
 	) {
 		return;
 	}
-	const data = withSchemaVersion(
-		context.entity,
-		upcast(context.name, fullUpcastPlanOf(context.entity), stored, false),
+	const data = carriedFrom(
+		stored,
+		withSchemaVersion(
+			context.entity,
+			upcast(context.name, fullUpcastPlanOf(context.entity), stored, false),
+		),
 	);
 	const expected = stored.version;
 	try {

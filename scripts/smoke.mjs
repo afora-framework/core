@@ -11,13 +11,20 @@ import {
 	verifyWebhook,
 } from "../dist/adapters.js";
 import * as client from "../dist/client.js";
-import { sliceOf, sliceValue, webhookPublisher } from "../dist/experimental.js";
 import {
+	aesGcmCipher,
+	sliceOf,
+	sliceValue,
+	webhookPublisher,
+} from "../dist/experimental.js";
+import {
+	applicationOf,
 	blueprintOf,
 	commandOf,
 	DeletedEntity,
 	entityOf,
 	Id,
+	inMemoryProvider,
 	MASK,
 	outputOf,
 	Password,
@@ -25,6 +32,7 @@ import {
 	propertyOf,
 	Route,
 	recordOf,
+	repositoryOf,
 	useCaseOf,
 } from "../dist/index.js";
 import { stepsOf } from "../dist/steps.js";
@@ -565,5 +573,43 @@ await assert.rejects(sendTo("/moved"), { name: "WebhookDeliveryFailed" });
 assert.equal(received.length, 2);
 receiver.close();
 delete process.env.SMOKE_WEBHOOK;
+
+// an encrypted key: sealed in the store and opened by Web Crypto
+const Patient = entityOf(
+	blueprintOf((ctx) => ({ document: ctx.string })),
+	{ name: "Patient", encrypted: ["document"] },
+);
+const store = inMemoryProvider();
+const inserted = [];
+const clinic = applicationOf({
+	name: "clinic",
+	provider: {
+		...store,
+		insert: (context, data) => {
+			inserted.push(data);
+			return store.insert(context, data);
+		},
+	},
+	entities: { Patient },
+	repositories: {
+		Patients: repositoryOf({
+			entity: Patient,
+			actions: ["create", "findById"],
+		}),
+	},
+	runtime: {
+		cipher: aesGcmCipher({
+			keys: { a: Buffer.alloc(32, 1).toString("base64") },
+			current: "a",
+		}),
+	},
+});
+await clinic.start();
+const patient = await clinic.repositories.Patients.create({ document: "111" });
+assert.match(inserted[0].document, /^afora:enc:1:a:/);
+const kept = await clinic.repositories.Patients.findById(patient.id);
+assert.equal(kept.document, "111");
+assert.equal(kept.toJSON().document, MASK);
+await clinic.stop();
 
 console.log(`smoke ok on node ${process.version}`);
