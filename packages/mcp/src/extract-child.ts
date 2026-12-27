@@ -22,10 +22,11 @@ function fail(
 	process.exit(1);
 }
 
-const [file, name, outputDir, importsJson] = process.argv.slice(2);
+const [file, name, outputDir, importsJson, formulasJson] =
+	process.argv.slice(2);
 if (!file || !name)
 	throw new Error(
-		"Usage: extract-child <file> <export> [outputDir] [importsJson]",
+		"Usage: extract-child <file> <export> [outputDir] [importsJson] [formulasJson]",
 	);
 
 let module: Record<string, unknown>;
@@ -52,6 +53,7 @@ try {
 			: extractSpec(app as Parameters<typeof extractSpec>[0], {
 					...(outputDir ? { outputDir } : {}),
 					...(importsJson ? { imports: JSON.parse(importsJson) } : {}),
+					...(formulasJson ? { formulas: JSON.parse(formulasJson) } : {}),
 				});
 } catch (error) {
 	// What extractSpec cannot express is said by afora, not by the module.

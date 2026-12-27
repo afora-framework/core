@@ -1,4 +1,4 @@
-import { catalog, type Spec, validateSpec } from "@afora/codegen";
+import { catalogOf, type Spec, validateSpec } from "@afora/codegen";
 import { Type } from "typebox";
 import { type Adapted, adaptCard, namesInScope } from "../adapt";
 import { type DocPage, docsLibrary } from "../docs";
@@ -150,7 +150,7 @@ async function cardsFor(need: string, project: Project) {
 		};
 	}
 	const options = "spec" in found ? await codegenOptionsOf(project) : {};
-	const plugins = catalog().recordPlugins;
+	const plugins = catalogOf(options).recordPlugins;
 	return {
 		need,
 		cards: ranked.map(({ item: card }) => {

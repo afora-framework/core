@@ -1,3 +1,4 @@
+import type { FormulaCatalogEntry } from "@afora/core/experimental";
 /** A value an enum property accepts. */
 export type EnumValue = string | number;
 
@@ -442,6 +443,8 @@ export interface CodegenOptions {
 	readonly policies?: readonly EventPolicyCatalogEntry[];
 	/** The service builders `services.<name>.use` may name; none is built in. */
 	readonly services?: readonly ServiceCatalogEntry[];
+	/** The formulas of packages an entity may list, as `formulaEntriesOf` gives them; those of `StdFormulas` are built in. @experimental */
+	readonly formulas?: readonly FormulaCatalogEntry[];
 	/**
 	 * The contracts documents of the `remotes` of the spec, by remote name,
 	 * as the pin holds them (`afora.remotes.lock.json`): `generate` writes
