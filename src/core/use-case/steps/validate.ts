@@ -20,6 +20,7 @@ import { MAX_RETRIES, MAX_RETRY_DELAY } from "./attempts";
 import { checkExpression, type ExpressionPath, pointerOf } from "./expression";
 import type { StepPosition } from "./list";
 import { listsOf } from "./nested";
+import { sensitiveOrder } from "./order";
 import {
 	isPlain,
 	isStepName,
@@ -743,6 +744,20 @@ export function validateSteps(
 					}
 					repositoryOf(at, repository, action as string);
 					checkArgs(at, record.args);
+					const ordered =
+						Array.isArray(record.args) &&
+						sensitiveOrder(
+							declaration.dependencies[repository as string],
+							record.args[0],
+							action as string,
+						);
+					if (ordered) {
+						fail(
+							at,
+							"invalid_step",
+							`"${ordered.key}" is sensitive, and the order would tell its value: order by another key.`,
+						);
+					}
 					break;
 				}
 				case "ensure": {
