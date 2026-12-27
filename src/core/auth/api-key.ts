@@ -14,6 +14,7 @@ import type { AnyRepositoryEntity } from "../repository/types/repository.interfa
 import { withApplicationRuntime } from "../runtime-scope";
 import { isScalarKey } from "../use-case/route";
 import type { Principal } from "../use-case/types/access.interface";
+import { setExpiry } from "./expiry";
 import { isScopeToken } from "./jwt";
 import { digestOfSecret, newSecret, SECRET_LENGTH } from "./secret";
 import type { ApiKeys, ApiKeysOptions } from "./types/api-key.interface";
@@ -252,6 +253,9 @@ export function apiKeysOf(options: ApiKeysOptions): ApiKeys {
 			createdBy: String(row.createdBy),
 			...(held === undefined ? {} : { tenant: held }),
 		});
+		if ((row.expiresAt ?? undefined) !== undefined) {
+			setExpiry(principal, timeOf(row.expiresAt));
+		}
 		return principal;
 	};
 

@@ -1,5 +1,8 @@
 export {
+	InvalidSseRequest,
 	InvalidWsMessage,
+	SseStreamLimit,
+	SseStreamsFull,
 	WsSubscriptionsUnavailable,
 	WsTopicForbidden,
 } from "./exceptions";
@@ -22,3 +25,10 @@ export {
 	type WsValues,
 	websocket,
 } from "./sink";
+export {
+	type SseEndReason,
+	type SseHooks,
+	type SseOptions,
+	sse,
+} from "./sse";
+export type { TopicAuthorizer } from "./topics";
