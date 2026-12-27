@@ -6,6 +6,7 @@ import {
 	StdUseCases,
 	serviceOf,
 } from "../../../src";
+import { recordFieldOf } from "../../../src/core/blueprint/record-field";
 import { sensitivePathOf } from "../../../src/core/record/sensitive";
 import { teamOf } from "../../../src/experimental";
 import { sensitiveInputOf } from "../src/input-keys";
@@ -223,11 +224,8 @@ const pluginsOf = (name: string): readonly string[] =>
 const expiresOf = (name: string): object =>
 	isSessions(name) ? { expires: { after: { days: 30 } } } : {};
 
-/** The sensitive keys the class has in its input, and every key of it. */
-function inCore(
-	name: string,
-	key: string,
-): { readonly sensitive: string[]; readonly keys: string[] } {
+/** The use case `name` over an entity that declares `key` sensitive, with `more` options. */
+function classOf(name: string, key: string, more: object = {}): Any {
 	const entity = (called: string, plugins: readonly string[], more = {}): Any =>
 		({
 			[called]: class extends (entityOf as Any)(
@@ -345,10 +343,10 @@ function inCore(
 			manage: "manage",
 		});
 	}
-	const UseCase = std[name](Things, {
+	return std[name](Things, {
 		name: "Work",
 		...Object.fromEntries(
-			Object.entries(OPTIONS[name]).map(([option, value]) => [
+			Object.entries({ ...OPTIONS[name], ...more }).map(([option, value]) => [
 				option,
 				typeof value === "string" ? (named[value] ?? value) : value,
 			]),
@@ -356,7 +354,14 @@ function inCore(
 		...accessOf(name),
 		...(ROUTES[name] === undefined ? {} : { route: ROUTES[name] }),
 	});
-	const { blueprint } = UseCase;
+}
+
+/** The sensitive keys the class has in its input, and every key of it. */
+function inCore(
+	name: string,
+	key: string,
+): { readonly sensitive: string[]; readonly keys: string[] } {
+	const { blueprint } = classOf(name, key);
 	const keys = Object.keys(blueprint.properties);
 	return {
 		keys,
@@ -429,5 +434,90 @@ describe("SEC-96: the core and the validator find the same in a standard input",
 			const same = core.keys.includes(key) && !OWN[name]?.includes(key);
 			expect([key, core.sensitive.includes(key)]).toEqual([key, same]);
 		}
+	});
+});
+
+// What a hook of a formula is not given unasked: whatever a standard use case
+// answers outside an entity is a secret, or is listed here as none.
+const PAGE = ["total", "limit", "offset"];
+const DONE = ["done"];
+const INVITED = ["id", "teamId", "role", "expiresAt"].map(
+	(key) => `items.${key}`,
+);
+const OPEN: Record<string, readonly string[]> = {
+	list: PAGE,
+	search: PAGE,
+	sessionList: [
+		...["id", "createdAt", "lastUsedAt", "expiresAt", "current"].map(
+			(key) => `items.${key}`,
+		),
+		...PAGE,
+	],
+	sessionRevoke: DONE,
+	sessionRevokeAll: ["revoked"],
+	totpStop: DONE,
+	emailLinkSend: DONE,
+	oauthLink: DONE,
+	passwordResetStart: DONE,
+	passwordResetSend: DONE,
+	passwordResetFinish: DONE,
+	emailVerifyStart: DONE,
+	emailVerifySend: DONE,
+	emailVerifyFinish: DONE,
+	changeEmail: DONE,
+	teamInviteSend: DONE,
+	teamInvitations: [...INVITED, "next"],
+};
+/** The secrets each one answers, with the options by which it answers them all. */
+const ISSUED: Record<string, readonly [readonly string[], object?]> = {
+	login: [
+		["token", "refreshToken", "challenge"],
+		{ token, sessions: "Sessions", factors: "Factors" },
+	],
+	refresh: [["token", "refreshToken"]],
+	logout: [["token", "refreshToken"]],
+	loginVerify: [["token", "refreshToken"], { token, sessions: "Sessions" }],
+	totpStart: [["secret", "uri"]],
+	totpConfirm: [["recoveryCodes"]],
+	totpRecovery: [["recoveryCodes"]],
+	emailLinkStart: [["browser"]],
+	emailLinkFinish: [
+		["token", "refreshToken", "challenge"],
+		{ factors: "Factors" },
+	],
+	oauthStart: [["url", "flow"]],
+	oauthCallback: [
+		["token", "refreshToken", "challenge", "flow"],
+		{ factors: "Factors" },
+	],
+	oauthLinkStart: [["url", "flow"]],
+	oauthLink: [["flow"]],
+	apiKeyCreate: [["key"]],
+};
+
+/** What `response` holds outside the entities, by path: the secrets, and the rest. */
+function answeredOf(response: Any): { secret: string[]; open: string[] } {
+	const found = { secret: [] as string[], open: [] as string[] };
+	const visit = (blueprint: Any, path: readonly string[]): void => {
+		for (const [key, field] of Object.entries<Any>(blueprint.properties)) {
+			const held = field.item ?? field;
+			if (recordFieldOf(held)) continue;
+			const at = [...path, key].join(".");
+			if (sensitivePathOf(blueprint, [key]) === key) found.secret.push(at);
+			else if (held.properties) visit(held, [...path, key]);
+			else found.open.push(at);
+		}
+	};
+	if (response?.properties) visit(response, []);
+	return found;
+}
+
+describe("the secrets a standard use case answers are known as secrets (#690)", () => {
+	test.each(Object.keys(std))("%s (#690)", (name) => {
+		const [secret, more] = ISSUED[name] ?? [[]];
+		expect(answeredOf(classOf(name, "title", more).response)).toEqual({
+			secret: [...secret],
+			open: [...(OPEN[name] ?? [])],
+		});
 	});
 });

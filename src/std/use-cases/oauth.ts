@@ -38,6 +38,7 @@ import {
 	type RunOptions,
 	recordVerifier,
 	refuseIdempotent,
+	secretAnswer,
 	TOKEN_KEYS,
 	tokensOf,
 	verifiedLoginOf,
@@ -57,6 +58,7 @@ import { isTaken, postRouteOf, type Row, Secret } from "./sent-link";
 import { deviceOf } from "./session-device";
 import { endSession, sessionsOf } from "./session-store";
 import {
+	asOf,
 	checkOptions,
 	distinct,
 	errorOf,
@@ -319,7 +321,7 @@ const answerInput = () =>
 	);
 
 const startResponse = () =>
-	fields(() => ({ url: StringProperty, [FLOW]: Secret }));
+	secretAnswer(fields(() => ({ url: StringProperty, [FLOW]: Secret })));
 
 /** The identity of `profile`, `undefined` when none is stored. */
 async function identityFor(
@@ -591,10 +593,13 @@ export const oauthCallback = useCasePluginOf<
 			postOnly: true,
 			route: routeOf(target, options, "finish"),
 			blueprint: answerInput(),
-			response: fields(() => ({
-				...signedIn.response.properties,
-				[FLOW]: StringProperty,
-			})),
+			response: secretAnswer(
+				fields(() => ({
+					...signedIn.response.properties,
+					[FLOW]: StringProperty,
+				})),
+				asOf(target, options),
+			),
 			...attemptsContextOf(device),
 			dependencies: {
 				repository: target.repository,
@@ -828,10 +833,13 @@ export const oauthLink = useCasePluginOf<"oauthLink", OAuthLinkMaker>(
 				postOnly: true,
 				route: routeOf(target, options, "finish"),
 				blueprint: answerInput(),
-				response: fields(() => ({
-					done: BooleanProperty,
-					[FLOW]: StringProperty,
-				})),
+				response: secretAnswer(
+					fields(() => ({
+						done: BooleanProperty,
+						[FLOW]: StringProperty,
+					})),
+					"done",
+				),
 				dependencies: {
 					repository: target.repository,
 					identities,
