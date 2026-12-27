@@ -53,6 +53,7 @@ import {
 	checkServices,
 	policyEntries,
 } from "./policy";
+import { checkPresentations } from "./presentation";
 import {
 	checkCatalog,
 	checkImport,
@@ -802,6 +803,7 @@ function checkFieldsOf(
 					"upgrade",
 					"previousNames",
 					"implementation",
+					"presentation",
 				]
 			: owner === "record"
 				? [
@@ -813,7 +815,9 @@ function checkFieldsOf(
 						"plugins",
 						"implementation",
 					]
-				: ["fields"];
+				: owner === "blueprint"
+					? ["fields", "presentation"]
+					: ["fields"];
 	for (const key of keys) {
 		if (!allowed.includes(key)) {
 			issues.push(
@@ -1863,6 +1867,7 @@ function check(
 		}
 		return fields;
 	};
+	checkPresentations(own, scope, issues);
 	for (const decl of own) {
 		switch (decl.kind) {
 			case "property":

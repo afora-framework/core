@@ -17,6 +17,7 @@ import { canonicalJobs } from "./jobs";
 import { canonicalLimits } from "./limits";
 import { type Field, parseField } from "./model";
 import { everyStepOf, withLists } from "./nested-steps";
+import { canonicalPresentation } from "./presentation";
 import { canonicalProbe, isProbeKind } from "./probes";
 import { canonicalDerive } from "./record-derive";
 import { canonicalSchedules } from "./schedules";
@@ -289,6 +290,7 @@ function canonicalRecord(
 			? { id: value.id }
 			: {}),
 		...(entity && value.versioned === true ? { versioned: true } : {}),
+		...(entity ? canonicalPresentation(value) : {}),
 		...(expires ? { expires: expires as Json } : {}),
 		...(entity ? canonicalEntitySchema(value) : {}),
 		...(isObject(value.implementation)
@@ -726,7 +728,13 @@ export function normalizeComplete(
 						return [name, canonicalProperty(name, value)];
 					case "blueprints":
 					case "environments":
-						return [name, { fields: fieldsOf(value.fields) }];
+						return [
+							name,
+							{
+								fields: fieldsOf(value.fields),
+								...canonicalPresentation(value),
+							},
+						];
 					case "records":
 					case "entities":
 						return [
@@ -738,7 +746,10 @@ export function normalizeComplete(
 					case "exceptions":
 						return [name, canonicalException(name, value)];
 					case "useCases":
-						return [name, canonicalUseCase(value)];
+						return [
+							name,
+							{ ...canonicalUseCase(value), ...canonicalPresentation(value) },
+						];
 					case "commands":
 						return [name, canonicalCommand(value, scope)];
 					case "outputs":

@@ -214,6 +214,10 @@ They are generated as `.with({ fill, renamedFrom })` and the options of `entityO
 
 They are generated as options of `entityOf`, given by `describe()` and extracted back. An encrypted key is sensitive, so it is not repeated in `sensitive`; where it is, normalization leaves it only in `encrypted`. `check` refuses with `invalid_encrypted` a key the store has to read: unique, assigned by afora, the date of `expires`, one that holds an entity, in an index, in `scope` or `parents`, in `findManyBy<Key>`, and in the `where` or the `orderBy` of a step. It refuses too a key that is not encrypted and is derived from one that is, of the entity or of one it holds. The `orderBy` of a generic `list`, and the `owner` of a `list` or a `restore`, are refused with `invalid_generic_option`. It answers with `unknown_field` one that the entity does not have. In every other check it counts as sensitive.
 
+## Presentation
+
+`presentation` of an entity, a blueprint or a use case says how an interface shows it: labels, the title of a row, columns, filters and the order of a form. It is checked against the keys (`unknown_field`, `presentation_sensitive`, `presentation_unfilterable`), generated, given by `describe()` and extracted back, and changes nothing else (experimental, see [Presentation](presentation.md)).
+
 ## Variant fields
 
 A field that holds one of several objects, told apart by the value of one key ([`variantOf`](blueprints.md#one-of-several-blueprints)), is `{ "variant": { "key", "of" } }`, next to the `type`, `enum` and `fields` forms. `of` maps the value of the key to each variant: the name of a declared blueprint, record or entity, or a blueprint declared in place (`{ "fields": {...} }`). `optional` and `list` apply as to the other forms; `with`, `fill` and `renamedFrom` do not.

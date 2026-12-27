@@ -92,7 +92,8 @@ const BUDGET = {
 		// Raised with the three use cases of a password reset and the plugin of their links (#666).
 		// Raised with the four use cases, the plugin and the card of a verified email (#667).
 		// Raised with `replace`, `before` and `after` of a formula (#690).
-		"afora://spec/schema": 25_740,
+		// Raised from 25_740 with `presentation` (#368).
+		"afora://spec/schema": 25_990,
 		// Raised from 6_100 with the kind `holds` (#363).
 		// Raised from 6_110 with the kind `sequence` (#353).
 		// Raised from 6_180 with the plugin and the three use cases of the email link (#560).
@@ -409,7 +410,8 @@ const SAMPLE_BUDGET = {
 		// Raised with access.verified (#667).
 		// Raised with the writes over many rows (#664).
 		// Raised with live (#369).
-		'afora_schema {"kind":"useCase"}': 2_595,
+		// Raised from 2_595 with `presentation` (#368).
+		'afora_schema {"kind":"useCase"}': 2_670,
 		'afora_docs {"search":"owner"}': 685,
 	} as Record<string, number>,
 	/** The lean call, then what afora_catalog answers with no arguments. */

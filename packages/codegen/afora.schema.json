@@ -936,6 +936,9 @@
 							},
 							"additionalProperties": false,
 							"description": "Fields by key."
+						},
+						"presentation": {
+							"$ref": "#/$defs/Presentation"
 						}
 					},
 					"additionalProperties": false
@@ -1311,6 +1314,9 @@
 								"type": "string"
 							},
 							"description": "Entities only: the names the entity had before; app.migrate moves their rows and start({ lock }) accepts the rename."
+						},
+						"presentation": {
+							"$ref": "#/$defs/Presentation"
 						},
 						"implementation": {
 							"type": "object",
@@ -1699,6 +1705,9 @@
 								"type": "string"
 							},
 							"description": "Entities only: the names the entity had before; app.migrate moves their rows and start({ lock }) accepts the rename."
+						},
+						"presentation": {
+							"$ref": "#/$defs/Presentation"
 						},
 						"implementation": {
 							"type": "object",
@@ -2497,6 +2506,9 @@
 									"additionalProperties": false,
 									"description": "Of a read: topics that change its answer, \"orders/{input.id}\"; a list or get derives them."
 								},
+								"presentation": {
+									"$ref": "#/$defs/Presentation"
+								},
 								"versioned": {
 									"type": "boolean",
 									"default": false,
@@ -2997,6 +3009,9 @@
 									},
 									"additionalProperties": false,
 									"description": "Of a read: topics that change its answer, \"orders/{input.id}\"; a list or get derives them."
+								},
+								"presentation": {
+									"$ref": "#/$defs/Presentation"
 								}
 							},
 							"additionalProperties": false,
@@ -4908,6 +4923,52 @@
 				}
 			},
 			"additionalProperties": false
+		},
+		"Presentation": {
+			"type": "object",
+			"properties": {
+				"label": {},
+				"title": {},
+				"columns": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					}
+				},
+				"search": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					}
+				},
+				"filters": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					}
+				},
+				"order": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					}
+				},
+				"fields": {
+					"type": "object",
+					"patternProperties": {
+						"^.*$": {
+							"type": "object",
+							"properties": {
+								"label": {},
+								"values": {}
+							},
+							"additionalProperties": false
+						}
+					}
+				}
+			},
+			"additionalProperties": false,
+			"description": "For interfaces only, plain text. A text, or one by language; title: \"Order #{number}\". Experimental."
 		}
 	}
 }

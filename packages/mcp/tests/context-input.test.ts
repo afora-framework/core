@@ -154,6 +154,7 @@ describe("afora_schema", () => {
 			"StepExpression",
 			"StepCatch",
 			"StepRetry",
+			"Presentation",
 		]);
 	});
 

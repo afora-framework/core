@@ -33,6 +33,11 @@
 					"type": "guide"
 				},
 				{
+					"title": "Presentation",
+					"path": "docs/presentation.md",
+					"type": "guide"
+				},
+				{
 					"title": "Validators for a client",
 					"path": "docs/client-validators.md",
 					"type": "guide"

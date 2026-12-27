@@ -158,6 +158,8 @@ export interface ProjectView {
 		readonly fields: readonly string[];
 		/** The numbers `create` assigns, by key, with the key each is counted by (`null` for none). */
 		readonly sequences?: Readonly<Record<string, string | null>>;
+		/** How it is shown, as declared: for interfaces only. */
+		readonly presentation?: Json;
 		/** The keys stored encrypted, which are masked too, and those that may still be stored in clear. */
 		readonly encrypted?: readonly string[];
 		readonly acceptPlain?: readonly string[];
@@ -625,6 +627,9 @@ function viewOf(facts: ProjectFacts): ProjectView {
 						: String((plugin as Json).name ?? "plugin"),
 			),
 			...formulasViewOf(entity.formulas),
+			...(isObject(entity.presentation)
+				? { presentation: entity.presentation }
+				: {}),
 			id: idViewOf(strategyOf(entity.id)),
 		})),
 		...viewsOf(facts.views),
@@ -1063,6 +1068,7 @@ export function projectViewOfDescription(description: unknown): ProjectView {
 			versioned: value.versioned,
 			encrypted: value.encrypted,
 			acceptPlain: value.acceptPlain,
+			presentation: value.presentation,
 			derive: value.derive,
 			events: value.events,
 		};
