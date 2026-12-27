@@ -15,6 +15,7 @@ import type { Kind } from "../../symbols/kind";
 import type { AccessDeclaration } from "../../use-case/types/access.interface";
 import type { AnyUseCasePlugin } from "../../use-case/types/plugin.interface";
 import type { RouteSettings } from "../../use-case/types/route.interface";
+import type { AnyUseCaseClass } from "../../use-case/use-case";
 
 /** The class of the entity, as a formula makes events and views of it. @experimental */
 export type FormulaEntity = AnyEntityClass & AnyRecordClass;
@@ -279,8 +280,11 @@ export interface FormulaSettings<
 	readonly plugins?: Plugins;
 	/** The options it takes. One that has some is always called: `ctx.searchable({ ... })`. */
 	readonly options?: Options;
-	/** The names of its parts that `without` may not drop. */
-	readonly keeps?: readonly string[];
+	/**
+	 * Its parts that its guarantees rest on: a list of those that `without` may
+	 * not drop nor `replace` change, or why for each, which who tries is told.
+	 */
+	readonly keeps?: FormulaKeeps;
 	/** What the entity must have: one that lacks it is refused when it is declared. */
 	readonly requires?: FormulaRequirements;
 	/**
@@ -325,7 +329,10 @@ export interface IFormula<
 	readonly description?: string;
 	readonly plugins: Plugins;
 	readonly options: Options;
+	/** The parts that `without` may not drop. */
 	readonly keeps: readonly string[];
+	/** Why each part that cannot be replaced cannot; present only when it says so. */
+	readonly protects?: Readonly<Record<string, string>>;
 	/** Present only when it requires something. */
 	readonly requires?: FormulaRequirements;
 	/** Present only when it says why it uses a sensitive key. */
@@ -346,7 +353,74 @@ export interface IFormulaUse<Formula extends AnyFormula = AnyFormula> {
 	readonly options: Readonly<Record<string, unknown>>;
 }
 
-/** What `formulas` of an entity lists: a formula, or one with parts left out. @experimental */
+/**
+ * What `keeps` of a formula takes: the names of its parts, or each with why it
+ * cannot be replaced. One that is `omittable` may still be left out. @experimental
+ */
+export type FormulaKeeps =
+	| readonly string[]
+	| Readonly<
+			Record<
+				string,
+				string | { readonly reason: string; readonly omittable?: boolean }
+			>
+	  >;
+
+/** What a hook that is a function is given: copies, with what is sensitive masked. @experimental */
+export interface FormulaHookCall {
+	/** The input of the use case, once it is valid and its caller may call it. */
+	// biome-ignore lint/suspicious/noExplicitAny: that of whichever use case the hook is around
+	readonly input: any;
+	/** The context of the call. */
+	// biome-ignore lint/suspicious/noExplicitAny: that of whichever use case the hook is around
+	readonly context: any;
+	/** What the use case answers; only in `after`. */
+	// biome-ignore lint/suspicious/noExplicitAny: that of whichever use case the hook is around
+	readonly result?: any;
+}
+
+/** A hook that is a function: what it throws stops the call, and what it returns is not read. @experimental */
+export type FormulaHookFunction = (call: FormulaHookCall) => unknown;
+
+/**
+ * What `before` and `after` take for a use case of a formula: a function, a
+ * use case, the name `resourceOf` has one by in `useCases`, or `{ use }` with
+ * the sensitive keys it is given and why. @experimental
+ */
+export type FormulaHook =
+	| FormulaHookFunction
+	| AnyUseCaseClass
+	| string
+	| {
+			readonly use: FormulaHookFunction | AnyUseCaseClass | string;
+			/** The keys given as they are, though sensitive, each with why; `describe()` shows it. */
+			readonly sensitive?: Readonly<Record<string, string>>;
+	  };
+
+/** Makes the use case that replaces a part, given the one of the formula. @experimental */
+export type FormulaReplacing = (
+	// biome-ignore lint/suspicious/noExplicitAny: the use case of whichever part it replaces
+	part: any,
+) => unknown;
+
+/**
+ * What `replace` takes for a use case of a formula: another one, a function
+ * that makes it of the one of the formula, the name `resourceOf` has it by in
+ * `useCases`, or `{ use }` with what is not as in the part. @experimental
+ */
+export type FormulaReplacement =
+	| AnyUseCaseClass
+	| FormulaReplacing
+	| string
+	| {
+			readonly use: AnyUseCaseClass | FormulaReplacing | string;
+			/** Who may call it, when that is not who may call the part. */
+			readonly access?: AccessDeclaration;
+			/** What else is not as in the part: `"input"`, `"response"`, `"route"`, `"owner"`... */
+			readonly differs?: readonly string[];
+	  };
+
+/** What `formulas` of an entity lists: a formula, or one with parts left out, replaced or with something around them. @experimental */
 export type FormulaEntry =
 	| AnyFormula
 	| IFormulaUse
@@ -354,6 +428,12 @@ export type FormulaEntry =
 			readonly use: AnyFormula | IFormulaUse;
 			/** The names of the parts to leave out. */
 			readonly without?: readonly string[];
+			/** The use cases that take the place of those of the formula, by name. */
+			readonly replace?: Readonly<Record<string, FormulaReplacement>>;
+			/** What runs before each, once its caller and its input were checked: throwing stops the call. */
+			readonly before?: Readonly<Record<string, FormulaHook>>;
+			/** What runs after each, in the transaction of the command: throwing takes the call back. */
+			readonly after?: Readonly<Record<string, FormulaHook>>;
 	  };
 
 /** What `formulas` of an entity of `Properties` picks from: a formula, or the function that takes its options. @internal */
@@ -619,6 +699,37 @@ export interface FormulaOrigin {
 	readonly option?: string;
 }
 
+/** A replacement as an entity describes it. @experimental */
+export interface FormulaReplacementDescriptor {
+	/** The name of the use case, or the one `resourceOf` has it by. */
+	readonly use: string;
+	/** Present when it was given as a class or a function, which a spec cannot name. */
+	readonly code?: true;
+	/** Who may call it, when it is said to be other than for the part. */
+	readonly access?: AccessDeclaration;
+	readonly differs?: readonly string[];
+}
+
+/** A hook as an entity describes it. @experimental */
+export interface FormulaHookDescriptor {
+	/** The name of the use case or of the function, or the one `resourceOf` has it by. */
+	readonly use: string;
+	/** Present when it is a function, which a spec cannot name. */
+	readonly code?: true;
+	/** The sensitive keys it is given, each with why. */
+	readonly sensitive?: Readonly<Record<string, string>>;
+}
+
+/** What a use case that replaces one of a formula is, in `describe()`. @experimental */
+export interface FormulaReplaced {
+	/** The use case of the formula, by name. */
+	readonly part: string;
+	/** What it declares other than the part does; present only when something is. */
+	readonly differs?: readonly string[];
+	/** What lets more through than the part, or may; present only when something does. */
+	readonly wider?: readonly string[];
+}
+
 /** One of the `formulas` of an entity, as `formulasOf` lists it. @experimental */
 export interface FormulaDescriptor {
 	readonly name: string;
@@ -627,6 +738,12 @@ export interface FormulaDescriptor {
 	readonly options?: Readonly<Record<string, unknown>>;
 	/** The parts left out; present only when some are. */
 	readonly without?: readonly string[];
+	/** The use cases that take the place of its own, by name; present only when some do. */
+	readonly replace?: Readonly<Record<string, FormulaReplacementDescriptor>>;
+	/** What runs before its use cases, by name; present only when something does. */
+	readonly before?: Readonly<Record<string, FormulaHookDescriptor>>;
+	/** What runs after its use cases, by name; present only when something does. */
+	readonly after?: Readonly<Record<string, FormulaHookDescriptor>>;
 	/** What it adds to the standard operations of `resourceOf`; present only when it adds some. */
 	readonly operations?: FormulaParts["operations"];
 	/** Why it uses each sensitive key of the entity it does; present only when it uses some. */
@@ -648,6 +765,23 @@ export interface FormulaPartValues {
 	) => AnyBlueprint;
 }
 
+/** What an entity puts in the place of a use case of a formula, or around it. @experimental */
+export interface FormulaPartAround {
+	readonly replace?: {
+		readonly use: AnyUseCaseClass | FormulaReplacing | string;
+		readonly access?: AccessDeclaration;
+		readonly differs: readonly string[];
+	};
+	readonly before?: {
+		readonly use: AnyUseCaseClass | FormulaHookFunction | string;
+		readonly sensitive: Readonly<Record<string, string>>;
+	};
+	readonly after?: {
+		readonly use: AnyUseCaseClass | FormulaHookFunction | string;
+		readonly sensitive: Readonly<Record<string, string>>;
+	};
+}
+
 /** A part a formula gives an entity. @experimental */
 export type FormulaPart = {
 	readonly [PartKind in keyof FormulaPartValues]: {
@@ -657,6 +791,8 @@ export type FormulaPart = {
 		/** Whether `without` may not drop it. */
 		readonly kept: boolean;
 		readonly value: FormulaPartValues[PartKind];
+		/** What takes the place of a use case, or runs around it; present only when something does. */
+		readonly around?: FormulaPartAround;
 	};
 }[keyof FormulaPartValues];
 

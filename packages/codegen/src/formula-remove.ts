@@ -6,6 +6,7 @@ import { recordPlugin } from "./catalog";
 import { checkSpec } from "./check";
 import { completeSpec } from "./complete";
 import { type ApiChange, diffApi } from "./diff";
+import { entryAround } from "./formula-around";
 import {
 	type CommandTools,
 	DEFAULT_SPEC,
@@ -180,6 +181,12 @@ export function removeFormula(
 	if (code.length > 0) {
 		notes.push(
 			`Nothing takes the place of ${code.map(({ kind, name }) => (name === "events" ? "its events" : `the ${kind} "${name}"`)).join(", ")}.`,
+		);
+	}
+	const around = entryAround(listed.find((entry) => nameOf(entry) === formula));
+	if (around.length > 0) {
+		notes.push(
+			`What it had around its use cases no longer runs (${around.join("; ")}): the files and the use cases stay, to delete by hand.`,
 		);
 	}
 	const makers = new Set(

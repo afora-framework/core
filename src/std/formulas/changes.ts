@@ -1,3 +1,4 @@
+import { readKeeps } from "../../core/formula/around";
 import type {
 	FormulaCatalogEntry,
 	FormulaFieldData,
@@ -609,13 +610,17 @@ function compareAsked(
 	/** What an entity, or its repository, must have, one line each. */
 	const asked = (entry: FormulaCatalogEntry): readonly string[] => {
 		const { keys, plugins, unique, tenant, deletion } = entry.requires ?? {};
+		const { kept, reasons } = readKeeps(entry.keeps ?? [], () => {
+			throw new TypeError(`"keeps" of "${entry.name}" cannot be read`);
+		});
 		return [
 			...Object.entries(keys ?? {}).map(([key, kind]) => `${key}: ${kind}`),
 			...(plugins ?? []).map((plugin) => `the record plugin ${plugin}`),
 			...(unique ?? []).map((key) => `${key}: unique`),
 			...(tenant === true ? ["a scope"] : []),
 			...(deletion === undefined ? [] : [`${deletion} deletion`]),
-			...(entry.keeps ?? []).map((part) => `the part ${part} kept`),
+			...kept.map((part) => `the part ${part} kept`),
+			...Object.keys(reasons).map((part) => `the part ${part} not replaced`),
 			...(entry.useCasePlugins ?? []).flatMap(({ actions, plugins }) => [
 				...(actions ?? []).map((action) => `the action ${action}`),
 				...(plugins ?? []).map((plugin) => `the record plugin ${plugin}`),

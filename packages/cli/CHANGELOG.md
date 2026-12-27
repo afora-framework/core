@@ -6,6 +6,7 @@
 - `afora add`, `explain` and `eject` work on the formulas of installed packages, and every command that validates a spec takes `--formulas` (#654).
 - `afora upgrade-formula` and `afora remove`, and `--lock` in `check`, `generate`, `add` and `eject`, experimental (#689).
 - `afora new package` refuses the name `messages` for a sink, which is built in (#489).
+- `afora explain`, `add`, `upgrade-formula`, `remove` and `eject` tell the code an application has in the place of a part of a formula, or around it, experimental (#690).
 
 ## 27.2.0-beta.5 — 2026-12-25
 

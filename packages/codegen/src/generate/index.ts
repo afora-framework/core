@@ -13,10 +13,11 @@ import {
 } from "../entity-events";
 import { canonicalExpires } from "../entity-expires";
 import { canonicalEntitySchema } from "../entity-schema";
+import { aroundInCode, aroundInEntry } from "../formula-around";
 import { visible } from "../formula-data";
 import { installedFormulas, type PackageExport } from "../formula-installed";
 import { type FormulaComments, formulaCommentsOf } from "../formula-parts";
-import { resourceInCode } from "../formulas";
+import { expansionOf, resourceInCode } from "../formulas";
 import { fieldsOfDecl, orderOf } from "../graph";
 import { IDEMPOTENCY_KEY, IDEMPOTENCY_KEYS } from "../idempotency";
 import { declaredBy, jobNameOf } from "../jobs";
@@ -733,6 +734,22 @@ function recordPluginDoc(name: string, e: Emitter, providers: Providers): Doc {
 		: `${catalogDoc(from, e, providers)}.recordPlugins.${name}`;
 }
 
+/** `replace`, `before` and `after` of an entry, with what each names by its name. */
+const aroundInCodeOf = (entry: Record<string, unknown>): [string, Json][] =>
+	Object.entries(aroundInEntry(entry, [], () => undefined) ?? {}).map(
+		([key, held]) => [
+			key,
+			Object.fromEntries(
+				Object.entries(held as Record<string, Record<string, Json>>).map(
+					([part, one]) => [
+						part,
+						Object.keys(one).length === 1 ? (one.use as Json) : one,
+					],
+				),
+			) as Json,
+		],
+	);
+
 /** The `formulas` option of an entity: `(ctx) => [ctx.publishable]`, with those of a package taken from its catalog. */
 function formulasDoc(
 	formulas: unknown,
@@ -753,16 +770,20 @@ function formulasDoc(
 	const entries = (formulas as (string | Record<string, unknown>)[]).map(
 		(entry): Doc => {
 			if (typeof entry === "string") return contextOf(entry);
-			const { use, without, ...options } = entry;
+			const { use, without, replace, before, after, ...options } = entry;
+			const around = aroundInCodeOf({ replace, before, after });
 			const formula: Doc =
 				Object.keys(options).length === 0
 					? contextOf(String(use))
 					: callWithObject(contextOf(String(use)), literal(options));
-			return without === undefined
+			return without === undefined && around.length === 0
 				? formula
 				: objectDoc([
 						["use", formula],
-						["without", literal(without)],
+						...(without === undefined
+							? []
+							: [["without", literal(without)] as [string, Doc]]),
+						...around.map(([key, held]): [string, Doc] => [key, literal(held)]),
 					]);
 		},
 	);
@@ -1876,6 +1897,19 @@ function commandDoc(
 	if (spec.context !== undefined) {
 		props.push(["context", blueprintRefDoc(spec.context, e)]);
 	}
+	/** What the entity of `repository` names around the use cases of its formulas. */
+	const useCasesOfResource = (repository: string): [string, Doc][] => {
+		const named = aroundInCode(
+			expansionOf(providers.spec)?.plans.get(
+				String(scope.decls.get(repository)?.spec.entity),
+			),
+			(name, from): Doc =>
+				from === undefined
+					? useCaseRefDoc(name, e, scope, providers)
+					: importedDoc(from, e, providers),
+		);
+		return named.length === 0 ? [] : [["useCases", objectDoc([...named])]];
+	};
 	const resources = Object.entries(
 		(spec.resources ?? {}) as Record<string, Record<string, unknown>>,
 	).map(
@@ -1889,7 +1923,9 @@ function commandDoc(
 				[e.ref(repository)],
 				Object.entries(
 					resourceInCode(providers.spec, decl.name, repository, resource),
-				).map(([key, value]) => [key, literal(value as Json)]),
+				)
+					.map(([key, value]): [string, Doc] => [key, literal(value as Json)])
+					.concat(useCasesOfResource(repository)),
 			),
 			`(${e.use("StdUseCases")}.context)`,
 		],
