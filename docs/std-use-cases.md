@@ -138,6 +138,7 @@ When the entity has [formulas](formulas.md), the result also has their use cases
 | `create`               | `create`                                                       |                   | the keys of the entity, see below                                                           | `{ <as>: entity }`                |
 | `get`                  | `findById`                                                     |                   | `{ id }`                                                                                    | `{ <as>: entity }`                |
 | `list`                 | `findPage`                                                     |                   | `{ limit?, offset? }`, `limit` from 0 to `maxLimit` (100), `offset` from 0                  | `{ items, total, limit, offset }` |
+| `search`               | `search`, and an index with `search`                           |                   | `{ q, limit?, offset? }`, as `list`                                                         | `{ items, total, limit, offset }` |
 | `update`               | `findById`, `update`                                           |                   | `{ id }` and each change key that is not sensitive, optional; `null` clears an optional key | `{ <as>: entity }`                |
 | `delete`               | `findById`, `delete`                                           |                   | `{ id }`                                                                                    | `{ <as>: entity }`, deleted       |
 | `restore`              | `restore` (so `deletion: "soft"`); `exists` too with `owner`   |                   | `{ id }`                                                                                    | `{ <as>: entity }`, alive         |
@@ -592,6 +593,12 @@ No index serves a search: it reads every entity that `where` and `owner` leave, 
 }
 ```
 <!-- /card -->
+
+### Full-text search
+
+`ctx.search(Articles)` (experimental) needs a repository with the action `search` and an index with [`search`](repositories.md#full-text-search), which the formula [`searchable`](formulas.md#searchable) declares. It takes `{ q, limit?, offset? }`, `q` with at most 200 characters, and answers `{ items, total, limit, offset }`, the best answers first. Its options are `owner`, which keeps it to what the caller owns, `maxLimit` (100 by default), and `excerpts: true`, which adds `excerpts`. For another condition, write a use case that calls `search` of the repository.
+
+It is not the option [`search`](#search) of `list`, which finds a part of a word in rows it reads one by one, in the order you ask.
 
 ## The version a change expects
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `afora_catalog` has the action `search`, the standard use case of that name and the formula `searchable`, and `afora_docs` the card `searchable` (#662).
+
 ## 27.2.0-beta.5 — 2026-12-25
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.

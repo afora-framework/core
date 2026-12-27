@@ -531,6 +531,9 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) ExceptionDescription": [
     "export interface ExceptionDescription { readonly from: string; readonly layer: ExceptionLayers; readonly message?: string; }",
   ],
+  "(internal) ExcerptFields": [
+    "interface ExcerptFields<Repository> extends IBlueprintCollection { readonly id: IdField<Repository>; readonly key: typeof StringProperty; readonly text: typeof StringProperty; readonly marks: IBlueprintList<IBlueprint<{ readonly start: typeof Integer; readonly end: typeof Integer; }>>; }",
+  ],
   "(internal) Existing": [
     "type Existing<Expression, Scope> = [ Expression ] extends [ { readonly exists: \`$\${infer Path}\`; } ] ? AtPath<Path, Scope> : [ Expression ] extends [ { readonly and: readonly (infer Each)[]; } ] ? (Each extends unknown ? (value: Existing<Each, Scope>) => void : never) extends (value: infer All) => void ? All : never : unknown;",
   ],
@@ -647,7 +650,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export interface FormulaParts { readonly useCases?: Readonly<Record<string, FormulaUseCase>>; readonly operations?: { readonly [Operation in FormulaOperation | FormulaChange]?: Readonly<Record<string, unknown>>; }; readonly indexes?: Readonly<Record<string, RepositoryIndex>>; readonly events?: (entity: FormulaEntity) => EntityEvents; readonly jobs?: Readonly<Record<string, Omit<JobSettings, "run"> & { readonly run: string; }>>; readonly subscriptions?: Readonly<Record<string, SubscriptionSettings>>; readonly views?: Readonly<Record<string, (entity: FormulaEntity) => AnyBlueprint>>; }",
   ],
   "(internal) FormulaPluginUseCases": [
-    "interface FormulaPluginUseCases<Repository extends AnyRepository> { readonly publish: ChangedById<Repository, "publish">; readonly unpublish: ChangedById<Repository, "unpublish">; readonly archive: ChangedById<Repository, "archive">; readonly unarchive: ChangedById<Repository, "unarchive">; readonly tag: EntityUseCase<Repository, FormulaAdded<Repository, "tag">, TagInput<Repository>>; readonly untag: EntityUseCase<Repository, FormulaAdded<Repository, "untag">, TagInput<Repository>>; readonly restore: EntityUseCase<Repository, FormulaAdded<Repository, "restore">, Expected<Repository, ById<Repository>>>; readonly register: StepsUseCaseConstructor<any, EntityResponse<Repository, None>, { readonly repository: Repository; }, OwnerContext<Repository, FormulaAdded<Repository, "register">>>; readonly login: StepsUseCaseConstructor<{ readonly email: FieldAt<Props<Repository>, "email">; readonly password: typeof StringProperty; }, EntityResponse<Repository, None> & TokensResponse, { readonly repository: Repository; }, OwnerContext<Repository, None>>; readonly refresh: StepsUseCaseConstructor<{ readonly refreshToken: typeof StringProperty; }, TokensResponse, { readonly repository: Repository; }, OwnerContext<Repository, None>>; readonly logout: StepsUseCaseConstructor<None, TokensResponse, None, OwnerContext<Repository, None>>; readonly changePassword: EntityUseCase<Repository, { readonly owner: { readonly key: "id"; readonly context: "userId"; }; }, ChangePasswordInput<Repository>>; }",
+    "interface FormulaPluginUseCases<Repository extends AnyRepository> { readonly publish: ChangedById<Repository, "publish">; readonly unpublish: ChangedById<Repository, "unpublish">; readonly archive: ChangedById<Repository, "archive">; readonly unarchive: ChangedById<Repository, "unarchive">; readonly tag: EntityUseCase<Repository, FormulaAdded<Repository, "tag">, TagInput<Repository>>; readonly untag: EntityUseCase<Repository, FormulaAdded<Repository, "untag">, TagInput<Repository>>; readonly restore: EntityUseCase<Repository, FormulaAdded<Repository, "restore">, Expected<Repository, ById<Repository>>>; readonly search: StepsUseCaseConstructor<SearchInputFields, SearchResponse<Repository, None> & { readonly excerpts: OptionalBlueprintList<IBlueprintList<IBlueprint<ExcerptFields<Repository>>>>; }, { readonly repository: Repository; }, any>; readonly register: StepsUseCaseConstructor<any, EntityResponse<Repository, None>, { readonly repository: Repository; }, OwnerContext<Repository, FormulaAdded<Repository, "register">>>; readonly login: StepsUseCaseConstructor<{ readonly email: FieldAt<Props<Repository>, "email">; readonly password: typeof StringProperty; }, EntityResponse<Repository, None> & TokensResponse, { readonly repository: Repository; }, OwnerContext<Repository, None>>; readonly refresh: StepsUseCaseConstructor<{ readonly refreshToken: typeof StringProperty; }, TokensResponse, { readonly repository: Repository; }, OwnerContext<Repository, None>>; readonly logout: StepsUseCaseConstructor<None, TokensResponse, None, OwnerContext<Repository, None>>; readonly changePassword: EntityUseCase<Repository, { readonly owner: { readonly key: "id"; readonly context: "userId"; }; }, ChangePasswordInput<Repository>>; }",
   ],
   "(internal) FormulaRequirements": [
     "export interface FormulaRequirements { readonly keys?: Readonly<Record<string, FormulaKeyKind>>; readonly plugins?: readonly string[]; readonly unique?: readonly string[]; readonly tenant?: true; readonly deletion?: "soft"; }",
@@ -869,6 +872,9 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) KnownKeys": [
     "type KnownKeys<Expected> = Expected extends object ? keyof Expected : never;",
   ],
+  "(internal) Language": [
+    "Language: import("../../index.js").PropertyClass<Type.TUnsafe<SearchLanguage>, SearchLanguage>",
+  ],
   "(internal) Leaf": [
     "type Leaf = string | number | boolean | bigint | symbol | null | undefined | Date | readonly unknown[] | ((...args: any[]) => unknown);",
   ],
@@ -1059,6 +1065,9 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) Owned": [
     "type Owned = { readonly owner: { readonly context: "userId"; }; readonly access: { readonly context: { readonly userId: "subject"; }; }; };",
   ],
+  "(internal) Owner": [
+    "Owner: import("../../index.js").PropertyClass<Type.TObject<{ key: Type.TOptional<Type.TString>; context: Type.TString; }>, { key?: string | undefined; context: string; }>",
+  ],
   "(internal) OwnerContext": [
     "type OwnerContext<Repository, Options> = Options extends { readonly owner: { readonly context: infer Key extends string; }; } ? { readonly [Name in Key | ScopeNameOf<Repository>]: Name extends Key ? IdField<Repository> : FieldAt<Props<Repository>, ScopeKeyOf<Repository>>; } : Repository extends { readonly scope: { readonly context: infer Name extends string; readonly key: infer Held extends string; }; } ? { readonly [Context in Name]: FieldAt<Props<Repository>, Held>; } : undefined;",
   ],
@@ -1169,7 +1178,7 @@ exports[`exports of the package and their declarations 1`] = `
     "type ProviderArgsOf<Fn> = Fn extends (context: never, ...args: infer Args) => unknown ? Readonly<Args> : never;",
   ],
   "(internal) ProviderCapabilities": [
-    "export interface ProviderCapabilities { readonly operators?: readonly string[]; readonly indexedOperators?: boolean; readonly transactions?: boolean; readonly keyset?: boolean; readonly groups?: boolean; readonly indexes?: boolean; readonly versioning?: boolean; readonly atomic?: boolean; readonly patch?: boolean; readonly aggregates?: boolean; readonly many?: boolean; readonly expiry?: boolean; readonly generatedIds?: true; readonly scopes?: boolean; readonly sequences?: boolean; readonly locks?: boolean; }",
+    "export interface ProviderCapabilities { readonly operators?: readonly string[]; readonly indexedOperators?: boolean; readonly transactions?: boolean; readonly keyset?: boolean; readonly groups?: boolean; readonly indexes?: boolean; readonly versioning?: boolean; readonly atomic?: boolean; readonly patch?: boolean; readonly aggregates?: boolean; readonly search?: boolean; readonly many?: boolean; readonly expiry?: boolean; readonly generatedIds?: true; readonly scopes?: boolean; readonly sequences?: boolean; readonly locks?: boolean; }",
   ],
   "(internal) ProviderDescription": [
     "export type ProviderDescription = { readonly kind: "provider"; readonly name: string; readonly options: ProviderOptions; } | { readonly kind: "opaque"; };",
@@ -1205,13 +1214,16 @@ exports[`exports of the package and their declarations 1`] = `
     "export interface ProviderPatchOptions { readonly where?: ProviderQuery["where"]; readonly absent?: readonly string[]; readonly clear?: readonly string[]; readonly versioned?: boolean; readonly now?: string; }",
   ],
   "(internal) ProviderQuery": [
-    "export interface ProviderQuery extends RepositoryQuery { readonly after?: readonly unknown[]; readonly index?: string; readonly group?: { readonly key: string; readonly limit?: number; readonly count?: true; }; readonly now?: string; readonly lock?: true; }",
+    "export interface ProviderQuery extends RepositoryQuery { readonly after?: readonly unknown[]; readonly index?: string; readonly group?: { readonly key: string; readonly limit?: number; readonly count?: true; }; readonly now?: string; readonly lock?: true; readonly search?: ProviderSearch; }",
   ],
   "(internal) ProviderReference": [
     "export interface ProviderReference { readonly kind: "ref"; readonly key: string; }",
   ],
   "(internal) ProviderRemoveOptions": [
     "export interface ProviderRemoveOptions { readonly expectedVersion?: number; }",
+  ],
+  "(internal) ProviderSearch": [
+    "export interface ProviderSearch { readonly keys: readonly string[]; readonly words: readonly string[]; readonly language?: SearchLanguage; }",
   ],
   "(internal) ProviderUpdateOptions": [
     "export interface ProviderUpdateOptions { readonly expectedVersion?: number; }",
@@ -1342,6 +1354,9 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) RepositoryEquality": [
     "export type RepositoryEquality<Entity = unknown> = { readonly [Key in QueryKey<Entity>]?: QueryValue<Entity, Key> | { readonly in: readonly QueryValue<Entity, Key>[]; }; };",
   ],
+  "(internal) RepositoryExcerpt": [
+    "export interface RepositoryExcerpt<Id = IdValue> { readonly id: Id; readonly key: string; readonly text: string; readonly marks: { readonly start: number; readonly end: number; }[]; }",
+  ],
   "(internal) RepositoryExists": [
     "export interface RepositoryExists<Entity> { exists(query?: RepositoryQuery<Entity>): Promise<boolean>; }",
   ],
@@ -1385,7 +1400,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export interface RepositoryManyResult { readonly count: number; }",
   ],
   "(internal) RepositoryMethods": [
-    "export type RepositoryMethods<Entity, Actions extends string = string> = RepositoryFindBy<Entity, Actions> & RepositoryFindManyBy<Entity, Actions> & ("create" extends Actions ? RepositoryCreate<Entity> : unknown) & ("update" extends Actions ? RepositoryUpdate<Entity> : unknown) & ("delete" extends Actions ? RepositoryDelete<Entity> : unknown) & ("restore" extends Actions ? RepositoryRestore<Entity> : unknown) & ("increment" extends Actions ? RepositoryIncrement<Entity> : unknown) & ("patch" extends Actions ? RepositoryPatch<Entity> : unknown) & ("count" extends Actions ? RepositoryCount<Entity> : unknown) & ("patchMany" extends Actions ? RepositoryPatchMany<Entity> : unknown) & ("incrementMany" extends Actions ? RepositoryIncrementMany<Entity> : unknown) & ("deleteMany" extends Actions ? RepositoryDeleteMany<Entity> : unknown) & ("aggregate" extends Actions ? RepositoryAggregate<Entity> : unknown) & ("findMany" extends Actions ? RepositoryFindMany<Entity> : unknown) & ("exists" extends Actions ? RepositoryExists<Entity> : unknown) & ("findPage" extends Actions ? RepositoryFindPage<Entity> : unknown) & ("findCursor" extends Actions ? RepositoryFindCursor<Entity> : unknown) & ("explain" extends Actions ? RepositoryExplain<Entity> : unknown) & ("forEachPage" extends Actions ? RepositoryForEachPage<Entity> : unknown);",
+    "export type RepositoryMethods<Entity, Actions extends string = string> = RepositoryFindBy<Entity, Actions> & RepositoryFindManyBy<Entity, Actions> & ("create" extends Actions ? RepositoryCreate<Entity> : unknown) & ("update" extends Actions ? RepositoryUpdate<Entity> : unknown) & ("delete" extends Actions ? RepositoryDelete<Entity> : unknown) & ("restore" extends Actions ? RepositoryRestore<Entity> : unknown) & ("increment" extends Actions ? RepositoryIncrement<Entity> : unknown) & ("patch" extends Actions ? RepositoryPatch<Entity> : unknown) & ("count" extends Actions ? RepositoryCount<Entity> : unknown) & ("patchMany" extends Actions ? RepositoryPatchMany<Entity> : unknown) & ("incrementMany" extends Actions ? RepositoryIncrementMany<Entity> : unknown) & ("deleteMany" extends Actions ? RepositoryDeleteMany<Entity> : unknown) & ("aggregate" extends Actions ? RepositoryAggregate<Entity> : unknown) & ("search" extends Actions ? RepositorySearch<Entity> : unknown) & ("findMany" extends Actions ? RepositoryFindMany<Entity> : unknown) & ("exists" extends Actions ? RepositoryExists<Entity> : unknown) & ("findPage" extends Actions ? RepositoryFindPage<Entity> : unknown) & ("findCursor" extends Actions ? RepositoryFindCursor<Entity> : unknown) & ("explain" extends Actions ? RepositoryExplain<Entity> : unknown) & ("forEachPage" extends Actions ? RepositoryForEachPage<Entity> : unknown);",
   ],
   "(internal) RepositoryOf": [
     "export type RepositoryOf<Entity extends AnyRepositoryEntity, Actions extends readonly RepositoryAction<Entity>[], Environment = Readonly<Record<never, never>>, Keyset extends boolean = true> = AbstractRepository<Entity, Actions, Environment> & RepositoryMethods<Entity, Keyset extends true ? Actions[number] : Exclude<Actions[number], "findCursor">>;",
@@ -1404,6 +1419,15 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "(internal) RepositorySchema": [
     "export interface RepositorySchema { readonly version: number; readonly key: string; readonly previousNames: readonly string[]; }",
+  ],
+  "(internal) RepositorySearch": [
+    "export interface RepositorySearch<Entity = unknown> { search(text: string, query?: RepositorySearchQuery<Entity>): Promise<RepositorySearchPage<Entity>>; }",
+  ],
+  "(internal) RepositorySearchPage": [
+    "export interface RepositorySearchPage<Entity> { readonly items: EntityInstanceOf<Entity>[]; readonly total: number; readonly limit: number; readonly offset: number; readonly excerpts: RepositoryExcerpt<EntityIdOf<Entity>>[]; }",
+  ],
+  "(internal) RepositorySearchQuery": [
+    "export interface RepositorySearchQuery<Entity = unknown> extends Omit<RepositoryQuery<Entity>, "orderBy"> { readonly excerpts?: boolean; }",
   ],
   "(internal) RepositoryUpdate": [
     "export interface RepositoryUpdate<Entity> { update(entity: EntityInstanceOf<Entity>): Promise<EntityInstanceOf<Entity>>; }",
@@ -1520,6 +1544,24 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "(internal) SearchInput": [
     "type SearchInput<Options> = Options extends { readonly search: readonly unknown[]; } ? { readonly q: OptionalProperty<typeof StringProperty>; } : unknown;",
+  ],
+  "(internal) SearchInputFields": [
+    "interface SearchInputFields extends IBlueprintCollection { readonly q: typeof StringProperty; readonly limit: OptionalProperty<typeof Integer>; readonly offset: OptionalProperty<typeof Integer>; }",
+  ],
+  "(internal) SearchLanguage": [
+    "export type SearchLanguage = "arabic" | "armenian" | "basque" | "catalan" | "danish" | "dutch" | "english" | "finnish" | "french" | "german" | "greek" | "hindi" | "hungarian" | "indonesian" | "irish" | "italian" | "lithuanian" | "nepali" | "norwegian" | "portuguese" | "romanian" | "russian" | "serbian" | "spanish" | "swedish" | "tamil" | "turkish" | "yiddish";",
+  ],
+  "(internal) SearchMaker": [
+    "export type SearchMaker = <Repository extends AnyRepository, const Options extends StdSearchOptions<Repository> & StdNoHookOptions = None>(repository: Repository & UseCaseTarget<Repository, "search">, options?: Options) => StepsUseCaseConstructor<SearchInputFields, SearchResponse<Repository, Options>, { readonly repository: Repository; }, OwnerContext<Repository, Options>>;",
+  ],
+  "(internal) SearchResponse": [
+    "type SearchResponse<Repository, Options> = { readonly items: IBlueprintList<EntityOf<Repository>>; readonly total: typeof Integer; readonly limit: typeof Integer; readonly offset: typeof Integer; } & (Options extends { readonly excerpts: true; } ? { readonly excerpts: IBlueprintList<IBlueprint<ExcerptFields<Repository>>>; } : unknown);",
+  ],
+  "(internal) SearchableOptions": [
+    "export type SearchableOptions = { readonly keys: { readonly type: "keys"; readonly kinds: readonly [ "text", "email" ]; }; readonly language: { readonly type: "value"; readonly field: typeof Language; readonly optional: true; }; readonly excerpts: { readonly type: "value"; readonly field: typeof BooleanProperty; readonly optional: true; }; readonly owner: { readonly type: "value"; readonly field: typeof Owner; readonly optional: true; }; };",
+  ],
+  "(internal) SearchableParts": [
+    "export interface SearchableParts { readonly useCases: { readonly search: { readonly plugin: "search"; }; }; }",
   ],
   "(internal) SecondFactor": [
     "SecondFactor: IRecordPlugin<typeof SecondFactorRecord, "secondFactor">",
@@ -1645,7 +1687,7 @@ exports[`exports of the package and their declarations 1`] = `
     "interface StdComputedOption<Repository> { readonly computed?: readonly KeyOf<Repository>[]; }",
   ],
   "(internal) StdFormulasByName": [
-    "export interface StdFormulasByName { readonly publishable: typeof publishable; readonly archivable: typeof archivable; readonly taggable: typeof taggable; readonly ownable: typeof ownable; readonly authenticatable: typeof authenticatable; readonly softDeletable: typeof softDeletable; readonly [NamesNoKeys]?: never; }",
+    "export interface StdFormulasByName { readonly publishable: typeof publishable; readonly archivable: typeof archivable; readonly taggable: typeof taggable; readonly ownable: typeof ownable; readonly authenticatable: typeof authenticatable; readonly softDeletable: typeof softDeletable; readonly searchable: typeof searchable; readonly [NamesNoKeys]?: never; }",
   ],
   "(internal) StdIdentity": [
     "type StdIdentity = StoredFields<{ id: typeof Id; createdAt: typeof CreatedAt; updatedAt: typeof UpdatedAt; deletedAt: typeof DeletedAt; }>;",
@@ -1655,6 +1697,9 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "(internal) StdRegisterOptions": [
     "interface StdRegisterOptions<Repository> extends StdCreateOptions<Repository> { readonly takesTokenKeys?: true; readonly verify?: { readonly job: string; readonly expiresIn?: EntityDuration; }; }",
+  ],
+  "(internal) StdSearchOptions": [
+    "export interface StdSearchOptions<Repository> extends StdUseCaseOptions, StdOwnerOption<Repository> { readonly maxLimit?: number; readonly excerpts?: boolean; }",
   ],
   "(internal) StdSessionDevice": [
     "export interface StdSessionDevice { readonly label?: \`context.\${string}\`; readonly address?: \`context.\${string}\`; }",
@@ -1985,6 +2030,9 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "(internal) publishable": [
     "publishable: IFormula<"publishable", readonly [ typeof Publishable ], Record<never, never>, PublishableParts>",
+  ],
+  "(internal) searchable": [
+    "searchable: IFormula<"searchable", readonly [ ], SearchableOptions, SearchableParts>",
   ],
   "(internal) softDeletable": [
     "softDeletable: IFormula<"softDeletable", readonly [ ], Record<never, never>, SoftDeletableParts>",
@@ -3124,7 +3172,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type ReplacementOf<Declaration> = Declaration extends AnyRepository ? RepositoryFakeOf<Declaration> : DependencyOf<Declaration>;",
   ],
   "RepositoryAction": [
-    "export type RepositoryAction<Entity> = keyof RepositoryFindBy<Entity> | keyof RepositoryFindManyBy<Entity> | "create" | "update" | "delete" | "restore" | "increment" | "patch" | "patchMany" | "incrementMany" | "deleteMany" | "count" | "aggregate" | "findMany" | "exists" | "findPage" | "findCursor" | "explain" | "forEachPage";",
+    "export type RepositoryAction<Entity> = keyof RepositoryFindBy<Entity> | keyof RepositoryFindManyBy<Entity> | "create" | "update" | "delete" | "restore" | "increment" | "patch" | "patchMany" | "incrementMany" | "deleteMany" | "count" | "aggregate" | "search" | "findMany" | "exists" | "findPage" | "findCursor" | "explain" | "forEachPage";",
   ],
   "RepositoryConcurrencyConflict": [
     "RepositoryConcurrencyConflict: import("../../index.js").DeclaredExceptionClass<{ readonly id: IdValue; readonly expected: number; readonly actual?: number; }>",
@@ -3169,7 +3217,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export interface RepositoryIncrementOptions<Entity> { readonly create?: Omit<Entity extends new (value: infer Input) => unknown ? Input : never, "id" | EntityIncrementKeyOf<Entity>> & { readonly [Key in EntityIncrementKeyOf<Entity>]?: number; }; }",
   ],
   "RepositoryIndex": [
-    "export interface RepositoryIndex<Key extends string = string> { readonly where: readonly Key[]; readonly orderBy?: Key; readonly startsWith?: Key; }",
+    "export interface RepositoryIndex<Key extends string = string> { readonly where: readonly Key[]; readonly orderBy?: Key; readonly startsWith?: Key; readonly search?: readonly Key[]; readonly language?: SearchLanguage; }",
   ],
   "RepositoryInstance": [
     "export type RepositoryInstance<Repository extends AnyRepository> = Repository;",
@@ -3433,7 +3481,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export interface StdTokenOptions extends DescribedJwtOptions { readonly refresh?: { readonly expiresIn: number; }; readonly scopes?: readonly string[]; readonly scopesFrom?: string; readonly claims?: { readonly [claim: string]: string; }; readonly versionFrom?: string; readonly rotate?: boolean; }",
   ],
   "StdUseCaseContext": [
-    "export interface StdUseCaseContext { readonly create: CreateMaker; readonly get: GetMaker; readonly list: ListMaker; readonly update: UpdateMaker; readonly delete: DeleteMaker; readonly restore: RestoreMaker; readonly publish: PublishMaker; readonly unpublish: PublishMaker; readonly archive: ArchiveMaker; readonly unarchive: ArchiveMaker; readonly tag: TagMaker; readonly untag: TagMaker; readonly register: RegisterMaker; readonly login: LoginMaker; readonly changePassword: ChangePasswordMaker; readonly refresh: RefreshMaker; readonly logout: LogoutMaker; readonly sessionList: SessionListMaker; readonly sessionRevoke: SessionRevokeMaker; readonly sessionRevokeAll: SessionRevokeAllMaker; readonly loginVerify: LoginVerifyMaker; readonly totpStart: TotpStartMaker; readonly totpConfirm: TotpConfirmMaker; readonly totpStop: TotpStopMaker; readonly totpRecovery: TotpRecoveryMaker; readonly emailLinkStart: EmailLinkStartMaker; readonly emailLinkSend: EmailLinkSendMaker; readonly emailLinkFinish: EmailLinkFinishMaker; readonly passwordResetStart: PasswordResetStartMaker; readonly passwordResetSend: PasswordResetSendMaker; readonly passwordResetFinish: PasswordResetFinishMaker; readonly emailVerifyStart: EmailVerifyStartMaker; readonly emailVerifySend: EmailVerifySendMaker; readonly emailVerifyFinish: EmailVerifyFinishMaker; readonly changeEmail: ChangeEmailMaker; readonly apiKeyCreate: ApiKeyCreateMaker; readonly apiKeyRevoke: ApiKeyRevokeMaker; readonly teamCreate: TeamCreateMaker; readonly teamInvite: TeamInviteMaker; readonly teamInviteSend: TeamInviteSendMaker; readonly teamInvitations: TeamInvitationsMaker; readonly teamJoin: TeamJoinMaker; readonly teamRole: TeamRoleMaker; readonly teamRemove: TeamRemoveMaker; }",
+    "export interface StdUseCaseContext { readonly create: CreateMaker; readonly get: GetMaker; readonly list: ListMaker; readonly update: UpdateMaker; readonly delete: DeleteMaker; readonly restore: RestoreMaker; readonly search: SearchMaker; readonly publish: PublishMaker; readonly unpublish: PublishMaker; readonly archive: ArchiveMaker; readonly unarchive: ArchiveMaker; readonly tag: TagMaker; readonly untag: TagMaker; readonly register: RegisterMaker; readonly login: LoginMaker; readonly changePassword: ChangePasswordMaker; readonly refresh: RefreshMaker; readonly logout: LogoutMaker; readonly sessionList: SessionListMaker; readonly sessionRevoke: SessionRevokeMaker; readonly sessionRevokeAll: SessionRevokeAllMaker; readonly loginVerify: LoginVerifyMaker; readonly totpStart: TotpStartMaker; readonly totpConfirm: TotpConfirmMaker; readonly totpStop: TotpStopMaker; readonly totpRecovery: TotpRecoveryMaker; readonly emailLinkStart: EmailLinkStartMaker; readonly emailLinkSend: EmailLinkSendMaker; readonly emailLinkFinish: EmailLinkFinishMaker; readonly passwordResetStart: PasswordResetStartMaker; readonly passwordResetSend: PasswordResetSendMaker; readonly passwordResetFinish: PasswordResetFinishMaker; readonly emailVerifyStart: EmailVerifyStartMaker; readonly emailVerifySend: EmailVerifySendMaker; readonly emailVerifyFinish: EmailVerifyFinishMaker; readonly changeEmail: ChangeEmailMaker; readonly apiKeyCreate: ApiKeyCreateMaker; readonly apiKeyRevoke: ApiKeyRevokeMaker; readonly teamCreate: TeamCreateMaker; readonly teamInvite: TeamInviteMaker; readonly teamInviteSend: TeamInviteSendMaker; readonly teamInvitations: TeamInvitationsMaker; readonly teamJoin: TeamJoinMaker; readonly teamRole: TeamRoleMaker; readonly teamRemove: TeamRemoveMaker; }",
   ],
   "StdUseCaseErrors": [
     "export interface StdUseCaseErrors { readonly notFound?: AnyExceptionClass; readonly conflict?: AnyExceptionClass; readonly invalid?: AnyExceptionClass; readonly owner?: AnyExceptionClass; }",
@@ -3466,7 +3514,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export interface StepInclude { readonly where?: StepValue; readonly orderBy?: StepValue; readonly limit?: StepValue; readonly count?: true; readonly by?: string; }",
   ],
   "StepReadAction": [
-    "export type StepReadAction = \`findBy\${string}\` | \`findManyBy\${string}\` | "findMany" | "exists" | "findPage" | "findCursor" | "count" | "aggregate";",
+    "export type StepReadAction = \`findBy\${string}\` | \`findManyBy\${string}\` | "findMany" | "exists" | "findPage" | "findCursor" | "count" | "aggregate" | "search";",
   ],
   "StepReference": [
     "export type StepReference = \`$\${string}\`;",
@@ -5310,7 +5358,7 @@ exports[`adapters entry (contract) 1`] = `
     "export type ReplacementOf<Declaration> = Declaration extends AnyRepository ? RepositoryFakeOf<Declaration> : DependencyOf<Declaration>;",
   ],
   "(internal) RepositoryAction": [
-    "export type RepositoryAction<Entity> = keyof RepositoryFindBy<Entity> | keyof RepositoryFindManyBy<Entity> | "create" | "update" | "delete" | "restore" | "increment" | "patch" | "patchMany" | "incrementMany" | "deleteMany" | "count" | "aggregate" | "findMany" | "exists" | "findPage" | "findCursor" | "explain" | "forEachPage";",
+    "export type RepositoryAction<Entity> = keyof RepositoryFindBy<Entity> | keyof RepositoryFindManyBy<Entity> | "create" | "update" | "delete" | "restore" | "increment" | "patch" | "patchMany" | "incrementMany" | "deleteMany" | "count" | "aggregate" | "search" | "findMany" | "exists" | "findPage" | "findCursor" | "explain" | "forEachPage";",
   ],
   "(internal) RepositoryConditions": [
     "type RepositoryConditions<Entity = unknown> = { readonly [Key in QueryKey<Entity>]?: QueryValue<Entity, Key> | { readonly in: readonly QueryValue<Entity, Key>[]; } | OperatorsOf<NonNullable<QueryValue<Entity, Key>>>; };",
@@ -5337,7 +5385,7 @@ exports[`adapters entry (contract) 1`] = `
     "export type RepositoryIncludes = Readonly<Record<string, RepositoryInclude>>;",
   ],
   "(internal) RepositoryIndex": [
-    "export interface RepositoryIndex<Key extends string = string> { readonly where: readonly Key[]; readonly orderBy?: Key; readonly startsWith?: Key; }",
+    "export interface RepositoryIndex<Key extends string = string> { readonly where: readonly Key[]; readonly orderBy?: Key; readonly startsWith?: Key; readonly search?: readonly Key[]; readonly language?: SearchLanguage; }",
   ],
   "(internal) RepositoryKeys": [
     "type RepositoryKeys<Dependencies> = { [Key in keyof Dependencies & string]: Dependencies[Key] extends AnyRepository ? Key : never; }[keyof Dependencies & string];",
@@ -5410,6 +5458,9 @@ exports[`adapters entry (contract) 1`] = `
   ],
   "(internal) ScheduleTiming": [
     "export type ScheduleTiming = { readonly every: EntityDuration; readonly cron?: undefined; } | { readonly cron: string; readonly every?: undefined; };",
+  ],
+  "(internal) SearchLanguage": [
+    "export type SearchLanguage = "arabic" | "armenian" | "basque" | "catalan" | "danish" | "dutch" | "english" | "finnish" | "french" | "german" | "greek" | "hindi" | "hungarian" | "indonesian" | "irish" | "italian" | "lithuanian" | "nepali" | "norwegian" | "portuguese" | "romanian" | "russian" | "serbian" | "spanish" | "swedish" | "tamil" | "turkish" | "yiddish";",
   ],
   "(internal) SecurityRequirement": [
     "export interface SecurityRequirement { readonly scheme: string; readonly scopes?: readonly string[]; }",
@@ -5487,7 +5538,7 @@ exports[`adapters entry (contract) 1`] = `
     "export type StepOperand = StepReference | string | number | boolean | null | readonly StepOperand[] | { readonly literal: StepValue; } | StepExpression;",
   ],
   "(internal) StepReadAction": [
-    "export type StepReadAction = \`findBy\${string}\` | \`findManyBy\${string}\` | "findMany" | "exists" | "findPage" | "findCursor" | "count" | "aggregate";",
+    "export type StepReadAction = \`findBy\${string}\` | \`findManyBy\${string}\` | "findMany" | "exists" | "findPage" | "findCursor" | "count" | "aggregate" | "search";",
   ],
   "(internal) StepReference": [
     "export type StepReference = \`$\${string}\`;",
@@ -5733,7 +5784,7 @@ exports[`adapters entry (contract) 1`] = `
     "export interface ProviderAggregation { readonly by: readonly ProviderGroup[]; readonly give: readonly ProviderMeasure[]; readonly limit: number; }",
   ],
   "ProviderCapabilities": [
-    "export interface ProviderCapabilities { readonly operators?: readonly string[]; readonly indexedOperators?: boolean; readonly transactions?: boolean; readonly keyset?: boolean; readonly groups?: boolean; readonly indexes?: boolean; readonly versioning?: boolean; readonly atomic?: boolean; readonly patch?: boolean; readonly aggregates?: boolean; readonly many?: boolean; readonly expiry?: boolean; readonly generatedIds?: true; readonly scopes?: boolean; readonly sequences?: boolean; readonly locks?: boolean; }",
+    "export interface ProviderCapabilities { readonly operators?: readonly string[]; readonly indexedOperators?: boolean; readonly transactions?: boolean; readonly keyset?: boolean; readonly groups?: boolean; readonly indexes?: boolean; readonly versioning?: boolean; readonly atomic?: boolean; readonly patch?: boolean; readonly aggregates?: boolean; readonly search?: boolean; readonly many?: boolean; readonly expiry?: boolean; readonly generatedIds?: true; readonly scopes?: boolean; readonly sequences?: boolean; readonly locks?: boolean; }",
   ],
   "ProviderDescription": [
     "export type ProviderDescription = { readonly kind: "provider"; readonly name: string; readonly options: ProviderOptions; } | { readonly kind: "opaque"; };",
@@ -5766,13 +5817,16 @@ exports[`adapters entry (contract) 1`] = `
     "export interface ProviderPatchOptions { readonly where?: ProviderQuery["where"]; readonly absent?: readonly string[]; readonly clear?: readonly string[]; readonly versioned?: boolean; readonly now?: string; }",
   ],
   "ProviderQuery": [
-    "export interface ProviderQuery extends RepositoryQuery { readonly after?: readonly unknown[]; readonly index?: string; readonly group?: { readonly key: string; readonly limit?: number; readonly count?: true; }; readonly now?: string; readonly lock?: true; }",
+    "export interface ProviderQuery extends RepositoryQuery { readonly after?: readonly unknown[]; readonly index?: string; readonly group?: { readonly key: string; readonly limit?: number; readonly count?: true; }; readonly now?: string; readonly lock?: true; readonly search?: ProviderSearch; }",
   ],
   "ProviderReference": [
     "export interface ProviderReference { readonly kind: "ref"; readonly key: string; }",
   ],
   "ProviderRemoveOptions": [
     "export interface ProviderRemoveOptions { readonly expectedVersion?: number; }",
+  ],
+  "ProviderSearch": [
+    "export interface ProviderSearch { readonly keys: readonly string[]; readonly words: readonly string[]; readonly language?: SearchLanguage; }",
   ],
   "ProviderUpdateOptions": [
     "export interface ProviderUpdateOptions { readonly expectedVersion?: number; }",
@@ -5812,6 +5866,9 @@ exports[`adapters entry (contract) 1`] = `
   ],
   "SCHEMA_VERSION_KEY": [
     "SCHEMA_VERSION_KEY = "$v"",
+  ],
+  "SEARCH_LANGUAGES": [
+    "SEARCH_LANGUAGES: readonly SearchLanguage[]",
   ],
   "SchemaChange": [
     "export interface SchemaChange { readonly entity: string; readonly key?: string; readonly change: SchemaChangeKind; readonly class: SchemaChangeClass; readonly satisfied: boolean; readonly destructive: boolean; readonly from?: string; readonly detail?: string; }",
@@ -5983,6 +6040,9 @@ exports[`adapters entry (contract) 1`] = `
   ],
   "schemaLockProblemsOf": [
     "export declare function schemaLockProblemsOf(lock: SchemaLock, current: SchemaLock): readonly string[];",
+  ],
+  "searchWordsOf": [
+    "export declare function searchWordsOf(value: unknown, keys?: number): string;",
   ],
   "selectRows": [
     "export declare function selectRows(rows: Iterable<RepositoryData>, query: ProviderQuery, expiry?: string, entity?: AnyRepositoryEntity): RepositoryData[];",
@@ -6175,6 +6235,9 @@ exports[`experimental entry (not contract) 1`] = `
   "(internal) BlueprintValue": [
     "export type BlueprintValue<Properties extends IBlueprintCollection> = CollectionValue<Properties, "value">;",
   ],
+  "(internal) BooleanProperty": [
+    "BooleanProperty: import("../../index.js").PropertyClass<Type.TBoolean, boolean>",
+  ],
   "(internal) Callable": [
     "Callable: unique symbol",
   ],
@@ -6333,6 +6396,9 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "(internal) EntityNonUniqueKeyOf": [
     "export type EntityNonUniqueKeyOf<Entity> = string extends EntityUniqueKeyOf<Entity> ? EntityKeyOf<Entity> : Exclude<EntityKeyOf<Entity>, EntityUniqueKeyOf<Entity>>;",
+  ],
+  "(internal) EntityOf": [
+    "type EntityOf<Repository> = Repository extends { readonly entity: infer Entity extends AnyRepositoryEntity; } ? Entity : never;",
   ],
   "(internal) EntityOfRepository": [
     "type EntityOfRepository<Repository> = Repository extends { readonly entity: infer Entity; } ? Entity : never;",
@@ -6624,6 +6690,9 @@ exports[`experimental entry (not contract) 1`] = `
   "(internal) KeyHolding": [
     "type KeyHolding<Entity, Wanted> = unknown extends Entity ? string : { [Key in EntityKeyOf<Entity>]: Key extends keyof EntityValueOf<Entity> ? [ NonNullable<EntityValueOf<Entity>[Key]> ] extends [ Wanted ] ? Key : never : never; }[EntityKeyOf<Entity>];",
   ],
+  "(internal) KeyOf": [
+    "type KeyOf<Repository> = keyof Props<Repository> & string;",
+  ],
   "(internal) KeyOfKind": [
     "type KeyOfKind<Properties, Kinds extends FormulaKeyKind> = Properties extends IBlueprintCollection ? string extends keyof Properties ? string : BlueprintInput<Properties> extends infer Input ? { [Key in keyof Input & string]-?: NonNullable<Input[Key]> extends KindValues[Kinds] ? Key : never; }[keyof Input & string] : never : string;",
   ],
@@ -6632,6 +6701,9 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "(internal) KindValues": [
     "interface KindValues { readonly text: string; readonly email: string; readonly date: string; readonly dateTime: string; readonly integer: number; readonly number: number; readonly money: number | { readonly amount: number; }; readonly boolean: boolean; readonly list: readonly unknown[]; readonly object: object; readonly record: object; readonly entity: object; readonly other: unknown; }",
+  ],
+  "(internal) Language": [
+    "Language: import("../../index.js").PropertyClass<Type.TUnsafe<SearchLanguage>, SearchLanguage>",
   ],
   "(internal) ListShape": [
     "type ListShape<Item, Mode extends FieldMode, Optional extends boolean> = Optional extends true ? FieldValue<Item, Mode>[] | undefined : FieldValue<Item, Mode>[];",
@@ -6726,6 +6798,9 @@ exports[`experimental entry (not contract) 1`] = `
   "(internal) Owned": [
     "type Owned = { readonly owner: { readonly context: "userId"; }; readonly access: { readonly context: { readonly userId: "subject"; }; }; };",
   ],
+  "(internal) Owner": [
+    "Owner: import("../../index.js").PropertyClass<Type.TObject<{ key: Type.TOptional<Type.TString>; context: Type.TString; }>, { key?: string | undefined; context: string; }>",
+  ],
   "(internal) OwnerId": [
     "export declare class OwnerId extends OwnerId_base { }",
   ],
@@ -6758,6 +6833,7 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "(internal) PropertiesOf": [
     "export type PropertiesOf<Blueprint> = Blueprint extends IBlueprint<infer Properties, boolean> ? Properties : never;",
+    "type PropertiesOf<Entity> = Entity extends { readonly blueprint: IBlueprint<infer Properties extends IBlueprintCollection>; } ? Properties : never;",
   ],
   "(internal) PropertyClass": [
     "export interface PropertyClass<SchemaType extends TSchema, Value = Static<SchemaType>> { new (value: PropertyValue<SchemaType, Value>): DeclaredProperty<SchemaType, Value>; readonly type: IPropertyType<SchemaType, Value>; safeParse(value: unknown): ParseResult<PropertyValue<SchemaType, Value>>; readonly "~standard": StandardSchemaV1.Props<PropertyValue<SchemaType, Value>, PropertyValue<SchemaType, Value>>; with<Self extends AnyPropertyConstructor>(this: Self, options: PropertyOptions<SchemaType, Value>): Self; demo<Self extends AbstractProperty<any>>(this: new (value: never) => Self): Self; }",
@@ -6779,6 +6855,7 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "(internal) Props": [
     "interface Props<Input = unknown, Output = Input> { readonly version: 1; readonly vendor: string; readonly validate: (value: unknown) => Result<Output> | Promise<Result<Output>>; readonly types?: Types<Input, Output> | undefined; }",
+    "type Props<Repository> = PropertiesOf<EntityOf<Repository>>;",
   ],
   "(internal) ProviderAggregate": [
     "export interface ProviderAggregate { readonly count: number; readonly by: readonly unknown[]; readonly give: readonly unknown[]; }",
@@ -6787,7 +6864,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export interface ProviderAggregation { readonly by: readonly ProviderGroup[]; readonly give: readonly ProviderMeasure[]; readonly limit: number; }",
   ],
   "(internal) ProviderCapabilities": [
-    "export interface ProviderCapabilities { readonly operators?: readonly string[]; readonly indexedOperators?: boolean; readonly transactions?: boolean; readonly keyset?: boolean; readonly groups?: boolean; readonly indexes?: boolean; readonly versioning?: boolean; readonly atomic?: boolean; readonly patch?: boolean; readonly aggregates?: boolean; readonly many?: boolean; readonly expiry?: boolean; readonly generatedIds?: true; readonly scopes?: boolean; readonly sequences?: boolean; readonly locks?: boolean; }",
+    "export interface ProviderCapabilities { readonly operators?: readonly string[]; readonly indexedOperators?: boolean; readonly transactions?: boolean; readonly keyset?: boolean; readonly groups?: boolean; readonly indexes?: boolean; readonly versioning?: boolean; readonly atomic?: boolean; readonly patch?: boolean; readonly aggregates?: boolean; readonly search?: boolean; readonly many?: boolean; readonly expiry?: boolean; readonly generatedIds?: true; readonly scopes?: boolean; readonly sequences?: boolean; readonly locks?: boolean; }",
   ],
   "(internal) ProviderGroup": [
     "export interface ProviderGroup { readonly key: string; readonly part?: "currency"; readonly every?: AggregatePeriod; readonly offsets?: readonly ZoneOffset[]; }",
@@ -6814,10 +6891,13 @@ exports[`experimental entry (not contract) 1`] = `
     "export interface ProviderPatchOptions { readonly where?: ProviderQuery["where"]; readonly absent?: readonly string[]; readonly clear?: readonly string[]; readonly versioned?: boolean; readonly now?: string; }",
   ],
   "(internal) ProviderQuery": [
-    "export interface ProviderQuery extends RepositoryQuery { readonly after?: readonly unknown[]; readonly index?: string; readonly group?: { readonly key: string; readonly limit?: number; readonly count?: true; }; readonly now?: string; readonly lock?: true; }",
+    "export interface ProviderQuery extends RepositoryQuery { readonly after?: readonly unknown[]; readonly index?: string; readonly group?: { readonly key: string; readonly limit?: number; readonly count?: true; }; readonly now?: string; readonly lock?: true; readonly search?: ProviderSearch; }",
   ],
   "(internal) ProviderRemoveOptions": [
     "export interface ProviderRemoveOptions { readonly expectedVersion?: number; }",
+  ],
+  "(internal) ProviderSearch": [
+    "export interface ProviderSearch { readonly keys: readonly string[]; readonly words: readonly string[]; readonly language?: SearchLanguage; }",
   ],
   "(internal) ProviderUpdateOptions": [
     "export interface ProviderUpdateOptions { readonly expectedVersion?: number; }",
@@ -6931,7 +7011,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export type ReplacementOf<Declaration> = Declaration extends AnyRepository ? RepositoryFakeOf<Declaration> : DependencyOf<Declaration>;",
   ],
   "(internal) RepositoryAction": [
-    "export type RepositoryAction<Entity> = keyof RepositoryFindBy<Entity> | keyof RepositoryFindManyBy<Entity> | "create" | "update" | "delete" | "restore" | "increment" | "patch" | "patchMany" | "incrementMany" | "deleteMany" | "count" | "aggregate" | "findMany" | "exists" | "findPage" | "findCursor" | "explain" | "forEachPage";",
+    "export type RepositoryAction<Entity> = keyof RepositoryFindBy<Entity> | keyof RepositoryFindManyBy<Entity> | "create" | "update" | "delete" | "restore" | "increment" | "patch" | "patchMany" | "incrementMany" | "deleteMany" | "count" | "aggregate" | "search" | "findMany" | "exists" | "findPage" | "findCursor" | "explain" | "forEachPage";",
   ],
   "(internal) RepositoryConditions": [
     "type RepositoryConditions<Entity = unknown> = { readonly [Key in QueryKey<Entity>]?: QueryValue<Entity, Key> | { readonly in: readonly QueryValue<Entity, Key>[]; } | OperatorsOf<NonNullable<QueryValue<Entity, Key>>>; };",
@@ -6982,13 +7062,13 @@ exports[`experimental entry (not contract) 1`] = `
     "export interface RepositoryIncrementOptions<Entity> { readonly create?: Omit<Entity extends new (value: infer Input) => unknown ? Input : never, "id" | EntityIncrementKeyOf<Entity>> & { readonly [Key in EntityIncrementKeyOf<Entity>]?: number; }; }",
   ],
   "(internal) RepositoryIndex": [
-    "export interface RepositoryIndex<Key extends string = string> { readonly where: readonly Key[]; readonly orderBy?: Key; readonly startsWith?: Key; }",
+    "export interface RepositoryIndex<Key extends string = string> { readonly where: readonly Key[]; readonly orderBy?: Key; readonly startsWith?: Key; readonly search?: readonly Key[]; readonly language?: SearchLanguage; }",
   ],
   "(internal) RepositoryKeys": [
     "type RepositoryKeys<Dependencies> = { [Key in keyof Dependencies & string]: Dependencies[Key] extends AnyRepository ? Key : never; }[keyof Dependencies & string];",
   ],
   "(internal) RepositoryMethods": [
-    "export type RepositoryMethods<Entity, Actions extends string = string> = RepositoryFindBy<Entity, Actions> & RepositoryFindManyBy<Entity, Actions> & ("create" extends Actions ? RepositoryCreate<Entity> : unknown) & ("update" extends Actions ? RepositoryUpdate<Entity> : unknown) & ("delete" extends Actions ? RepositoryDelete<Entity> : unknown) & ("restore" extends Actions ? RepositoryRestore<Entity> : unknown) & ("increment" extends Actions ? RepositoryIncrement<Entity> : unknown) & ("patch" extends Actions ? RepositoryPatch<Entity> : unknown) & ("count" extends Actions ? RepositoryCount<Entity> : unknown) & ("patchMany" extends Actions ? RepositoryPatchMany<Entity> : unknown) & ("incrementMany" extends Actions ? RepositoryIncrementMany<Entity> : unknown) & ("deleteMany" extends Actions ? RepositoryDeleteMany<Entity> : unknown) & ("aggregate" extends Actions ? RepositoryAggregate<Entity> : unknown) & ("findMany" extends Actions ? RepositoryFindMany<Entity> : unknown) & ("exists" extends Actions ? RepositoryExists<Entity> : unknown) & ("findPage" extends Actions ? RepositoryFindPage<Entity> : unknown) & ("findCursor" extends Actions ? RepositoryFindCursor<Entity> : unknown) & ("explain" extends Actions ? RepositoryExplain<Entity> : unknown) & ("forEachPage" extends Actions ? RepositoryForEachPage<Entity> : unknown);",
+    "export type RepositoryMethods<Entity, Actions extends string = string> = RepositoryFindBy<Entity, Actions> & RepositoryFindManyBy<Entity, Actions> & ("create" extends Actions ? RepositoryCreate<Entity> : unknown) & ("update" extends Actions ? RepositoryUpdate<Entity> : unknown) & ("delete" extends Actions ? RepositoryDelete<Entity> : unknown) & ("restore" extends Actions ? RepositoryRestore<Entity> : unknown) & ("increment" extends Actions ? RepositoryIncrement<Entity> : unknown) & ("patch" extends Actions ? RepositoryPatch<Entity> : unknown) & ("count" extends Actions ? RepositoryCount<Entity> : unknown) & ("patchMany" extends Actions ? RepositoryPatchMany<Entity> : unknown) & ("incrementMany" extends Actions ? RepositoryIncrementMany<Entity> : unknown) & ("deleteMany" extends Actions ? RepositoryDeleteMany<Entity> : unknown) & ("aggregate" extends Actions ? RepositoryAggregate<Entity> : unknown) & ("search" extends Actions ? RepositorySearch<Entity> : unknown) & ("findMany" extends Actions ? RepositoryFindMany<Entity> : unknown) & ("exists" extends Actions ? RepositoryExists<Entity> : unknown) & ("findPage" extends Actions ? RepositoryFindPage<Entity> : unknown) & ("findCursor" extends Actions ? RepositoryFindCursor<Entity> : unknown) & ("explain" extends Actions ? RepositoryExplain<Entity> : unknown) & ("forEachPage" extends Actions ? RepositoryForEachPage<Entity> : unknown);",
   ],
   "(internal) RepositoryNot": [
     "export interface RepositoryNot<Value> { readonly not: Value | { readonly in: readonly Value[]; }; }",
@@ -7083,6 +7163,12 @@ exports[`experimental entry (not contract) 1`] = `
   "(internal) SchemaPlan": [
     "export interface SchemaPlan { readonly entity: string; readonly changes: readonly SchemaChange[]; readonly destructive: boolean; }",
   ],
+  "(internal) SearchableOptions": [
+    "export type SearchableOptions = { readonly keys: { readonly type: "keys"; readonly kinds: readonly [ "text", "email" ]; }; readonly language: { readonly type: "value"; readonly field: typeof Language; readonly optional: true; }; readonly excerpts: { readonly type: "value"; readonly field: typeof BooleanProperty; readonly optional: true; }; readonly owner: { readonly type: "value"; readonly field: typeof Owner; readonly optional: true; }; };",
+  ],
+  "(internal) SearchableParts": [
+    "export interface SearchableParts { readonly useCases: { readonly search: { readonly plugin: "search"; }; }; }",
+  ],
   "(internal) SequenceSettings": [
     "export interface SequenceSettings { readonly per?: string; }",
   ],
@@ -7110,6 +7196,15 @@ exports[`experimental entry (not contract) 1`] = `
   "(internal) State": [
     "State: unique symbol",
   ],
+  "(internal) StdOwnerOption": [
+    "export interface StdOwnerOption<Repository> { readonly owner?: { readonly key?: KeyOf<Repository>; readonly context: string; }; }",
+  ],
+  "(internal) StdUseCaseErrors": [
+    "export interface StdUseCaseErrors { readonly notFound?: AnyExceptionClass; readonly conflict?: AnyExceptionClass; readonly invalid?: AnyExceptionClass; readonly owner?: AnyExceptionClass; }",
+  ],
+  "(internal) StdUseCaseOptions": [
+    "export interface StdUseCaseOptions { readonly name?: string; readonly description?: string; readonly tags?: readonly string[]; readonly deprecated?: boolean; readonly errors?: StdUseCaseErrors; readonly route?: RouteSettings; readonly access?: AccessDeclaration; readonly idempotent?: boolean; readonly limits?: readonly UseCaseLimit[]; }",
+  ],
   "(internal) StepArgs": [
     "export type StepArgs = readonly StepValue[] | StepReference;",
   ],
@@ -7123,7 +7218,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export interface StepInclude { readonly where?: StepValue; readonly orderBy?: StepValue; readonly limit?: StepValue; readonly count?: true; readonly by?: string; }",
   ],
   "(internal) StepReadAction": [
-    "export type StepReadAction = \`findBy\${string}\` | \`findManyBy\${string}\` | "findMany" | "exists" | "findPage" | "findCursor" | "count" | "aggregate";",
+    "export type StepReadAction = \`findBy\${string}\` | \`findManyBy\${string}\` | "findMany" | "exists" | "findPage" | "findCursor" | "count" | "aggregate" | "search";",
   ],
   "(internal) StepReference": [
     "export type StepReference = \`$\${string}\`;",
@@ -7293,6 +7388,9 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "(internal) publishable": [
     "publishable: IFormula<"publishable", readonly [ typeof Publishable ], Record<never, never>, PublishableParts>",
+  ],
+  "(internal) searchable": [
+    "searchable: IFormula<"searchable", readonly [ ], SearchableOptions, SearchableParts>",
   ],
   "(internal) softDeletable": [
     "softDeletable: IFormula<"softDeletable", readonly [ ], Record<never, never>, SoftDeletableParts>",
@@ -7600,6 +7698,9 @@ exports[`experimental entry (not contract) 1`] = `
   "RepositoryDeleteMany": [
     "export interface RepositoryDeleteMany<Entity = unknown> { deleteMany(options: RepositoryManyOptions<Entity>): Promise<RepositoryManyResult>; }",
   ],
+  "RepositoryExcerpt": [
+    "export interface RepositoryExcerpt<Id = IdValue> { readonly id: Id; readonly key: string; readonly text: string; readonly marks: { readonly start: number; readonly end: number; }[]; }",
+  ],
   "RepositoryExists": [
     "export interface RepositoryExists<Entity> { exists(query?: RepositoryQuery<Entity>): Promise<boolean>; }",
   ],
@@ -7645,6 +7746,15 @@ exports[`experimental entry (not contract) 1`] = `
   "RepositoryRestore": [
     "export interface RepositoryRestore<Entity> { restore(entity: EntityInstanceOf<Entity> | EntityIdOf<Entity>, options?: { readonly version?: number | undefined; }): Promise<EntityInstanceOf<Entity>>; }",
   ],
+  "RepositorySearch": [
+    "export interface RepositorySearch<Entity = unknown> { search(text: string, query?: RepositorySearchQuery<Entity>): Promise<RepositorySearchPage<Entity>>; }",
+  ],
+  "RepositorySearchPage": [
+    "export interface RepositorySearchPage<Entity> { readonly items: EntityInstanceOf<Entity>[]; readonly total: number; readonly limit: number; readonly offset: number; readonly excerpts: RepositoryExcerpt<EntityIdOf<Entity>>[]; }",
+  ],
+  "RepositorySearchQuery": [
+    "export interface RepositorySearchQuery<Entity = unknown> extends Omit<RepositoryQuery<Entity>, "orderBy"> { readonly excerpts?: boolean; }",
+  ],
   "RepositoryUpdate": [
     "export interface RepositoryUpdate<Entity> { update(entity: EntityInstanceOf<Entity>): Promise<EntityInstanceOf<Entity>>; }",
   ],
@@ -7662,6 +7772,9 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "ScheduleTiming": [
     "export type ScheduleTiming = { readonly every: EntityDuration; readonly cron?: undefined; } | { readonly cron: string; readonly every?: undefined; };",
+  ],
+  "SearchLanguage": [
+    "export type SearchLanguage = "arabic" | "armenian" | "basque" | "catalan" | "danish" | "dutch" | "english" | "finnish" | "french" | "german" | "greek" | "hindi" | "hungarian" | "indonesian" | "irish" | "italian" | "lithuanian" | "nepali" | "norwegian" | "portuguese" | "romanian" | "russian" | "serbian" | "spanish" | "swedish" | "tamil" | "turkish" | "yiddish";",
   ],
   "SliceMask": [
     "export type SliceMask<Properties> = { readonly [Key in keyof Properties]?: true | FieldMask<Properties[Key]>; };",
@@ -7685,7 +7798,10 @@ exports[`experimental entry (not contract) 1`] = `
     "StdFormulas: IFormulaCatalog<StdFormulasByName>",
   ],
   "StdFormulasByName": [
-    "export interface StdFormulasByName { readonly publishable: typeof publishable; readonly archivable: typeof archivable; readonly taggable: typeof taggable; readonly ownable: typeof ownable; readonly authenticatable: typeof authenticatable; readonly softDeletable: typeof softDeletable; readonly [NamesNoKeys]?: never; }",
+    "export interface StdFormulasByName { readonly publishable: typeof publishable; readonly archivable: typeof archivable; readonly taggable: typeof taggable; readonly ownable: typeof ownable; readonly authenticatable: typeof authenticatable; readonly softDeletable: typeof softDeletable; readonly searchable: typeof searchable; readonly [NamesNoKeys]?: never; }",
+  ],
+  "StdSearchOptions": [
+    "export interface StdSearchOptions<Repository> extends StdUseCaseOptions, StdOwnerOption<Repository> { readonly maxLimit?: number; readonly excerpts?: boolean; }",
   ],
   "StdSessionDevice": [
     "export interface StdSessionDevice { readonly label?: \`context.\${string}\`; readonly address?: \`context.\${string}\`; }",
@@ -8266,7 +8382,7 @@ exports[`steps entry (not contract) 1`] = `
     "export interface ProviderAggregation { readonly by: readonly ProviderGroup[]; readonly give: readonly ProviderMeasure[]; readonly limit: number; }",
   ],
   "(internal) ProviderCapabilities": [
-    "export interface ProviderCapabilities { readonly operators?: readonly string[]; readonly indexedOperators?: boolean; readonly transactions?: boolean; readonly keyset?: boolean; readonly groups?: boolean; readonly indexes?: boolean; readonly versioning?: boolean; readonly atomic?: boolean; readonly patch?: boolean; readonly aggregates?: boolean; readonly many?: boolean; readonly expiry?: boolean; readonly generatedIds?: true; readonly scopes?: boolean; readonly sequences?: boolean; readonly locks?: boolean; }",
+    "export interface ProviderCapabilities { readonly operators?: readonly string[]; readonly indexedOperators?: boolean; readonly transactions?: boolean; readonly keyset?: boolean; readonly groups?: boolean; readonly indexes?: boolean; readonly versioning?: boolean; readonly atomic?: boolean; readonly patch?: boolean; readonly aggregates?: boolean; readonly search?: boolean; readonly many?: boolean; readonly expiry?: boolean; readonly generatedIds?: true; readonly scopes?: boolean; readonly sequences?: boolean; readonly locks?: boolean; }",
   ],
   "(internal) ProviderGroup": [
     "export interface ProviderGroup { readonly key: string; readonly part?: "currency"; readonly every?: AggregatePeriod; readonly offsets?: readonly ZoneOffset[]; }",
@@ -8293,10 +8409,13 @@ exports[`steps entry (not contract) 1`] = `
     "export interface ProviderPatchOptions { readonly where?: ProviderQuery["where"]; readonly absent?: readonly string[]; readonly clear?: readonly string[]; readonly versioned?: boolean; readonly now?: string; }",
   ],
   "(internal) ProviderQuery": [
-    "export interface ProviderQuery extends RepositoryQuery { readonly after?: readonly unknown[]; readonly index?: string; readonly group?: { readonly key: string; readonly limit?: number; readonly count?: true; }; readonly now?: string; readonly lock?: true; }",
+    "export interface ProviderQuery extends RepositoryQuery { readonly after?: readonly unknown[]; readonly index?: string; readonly group?: { readonly key: string; readonly limit?: number; readonly count?: true; }; readonly now?: string; readonly lock?: true; readonly search?: ProviderSearch; }",
   ],
   "(internal) ProviderRemoveOptions": [
     "export interface ProviderRemoveOptions { readonly expectedVersion?: number; }",
+  ],
+  "(internal) ProviderSearch": [
+    "export interface ProviderSearch { readonly keys: readonly string[]; readonly words: readonly string[]; readonly language?: SearchLanguage; }",
   ],
   "(internal) ProviderUpdateOptions": [
     "export interface ProviderUpdateOptions { readonly expectedVersion?: number; }",
@@ -8362,7 +8481,7 @@ exports[`steps entry (not contract) 1`] = `
     "export type RelatedRepository = Pick<RepositoryContext, "entity" | "name" | "unique" | "scope">;",
   ],
   "(internal) RepositoryAction": [
-    "export type RepositoryAction<Entity> = keyof RepositoryFindBy<Entity> | keyof RepositoryFindManyBy<Entity> | "create" | "update" | "delete" | "restore" | "increment" | "patch" | "patchMany" | "incrementMany" | "deleteMany" | "count" | "aggregate" | "findMany" | "exists" | "findPage" | "findCursor" | "explain" | "forEachPage";",
+    "export type RepositoryAction<Entity> = keyof RepositoryFindBy<Entity> | keyof RepositoryFindManyBy<Entity> | "create" | "update" | "delete" | "restore" | "increment" | "patch" | "patchMany" | "incrementMany" | "deleteMany" | "count" | "aggregate" | "search" | "findMany" | "exists" | "findPage" | "findCursor" | "explain" | "forEachPage";",
   ],
   "(internal) RepositoryConditions": [
     "type RepositoryConditions<Entity = unknown> = { readonly [Key in QueryKey<Entity>]?: QueryValue<Entity, Key> | { readonly in: readonly QueryValue<Entity, Key>[]; } | OperatorsOf<NonNullable<QueryValue<Entity, Key>>>; };",
@@ -8392,7 +8511,7 @@ exports[`steps entry (not contract) 1`] = `
     "export type RepositoryIncludes = Readonly<Record<string, RepositoryInclude>>;",
   ],
   "(internal) RepositoryIndex": [
-    "export interface RepositoryIndex<Key extends string = string> { readonly where: readonly Key[]; readonly orderBy?: Key; readonly startsWith?: Key; }",
+    "export interface RepositoryIndex<Key extends string = string> { readonly where: readonly Key[]; readonly orderBy?: Key; readonly startsWith?: Key; readonly search?: readonly Key[]; readonly language?: SearchLanguage; }",
   ],
   "(internal) RepositoryKeys": [
     "type RepositoryKeys<Dependencies> = { [Key in keyof Dependencies & string]: Dependencies[Key] extends AnyRepository ? Key : never; }[keyof Dependencies & string];",
@@ -8454,6 +8573,9 @@ exports[`steps entry (not contract) 1`] = `
   "(internal) SchemaPlan": [
     "export interface SchemaPlan { readonly entity: string; readonly changes: readonly SchemaChange[]; readonly destructive: boolean; }",
   ],
+  "(internal) SearchLanguage": [
+    "export type SearchLanguage = "arabic" | "armenian" | "basque" | "catalan" | "danish" | "dutch" | "english" | "finnish" | "french" | "german" | "greek" | "hindi" | "hungarian" | "indonesian" | "irish" | "italian" | "lithuanian" | "nepali" | "norwegian" | "portuguese" | "romanian" | "russian" | "serbian" | "spanish" | "swedish" | "tamil" | "turkish" | "yiddish";",
+  ],
   "(internal) SequenceSettings": [
     "export interface SequenceSettings { readonly per?: string; }",
   ],
@@ -8497,7 +8619,7 @@ exports[`steps entry (not contract) 1`] = `
     "export type StepOperand = StepReference | string | number | boolean | null | readonly StepOperand[] | { readonly literal: StepValue; } | StepExpression;",
   ],
   "(internal) StepReadAction": [
-    "export type StepReadAction = \`findBy\${string}\` | \`findManyBy\${string}\` | "findMany" | "exists" | "findPage" | "findCursor" | "count" | "aggregate";",
+    "export type StepReadAction = \`findBy\${string}\` | \`findManyBy\${string}\` | "findMany" | "exists" | "findPage" | "findCursor" | "count" | "aggregate" | "search";",
   ],
   "(internal) StepReference": [
     "export type StepReference = \`$\${string}\`;",
@@ -9254,7 +9376,7 @@ exports[`testing entry (contract) 1`] = `
     "export interface ProviderAggregation { readonly by: readonly ProviderGroup[]; readonly give: readonly ProviderMeasure[]; readonly limit: number; }",
   ],
   "(internal) ProviderCapabilities": [
-    "export interface ProviderCapabilities { readonly operators?: readonly string[]; readonly indexedOperators?: boolean; readonly transactions?: boolean; readonly keyset?: boolean; readonly groups?: boolean; readonly indexes?: boolean; readonly versioning?: boolean; readonly atomic?: boolean; readonly patch?: boolean; readonly aggregates?: boolean; readonly many?: boolean; readonly expiry?: boolean; readonly generatedIds?: true; readonly scopes?: boolean; readonly sequences?: boolean; readonly locks?: boolean; }",
+    "export interface ProviderCapabilities { readonly operators?: readonly string[]; readonly indexedOperators?: boolean; readonly transactions?: boolean; readonly keyset?: boolean; readonly groups?: boolean; readonly indexes?: boolean; readonly versioning?: boolean; readonly atomic?: boolean; readonly patch?: boolean; readonly aggregates?: boolean; readonly search?: boolean; readonly many?: boolean; readonly expiry?: boolean; readonly generatedIds?: true; readonly scopes?: boolean; readonly sequences?: boolean; readonly locks?: boolean; }",
   ],
   "(internal) ProviderDescription": [
     "export type ProviderDescription = { readonly kind: "provider"; readonly name: string; readonly options: ProviderOptions; } | { readonly kind: "opaque"; };",
@@ -9293,13 +9415,16 @@ exports[`testing entry (contract) 1`] = `
     "export interface ProviderPatchOptions { readonly where?: ProviderQuery["where"]; readonly absent?: readonly string[]; readonly clear?: readonly string[]; readonly versioned?: boolean; readonly now?: string; }",
   ],
   "(internal) ProviderQuery": [
-    "export interface ProviderQuery extends RepositoryQuery { readonly after?: readonly unknown[]; readonly index?: string; readonly group?: { readonly key: string; readonly limit?: number; readonly count?: true; }; readonly now?: string; readonly lock?: true; }",
+    "export interface ProviderQuery extends RepositoryQuery { readonly after?: readonly unknown[]; readonly index?: string; readonly group?: { readonly key: string; readonly limit?: number; readonly count?: true; }; readonly now?: string; readonly lock?: true; readonly search?: ProviderSearch; }",
   ],
   "(internal) ProviderReference": [
     "export interface ProviderReference { readonly kind: "ref"; readonly key: string; }",
   ],
   "(internal) ProviderRemoveOptions": [
     "export interface ProviderRemoveOptions { readonly expectedVersion?: number; }",
+  ],
+  "(internal) ProviderSearch": [
+    "export interface ProviderSearch { readonly keys: readonly string[]; readonly words: readonly string[]; readonly language?: SearchLanguage; }",
   ],
   "(internal) ProviderSlot": [
     "export type ProviderSlot<Key extends string = string> = IRepositoryProvider & { readonly [Kind]: "provider-slot"; readonly key: Key; };",
@@ -9398,7 +9523,7 @@ exports[`testing entry (contract) 1`] = `
     "export type ReplacementOf<Declaration> = Declaration extends AnyRepository ? RepositoryFakeOf<Declaration> : DependencyOf<Declaration>;",
   ],
   "(internal) RepositoryAction": [
-    "export type RepositoryAction<Entity> = keyof RepositoryFindBy<Entity> | keyof RepositoryFindManyBy<Entity> | "create" | "update" | "delete" | "restore" | "increment" | "patch" | "patchMany" | "incrementMany" | "deleteMany" | "count" | "aggregate" | "findMany" | "exists" | "findPage" | "findCursor" | "explain" | "forEachPage";",
+    "export type RepositoryAction<Entity> = keyof RepositoryFindBy<Entity> | keyof RepositoryFindManyBy<Entity> | "create" | "update" | "delete" | "restore" | "increment" | "patch" | "patchMany" | "incrementMany" | "deleteMany" | "count" | "aggregate" | "search" | "findMany" | "exists" | "findPage" | "findCursor" | "explain" | "forEachPage";",
   ],
   "(internal) RepositoryConditions": [
     "type RepositoryConditions<Entity = unknown> = { readonly [Key in QueryKey<Entity>]?: QueryValue<Entity, Key> | { readonly in: readonly QueryValue<Entity, Key>[]; } | OperatorsOf<NonNullable<QueryValue<Entity, Key>>>; };",
@@ -9431,7 +9556,7 @@ exports[`testing entry (contract) 1`] = `
     "export type RepositoryIncludes = Readonly<Record<string, RepositoryInclude>>;",
   ],
   "(internal) RepositoryIndex": [
-    "export interface RepositoryIndex<Key extends string = string> { readonly where: readonly Key[]; readonly orderBy?: Key; readonly startsWith?: Key; }",
+    "export interface RepositoryIndex<Key extends string = string> { readonly where: readonly Key[]; readonly orderBy?: Key; readonly startsWith?: Key; readonly search?: readonly Key[]; readonly language?: SearchLanguage; }",
   ],
   "(internal) RepositoryKeys": [
     "type RepositoryKeys<Dependencies> = { [Key in keyof Dependencies & string]: Dependencies[Key] extends AnyRepository ? Key : never; }[keyof Dependencies & string];",
@@ -9541,6 +9666,9 @@ exports[`testing entry (contract) 1`] = `
   "(internal) SchemaPlan": [
     "export interface SchemaPlan { readonly entity: string; readonly changes: readonly SchemaChange[]; readonly destructive: boolean; }",
   ],
+  "(internal) SearchLanguage": [
+    "export type SearchLanguage = "arabic" | "armenian" | "basque" | "catalan" | "danish" | "dutch" | "english" | "finnish" | "french" | "german" | "greek" | "hindi" | "hungarian" | "indonesian" | "irish" | "italian" | "lithuanian" | "nepali" | "norwegian" | "portuguese" | "romanian" | "russian" | "serbian" | "spanish" | "swedish" | "tamil" | "turkish" | "yiddish";",
+  ],
   "(internal) SecurityRequirement": [
     "export interface SecurityRequirement { readonly scheme: string; readonly scopes?: readonly string[]; }",
   ],
@@ -9632,7 +9760,7 @@ exports[`testing entry (contract) 1`] = `
     "export type StepOperand = StepReference | string | number | boolean | null | readonly StepOperand[] | { readonly literal: StepValue; } | StepExpression;",
   ],
   "(internal) StepReadAction": [
-    "export type StepReadAction = \`findBy\${string}\` | \`findManyBy\${string}\` | "findMany" | "exists" | "findPage" | "findCursor" | "count" | "aggregate";",
+    "export type StepReadAction = \`findBy\${string}\` | \`findManyBy\${string}\` | "findMany" | "exists" | "findPage" | "findCursor" | "count" | "aggregate" | "search";",
   ],
   "(internal) StepReference": [
     "export type StepReference = \`$\${string}\`;",
@@ -13356,7 +13484,7 @@ exports[`afora.json schema 1`] = `
           "additionalProperties": false,
           "properties": {
             "actions": {
-              "description": "Omitted: those the use cases use. findById, findBy<Key> (unique keys), findManyBy<Key> (other keys), findMany, exists, findPage, findCursor, explain (how a query would be read, without reading), forEachPage (walks the pages of a cursor query; not a step), create, update, delete, restore (soft deletion only), increment (number keys in change, atomic), patch (change keys, atomic, without reading), patchMany, incrementMany and deleteMany (every row that matches, up to a limit), count, aggregate (counts and sums by group).",
+              "description": "Omitted: those the use cases use. findById, findBy<Key> (unique keys), findManyBy<Key> (other keys), findMany, exists, findPage, findCursor, explain (how a query would be read, without reading), forEachPage (walks the pages of a cursor query; not a step), create, update, delete, restore (soft deletion only), increment (number keys in change, atomic), patch (change keys, atomic, without reading), patchMany, incrementMany and deleteMany (every row that matches, up to a limit), count, aggregate (counts and sums by group), search (the words of an index with search).",
               "items": {
                 "type": "string",
               },
@@ -13393,9 +13521,20 @@ exports[`afora.json schema 1`] = `
                 "^[A-Za-z_$][A-Za-z0-9_$]*$": {
                   "additionalProperties": false,
                   "properties": {
+                    "language": {
+                      "description": "That of search: "english".",
+                      "type": "string",
+                    },
                     "orderBy": {
                       "description": "The scalar key it reads in order of.",
                       "type": "string",
+                    },
+                    "search": {
+                      "description": "Alone: the keys of full-text search.",
+                      "items": {
+                        "type": "string",
+                      },
+                      "type": "array",
                     },
                     "startsWith": {
                       "description": "Or a key of text.",

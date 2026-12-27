@@ -500,6 +500,10 @@ export interface RepositoryIndexSpec {
 	readonly orderBy?: string;
 	/** In the place of `orderBy`: the key of `text` whose start it finds. */
 	readonly startsWith?: string;
+	/** Alone, with `where: []`: the keys whose words `search` looks for. */
+	readonly search?: readonly string[];
+	/** The language of the keys of `search`, for Postgres. */
+	readonly language?: string;
 }
 
 /** A declared exception (`exceptionOf`). */
