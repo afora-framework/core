@@ -34,7 +34,9 @@ class PayOrder extends useCaseOf({
 }
 
 // A test runs the flow with no network.
-await new PayOrder({ order: "o-1", cents: 1990 }).execute({ payments: memoryGateway() });
+await new PayOrder({ order: "o-1", cents: 1990 }).execute({
+	payments: memoryGateway(),
+});
 ```
 
 ## What it has

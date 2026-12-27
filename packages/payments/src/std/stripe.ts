@@ -229,7 +229,7 @@ function subscriptionOf(json: Json): Subscription {
  * `capture`, `refund` (through the session's PaymentIntent),
  * `subscribe`/`cancel` (a price and a customer), `findSubscription`,
  * `subscriptionCheckout` (a Checkout Session of a price), `customerPortal`
- * (a billing portal session) and `verifyWebhook` (the
+ * (a billing portal session), `changeSubscription` (its price) and `verifyWebhook` (the
  * `"stripe"` scheme of `@afora/core/adapters`, given `webhookSecrets`).
  *
  * Experimental: see the promotion condition in `docs/payments.md`.
@@ -614,6 +614,44 @@ export function stripe(options: StripeOptions): PaymentGateway<typeof card> {
 					{ missing: () => customerNotFound(customer) },
 				);
 				return { redirectUrl: session.url as string };
+			},
+			async changeSubscription(subscriptionId, plan) {
+				const { data } = objectOf(
+					(await request("GET", subscriptionPath(subscriptionId))).items,
+				);
+				const items = Array.isArray(data) ? data : [];
+				const item = idOf(items[0]);
+				if (item === undefined || items.length !== 1) {
+					throw new InvalidPaymentRequest({
+						source: NAME,
+						details: {
+							reason:
+								"The subscription has not one price, which is the one to change.",
+						},
+					});
+				}
+				return subscriptionOf(
+					await request(
+						"POST",
+						subscriptionPath(subscriptionId),
+						{
+							"items[0][id]": item,
+							"items[0][price]": plan,
+							// A change that charges and is not paid is refused, and changes nothing.
+							payment_behavior: "error_if_incomplete",
+						},
+						undefined,
+						{
+							missing: (param) =>
+								String(param).startsWith("items")
+									? new PaymentNotFound({
+											source: NAME,
+											details: { gateway: NAME, id: plan },
+										})
+									: undefined,
+						},
+					),
+				);
 			},
 			...(secrets.length === 0
 				? {}

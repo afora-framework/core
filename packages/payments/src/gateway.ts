@@ -36,6 +36,7 @@ export const PAYMENT_CAPABILITIES: readonly PaymentCapability[] = Object.freeze(
 		"findSubscription",
 		"subscriptionCheckout",
 		"customerPortal",
+		"changeSubscription",
 		"verifyWebhook",
 	],
 );
@@ -608,6 +609,29 @@ export function paymentGatewayOf<
 				});
 			}
 			return { redirectUrl, ...(expiresAt === undefined ? {} : { expiresAt }) };
+		},
+
+		async changeSubscription(subscriptionId, plan) {
+			if (implemented.changeSubscription === undefined) {
+				missing("changeSubscription");
+			}
+			if (
+				typeof subscriptionId !== "string" ||
+				typeof plan !== "string" ||
+				!subscriptionId ||
+				!plan
+			) {
+				refuse(
+					name,
+					"changeSubscription takes the ids of a subscription and a plan.",
+				);
+			}
+			const changed = await (
+				implemented.changeSubscription as NonNullable<
+					PaymentCapabilities["changeSubscription"]
+				>
+			)(subscriptionId, plan);
+			return subscriptionFoundOf(changed, subscriptionId);
 		},
 
 		async verifyWebhook(request) {

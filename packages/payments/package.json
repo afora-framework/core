@@ -79,6 +79,7 @@
 					"findSubscription": 1,
 					"subscriptionCheckout": 1,
 					"customerPortal": 1,
+					"changeSubscription": 2,
 					"verifyWebhook": 1
 				},
 				"description": "A payment gateway for the card method over the Stripe HTTP API (experimental). The secret key and the webhook secrets are read from the process variables the options name.",

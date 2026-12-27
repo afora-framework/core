@@ -290,6 +290,7 @@ export type PaymentCapability =
 	| "findSubscription"
 	| "subscriptionCheckout"
 	| "customerPortal"
+	| "changeSubscription"
 	| "verifyWebhook";
 
 /** The optional capabilities a gateway implements, given to `paymentGatewayOf`. */
@@ -311,6 +312,11 @@ export interface PaymentCapabilities {
 	): Promise<SubscriptionCheckout>;
 	/** Receives a checked request; throws `PaymentCustomerNotFound` for a customer it does not know. */
 	customerPortal?(request: CustomerPortalRequest): Promise<CustomerPortal>;
+	/** Moves a subscription in force to another plan; throws `PaymentNotFound` when there is no such subscription or plan. */
+	changeSubscription?(
+		subscriptionId: string,
+		plan: string,
+	): Promise<Subscription>;
 	/** Throws `InvalidWebhookSignature` of `@afora/core` for a request it does not trust. */
 	verifyWebhook?(
 		request: PaymentWebhookRequest,
@@ -407,6 +413,15 @@ export interface PaymentGateway<
 	 * Throws `PaymentCustomerNotFound` for a customer the gateway does not know.
 	 */
 	customerPortal(request: CustomerPortalRequest): Promise<CustomerPortal>;
+	/**
+	 * Moves a subscription in force to another plan of the gateway, and gives
+	 * it as it is then. How the rest of the period is charged is the gateway's.
+	 * Take the subscription from the caller's own record, never from the input.
+	 */
+	changeSubscription(
+		subscriptionId: string,
+		plan: string,
+	): Promise<Subscription>;
 	/**
 	 * Checks the signature of a webhook and gives its events, normalized; an
 	 * event the gateway sends that the contract has no type for gives none.

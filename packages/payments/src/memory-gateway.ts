@@ -153,6 +153,7 @@ export function memoryGateway(
 			"findSubscription",
 			"subscriptionCheckout",
 			"customerPortal",
+			"changeSubscription",
 			"verifyWebhook",
 		],
 	);
@@ -296,6 +297,19 @@ export function memoryGateway(
 				redirectUrl: `https://pay.memory.example/portal/${randomAlphanumeric(32)}`,
 				expiresAt: new Date(Date.now() + 5 * 60 * 1000),
 			};
+		},
+		async changeSubscription(subscriptionId, plan) {
+			calls.push("changeSubscription");
+			const current = subscribed(subscriptionId);
+			if (current.status === "cancelled") {
+				throw new InvalidPaymentRequest({
+					source: "memory",
+					details: { reason: "The subscription is cancelled." },
+				});
+			}
+			const changed: Subscription = { ...current, plan };
+			subscriptions.set(subscriptionId, changed);
+			return changed;
 		},
 		async verifyWebhook(request) {
 			calls.push("verifyWebhook");
