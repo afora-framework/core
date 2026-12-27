@@ -15,6 +15,7 @@ import { isRepository } from "../../repository/repository";
 import { Kind } from "../../symbols/kind";
 import { InvalidUseCaseStep } from "../exceptions";
 import type { AccessDeclaration } from "../types/access.interface";
+import { sensitiveOrder } from "./order";
 import {
 	isPlain,
 	isStepName,
@@ -432,6 +433,20 @@ export function validateSteps(
 				}
 				repositoryOf(index, repository, action as string);
 				checkArgs(index, record.args);
+				const ordered =
+					Array.isArray(record.args) &&
+					sensitiveOrder(
+						declaration.dependencies[repository as string],
+						record.args[0],
+						action as string,
+					);
+				if (ordered) {
+					fail(
+						index,
+						"invalid_step",
+						`"${ordered.key}" is sensitive, and the order would tell its value: order by another key.`,
+					);
+				}
 				break;
 			}
 			case "ensure": {
