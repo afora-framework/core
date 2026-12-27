@@ -1380,7 +1380,12 @@ function genericUseCaseDoc(
 			props.push([key, listDoc((value as unknown[]).map(exception))]);
 			continue;
 		}
-		if (key === "sessions" || key === "links" || key === "factors") {
+		if (
+			key === "sessions" ||
+			key === "links" ||
+			key === "factors" ||
+			key === "identities"
+		) {
 			props.push([key, e.ref(value as string)]);
 			continue;
 		}

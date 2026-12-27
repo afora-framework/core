@@ -99,6 +99,7 @@ const BUILT_IN: Readonly<Record<string, readonly string[]>> = {
 		"emailLink",
 		"accountLink",
 		"secondFactor",
+		"identity",
 		"apiKey",
 		"teamMember",
 		"teamInvitation",

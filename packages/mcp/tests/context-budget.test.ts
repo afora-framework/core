@@ -109,8 +109,9 @@ const BUDGET = {
 		// Raised with the action `aggregate` (#663).
 		// Raised with the writes over many rows (#664).
 		// Raised with full-text search: its action, use case and formula (#662).
+		// Raised with the four use cases of a sign-in with a provider and their plugin (#340).
 		// Raised with the sink `messages` (#489).
-		"afora://catalog": 9685,
+		"afora://catalog": 10_113,
 		// Raised from 1_650 on purpose: one sentence tells an agent on a project
 		// written in code (`--app`) to write TypeScript and not an afora.json,
 		// which beta 6 had left out and beta 5 said. The guide is the same for
@@ -177,7 +178,8 @@ const BUDGET = {
 	// Raised with the writes over many rows (#664).
 	// Raised with full-text search: its action, use case and formula (#662).
 	// Raised with `encrypted` and full-text search together (#197, #662).
-	firstCall: 14_910,
+	// Raised with the four use cases of a sign-in with a provider and their plugin (#340).
+	firstCall: 15_338,
 	/** The tools, the instructions and the guide: the catalog read by section. */
 	// Raised from 4_420 with the guide, for the same sentence.
 	// Raised from 4_450 with afora_docs (#465).
@@ -367,7 +369,8 @@ const SAMPLE_BUDGET = {
 		// Raised with the action `aggregate` (#663).
 		// Raised with the writes over many rows (#664).
 		// Raised with full-text search: its action, use case and formula (#662).
-		afora_catalog: 1_410,
+		// Raised with the four use cases of a sign-in with a provider and their plugin (#340).
+		afora_catalog: 1_490,
 		// Raised from 6_600 with the kind `sequence` (#353).
 		// Raised from 6_670 with the email link (#560).
 		// Raised from 7_130 with the action `patch` (#608).
@@ -385,7 +388,8 @@ const SAMPLE_BUDGET = {
 		// Raised with full-text search: its action, use case and formula (#662).
 		// Raised with the stage `sse` (#674).
 		// Raised with `encrypted` beside the stage `sse` (#197).
-		'afora_catalog {"section":"all"}': 10_565,
+		// Raised with the four use cases of a sign-in with a provider and their plugin (#340).
+		'afora_catalog {"section":"all"}': 10_991,
 		'afora_catalog {"section":"index"}': 270,
 		'afora_catalog {"section":"providers"}': 65,
 		'afora_catalog {"section":"services"}': 390,
@@ -435,7 +439,9 @@ const SAMPLE_BUDGET = {
 	// Raised with the writes over many rows (#664).
 	// Raised with full-text search: its action, use case and formula (#662).
 	// Raised with the stage `sse` (#674).
-	leanCallWithCatalog: 6_645,
+	// Raised with the four use cases of a sign-in with a provider and their plugin (#340).
+	// Raised with the sink `messages` (#489).
+	leanCallWithCatalog: 6_713,
 };
 
 describe("the context the server costs an agent on a project that is not empty", async () => {

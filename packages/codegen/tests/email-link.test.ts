@@ -323,6 +323,32 @@ describe("the email link in afora.json (#560)", () => {
 		expect(codes()).toEqual([]);
 	});
 
+	test("create takes a value for a key of a plugin or of a formula (#340)", () => {
+		const given = (reader: object, values: object) =>
+			issuesOf(
+				draft((c) => {
+					Object.assign(c.entities.Reader, reader);
+					Object.assign(c.useCases.FinishLink.options.create.values, values);
+				}),
+			);
+		const publishedAt = "2027-01-01T00:00:00.000Z";
+		const refused = [
+			"invalid_generic_option@useCases.FinishLink.options.create",
+		];
+		const plugin = { plugins: ["publishable"] };
+		expect(given(plugin, { publishedAt })).toEqual([]);
+		expect(given({ formulas: ["publishable"] }, { publishedAt })).toEqual([]);
+		expect(given({}, { publishedAt })).toEqual(refused);
+		for (const values of [
+			{ email: "ana@x.dev" },
+			{ id: "1" },
+			{ createdAt: publishedAt },
+			{ plam: "free" },
+		]) {
+			expect(given(plugin, values)).toEqual(refused);
+		}
+	});
+
 	test("create asks for no value of a sequence, which the repository assigns (#560)", () => {
 		const counted = draft((c) => {
 			c.entities.Reader.fields.number = { sequence: { per: "plan" } };

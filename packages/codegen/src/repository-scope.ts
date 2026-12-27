@@ -223,7 +223,12 @@ function dependenciesOf(decl: Decl, scope: Scope): string[] {
 		spec.generic !== "emailVerifyStart"
 			? [spec.repository]
 			: []),
-		...stringsIn([options.sessions, options.links, options.factors]),
+		...stringsIn([
+			options.sessions,
+			options.links,
+			options.factors,
+			options.identities,
+		]),
 		...stringsIn(options.dependencies),
 		...repositoriesOfTeam(spec, scope),
 	];
