@@ -11,8 +11,6 @@
 export { checkedUseCase } from "./core/application/checked";
 // promote when: with `jobOf`, what a tool checks an `every` or a `cron` by.
 export { scheduleProblemOf } from "./core/application/schedules";
-// promote when: with `AuditEntry`, the `audit` of an application and how
-// `describe` gives it.
 // promote when: with `outboxEvents`, the `delivery` of an application and how
 // `describe` gives it.
 // promote when: with the `delivery` of an application, once the declared
@@ -288,6 +286,17 @@ export {
 } from "./core/output/operation-tools";
 // promote when: with `LiveLink`, for a sink that reads a query again.
 export { uncountedCallOf } from "./core/output/output";
+// promote when: with `AuditEntry`, the `audit` of an application and how
+// `describe` gives it.
+// promote when: with `feed`, once an application has served a sitemap and a
+// feed from them for one minor release; then they go to `@afora/core`.
+export { sitemap } from "./core/output/sitemap";
+export type {
+	SiteDocument,
+	SitemapEntry,
+	SitemapOptions,
+	SiteRow,
+} from "./core/output/types/site.interface";
 // promote when: with `sse` of `@afora/ws`, what the `stream` of a stage takes
 // and gives.
 export type {

@@ -167,6 +167,49 @@ export function sinkOf<
 	return factory;
 }
 
+const declarationChecks = new WeakMap<
+	object,
+	(operations: readonly OperationDescriptor[]) => void
+>();
+
+/**
+ * Runs what the last of `stages` asks of the operations it is declared with,
+ * so that a listing it cannot serve is refused at declaration. @internal
+ */
+export function checkDeclaredStages(
+	stages: readonly Stage[],
+	operations: readonly OperationDescriptor[],
+): void {
+	const last = stages.at(-1);
+	if (last !== undefined) declarationChecks.get(last)?.(operations);
+}
+
+/**
+ * A factory over `inner` for a sink whose options hold functions: `split`
+ * checks them and gives the JSON ones, the functions as `hooks`, and the
+ * check of the operations. @internal
+ */
+export function codedSinkOf<Result, Given, Options extends object, Hooks>(
+	inner: SinkFactory<Result, Options, Hooks>,
+	split: (given: Given) => {
+		readonly options: Options;
+		readonly hooks: Hooks | undefined;
+		readonly check: (operations: readonly OperationDescriptor[]) => void;
+	},
+): (given: Given) => SinkStage<Result> {
+	const factory = (given: Given): SinkStage<Result> => {
+		const { options, hooks, check } = split(given);
+		const stage = inner(options, hooks) as SinkStage<Result>;
+		declarationChecks.set(stage, check);
+		return stage;
+	};
+	factories.set(
+		factory,
+		factories.get(inner) as { kind: "sink"; name: string },
+	);
+	return factory;
+}
+
 /**
  * What a stage is: its kind, name and JSON options when it came from a
  * factory, `{ kind: "opaque" }` otherwise (a hand-written stage needs an

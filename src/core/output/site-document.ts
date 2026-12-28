@@ -1,0 +1,414 @@
+/**
+ * What the sinks `sitemap` and `feed` share: the listing read as an anonymous
+ * caller, the addresses, the escaping of XML and the served document with its
+ * validators.
+ */
+import { isBlueprint } from "../blueprint/is-blueprint";
+import { isBlueprintList } from "../blueprint/list";
+import type {
+	AnyBlueprint,
+	BlueprintField,
+} from "../blueprint/types/blueprint.interface";
+import { currentTime } from "../clock";
+import { resolveLogger } from "../logger/logger";
+import { parseField } from "../parse/parse";
+import { responseJsonOf } from "../use-case/response";
+import { guardedInvoke } from "./access";
+import { coerceTextValues } from "./coerce";
+import { InvalidOutputStage } from "./exceptions";
+import { uncountedCallOf } from "./output";
+import { PROBLEM_MEDIA_TYPE, problemOf } from "./problem";
+import type { HttpRequest, HttpResult } from "./types/http.interface";
+import type { OperationDescriptor } from "./types/output.interface";
+import type { SiteDocument, SiteRow } from "./types/site.interface";
+
+export function refuse(source: string, reason: string): never {
+	throw new InvalidOutputStage({ source, details: { reason } });
+}
+
+export const isObject = (value: unknown): value is Record<string, unknown> =>
+	typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** Refuses a key of `value` that is not one of `keys`. */
+export function onlyKeys(
+	source: string,
+	value: Record<string, unknown>,
+	keys: readonly string[],
+	where: string,
+): void {
+	for (const key of Object.keys(value)) {
+		if (!keys.includes(key)) refuse(source, `${where} has no option "${key}".`);
+	}
+}
+
+const LOCAL = ["localhost", "127.0.0.1", "[::1]"];
+
+/** `given`, when it is an origin: `https`, or `http` for this machine, and nothing else. */
+export function originOf(source: string, given: unknown): string {
+	let url: URL | undefined;
+	try {
+		url = typeof given === "string" ? new URL(given) : undefined;
+	} catch {}
+	if (
+		url === undefined ||
+		url.origin !== given ||
+		(url.protocol !== "https:" &&
+			!(url.protocol === "http:" && LOCAL.includes(url.hostname)))
+	) {
+		refuse(
+			source,
+			'Expected origin to be one such as "https://site.example", with no path, query or user; "http" only for localhost.',
+		);
+	}
+	return given as string;
+}
+
+const PATH = /^\/(?:[A-Za-z0-9_~-][A-Za-z0-9._~-]*(?:\/|$))*$/;
+
+export function pathOf(source: string, given: unknown): string {
+	if (typeof given !== "string" || !PATH.test(given) || given === "/") {
+		refuse(
+			source,
+			'Expected path to be one such as "/sitemap.xml", with no parameters.',
+		);
+	}
+	return given;
+}
+
+export function maxAgeOf(source: string, given: unknown = 300): number {
+	if (
+		typeof given !== "number" ||
+		!Number.isInteger(given) ||
+		given < 0 ||
+		given > 3600
+	) {
+		refuse(source, "Expected maxAge to be a whole number from 0 to 3600.");
+	}
+	return given;
+}
+
+/**
+ * `value` as an address: relative ones are joined to `origin`. `undefined`
+ * for what is no address of `http` or `https`, or one with a user.
+ */
+export function linkOf(value: unknown, origin: string): URL | undefined {
+	if (typeof value !== "string" || value === "") return undefined;
+	let url: URL;
+	try {
+		url = new URL(value, `${origin}/`);
+	} catch {
+		return undefined;
+	}
+	return (url.protocol === "https:" || url.protocol === "http:") &&
+		url.username === "" &&
+		url.password === ""
+		? url
+		: undefined;
+}
+
+/** `value`, an ISO date or date and time, as a full one; `undefined` for anything else. */
+export function dateOf(value: unknown): string | undefined {
+	if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}/.test(value)) {
+		return undefined;
+	}
+	const date = new Date(value);
+	return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
+}
+
+/** A half of a surrogate pair with no other half. */
+const LONE = /\p{Surrogate}/gu;
+/** The characters XML 1.0 has no way to hold. */
+const FORBIDDEN = /[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu;
+const ENTITIES: Readonly<Record<string, string>> = {
+	"&": "&amp;",
+	"<": "&lt;",
+	">": "&gt;",
+	'"': "&quot;",
+	"'": "&apos;",
+	// A parser would read a bare one as a line feed.
+	"\r": "&#13;",
+};
+
+/** `value` as text a document may hold, in any runtime. */
+const textOf = (value: string): string =>
+	value.replace(LONE, "\uFFFD").replace(FORBIDDEN, "");
+
+/** `value` as the text of an element or of a quoted attribute of XML. */
+export const xmlText = (value: string): string =>
+	textOf(value).replace(/[&<>"'\r]/g, (one) => ENTITIES[one] as string);
+
+export const warn = (event: string, details: Record<string, unknown>): void =>
+	resolveLogger(undefined, undefined)?.warn(event, details);
+
+/** One listing a site document reads. */
+export interface Listing {
+	readonly operation: OperationDescriptor;
+	/** How it is paged: a list answers at once, a page by offset or by cursor. */
+	readonly paging: "list" | "offset" | "cursor";
+}
+
+/**
+ * The operation `from`, when it is a listing an anonymous caller may call;
+ * refuses any other.
+ */
+export function listingOf(
+	source: string,
+	operations: readonly OperationDescriptor[],
+	from: string,
+): Listing {
+	const operation = operations.find(({ id }) => id === from);
+	if (operation === undefined) {
+		refuse(source, `The output has no operation "${from}".`);
+	}
+	const { access } = operation;
+	if (
+		(access !== undefined &&
+			!(Object.keys(access).length === 1 && access.public === true)) ||
+		guardedInvoke.has(operation.invoke)
+	) {
+		refuse(
+			source,
+			`"${from}" asks who calls: only a listing whose access is { public: true } can be read for a site.`,
+		);
+	}
+	if (
+		(operation.route?.method !== undefined &&
+			operation.route.method !== "get") ||
+		operation.postOnly
+	) {
+		refuse(source, `"${from}" is not routed as a get: it is no listing.`);
+	}
+	const { response, input } = operation;
+	if (isBlueprintList(response)) return { operation, paging: "list" };
+	const keys = isBlueprint(response)
+		? (response as AnyBlueprint).properties
+		: {};
+	if (!Object.hasOwn(keys, "items") || !isBlueprintList(keys.items)) {
+		refuse(source, `"${from}" answers no list: it is no listing.`);
+	}
+	const paging = Object.hasOwn(keys, "next")
+		? "cursor"
+		: Object.hasOwn(keys, "total")
+			? "offset"
+			: "list";
+	const asked = { cursor: "after", offset: "offset", list: undefined }[paging];
+	if (asked !== undefined && !Object.hasOwn(input.properties, asked)) {
+		refuse(
+			source,
+			`"${from}" answers in pages and its input has no "${asked}" to ask for the next.`,
+		);
+	}
+	return { operation, paging };
+}
+
+/** The largest page the input of `operation` takes, up to `wanted`. */
+function pageSizeOf(
+	operation: OperationDescriptor,
+	wanted: number,
+): number | undefined {
+	const { properties } = operation.input;
+	if (!Object.hasOwn(properties, "limit")) return undefined;
+	return [wanted, 1000, 500, 100, 50, 20, 10, 1].find(
+		(size) =>
+			size <= wanted &&
+			parseField(
+				properties.limit as BlueprintField,
+				size,
+				["limit"],
+				operation.id,
+			).issues === undefined,
+	);
+}
+
+/**
+ * The rows of `listing`, in its order, page after page, as a caller with no
+ * principal gets them: the same coercion and access, masked as answered, and
+ * not counted in its `limits`.
+ */
+export async function* rowsOf(
+	{ operation, paging }: Listing,
+	given: Readonly<Record<string, unknown>> = {},
+	wanted = 1000,
+): AsyncGenerator<SiteRow> {
+	const limit = Object.hasOwn(given, "limit")
+		? undefined
+		: pageSizeOf(operation, wanted);
+	const first: Record<string, unknown> = {
+		...coerceTextValues(
+			operation.input,
+			given as Readonly<Record<string, string>>,
+		),
+		...(limit === undefined ? {} : { limit }),
+	};
+	let next: Record<string, unknown> | undefined = first;
+	let offset = typeof first.offset === "number" ? first.offset : 0;
+	while (next !== undefined) {
+		const answer: unknown = JSON.parse(
+			JSON.stringify(
+				responseJsonOf(
+					await operation.invoke(next, uncountedCallOf({ principal: null })),
+				),
+			) ?? "null",
+		);
+		const page = isObject(answer) ? answer : undefined;
+		const items = Array.isArray(answer) ? answer : page?.items;
+		if (!Array.isArray(items)) return;
+		for (const item of items) if (isObject(item)) yield item;
+		const before = next;
+		next = undefined;
+		if (items.length === 0) return;
+		if (paging === "offset") {
+			offset += items.length;
+			if (offset < Number(page?.total)) next = { ...first, offset };
+		} else if (paging === "cursor") {
+			const cursor = page?.next;
+			// A cursor that does not move would be read for ever.
+			if (typeof cursor === "string" && cursor !== before.after) {
+				next = { ...first, after: cursor };
+			}
+		}
+	}
+}
+
+/** A file of a site document: its text and when what it lists last changed. */
+export interface SiteFile {
+	readonly body: string;
+	readonly modified?: string | undefined;
+}
+
+interface Served {
+	readonly headers: Readonly<Record<string, string>>;
+	readonly etag: string;
+	readonly modified: number | undefined;
+	readonly body: string;
+}
+
+const opaque = (tag: string) => tag.trim().replace(/^W\//, "");
+
+/** Whether the client that sent `request` has `served` already. */
+function hasIt(
+	request: Pick<HttpRequest, "header"> | undefined,
+	{ etag, modified }: Served,
+): boolean {
+	const tags = request?.header("if-none-match");
+	if (tags !== undefined) {
+		return tags.split(",").some((tag) => {
+			const one = opaque(tag);
+			return one === "*" || one === etag;
+		});
+	}
+	const since = Date.parse(request?.header("if-modified-since") ?? "");
+	// An HTTP date has no milliseconds.
+	return modified !== undefined && since >= modified - (modified % 1000);
+}
+
+async function servedOf(
+	{ body, modified }: SiteFile,
+	type: string,
+	maxAge: number,
+): Promise<Served> {
+	const digest = await crypto.subtle.digest(
+		"SHA-256",
+		new TextEncoder().encode(body),
+	);
+	const etag = `"${[...new Uint8Array(digest)]
+		.map((byte) => byte.toString(16).padStart(2, "0"))
+		.join("")}"`;
+	const time = modified === undefined ? undefined : Date.parse(modified);
+	return {
+		etag,
+		modified: time,
+		body,
+		headers: {
+			"content-type": type,
+			"cache-control": `public, max-age=${maxAge}`,
+			etag,
+			...(time === undefined
+				? {}
+				: { "last-modified": new Date(time).toUTCString() }),
+		},
+	};
+}
+
+const problem = (status: number, body: unknown): HttpResult => ({
+	status,
+	headers: { "content-type": PROBLEM_MEDIA_TYPE },
+	cookies: [],
+	body: JSON.stringify(body),
+});
+
+/**
+ * The document `build` gives, by path, kept for `maxAge` seconds and built
+ * once at a time, whoever asks meanwhile.
+ */
+export function siteDocumentOf({
+	source,
+	path,
+	paths,
+	type,
+	maxAge,
+	build,
+}: {
+	readonly source: string;
+	readonly path: string;
+	readonly paths: readonly string[];
+	readonly type: string;
+	readonly maxAge: number;
+	readonly build: () => Promise<ReadonlyMap<string, SiteFile>>;
+}): SiteDocument {
+	let kept:
+		| { readonly at: number; readonly files: ReadonlyMap<string, Served> }
+		| undefined;
+	let building: Promise<ReadonlyMap<string, Served>> | undefined;
+	const files = (): Promise<ReadonlyMap<string, Served>> => {
+		if (kept && currentTime() - kept.at < maxAge * 1000) {
+			return Promise.resolve(kept.files);
+		}
+		building ??= (async () => {
+			const built = new Map<string, Served>();
+			for (const [name, file] of await build()) {
+				built.set(name, await servedOf(file, type, maxAge));
+			}
+			kept = { at: currentTime(), files: built };
+			return built;
+		})().finally(() => {
+			building = undefined;
+		});
+		return building;
+	};
+	return Object.freeze({
+		path,
+		paths: Object.freeze([...paths]),
+		async handle(request, asked = path) {
+			let served: Served | undefined;
+			try {
+				served = (await files()).get(asked);
+			} catch (error) {
+				resolveLogger(undefined, undefined)?.error("output.site_failed", {
+					sink: source,
+					path,
+					error,
+				});
+				return problem(500, problemOf(error, { status: 500 }));
+			}
+			if (served === undefined) {
+				return problem(404, {
+					type: "urn:afora:exception:NotFound",
+					title: "NotFound",
+					status: 404,
+					detail: "No document is served at this path.",
+				});
+			}
+			if (hasIt(request, served)) {
+				const { "content-type": _, ...headers } = served.headers;
+				return { status: 304, headers, cookies: [], body: null };
+			}
+			return {
+				status: 200,
+				headers: served.headers,
+				cookies: [],
+				body: request?.method === "HEAD" ? null : served.body,
+			};
+		},
+	} satisfies SiteDocument);
+}
