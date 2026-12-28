@@ -52,6 +52,18 @@ It must have `onnx/model_quantized.onnx`, `config.json`, `tokenizer.json` and `t
 - **One text runs at a time.** With 8-bit weights, a text in a batch gets another vector than on its own (a cosine distance of 0.002 to 0.011 in our measure), and this keeps them the same. Measured on an Apple M2 with other work running: about 110 texts per second for texts of 5 to 120 words (batches of 32 gave about 80), and 470 for texts of 10 words (batches gave 830).
 - A text past 512 tokens is cut there.
 
+## Ollama
+
+For a server of [Ollama](https://ollama.com) that you run. No peer is needed.
+
+```ts
+import { ollamaEmbedder } from "@afora/embed-local/ollama";
+
+const embedder = ollamaEmbedder({ model: "all-minilm", dimensions: 384 });
+```
+
+`ollamaEmbedder({ model, dimensions, baseUrl, timeoutMs })`: `dimensions` is that of the model, since a store asks for it before any text; `baseUrl` is `http://127.0.0.1:11434` by default. The texts are sent as they are, 32 to a request, to `<baseUrl>/api/embed`. A redirect is refused, an answer of more than 32 MB is cut off, and any failure is `EmbeddingRequestFailed`. The `name` is `ollama:<model>`: rebuild the index if you pull another model under the same name. It was tested against a local fake server, not against Ollama.
+
 ## What an install does
 
 [`@huggingface/transformers`](https://github.com/huggingface/transformers.js) is an optional peer dependency: you install it, and it is loaded when a model is first used. This package declares no install script. The peer brings native packages, so here is what each does, for `@huggingface/transformers` 4.3.2:

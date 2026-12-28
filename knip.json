@@ -168,6 +168,7 @@
 			"entry": [
 				"src/index.ts",
 				"src/bin.ts",
+				"src/ollama.ts",
 				"tests/**/*.test.ts",
 				"tests/no-runtime.ts"
 			],

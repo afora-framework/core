@@ -32,6 +32,11 @@
 			"import": "./dist/index.js",
 			"default": "./dist/index.js"
 		},
+		"./ollama": {
+			"types": "./dist/ollama.d.ts",
+			"import": "./dist/ollama.js",
+			"default": "./dist/ollama.js"
+		},
 		"./package.json": "./package.json"
 	},
 	"files": [
@@ -48,7 +53,7 @@
 	},
 	"scripts": {
 		"typecheck": "bun check",
-		"build": "rm -rf dist && bun build ./src/index.ts ./src/bin.ts --outdir ./dist --target node --format esm --splitting --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
+		"build": "rm -rf dist && bun build ./src/index.ts ./src/ollama.ts ./src/bin.ts --outdir ./dist --target node --format esm --splitting --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
 		"test": "bun test"
 	},
 	"devDependencies": {
