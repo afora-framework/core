@@ -189,6 +189,51 @@ describe.each(databases)("what arrived of an answer in $name", ({ make }) => {
 		}
 	});
 
+	test("when the client leaves, asking for plain JSON (#676)", async () => {
+		const chat = await started([
+			{ hang: true, text: "Half an answer" },
+			{ text: "ok" },
+		]);
+		chat.App.start({ replace: true });
+		const routes = chat.App.outputs.Api.build() as unknown as Served;
+		const route = routes.routes.find(({ operation }) =>
+			operation.id.endsWith("messageSend"),
+		);
+		const server = Bun.serve({
+			port: 0,
+			async fetch(request) {
+				const body = await request.text();
+				const result = await route?.handle({
+					param: () => chat.id,
+					query: () => ({}),
+					header: (name: string) => request.headers.get(name) ?? undefined,
+					text: () => body,
+					takesStream: true,
+					signal: request.signal,
+				});
+				return new Response("", { status: result?.status ?? 404 });
+			},
+		});
+		try {
+			const leaving = new AbortController();
+			const call = fetch(server.url, {
+				method: "POST",
+				headers: {
+					"content-type": "application/json",
+					accept: "application/json",
+				},
+				body: JSON.stringify({ text: "Tell me" }),
+				signal: leaving.signal,
+			}).catch(() => {});
+			while (chat.model.requests.length === 0) await Bun.sleep(1);
+			leaving.abort();
+			await call;
+			await goesOn(chat, "Half an answer");
+		} finally {
+			await server.stop(true);
+		}
+	});
+
 	test("a process that dies in the middle leaves a mark that expires (#676)", async () => {
 		const chat = await started([
 			{ hang: true, text: "Never stored" },
