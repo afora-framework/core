@@ -266,7 +266,7 @@ access context: userId"
 route: POST /keys
 generic: apiKeyCreate
 repository: Keys
-options: team, scopes, prefix, maxLife
+options: maxLife, prefix, scopes, team
 dependency Keys: repository Keys
 access scopes: keys:manage
 access tenant: workspaceId
@@ -329,7 +329,7 @@ access tenant: workspaceId"
 route: POST /sign-in/finish
 generic: emailLinkFinish
 repository: Accounts
-options: links, verified, create, token, sessions
+options: create, links, sessions, token, verified
 dependency Accounts: repository Accounts
 dependency Links: repository Links
 dependency Sessions: repository Sessions"
@@ -349,7 +349,7 @@ dependency Sessions: repository Sessions"
 route: POST /invitations
 generic: teamInvite
 repository: Workspaces
-options: team, job
+options: job, team
 dependency Workspaces: repository Workspaces
 dependency sendInvitation: job sendInvitation
 access scopes: members:manage
@@ -461,7 +461,7 @@ access tenant: workspaceId"
 route: GET /my-invitations
 generic: teamInvitations
 repository: Workspaces
-options: team, show
+options: show, team
 dependency Workspaces: repository Workspaces
 access context: userId"
 ,
@@ -499,7 +499,7 @@ access context: userId"
 route: POST /sign-in/refresh
 generic: refresh
 repository: Accounts
-options: token, sessions
+options: sessions, token
 dependency Accounts: repository Accounts
 dependency Sessions: repository Sessions"
 ,
@@ -571,7 +571,7 @@ access tenant: workspaceId"
 "name: SendInvitation
 generic: teamInviteSend
 repository: Workspaces
-options: team, mail, url, subject, text
+options: mail, subject, team, text, url
 dependency Workspaces: repository Workspaces
 dependency mail: service mail"
 ,
@@ -591,7 +591,7 @@ dependency mail: service mail"
 "name: SendSignInLink
 generic: emailLinkSend
 repository: Accounts
-options: links, mail, url, verified, signUp
+options: links, mail, signUp, url, verified
 dependency Accounts: repository Accounts
 dependency Links: repository Links
 dependency mail: service mail"
@@ -631,7 +631,7 @@ dependency Sessions: repository Sessions"
 route: POST /sign-in
 generic: emailLinkStart
 repository: Accounts
-options: job, attempts
+options: attempts, job
 dependency Accounts: repository Accounts
 dependency sendSignInLink: job sendSignInLink"
 ,

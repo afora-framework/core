@@ -105,15 +105,17 @@ describe("chunksOf", () => {
 		expect(parts.map((chunk) => chunk.id)).toEqual([
 			"useCase:Big",
 			"useCase:Big#input",
+			"useCase:Big#input-2",
 			"useCase:Big#response",
 		]);
 		expect(textOf(parts, "useCase:Big")).toBe(
 			"name: Big\ndescription: Takes a lot.",
 		);
-		const input = textOf(parts, "useCase:Big#input") as string;
+		const input = textOf(parts, "useCase:Big#input-2") as string;
 		expect(input.startsWith("name: Big\nsection: input\n")).toBe(true);
-		// a section is never cut by length
-		expect(input).toContain("field input.field199: string");
+		// a section longer than a chunk goes on in the next
+		const both = `${textOf(parts, "useCase:Big#input")}\n${input}`;
+		expect(both).toContain("field input.field199: string");
 		expect(parts.every((chunk) => chunk.name === "Big")).toBe(true);
 	});
 
@@ -176,6 +178,7 @@ describe("chunksOf", () => {
 		}).filter((chunk) => chunk.kind === "useCase");
 		expect(parts.map((chunk) => chunk.refs)).toEqual([
 			["exception:No"],
+			["exception:No", "useCase:Big"],
 			["exception:No", "useCase:Big"],
 			["exception:No", "useCase:Big"],
 		]);

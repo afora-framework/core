@@ -1,6 +1,15 @@
 import { fieldLines, rulesOf } from "./field-lines";
 import type { ProjectDescription } from "./project";
-import { byCode, entriesOf, list, record, text, texts } from "./read";
+import {
+	byCode,
+	entriesOf,
+	idOf,
+	keys,
+	list,
+	record,
+	text,
+	texts,
+} from "./read";
 import { refsOf } from "./refs";
 import { type Secrets, secretsOf } from "./secrets";
 import { stepLines } from "./step-lines";
@@ -50,14 +59,14 @@ function accessLines(access: unknown): string[] {
 		...listed("access roles", own.roles),
 		...listed("access scopes", own.scopes),
 		...line("access tenant", record(own.tenant).context),
-		...listed("access context", Object.keys(record(own.context))),
+		...listed("access context", keys(own.context)),
 	];
 }
 
 const limitLines = (limits: unknown): string[] =>
 	list(limits).flatMap((limit) => {
 		const { max, per, window } = record(limit);
-		const span = Object.entries(record(window))
+		const span = entriesOf(window)
 			.map(([unit, size]) => `${size} ${unit}`)
 			.join(" ");
 		return line("limit", `${max} per ${[per].flat().join(", ")} in ${span}`);
@@ -88,6 +97,9 @@ function property(name: string, value: unknown, secrets: Secrets): Declaration {
 	};
 }
 
+/** Every key of what a sensitive key holds is secret. */
+const all = (): boolean => true;
+
 function blueprint(
 	name: string,
 	value: unknown,
@@ -99,7 +111,14 @@ function blueprint(
 		name,
 		sections: [
 			["head", line("view of", record(own.view).of)],
-			["fields", fieldLines("", own.fields, secrets.field)],
+			[
+				"fields",
+				fieldLines(
+					"",
+					own.fields,
+					secrets.declaration(name) ? all : secrets.field,
+				),
+			],
 		],
 	};
 }
@@ -128,20 +147,24 @@ function entity(name: string, value: unknown, secrets: Secrets): Declaration {
 					),
 					...listed("sensitive keys", options.sensitive),
 					...listed("encrypted keys", own.encrypted),
-					...listed("derived keys", Object.keys(record(own.derive))),
+					...listed("derived keys", keys(own.derive)),
 				],
 			],
 			[
 				"fields",
-				fieldLines("", own.fields, secrets.field, (key) =>
-					["unique", "change"].filter((flag) =>
-						marked.get(flag as "unique")?.has(key),
-					),
+				fieldLines(
+					"",
+					own.fields,
+					secrets.declaration(name) ? all : secrets.field,
+					(key) =>
+						["unique", "change"].filter((flag) =>
+							marked.get(flag as "unique")?.has(key),
+						),
 				),
 			],
 			[
 				"events",
-				Object.entries(record(own.events)).flatMap(([cycle, events]) =>
+				entriesOf(own.events).flatMap(([cycle, events]) =>
 					list(events).flatMap((event) =>
 						line(`event ${cycle}`, record(event).name),
 					),
@@ -192,7 +215,11 @@ function useCase(name: string, value: unknown, secrets: Secrets): Declaration {
 		section,
 		[
 			...line(`${section} blueprint`, refs[section]),
-			...fieldLines(section, own[section], secrets.field),
+			...fieldLines(
+				section,
+				own[section],
+				secrets.declaration(refs[section]) ? all : secrets.field,
+			),
 		],
 	];
 	return {
@@ -208,14 +235,16 @@ function useCase(name: string, value: unknown, secrets: Secrets): Declaration {
 					...routeLines(own.route),
 					...line("generic", generic.name),
 					...line("repository", generic.repository),
-					...listed("options", Object.keys(record(generic.options))),
+					...listed("options", keys(generic.options)),
 					...entriesOf(own.dependencies).flatMap(([key, dependency]) => {
 						const { kind, ref } = record(dependency);
 						return line(`dependency ${key}`, `${kind} ${ref}`);
 					}),
-					...list(own.errors).flatMap((error) =>
-						line("error", record(error).ref ?? record(error).name),
-					),
+					...list(own.errors)
+						.flatMap((error) =>
+							line("error", record(error).ref ?? record(error).name),
+						)
+						.sort(byCode),
 				],
 			],
 			["access", [...accessLines(own.access), ...limitLines(own.limits)]],
@@ -262,7 +291,11 @@ function command(name: string, value: unknown, secrets: Secrets): Declaration {
 				"context",
 				[
 					...line("context blueprint", record(own.refs).context),
-					...fieldLines("context", own.context, secrets.field),
+					...fieldLines(
+						"context",
+						own.context,
+						secrets.declaration(record(own.refs).context) ? all : secrets.field,
+					),
 				],
 			],
 		],
@@ -278,7 +311,7 @@ function output(name: string, value: unknown): Declaration {
 			[
 				"head",
 				[
-					...listed("commands", own.commands),
+					...listed("commands", texts(own.commands).sort(byCode)),
 					...line("access required", record(own.access).required),
 					...list(own.pipe).flatMap((stage) => {
 						const { kind, name: used, options } = record(stage);
@@ -287,8 +320,8 @@ function output(name: string, value: unknown): Declaration {
 							[
 								kind,
 								used,
-								Object.keys(record(options)).length > 0
-									? `with options ${Object.keys(record(options)).join(", ")}`
+								keys(options).length > 0
+									? `with options ${keys(options).join(", ")}`
 									: undefined,
 							]
 								.filter(Boolean)
@@ -337,7 +370,7 @@ const KINDS = [
 		"service",
 		simple("service", (own) => [
 			...line("catalog", own.use),
-			...listed("options", Object.keys(record(own.options))),
+			...listed("options", keys(own.options)),
 		]),
 	],
 	[
@@ -357,7 +390,7 @@ const KINDS = [
 			...line("cron", own.cron),
 			...line(
 				"every",
-				Object.entries(record(own.every))
+				entriesOf(own.every)
 					.map(([unit, size]) => `${size} ${unit}`)
 					.join(" "),
 			),
@@ -393,22 +426,40 @@ function formulas(entities: unknown): Declaration[] {
 		.map(([name, { version, on }]) => ({
 			kind: "formula",
 			name,
-			refs: on.map((entity) => `entity:${entity}`),
+			refs: on.map((entity) => idOf("entity", entity)),
 			sections: [
 				["head", [...line("version", version), ...listed("applied to", on)]],
 			],
 		}));
 }
 
+/** The lines in groups of at most `room` characters; a longer line is alone. */
+function grouped(lines: readonly string[], room: number): string[][] {
+	const groups: string[][] = [];
+	let size = 0;
+	for (const next of lines) {
+		const group = groups.at(-1);
+		if (group && size + 1 + next.length <= room) {
+			group.push(next);
+			size += 1 + next.length;
+		} else {
+			groups.push([next]);
+			size = next.length;
+		}
+	}
+	return groups;
+}
+
 /**
- * The chunk of a declaration, or its parts when it is too long for one. Of
- * its refs, those of the `known` chunks stay, sorted and once each.
+ * The chunk of a declaration, or its parts when it is too long for one. The
+ * first part keeps the id; a section longer than a part is cut between lines.
+ * Of the refs, those of the `known` chunks stay, sorted and once each.
  */
 function chunked(
 	{ kind, name, sections, refs = [] }: Declaration,
 	known: ReadonlySet<string>,
 ): Chunk[] {
-	const id = `${kind}:${name}`;
+	const id = idOf(kind, name);
 	const chunk = (
 		part: string,
 		lines: readonly string[],
@@ -423,31 +474,34 @@ function chunked(
 			.sort(byCode),
 	});
 	const named = line("name", name);
-	const whole = chunk(id, [
-		...named,
-		...sections.flatMap(([, lines]) => lines),
-	]);
-	const [head, ...rest] = sections;
-	const parts = rest.filter(([, lines]) => lines.length > 0);
-	if (whole.text.length <= MAX_LENGTH || !head || parts.length === 0) {
-		return [whole];
-	}
-	return [
-		chunk(id, [...named, ...head[1]]),
-		...parts.map(([section, lines]) =>
-			chunk(
-				`${id}#${section}`,
-				[...named, `section: ${section}`, ...lines],
-				[...refs, id],
-			),
-		),
-	];
+	const whole = [...named, ...sections.flatMap(([, lines]) => lines)];
+	if (whole.join("\n").length <= MAX_LENGTH) return [chunk(id, whole)];
+
+	const parts = sections.flatMap(([section, lines], at) => {
+		const headed = [...named, `section: ${section}`].join("\n").length + 1;
+		return grouped(lines, MAX_LENGTH - headed).map((group, index) => ({
+			// the head is the chunk of the id, and needs no name of its own
+			title: at === 0 && index === 0 ? undefined : section,
+			suffix: index === 0 ? section : `${section}-${index + 1}`,
+			group,
+		}));
+	});
+	return parts.map(({ title, suffix, group }, at) => {
+		const lines = [
+			...named,
+			...(title === undefined ? [] : [`section: ${title}`]),
+			...group,
+		];
+		return at === 0
+			? chunk(id, lines)
+			: chunk(`${id}#${suffix}`, lines, [...refs, id]);
+	});
 }
 
 /**
  * The declarations of a project as chunks of text, one each, by kind and then
- * by name; the same description gives the same bytes. A chunk over 4,000
- * characters is split by section, never inside one.
+ * by name; the same description gives the same bytes, whatever the order of
+ * its keys. A chunk over 4,000 characters is split by section.
  */
 export function chunksOf(description: ProjectDescription): Chunk[] {
 	const references = refsOf(description);
@@ -466,8 +520,6 @@ export function chunksOf(description: ProjectDescription): Chunk[] {
 		),
 		...formulas(description.entities),
 	];
-	const known = new Set(
-		declarations.map(({ kind, name }) => `${kind}:${name}`),
-	);
+	const known = new Set(declarations.map(({ kind, name }) => idOf(kind, name)));
 	return declarations.flatMap((declaration) => chunked(declaration, known));
 }

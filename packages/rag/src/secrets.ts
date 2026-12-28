@@ -1,5 +1,13 @@
-/** Which keys are sensitive or encrypted, and which properties they use. */
-import { entriesOf, list, record, text, texts } from "./read";
+/** Which keys are sensitive or encrypted, and which declarations they hold. */
+import {
+	entriesOf,
+	type Json,
+	list,
+	nameOfId,
+	record,
+	text,
+	texts,
+} from "./read";
 import { refsOfField } from "./refs";
 
 export interface Secrets {
@@ -7,6 +15,8 @@ export interface Secrets {
 	readonly field: (name: string, field: unknown) => boolean;
 	/** Whether the property of this name is sensitive, or a sensitive key uses it. */
 	readonly property: (name: string) => boolean;
+	/** Whether a sensitive key holds the blueprint, entity or record of this name. */
+	readonly declaration: (name: unknown) => boolean;
 }
 
 /** The fields of every declaration that has some, at any depth, by key. */
@@ -21,9 +31,10 @@ function* everyField(value: unknown): Generator<[string, unknown]> {
 }
 
 /**
- * A key is secret when its property is sensitive, or when an entity or record
- * lists its name as sensitive or encrypted, wherever that name appears: a use
- * case takes the keys of an entity under their own names.
+ * A key is secret when its property is sensitive or extends one that is, or
+ * when an entity or record lists its name as sensitive or encrypted, wherever
+ * that name appears: a use case takes the keys of an entity under their own
+ * names. What such a key holds is secret too, at any depth.
  */
 export function secretsOf(description: {
 	readonly properties?: unknown;
@@ -34,10 +45,12 @@ export function secretsOf(description: {
 	readonly commands?: unknown;
 }): Secrets {
 	const properties = record(description.properties);
-	const stored = [
-		...entriesOf(description.entities),
-		...entriesOf(description.records),
-	].map(([, value]) => record(value));
+	const blueprints = record(description.blueprints);
+	const entities = record(description.entities);
+	const records = record(description.records);
+	const stored = [...entriesOf(entities), ...entriesOf(records)].map(
+		([, value]) => record(value),
+	);
 	const names = new Set(
 		stored.flatMap((own) =>
 			[
@@ -49,25 +62,58 @@ export function secretsOf(description: {
 			].map((path) => path.slice(path.lastIndexOf(".") + 1)),
 		),
 	);
-	const sensitive = (name: unknown): boolean =>
-		record(properties[text(name) ?? ""]).sensitive === true;
+
+	/** A property and those it extends, by name or in place, each once. */
+	function chain(property: unknown): { names: string[]; own: Json[] } {
+		const found: { names: string[]; own: Json[] } = { names: [], own: [] };
+		const seen = new Set<unknown>();
+		let next = record(property);
+		for (;;) {
+			const ref = text(next.ref);
+			if (ref !== undefined) {
+				if (seen.has(ref)) break;
+				seen.add(ref);
+				found.names.push(ref);
+				found.own.push(next);
+				next = record(properties[ref]);
+			}
+			found.own.push(next);
+			const base = record(next.lineage).base;
+			if (base === undefined || seen.has(base)) break;
+			seen.add(base);
+			next = record(base);
+		}
+		return found;
+	}
+	const sensitive = (property: unknown): boolean =>
+		chain(property).own.some((own) => own.sensitive === true);
 	const field = (name: string, value: unknown): boolean => {
 		let own = record(value);
 		while (own.kind === "list") own = record(own.item);
-		return (
-			names.has(name) ||
-			own.sensitive === true ||
-			sensitive(own.ref) ||
-			sensitive(record(record(own.lineage).base).ref)
-		);
+		return names.has(name) || sensitive(own);
 	};
 
+	const held = new Set<string>();
 	const used = new Set<string>();
+	const queue: string[] = [];
+	const hold = (value: unknown): void => {
+		for (const id of refsOfField(value)) {
+			const kind = id.slice(0, id.indexOf(":"));
+			const name = nameOfId(id);
+			if (kind === "property") {
+				for (const own of [name, ...chain(properties[name]).names]) {
+					used.add(own);
+				}
+			} else if (!held.has(name)) {
+				held.add(name);
+				queue.push(name);
+			}
+		}
+	};
 	const fieldSets = [
-		...[
-			...entriesOf(description.blueprints),
-			...stored.map((v) => ["", v]),
-		].map(([, value]) => record(value).fields),
+		...[...entriesOf(blueprints), ...stored.map((own) => ["", own])].map(
+			([, value]) => record(value).fields,
+		),
 		...entriesOf(description.useCases).flatMap(([, value]) => {
 			const own = record(value);
 			return [own.input, own.response, own.context];
@@ -78,16 +124,20 @@ export function secretsOf(description: {
 	];
 	for (const fields of fieldSets) {
 		for (const [name, value] of everyField(fields)) {
-			if (!field(name, value)) continue;
-			for (const ref of refsOfField(value)) {
-				const [kind, target] = ref.split(":");
-				if (kind === "property" && target) used.add(target);
-			}
+			if (field(name, value)) hold(value);
+		}
+	}
+	// the queue grows as it is walked
+	for (const name of queue) {
+		for (const declarations of [blueprints, entities, records]) {
+			const fields = record(record(declarations[name]).fields);
+			for (const value of Object.values(fields)) hold(value);
 		}
 	}
 
 	return {
 		field,
-		property: (name) => used.has(name) || sensitive(name),
+		property: (name) => used.has(name) || sensitive({ ref: name }),
+		declaration: (name) => held.has(text(name) ?? ""),
 	};
 }

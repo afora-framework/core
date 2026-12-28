@@ -1,9 +1,9 @@
 /** The ids a declaration may refer to; those of no chunk are dropped after. */
-import { entriesOf, list, record, text, texts } from "./read";
+import { entriesOf, idOf, list, record, text, texts } from "./read";
 
 const id = (kind: string, name: unknown): string[] => {
 	const named = text(name);
-	return named === undefined ? [] : [`${kind}:${named}`];
+	return named === undefined ? [] : [idOf(kind, named)];
 };
 
 /** What a field refers to, at any depth. */

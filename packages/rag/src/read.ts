@@ -22,3 +22,20 @@ export const byCode = (a: string, b: string): number =>
 
 export const entriesOf = (value: unknown): [string, unknown][] =>
 	Object.entries(record(value)).sort(([a], [b]) => byCode(a, b));
+
+/** The keys of an object, by code unit: their order as written says nothing. */
+export const keys = (value: unknown): string[] =>
+	Object.keys(record(value)).sort(byCode);
+
+/**
+ * The id of a declaration. A `#` of a name is escaped, so that no name gives
+ * the id of a part of another chunk.
+ */
+export const idOf = (kind: string, name: string): string =>
+	`${kind}:${name.replaceAll("%", "%25").replaceAll("#", "%23")}`;
+
+export const nameOfId = (id: string): string =>
+	id
+		.slice(id.indexOf(":") + 1)
+		.replaceAll("%23", "#")
+		.replaceAll("%25", "%");

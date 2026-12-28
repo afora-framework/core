@@ -59,7 +59,7 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 - **No model ships with it.** Give your own `Embedder`; `fakeEmbedder` is for tests and knows nothing of meaning. See [Retrieval](rag.md).
 - **Nothing indexes for you,** and the retriever reads its `chunks` once, when it is made. Write the vectors to the store yourself, and make a new retriever for new chunks. See [Retrieval](rag.md).
 - **`inMemoryVectorStore` compares every item and keeps nothing** when the process stops. See [Retrieval](rag.md).
-- **Chunks hold what is written as prose:** descriptions, messages of exceptions, names and enum members that are not sensitive. Records and environments have no chunk, and from a spec a standard use case or a view says less than from the code. See [Chunks of a project](rag.md#chunks-of-a-project).
+- **Chunks hold what is written as prose or as a name:** descriptions, messages of exceptions, tags, route paths, roles, scopes, names and enum members that are not sensitive. Records and environments have no chunk, and from a spec a standard use case or a view says less than from the code. See [Chunks of a project](rag.md#chunks-of-a-project).
 - **The lexical index is large in memory:** 50,000 chunks of 100 words take about 500 MB and a couple of seconds to index. Queries stay fast. See [Retrieval](rag.md).
 - **The vector ranking has no threshold,** so it gives the nearest chunks even when none answers the query. See [Retrieval](rag.md).
 - **A filter is equality only.** See [Filters](rag.md#filters).

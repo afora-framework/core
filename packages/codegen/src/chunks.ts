@@ -178,7 +178,10 @@ function useCaseOf(
 	const errors = [
 		...new Set([
 			...strings(spec.errors),
-			...referred.filter((n) => n.kind === "exception").map((n) => n.id),
+			...referred
+				.filter((n) => n.kind === "exception")
+				.map((n) => n.id)
+				.sort(),
 		]),
 	].map((name) =>
 		nodes.has(name) ? { kind: "exception", ref: name } : { kind: "core", name },

@@ -13,6 +13,17 @@ const EXAMPLES = [
 	"examples/interop/recipes/direct-upload.afora.json",
 ];
 
+/** The same value with the keys of every object in the reverse order. */
+const reversed = <Value>(value: Value): Value => {
+	if (Array.isArray(value)) return value.map(reversed) as Value;
+	if (typeof value !== "object" || value === null) return value;
+	return Object.fromEntries(
+		Object.entries(value)
+			.reverse()
+			.map(([key, inner]) => [key, reversed(inner)]),
+	) as Value;
+};
+
 const specOf = (path: string) => Bun.file(`${root}${path}`).json();
 
 /** Every literal planted carries this mark; the names of the spec do not. */
@@ -136,6 +147,53 @@ describe("chunksOfSpec", () => {
 				new RegExp(`[^"\\\\ ]*${MARK}[^"\\\\ ]*`, "g"),
 			),
 		).toBeNull();
+	});
+
+	test("gives the same bytes whatever the order of the keys (#396)", async () => {
+		for (const spec of [
+			planted,
+			...(await Promise.all(EXAMPLES.map(specOf))),
+		]) {
+			expect(chunksOfSpec(reversed(spec))).toEqual(chunksOfSpec(spec));
+		}
+	});
+
+	test("makes a property sensitive when the one it extends is (#396)", () => {
+		const chunks = chunksOfSpec({
+			properties: {
+				Base: { base: "password" },
+				Derived: { base: "Base", with: { min: 12 } },
+			},
+			useCases: {
+				Enter: {
+					input: { fields: { pwd: "Derived" } },
+					response: { fields: { ok: "boolean" } },
+				},
+			},
+		});
+		const textOf = (id: string) =>
+			chunks.find((chunk) => chunk.id === id)?.text;
+		expect(textOf("property:Derived")).toContain("sensitive: true");
+		expect(textOf("property:Derived")).not.toContain("rule:");
+		expect(textOf("useCase:Enter")).toContain(
+			"field input.pwd: Derived, sensitive",
+		);
+	});
+
+	test("says no literal under a sensitive key that is a blueprint (#396)", () => {
+		const chunks = chunksOfSpec({
+			properties: { Diag: { enum: ["hiv", "diabetes"] } },
+			blueprints: {
+				Medical: {
+					fields: { diagnosis: "Diag", blood: { enum: ["a_pos", "o_neg"] } },
+				},
+			},
+			entities: {
+				Patient: { fields: { medical: "Medical" }, sensitive: ["medical"] },
+			},
+		});
+		expect(chunks.length).toBe(3);
+		expect(JSON.stringify(chunks)).not.toMatch(/hiv|diabetes|a_pos|o_neg/);
 	});
 
 	test("gives [] for what is not a spec (#396)", () => {

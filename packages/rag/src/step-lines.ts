@@ -1,4 +1,4 @@
-import { record, text } from "./read";
+import { entriesOf, keys as keysIn, record, text, texts } from "./read";
 
 /**
  * The verb of a step, the more specific key first: an `increment` may hold
@@ -24,6 +24,7 @@ const VERBS = [
 	"enqueue",
 	"run",
 	"each",
+	"try",
 	"cases",
 	"return",
 ] as const;
@@ -53,17 +54,17 @@ const errorName = (error: unknown): string | undefined =>
 	text(error) ?? text(record(error).core);
 
 /** The keys a step names: of `by` and `set`, never what is in them. */
-const keysOf = (value: unknown): string =>
-	Object.keys(record(value)).join(", ");
+const keysOf = (value: unknown): string => keysIn(value).join(", ");
 
-/** The steps nested in a step: of `each`, `cases` and the handlers of `catch`. */
+/** The steps nested in a step: of `each`, `try`, `cases` and `catch` handlers. */
 function nestedOf(step: Readonly<Record<string, unknown>>): unknown[] {
 	const handlers = Array.isArray(step.catch) ? step.catch : [];
 	return [
 		step.steps,
+		step.try,
 		step.present,
 		step.absent,
-		...Object.values(record(step.of)),
+		...entriesOf(step.of).map(([, steps]) => steps),
 		step.default,
 		...handlers.map((handler) => record(handler).steps),
 	].filter(Array.isArray);
@@ -82,9 +83,10 @@ export function stepLines(steps: unknown, under = ""): string[] {
 		if (!verb) return [];
 		const kind = verb === "ensure" ? text(step.ensure) : undefined;
 		const error = errorName(step.error);
+		// the handlers of a `try` name what they catch; other steps map it
 		const caught = Array.isArray(step.catch)
-			? []
-			: Object.values(record(step.catch)).flatMap((e) => errorName(e) ?? []);
+			? step.catch.flatMap((handler) => texts(record(handler).on))
+			: entriesOf(step.catch).flatMap(([, e]) => errorName(e) ?? []);
 		const keys = keysOf(step.by) || keysOf(step.set);
 		const words = [
 			verb,
@@ -94,7 +96,9 @@ export function stepLines(steps: unknown, under = ""): string[] {
 			keys === "" ? undefined : `keys ${keys}`,
 			text(step.as) && `as ${step.as}`,
 			error && `or throw ${error}`,
-			caught.length > 0 ? `catching into ${caught.join(", ")}` : undefined,
+			caught.length > 0
+				? `catching ${verb === "try" ? "" : "into "}${caught.join(", ")}`
+				: undefined,
 		].filter(Boolean);
 		return [
 			`step ${number}: ${words.join(" ")}`,
