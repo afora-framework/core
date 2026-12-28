@@ -9,6 +9,8 @@
  * adds a token and events only their organizer reads or changes, and
  * version 3 (BRIEF.v3.md) is the product of version 2 with the same contract,
  * described without listing the guarantees: the same checks apply.
+ * Version 4 (BRIEF.held-out.md) is a held-out brief of another domain (savings
+ * jars), with the same six invariants probed by eval/invariants.held-out.ts.
  * Version 5 (BRIEF.v5.md) asks for five changes to a finished application of
  * version 2, with the same six invariants probed by eval/brief-5.ts.
  */
