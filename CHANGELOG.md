@@ -4,6 +4,7 @@
 
 ### What behaves differently from beta 6
 
+- **`auditOf` and `auditLog` give two entries of the same millisecond the later one first.** They came the earlier first. A cursor (`after`) given by beta 6 is refused: read from the first page again (#367).
 - **`signal` is a new member of a use case,** so a property or method of that name in a subclass of yours now clashes with it: rename it (#675).
 - **`flags` is a new member of a use case that declares flags,** and a refusal of `access` may have `details.reason: "flag"` for the server: a `switch` over the reasons has one more case (#373).
 - **An entity with the formula `ownable` refuses, when declared, a use case, job, subscription or view of another formula that does not carry the owner,** such as one of your own or those of `@afora/store`, `@afora/content` and the billing and meters of `@afora/payments`. A formula that holds the owner itself says `carriesOwner: true`, experimental (#655).
