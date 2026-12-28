@@ -28,6 +28,7 @@ export interface IndexIdentity {
 /** A match of a vector store. */
 export interface Hit {
 	id: string;
+	/** A similarity, not a distance: the higher, the closer. */
 	score: number;
 	metadata: Metadata;
 }
@@ -43,6 +44,7 @@ export interface VectorStore {
 	upsert(
 		items: readonly { id: string; vector: number[]; metadata: Metadata }[],
 	): Promise<void>;
+	/** The nearest items that pass the filter, best first. */
 	search(
 		vector: number[],
 		options: { limit: number; filter?: Filter },

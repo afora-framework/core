@@ -58,9 +58,10 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 - **No model ships with it.** Give your own `Embedder`; `fakeEmbedder` is for tests and knows nothing of meaning. See [Retrieval](rag.md).
 - **Nothing indexes for you,** and the retriever reads its `chunks` once, when it is made. Write the vectors to the store yourself, and make a new retriever for new chunks. See [Retrieval](rag.md).
 - **`inMemoryVectorStore` compares every item and keeps nothing** when the process stops. See [Retrieval](rag.md).
+- **The lexical index is large in memory:** 50,000 chunks of 100 words take about 500 MB and a couple of seconds to index. Queries stay fast. See [Retrieval](rag.md).
 - **The vector ranking has no threshold,** so it gives the nearest chunks even when none answers the query. See [Retrieval](rag.md).
 - **A filter is equality only.** See [Filters](rag.md#filters).
-- **A store is asked for 1,000 hits at most,** so past a `limit` of 200 the vector ranking is shorter than the lexical one, and a filter on a key the store lacks looks at the 1,000 nearest only. See [The hybrid retriever](rag.md#the-hybrid-retriever).
+- **A store is asked for 1,000 hits at most,** so past a `limit` of 200 the vector ranking is shorter than the lexical one. Only the 1,000 nearest rows count: rows with no chunk, old metadata or a filter on a key the store lacks can leave a chunk out. See [The hybrid retriever](rag.md#the-hybrid-retriever).
 - **Words are matched whole,** with no stemming and no typos, and a language written without spaces is not split into words. See [The hybrid retriever](rag.md#the-hybrid-retriever).
 
 ## Commands, events and delivery

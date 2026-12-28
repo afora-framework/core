@@ -101,20 +101,32 @@ export function hybridRetriever({
 			});
 		}
 		const limit = Math.min(cut, MAX_LIMIT);
-		let hits: readonly Hit[] = await store.search(vector, { limit, filter });
-		if (filter && Object.keys(filter).length > 0 && hits.length < limit) {
-			// The store may not hold a key of the filter, such as `kind`: ask it
-			// for all it can give, and let the chunks decide.
-			const all = await store.search(vector, { limit: MAX_LIMIT });
-			const found = new Map([...all, ...hits].map((hit) => [hit.id, hit]));
-			hits = [...found.values()].sort(
-				(a, b) => b.score - a.score || (a.id < b.id ? -1 : 1),
-			);
+		const first = await store.search(vector, { limit, filter });
+		let ranked = rankedOf(first, filter);
+		const filtered = !!filter && Object.keys(filter).length > 0;
+		// Short after the drops, with more to be had: rows with no chunk or with
+		// old metadata took their places, or the store lacks a key of the filter.
+		if (ranked.length < limit && (filtered || first.length >= limit)) {
+			const more = await store.search(vector, { limit: MAX_LIMIT, filter });
+			const all = filtered
+				? await store.search(vector, { limit: MAX_LIMIT })
+				: [];
+			ranked = rankedOf([...first, ...more, ...all], filter);
 		}
-		return hits
-			.map((hit) => hit.id)
-			.filter((id) => passes(id, filter))
-			.slice(0, cut);
+		return ranked.slice(0, cut);
+	}
+
+	/** The ids of the hits that have a chunk that passes, best first, once each. */
+	function rankedOf(
+		hits: readonly Hit[],
+		filter: Filter | undefined,
+	): string[] {
+		const sorted = [...hits].sort(
+			(a, b) => b.score - a.score || (a.id < b.id ? -1 : 1),
+		);
+		return [...new Set(sorted.map((hit) => hit.id))].filter((id) =>
+			passes(id, filter),
+		);
 	}
 
 	/** The chunks the hits refer to that are not among them. */
@@ -122,12 +134,15 @@ export function hybridRetriever({
 		hits: readonly RetrievedHit[],
 		limit: number,
 		filter: Filter | undefined,
+		dropped: ReadonlySet<string>,
 	): RetrievedHit[] {
 		const present = new Set(hits.map((hit) => hit.id));
 		const added: RetrievedHit[] = [];
 		for (const id of hits.flatMap((hit) => hit.chunk.refs)) {
 			if (added.length === limit) break;
-			if (present.has(id) || !passes(id, filter)) continue;
+			if (present.has(id) || dropped.has(id) || !passes(id, filter)) {
+				continue;
+			}
 			present.add(id);
 			added.push(hitOf(byId.get(id) as Chunk, 0, "ref"));
 		}
@@ -155,6 +170,7 @@ export function hybridRetriever({
 				.sort(([a, x], [b, y]) => y - x || (a < b ? -1 : 1))
 				.map(([id, score]) => hitOf(byId.get(id) as Chunk, score, "match"));
 
+			let dropped: ReadonlySet<string> = new Set();
 			if (reranker && hits.length > 0) {
 				// It is given copies: it may reorder or drop, and nothing else.
 				const left = new Map(hits.map((hit) => [hit.id, hit]));
@@ -167,9 +183,12 @@ export function hybridRetriever({
 					left.delete(id);
 					return own ? [own] : [];
 				});
+				dropped = new Set(left.keys());
 			}
 			hits = hits.slice(0, limit);
-			return expand === 1 ? [...hits, ...referred(hits, limit, filter)] : hits;
+			return expand === 1
+				? [...hits, ...referred(hits, limit, filter, dropped)]
+				: hits;
 		},
 	};
 }

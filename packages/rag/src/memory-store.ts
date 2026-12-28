@@ -36,8 +36,15 @@ function assertLength(vector: readonly number[], dimensions: number): void {
 }
 
 function unitOf(vector: readonly number[]): number[] {
-	const length = Math.hypot(...vector);
-	return vector.map((value) => (length === 0 ? 0 : value / length));
+	let largest = 0;
+	for (const value of vector) largest = Math.max(largest, Math.abs(value));
+	if (largest === 0) return vector.map(() => 0);
+	// scaled first, so that the squares of very large numbers do not overflow
+	const scaled = vector.map((value) => value / largest);
+	let squares = 0;
+	for (const value of scaled) squares += value * value;
+	const length = Math.sqrt(squares);
+	return scaled.map((value) => value / length);
 }
 
 const copyOf = (metadata: Metadata): Metadata =>
