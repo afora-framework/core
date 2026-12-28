@@ -171,6 +171,35 @@ describe.each(databases)("messageSend in $name", ({ make }) => {
 		expect(await stored()).toHaveLength(2);
 	});
 
+	test("a call whose mark was taken over keeps its answer, at the next free place (#676)", async () => {
+		let open!: () => void;
+		const gate = new Promise<void>((resolve) => {
+			open = resolve;
+		});
+		let asked = 0;
+		const model = fakeModel(async () => {
+			if (asked++ === 0) await gate;
+			return { text: `answer ${asked}` };
+		});
+		const { send, stored, repositories, id } = await started(model);
+		const first = send("A");
+		while (asked === 0) await Bun.sleep(1);
+		await repositories.Threads.patchMany({
+			where: { id },
+			set: { busyUntil: "2000-01-01T00:00:00.000Z" },
+			limit: 1,
+		});
+		await send("B");
+		open();
+		await first;
+		expect(
+			(await stored()).map(
+				(each: { position: number; text: string }) =>
+					`${each.position} ${each.text}`,
+			),
+		).toEqual(["1 A", "2 B", "3 answer 2", "4 answer 2"]);
+	});
+
 	test("a mark of a process that died expires (#676)", async () => {
 		const { send, repositories, id } = await started();
 		const mark = (busyUntil: string) =>

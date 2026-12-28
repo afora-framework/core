@@ -7,6 +7,7 @@
 import {
 	blueprintOf,
 	type EntityDuration,
+	RepositoryUniqueViolation,
 	UseCaseEntityNotFound,
 	useCasePluginOf,
 } from "@afora/core";
@@ -20,6 +21,9 @@ import { MAX_TEXT } from "./records";
 import { type Target, threadsOf } from "./target";
 import { ChatTools, listedTools } from "./tools";
 import { messageFields, messageView, type Row } from "./views";
+
+/** How many places a message tries before its call fails. */
+const PLACES = 3;
 
 interface Messages {
 	findMany(query: object): Promise<readonly Row[]>;
@@ -147,8 +151,7 @@ export const messageSend = useCasePluginOf("messageSend", {
 						limit: history.last ?? LAST,
 					});
 					let position = Number(before[0]?.position ?? 0);
-					const store = (values: Said & Record<string, unknown>) => {
-						position += 1;
+					const at = (values: Said & Record<string, unknown>) => {
 						const { scope } = target;
 						return messages.create(
 							new (target.entity as never as new (values: object) => object)({
@@ -165,6 +168,31 @@ export const messageSend = useCasePluginOf("messageSend", {
 								...values,
 							}),
 						);
+					};
+					// A call whose mark was taken over finds its place taken: what it
+					// has to store goes to the next free one.
+					const store = async (
+						values: Said & Record<string, unknown>,
+					): Promise<Row> => {
+						for (let tries = 1; ; tries++) {
+							position += 1;
+							try {
+								return await at(values);
+							} catch (error) {
+								if (
+									!(error instanceof RepositoryUniqueViolation) ||
+									tries === PLACES
+								) {
+									throw error;
+								}
+								const [last] = await messages.findMany({
+									where: { thread: threadId },
+									orderBy: [{ key: "position", direction: "desc" }],
+									limit: 1,
+								});
+								position = Number(last?.position ?? position);
+							}
+						}
 					};
 					const asked = {
 						role: "user",
