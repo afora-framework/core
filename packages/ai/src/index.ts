@@ -25,6 +25,7 @@ export {
 	type ModelToolsCaller,
 	type ModelToolsOptions,
 	modelTools,
+	stages,
 	toolsOf,
 } from "./tools";
 export type {

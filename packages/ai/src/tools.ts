@@ -165,3 +165,13 @@ export function toolsOf(
 ): readonly ModelTool[] {
 	return built.for(caller);
 }
+
+/** The catalog entries codegen reads (`--stages @afora/ai`). */
+export const stages = [
+	{
+		name: "modelTools",
+		module: "@afora/ai",
+		export: "modelTools",
+		kind: "sink",
+	},
+] as const;

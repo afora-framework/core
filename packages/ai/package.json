@@ -5,6 +5,7 @@
 	"keywords": [
 		"afora",
 		"afora-service",
+		"afora-sink",
 		"ai",
 		"llm"
 	],
@@ -41,6 +42,16 @@
 	"engines": {
 		"bun": ">=1.4.4",
 		"node": ">=22"
+	},
+	"afora": {
+		"stages": [
+			{
+				"name": "modelTools",
+				"module": "@afora/ai",
+				"export": "modelTools",
+				"kind": "sink"
+			}
+		]
 	},
 	"publishConfig": {
 		"access": "public",
