@@ -130,7 +130,7 @@ const ENTITIES: Readonly<Record<string, string>> = {
 };
 
 /** `value` as text a document may hold, in any runtime. */
-const textOf = (value: string): string =>
+export const textOf = (value: string): string =>
 	value.replace(LONE, "\uFFFD").replace(FORBIDDEN, "");
 
 /** `value` as the text of an element or of a quoted attribute of XML. */
