@@ -71,6 +71,7 @@ test("a tree is refused on an entity that is not versioned, or whose place can b
 		) {}
 		const Leaves = repositoryOf({
 			entity: Leaf,
+			...("soft" in settings ? { deletion: "soft" as const } : {}),
 			actions: [
 				"findById",
 				"findByPath",
@@ -92,7 +93,32 @@ test("a tree is refused on an entity that is not versioned, or whose place can b
 		{ change: ["title"] },
 		{ versioned: true, change: ["title", "slug"] },
 		{ versioned: true, change: ["path"] },
+		{ versioned: true, change: ["title"], soft: true },
 	]) {
 		expect(declared(settings)).toThrow();
 	}
+});
+
+test("move and reorder are refused in a command without a transaction (#657)", () => {
+	class Leaf extends entityOf(
+		blueprintOf((ctx) => ({ slug: ctx.text })),
+		{ name: "Leaf", versioned: true, formulas: [ContentFormulas.context.tree] },
+	) {}
+	const Leaves = repositoryOf({
+		entity: Leaf,
+		actions: [
+			"findById",
+			"findByPath",
+			"findMany",
+			"findPage",
+			"create",
+			"update",
+		],
+	});
+	expect(() =>
+		commandOf({
+			name: "Leaves",
+			useCases: resourceOf(Leaves, { path: "/l", actions: [] } as never),
+		}),
+	).toThrow("transaction");
 });

@@ -13,6 +13,7 @@ import { SQL } from "bun";
 import { drizzle as drizzlePostgres } from "drizzle-orm/bun-sql";
 import { drizzle as drizzleSqlite } from "drizzle-orm/bun-sqlite";
 import { entities } from "./content.fixtures";
+import { treeEntities } from "./tree.fixtures";
 
 /** A database content runs on; `make` gives it empty. */
 export interface TestDatabase {
@@ -32,6 +33,7 @@ const providerOf = (
 			PostRevisionRepository: drizzleTableOf(entities.PostRevision, {
 				dialect,
 			}),
+			PageRepository: drizzleTableOf(treeEntities.Page, { dialect }),
 			DeliveryRepository: drizzleTableOf(Delivery, { dialect }),
 			afora_sequences: drizzleSequencesTable(dialect),
 		},

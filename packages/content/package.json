@@ -487,7 +487,8 @@
 							"depth": true
 						},
 						"members": [
-							"placeAt"
+							"placeAt",
+							"reslug"
 						]
 					}
 				],
@@ -509,6 +510,32 @@
 						"description": "The page of a path, as `a/b/c`.",
 						"actions": [
 							"findByPath"
+						],
+						"plugins": [
+							"tree"
+						]
+					},
+					{
+						"name": "move",
+						"version": "1.0.0",
+						"description": "Puts a page under a parent, at a position and with a slug, and rewrites the paths of every page below it, all or nothing.",
+						"actions": [
+							"findById",
+							"findMany",
+							"update"
+						],
+						"plugins": [
+							"tree"
+						]
+					},
+					{
+						"name": "reorder",
+						"version": "1.0.0",
+						"description": "Orders the pages under a page, or those at the root, as their ids are given: every one of them, each once.",
+						"actions": [
+							"findById",
+							"findMany",
+							"update"
 						],
 						"plugins": [
 							"tree"
@@ -540,6 +567,30 @@
 									"content:write"
 								]
 							}
+						},
+						"move": {
+							"plugin": "move",
+							"route": {
+								"method": "post",
+								"path": "/{id}/move"
+							},
+							"access": {
+								"scopes": [
+									"content:write"
+								]
+							}
+						},
+						"reorder": {
+							"plugin": "reorder",
+							"route": {
+								"method": "post",
+								"path": "/reorder"
+							},
+							"access": {
+								"scopes": [
+									"content:write"
+								]
+							}
 						}
 					},
 					"operations": {
@@ -550,6 +601,20 @@
 								"path",
 								"depth"
 							]
+						}
+					},
+					"indexes": {
+						"byParent": {
+							"where": [
+								"parent"
+							],
+							"orderBy": "position"
+						},
+						"byDepth": {
+							"where": [
+								"depth"
+							],
+							"orderBy": "position"
 						}
 					}
 				}

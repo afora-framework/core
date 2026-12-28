@@ -4,10 +4,10 @@ import { blueprintOf, recordOf, recordPluginOf } from "@afora/core";
 export const TREE_KEYS = ["parent", "position", "path", "depth"] as const;
 
 /** After every position `reorder` gives: where a page that says none goes. */
-const LAST = 2_147_483_647;
+export const LAST = 2_147_483_647;
 
 /** What a slug may not be: part of a path, or nothing. */
-const isSlug = (slug: unknown): slug is string =>
+export const isSlug = (slug: unknown): slug is string =>
 	typeof slug === "string" && slug !== "" && !slug.includes("/");
 
 /** The path of a page that has no parent: its slug. */
@@ -47,6 +47,11 @@ export class TreeRecord extends recordOf(
 			.set("position", position)
 			.set("path", path)
 			.set("depth", depth);
+	}
+
+	/** Gives it the slug of the entity, which this record does not declare. */
+	reslug(slug: string): this {
+		return this.set("slug" as "path", slug);
 	}
 }
 

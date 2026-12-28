@@ -21,6 +21,7 @@ import { REVISION_KEYS, Revisioned, SCHEDULE_KEYS, Scheduled } from "./records";
 
 export { TREE_KEYS, Tree, TreeRecord } from "./tree-records";
 
+import { move, reorder } from "./move";
 import { revise, revision, revisions } from "./revisions";
 import { schedule, scheduledPublish, scheduledUnpublish } from "./schedule";
 import { byPath, children } from "./tree";
@@ -37,9 +38,11 @@ export {
 export {
 	byPath,
 	children,
+	move,
 	published,
 	publishedList,
 	publishRevision,
+	reorder,
 	revert,
 	revise,
 	revision,
@@ -172,6 +175,21 @@ export const tree = formulaOf("tree", {
 			route: { method: "get", path: "/by-path" },
 			access: SCOPES,
 		},
+		move: {
+			plugin: move,
+			route: { method: "post", path: "/{id}/move" },
+			access: SCOPES,
+		},
+		reorder: {
+			plugin: reorder,
+			route: { method: "post", path: "/reorder" },
+			access: SCOPES,
+		},
+	},
+	// What `children` and `move` read: the pages of a parent, and of the root.
+	indexes: {
+		byParent: { where: ["parent"], orderBy: "position" },
+		byDepth: { where: ["depth"], orderBy: "position" },
 	},
 	operations: { create: { omit: TREE_KEYS } },
 } as const);

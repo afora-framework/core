@@ -9,34 +9,49 @@ import { fields, inputs, metaOf, type RunOptions, type Target } from "./shared";
 import { TREE_KEYS } from "./tree-records";
 
 /** A page as the use cases of the tree read it. */
-interface Page {
+export interface Page {
 	readonly id: string;
 	readonly slug: string;
 	readonly parent?: string | undefined;
 	readonly position: number;
 	readonly path: string;
 	readonly depth: number;
+	placeAt(
+		parent: string | undefined,
+		position: number,
+		path: string,
+		depth: number,
+	): Page;
+	reslug(slug: string): Page;
 }
 
-interface Pages {
+export interface Pages {
+	findById(id: string): Promise<Page | undefined>;
 	findByPath(path: string): Promise<Page | undefined>;
+	findMany(query: object): Promise<readonly Page[]>;
 	findPage(query: object): Promise<object>;
+	update(page: Page): Promise<Page>;
 }
 
-const pagesOf = ({ dependencies }: RunOptions): Pages =>
+export const pagesOf = ({ dependencies }: RunOptions): Pages =>
 	dependencies.repository as Pages;
 
 /**
  * Refuses, when the use case is made, an entity whose place in the tree could
  * be written around the use cases that keep it whole.
  */
-function checkTree(target: Target): void {
+export function checkTree(target: Target): void {
 	const open = ["slug", ...TREE_KEYS].filter((key) =>
 		target.changeKeys.includes(key),
 	);
 	if (open.length > 0) {
 		target.unavailable(
 			`${open.map((key) => `"${key}"`).join(", ")} must not be in the change of the entity: "move" and "reorder" set the place of a page`,
+		);
+	}
+	if (target.deletion === "soft") {
+		target.unavailable(
+			'its repository must not have deletion "soft": a deleted page would keep a path that a move no longer updates',
 		);
 	}
 	if (
@@ -54,7 +69,7 @@ function checkTree(target: Target): void {
 }
 
 /** In the order of the tree: by position, then by creation. */
-const ORDER = [{ key: "position" }, { key: "id" }] as const;
+export const ORDER = [{ key: "position" }, { key: "id" }] as const;
 
 /** The pages under one, or those at the root, in their order. */
 export const children = useCasePluginOf("children", {

@@ -1,5 +1,6 @@
 import { blueprintBuilderOf, blueprintOf } from "@afora/core";
 import type { useCaseTargetOf } from "@afora/core/experimental";
+import { LAST } from "./tree-records";
 
 /** A blueprint of the fields given, with no context of properties. */
 export const fields = blueprintBuilderOf();
@@ -7,6 +8,8 @@ export const fields = blueprintBuilderOf();
 /** The properties of the inputs, with their bounds. */
 export const inputs = blueprintOf((ctx) => ({
 	number: ctx.integer({ min: 1 }),
+	/** The place of a page among its siblings. */
+	position: ctx.integer({ min: 0, max: LAST }),
 	limit: ctx.integer({ min: 1, max: 100 }),
 	offset: ctx.integer({ min: 0 }),
 	/** An instant with its offset: one without is refused. */
