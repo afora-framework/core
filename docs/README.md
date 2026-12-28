@@ -85,6 +85,7 @@ A property validates one value, a blueprint is a shape made of properties, a rec
 | [Plans, seats and meters](plans-and-seats.md)        | The plan, the seats, the subscription and the limits of a tenant as formulas, with `@afora/payments/plans`. |
 | [Mail](mail.md)                                     | Sending mail through one contract, in memory or over SMTP, with `@afora/mail`.     |
 | [File storage](storage.md)                          | Storing uploaded files in memory, on a disk or on S3, with `@afora/storage`.       |
+| [Images](images.md)                                 | An image of an entity with variants made after the upload, with `@afora/storage`.  |
 | [Cache](cache.md)                                   | Caching JSON values in memory or Redis, with `@afora/cache`.                       |
 | [Language models](ai.md)                            | Calling a model from a use case, its output, tools and limits, with `@afora/ai`.   |
 | [Threads and messages](chat.md)                     | A chat whose threads belong to a caller, answered by a model in parts (experimental). |

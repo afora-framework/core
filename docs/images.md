@@ -1,0 +1,167 @@
+# Images
+
+`@afora/storage/images` keeps the image of an entity in a [storage](storage.md) and makes its variants after the upload: a thumbnail, a size for a page, each in the formats you choose. The row holds keys and sizes, never bytes. The upload is checked before anything is stored, the original is rewritten without its metadata (the place a photo was taken among it), and the objects of an image that was replaced or removed are removed too.
+
+It is experimental: it may change in any release (see [API tiers](api-tiers.md)).
+
+```bash
+bun add @afora/core @afora/storage sharp
+# or: npm install @afora/core @afora/storage sharp
+```
+
+[`sharp`](https://sharp.pixelplumbing.com) is an optional peer: only an application that uses `sharpImageProcessor` installs it.
+
+## Declaring an image
+
+`ctx.image`, from the blueprint plugin `imagePlugin` (or `imageOf`, the same without a plugin), declares the field. The formula `illustrated` gives the entity the use cases that write it. The key must be optional, since a row is made before its image is sent, and in `change`.
+
+```ts
+import {
+	applicationOf,
+	blueprintBuilderOf,
+	commandOf,
+	entityOf,
+	inMemoryProvider,
+	repositoryOf,
+	resourceOf,
+	Std,
+} from "@afora/core";
+import { Delivery, deliveriesOf } from "@afora/core/experimental";
+import { memoryStorage } from "@afora/storage/testing";
+import { ImageFormulas, imagePlugin } from "@afora/storage/images";
+import { sharpImageProcessor } from "@afora/storage/images/sharp";
+
+const blueprintOf = blueprintBuilderOf(Std, imagePlugin);
+
+class Post extends entityOf(
+	blueprintOf((ctx) => ({
+		title: ctx.text,
+		cover: ctx.optionalOf(
+			ctx.image.with({
+				variants: {
+					thumb: { width: 200, height: 200, fit: "cover" },
+					page: { width: 1200 },
+				},
+				formats: ["webp"],
+			}),
+		),
+	})),
+	{
+		name: "Post",
+		change: ["title", "cover"],
+		formulas: [ImageFormulas.context.illustrated({ image: "cover" })],
+	},
+) {}
+
+const Posts = repositoryOf({
+	entity: Post,
+	actions: ["findById", "create", "patch", "delete"],
+});
+
+const Blog = commandOf({
+	name: "Blog",
+	useCases: resourceOf(Posts, {
+		path: "/posts",
+		actions: ["create", "get", "delete"],
+		access: {
+			create: { public: true },
+			get: { public: true },
+			delete: { public: true },
+			setImage: { public: true },
+			removeImage: { public: true },
+		},
+	}),
+	transaction: true, // subscriptions need it
+});
+
+const Deliveries = deliveriesOf();
+const storage = memoryStorage(); // localStorage or s3Storage in production
+const processor = sharpImageProcessor();
+
+const app = applicationOf({
+	name: "blog",
+	entities: { Post, Delivery },
+	repositories: { Posts, Deliveries },
+	commands: { Blog },
+	provider: inMemoryProvider(),
+	delivery: { repository: Deliveries },
+	services: {
+		storage: () => storage,
+		imageProcessor: () => processor,
+	},
+});
+```
+
+The services are named `storage` and `imageProcessor`. The job runs when the [deliveries](deliveries.md) do: `app.start()`, or `app.deliveries.drain()` from a cron or a test.
+
+`public` is for the example. Say who may call `setImage` and `removeImage` as for any operation. Over an entity that is `ownable` both check the owner by `userId` of the context, so give them the access that fills it: `{ context: { userId: "subject" } }`. A repository with soft deletion also needs the action `findMany`.
+
+### The options
+
+| Option      | What it takes                                                                                     |
+| ----------- | ------------------------------------------------------------------------------------------------- |
+| `variants`  | 1 to 10, by name. Each has a `width`, a `height` if it fits a box, and `fit`, `"inside"` by default |
+| `formats`   | 1 to 3 of `"webp"`, `"avif"`, `"jpeg"` and `"png"`: every variant is made in each                 |
+| `maxBytes`  | The most bytes of an upload, 10 MB by default                                                     |
+| `maxPixels` | The most pixels of an upload, 40,000,000 by default                                               |
+
+A side is 1 to 4096 pixels. No variant is larger than the upload. `inside` keeps the proportions and fits the box; `cover` fills it and cuts what is left over; `contain` fits and pads, with nothing where the format has transparency and with white in JPEG.
+
+## The operations
+
+| Operation                | What it does                                                                              |
+| ------------------------ | ------------------------------------------------------------------------------------------ |
+| `POST /posts/{id}/image` | `setImage`: a multipart body with the part `file`; it answers `{ item }`, the image pending |
+| `DELETE /posts/{id}/image` | `removeImage`: the key has no value from then on                                         |
+
+`create` and `update` refuse the key, so only these write it. JPEG, PNG, WebP and AVIF are taken. A file of another type, or with more bytes or pixels than declared, is a 422 (`InvalidImage`) and nothing is stored or decoded: the type and the size are read from the first bytes of the file, not from what the client says.
+
+## The job and the states
+
+The value of the field has a `state`:
+
+1. `"pending"`: the upload is stored under `uploads/`, and a delivery was recorded in the same transaction.
+2. `"ready"`: the job wrote the original without its metadata and every variant under `images/`, moved the field to them in one conditional write, and removed the upload.
+3. `"failed"`: the job failed 10 times. The upload stays until the image is replaced or removed.
+
+An image replaced or removed while its job runs leaves nothing of that job. A job run twice does the work once. A process that stops half way is done again when the lease of the delivery ends.
+
+The job runs as a command with a transaction, as every subscription does, so it holds a connection of the database while the images are processed. Measured with `sharpImageProcessor` and its default of one thread, for a JPEG of 12 megapixels (3.3 MB), the original and three variants (200 cover, 800, 1600) in two formats took 1.3 to 1.5 s as WebP and JPEG, and 10.6 to 11.8 s as WebP and AVIF, on an 8-core machine that was busy with other work. So declare few formats, AVIF only if you need it, give the pool of the database room for the jobs that run at once, and keep the worst case under the [lease of a delivery](deliveries.md), 5 minutes.
+
+## The addresses
+
+`imageUrls` gives the addresses of an image and of its variants, to answer with:
+
+```ts
+import { imageUrls } from "@afora/storage/images";
+
+const post = await app.repositories.Posts.findById(id);
+const cover = await imageUrls(post?.toJSON().cover, {
+	field: Post.blueprint.properties.cover,
+	storage,
+});
+// {
+//   original: { url, width, height },
+//   variants: { thumb: { webp: { url, width, height } }, page: { webp: ... } },
+// }
+```
+
+While the image is not ready there are no addresses, only the sizes the variants will have: the upload still holds its metadata. `serveOriginal: true` gives the address of the upload in each place meanwhile (and after a failure). **That shows whoever reads the answer the metadata of the file, the place a photo was taken included.** A storage that gives no address, such as `memoryStorage`, gives sizes alone.
+
+Keep the storage private and give signed addresses, or make `images/` public and nothing else. Never make `uploads/` public.
+
+## Removal
+
+The objects of an image are removed, by a job, when it is replaced, removed with `removeImage`, or its row is deleted through a command (a cascade included). A removal that fails is tried again. A soft-deleted row keeps its objects, as it may be restored. **A row that expires, or that is purged in the database, leaves its objects in the storage:** nothing tells the application of it. Remove them with a lifecycle rule of the storage, or delete the rows through a command before.
+
+The keys are `uploads/<Entity>/<id>/<random>` and `images/<Entity>/<id>/<random>/<file>`. An id that cannot be a segment of a key appears as `_` and its SHA-256.
+
+## A processor of your own
+
+`ImageProcessor` is one method, `process(bytes, { width, height, fit, format, maxPixels })`. `imageProcessorContract` of `@afora/storage/testing` checks it: sizes, orientation, that no metadata is written, what is refused. `memoryImageProcessor` decodes nothing and writes a black PNG of the right size, for tests.
+
+`sharpImageProcessor({ concurrency })` applies the orientation of the source, converts to sRGB, writes no EXIF, XMP, IPTC or colour profile, reads the first frame of an animation and refuses a file that is cut or holds more than `maxPixels`. `concurrency`, 1 by default, is the number of threads of `sharp`, a setting of the whole process.
+
+A value of the field is data: keys and sizes. A field of `imageOf` that `illustrated` does not guard takes it from the input of `create` and `update`, so a client could name any object of the storage. Declare the formula, or never take the value from a client.
+
+The formula and the field are declared in TypeScript: an [`afora.json`](afora-json.md) refuses them, and an application that has them is not extracted to one.

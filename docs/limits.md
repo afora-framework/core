@@ -179,6 +179,17 @@ See [Localized fields](localized.md).
 - **Composite unique constraints of the database are not checked ahead** by an `all` import that has to check its rows first. See [Import](std-use-cases.md#import).
 - **Expired files nobody asks about stay in the storage** until a lifecycle rule removes them. See [Who reads a transfer](std-use-cases.md#who-reads-a-transfer-and-what-it-holds).
 
+Of [images](images.md):
+
+- **A row that expires or is purged in the database leaves its objects in the storage.** The core raises nothing then. A soft-deleted row keeps them on purpose. See [Removal](images.md#removal).
+- **The job holds a connection of the database while it processes,** about 1.5 s for a 12 MP JPEG in WebP and JPEG and 11 s with AVIF, with three variants. See [The job](images.md#the-job-and-the-states).
+- **GIF and SVG are refused,** and of an animated WebP or AVIF only the first frame is kept. See [Images](images.md).
+- **The check before storing reads the header alone:** the first 1 MiB, and of an AVIF not its tracks. What it cannot see is refused by the pixel limit of the processor, in the job. See [Images](images.md).
+- **A row soft-deleted before its job ran stays `pending` when restored:** send the image again. See [Images](images.md).
+- **A job that stops on its last attempt leaves the image `pending`,** and a transaction undone after the upload was stored leaves an object under `uploads/`. See [Images](images.md).
+- **Writes through a repository outside a command remove nothing,** as they raise no delivery. See [Removal](images.md#removal).
+- **The formula is TypeScript only:** an `afora.json` cannot say it. See [Images](images.md).
+
 ## The store
 
 Of [`@afora/store`](store.md):
