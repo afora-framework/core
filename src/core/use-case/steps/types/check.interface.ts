@@ -26,6 +26,7 @@ import type {
 	AnyEnvironment,
 	EnvironmentValue,
 } from "../../../environment/environment";
+import type { AnyFlag, FlagValues } from "../../../flags/types/flags.interface";
 import type { AggregateRow } from "../../../repository/types/aggregate.interface";
 import type { WithIncludes } from "../../../repository/types/include.interface";
 import type { RepositoryManyResult } from "../../../repository/types/many.interface";
@@ -57,6 +58,13 @@ export type StepsInitialScope<
 } & (Context extends IBlueprintCollection
 	? { readonly context: BlueprintValue<Context> }
 	: unknown);
+
+/** `$flags`, when the use case declares some. */
+type FlagsScope<Flags extends readonly AnyFlag[]> = [Flags] extends [
+	readonly [],
+]
+	? unknown
+	: { readonly flags: FlagValues<Flags> };
 
 // ---------------------------------------------------------------- references
 
@@ -1395,11 +1403,12 @@ export type CheckedSteps<
 		| IBlueprintCollection
 		| AnyBlueprintList
 		| undefined = undefined,
+	Flags extends readonly AnyFlag[] = readonly [],
 > = [Steps] extends [readonly [unknown, ...unknown[]]]
 	? CheckSteps<
 			Steps,
 			Dependencies,
-			StepsInitialScope<Input, Context, Dependencies>,
+			StepsInitialScope<Input, Context, Dependencies> & FlagsScope<Flags>,
 			Response
 		>
 	: Steps;

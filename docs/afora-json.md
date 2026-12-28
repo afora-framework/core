@@ -1498,7 +1498,7 @@ A class usually extends the generated `<Name>Base`, and then it declares what th
 - **What is compared:** `route`, `access`, `input`, `response`, `context`, `errors`, `idempotent`, `parts`, `limits` and `live`. A difference throws `InvalidApplicationDeclaration`, which names the use case and the keys that differ. `afora-codegen check` and `generate` read the spec alone, so they do not tell it.
 - **A class that extends its base passes** with no work, unless it overrides one of those keys, with a static member or with `@Route` or `@Access`. Declare the key in the spec instead.
 - **Any other class is compared by what it means.** The order of keys, scopes, errors and limits, the unit of a window, a default that is written out, the name of a property and its documentation make no difference. The constraints and the options of a property do (`"hosts": "public"`), and so do whether it is optional, sensitive or unique and the code that handles its value. A record, an entity and an exception must be the same class.
-- **What is not compared:** the `name` of the class and what documents it (`description`, `tags`, `deprecated`, `presentation`), and how it does its work (`dependencies`, `steps`, `strictSteps`). A `select` by `tags` in an output reads the tags of the class, so keep them the same where one chooses what is served.
+- **What is not compared:** the `name` of the class and what documents it (`description`, `tags`, `deprecated`, `presentation`), and how it does its work (`dependencies`, `flags`, `steps`, `strictSteps`). A `select` by `tags` in an output reads the tags of the class, so keep them the same where one chooses what is served.
 
 ## Entities with methods
 

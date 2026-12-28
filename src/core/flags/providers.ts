@@ -4,6 +4,7 @@ import type { EntityDuration } from "../entity/types/entity.interface";
 import { frozenJson } from "../json";
 import { inspectRepository } from "../repository/state";
 import { InvalidFlagDeclaration, InvalidFlagRules } from "./exceptions";
+import { FlagRepositoryKey } from "./key";
 import { ruleSetOf } from "./rules";
 import type {
 	AnyFlag,
@@ -99,7 +100,7 @@ export function repositoryFlags(
 		fail("Expected a repository with findMany, create and update.");
 	}
 	const keptFor = millisecondsOf(cacheFor) ?? fail("Expected cacheFor.");
-	const rows = repository as unknown as Rows;
+	let rows = repository as unknown as Rows;
 	const read = new Map<
 		string,
 		{ readonly until: number; readonly row: Promise<Row | undefined> }
@@ -116,14 +117,27 @@ export function repositoryFlags(
 		next.row.catch(() => read.delete(key));
 		return next.row;
 	};
-	return Object.freeze<FlagStore>({
-		async rulesOf(name, { tenant }) {
+	const over = (bound: object, copy: boolean): FlagStore => {
+		if (copy) {
+			return repositoryFlags(bound as FlagRulesRepository, { cacheFor });
+		}
+		if (bound !== rows) read.clear();
+		rows = bound as Rows;
+		return provider;
+	};
+	const provider: FlagStore = Object.freeze({
+		[FlagRepositoryKey]: { repository, over },
+		async rulesOf(name: string, { tenant }: { readonly tenant?: Tenant }) {
 			const own =
 				tenant === undefined ? undefined : await cachedRow(keyOf(name, tenant));
 			const row = own ?? (await cachedRow(name));
 			return row?.rules as FlagRuleSet | undefined;
 		},
-		async save(flag, rules, { tenant } = {}) {
+		async save(
+			flag: AnyFlag,
+			rules: unknown,
+			{ tenant }: { readonly tenant?: Tenant } = {},
+		) {
 			const key = keyOf(flag.name, tenant);
 			const kept = checked(flag, rules);
 			const row = await rowOf(key);
@@ -135,5 +149,6 @@ export function repositoryFlags(
 			}
 			read.delete(key);
 		},
-	});
+	} satisfies FlagStore & Record<symbol, unknown>);
+	return provider;
 }

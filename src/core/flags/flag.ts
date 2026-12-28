@@ -6,7 +6,9 @@ import { isBlueprintVariant } from "../blueprint/variant";
 import { parseField } from "../parse/parse";
 import { isProperty } from "../property/is-property";
 import { Kind } from "../symbols/kind";
+import { flagEngine } from "./call";
 import { InvalidFlagDeclaration } from "./exceptions";
+import { FlagEngineKey } from "./key";
 import type { Flag, FlagInputOf } from "./types/flags.interface";
 
 const FLAG_NAME = /^[A-Za-z_$][\w$]*$/;
@@ -65,5 +67,6 @@ export function flagOf<const Name extends string, Field extends BlueprintField>(
 		field,
 		default: (parsed as { value: Flag<Name, Field>["default"] }).value,
 		visible,
+		[FlagEngineKey]: flagEngine,
 	});
 }

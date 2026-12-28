@@ -19,6 +19,7 @@ import type {
 	IEventPublisher,
 } from "../../event-policy/types/event-policy.interface";
 import type { ExceptionLayers } from "../../exception/enums/exception-layers";
+import type { AnyFlag, FlagProvider } from "../../flags/types/flags.interface";
 import type {
 	FormulaDescriptor,
 	FormulaOrigin,
@@ -200,6 +201,23 @@ export interface ApplicationSettings<
 	 * last extended application that has one; none by default.
 	 */
 	readonly trace?: ITracer;
+	/**
+	 * The flags of the application, each under its name: every flag a use case
+	 * declares in `flags` is one of them. An application that extends it
+	 * inherits them.
+	 *
+	 * @experimental
+	 */
+	readonly flags?: Readonly<Record<string, AnyFlag>>;
+	/**
+	 * Where the rules of the flags are read from: `inMemoryFlags()`,
+	 * `repositoryFlags(repository)` or your own `FlagProvider`. Without one,
+	 * every flag has its default. A repository it reads that is registered in
+	 * `repositories` is bound as the others are.
+	 *
+	 * @experimental
+	 */
+	readonly flagProvider?: FlagProvider;
 	/**
 	 * The runtime services of everything it runs: its use cases, commands and
 	 * outputs, the entities they build, its repositories. Each service given

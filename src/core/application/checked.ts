@@ -456,6 +456,7 @@ export const NOT_COMPARED: readonly string[] = [
 	"deprecated",
 	"presentation",
 	"dependencies",
+	"flags",
 	"steps",
 	"strictSteps",
 ];

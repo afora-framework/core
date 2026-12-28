@@ -1,14 +1,8 @@
 import { holdsScope } from "../use-case/access";
-import type { Principal } from "../use-case/types/access.interface";
+import type { FlagCaller } from "./key";
 import { ruleSetOf } from "./rules";
 import { flagBucket } from "./sha256";
 import type { AnyFlag, FlagCondition } from "./types/flags.interface";
-
-/** Who a flag is evaluated for. */
-export interface FlagCaller {
-	readonly principal?: Principal | null;
-	readonly tenant?: string | number;
-}
 
 function matches(
 	{ subjects, scopes, tenants, claims }: FlagCondition,

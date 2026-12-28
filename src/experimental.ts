@@ -445,6 +445,7 @@ export type {
 	FlagRulesRepository,
 	FlagStore,
 	FlagValueOf,
+	FlagValues,
 } from "./core/flags/types/flags.interface";
 // promote when: with `presentationIssuesOf`, the keys it checks against.
 export type {

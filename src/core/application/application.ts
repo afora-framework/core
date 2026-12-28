@@ -63,6 +63,14 @@ import {
 } from "../exception/exception";
 import { isExportedException } from "../exception/exported";
 import {
+	type ApplicationFlags,
+	ApplicationFlagsKey,
+	engineOf,
+	type FlagRepositoryBinding,
+	FlagRepositoryKey,
+} from "../flags/key";
+import type { AnyFlag, FlagProvider } from "../flags/types/flags.interface";
+import {
 	checkFormulaDeclarations,
 	formulaOfDeclaration,
 	formulaViewsOf,
@@ -361,6 +369,8 @@ const internals = new WeakMap<object, Registry>();
 const logSettings = new WeakMap<object, LogSettings | LogFactory>();
 /** The `trace` each application was declared with (or inherited), for `extends`. */
 const traceSettings = new WeakMap<object, ITracer>();
+/** The flags each application has (inherited ones included), for `extends`. */
+const flagSettings = new WeakMap<object, ApplicationFlags>();
 /** The `runtime` services each application has (its own over inherited ones), for `extends`. */
 const runtimeSettings = new WeakMap<object, RuntimeServices>();
 
@@ -708,6 +718,83 @@ function servicesOf(
 		}
 	}
 	return { services: Object.freeze(merged), origins };
+}
+
+/**
+ * The flags of an application and where their rules are read: those of the
+ * applications it extends, then its own; `undefined` without any. Every flag
+ * a use case declares must be one of them.
+ */
+function flagsOf(
+	name: string,
+	settings: { readonly flags?: unknown; readonly flagProvider?: unknown },
+	extended: readonly AnyApplication[],
+	useCases: readonly Entry[],
+): ApplicationFlags | undefined {
+	const before = extended.map((other) => flagSettings.get(other));
+	const flags: Record<string, AnyFlag> = Object.assign(
+		{},
+		...before.map((one) => one?.flags),
+	);
+	const own = settings.flags ?? {};
+	if (typeof own !== "object" || Array.isArray(own)) {
+		invalid(name, "Expected `flags` to be an object of flags by name.");
+	}
+	for (const [key, flag] of Object.entries(own as Record<string, unknown>)) {
+		if (engineOf(flag) === undefined || (flag as AnyFlag).name !== key) {
+			invalid(
+				name,
+				`Expected flags.${key} to be a flag made by flagOf named "${key}".`,
+			);
+		}
+		flags[key] = flag as AnyFlag;
+	}
+	const provider =
+		(settings.flagProvider as FlagProvider | undefined) ??
+		before.findLast((one) => one?.provider)?.provider;
+	if (provider !== undefined && typeof provider.rulesOf !== "function") {
+		invalid(name, "Expected `flagProvider` to be a flag provider.");
+	}
+	for (const entry of useCases) {
+		for (const flag of (entry.value as AnyUseCaseClass).flags ?? []) {
+			if (flags[flag.name] !== flag) {
+				throw new UnregisteredApplicationReference({
+					source: name,
+					details: {
+						holder: `use case "${entry.name}"`,
+						reference: `flag "${flag.name}"`,
+					},
+				});
+			}
+		}
+	}
+	return Object.keys(flags).length === 0 && provider === undefined
+		? undefined
+		: Object.freeze({ flags: Object.freeze(flags), provider });
+}
+
+/**
+ * `provider` reading the repository this application binds, when it is over a
+ * registered one. A test application takes a provider of its own, so that the
+ * application it extends keeps reading its own rows.
+ */
+function boundFlagProvider(
+	provider: FlagProvider | undefined,
+	boundByState: ReadonlyMap<object, unknown>,
+	copy: boolean,
+): FlagProvider | undefined {
+	const binding = (
+		provider as
+			| { readonly [FlagRepositoryKey]?: FlagRepositoryBinding }
+			| undefined
+	)?.[FlagRepositoryKey];
+	if (binding === undefined) return provider;
+	const bound = boundByState.get(
+		repositoryDeclarationOf(binding.repository) ?? binding.repository,
+	);
+	return bound === undefined || bound === binding.repository
+		? provider
+		: binding.over(bound as object, copy);
 }
 
 /** Whether `value` is a declaration of `collection`'s kind. */
@@ -2558,6 +2645,9 @@ export function applicationOf<
 		extended,
 	);
 	const hasPublishers = Object.keys(givenPublishers).length > 0;
+	const declaredFlags = flagsOf(name, settings, extended, [
+		...registry.useCases.values(),
+	]);
 	for (const entry of registry.commands.values()) {
 		for (const key of eventPolicyPublishersOf(
 			(entry.value as AnyCommand).events,
@@ -2719,6 +2809,7 @@ export function applicationOf<
 		delivery !== undefined ||
 		idempotency !== undefined ||
 		audit !== undefined ||
+		declaredFlags !== undefined ||
 		hasServices ||
 		replaced !== undefined;
 
@@ -2875,6 +2966,16 @@ export function applicationOf<
 			if (restrictsDelete(child.repository, seen)) return true;
 		}
 		return false;
+	};
+
+	// The flags, read through the repository this application binds.
+	const flags = declaredFlags && {
+		...declaredFlags,
+		provider: boundFlagProvider(
+			declaredFlags.provider,
+			boundByState,
+			test !== undefined,
+		),
 	};
 
 	// What stores and runs its jobs, over the use cases and commands bound below.
@@ -3038,6 +3139,8 @@ export function applicationOf<
 			});
 		if (hasServices)
 			Object.defineProperty(Bound, ApplicationServicesKey, { value: services });
+		if (flags)
+			Object.defineProperty(Bound, ApplicationFlagsKey, { value: flags });
 		if (useCaseReplacements)
 			Object.defineProperty(Bound, ApplicationReplacementsKey, {
 				value: useCaseReplacements,
@@ -3782,6 +3885,7 @@ export function applicationOf<
 	if (defaultSlot !== undefined) defaultSlots.set(application, defaultSlot);
 	if (declaredLog !== undefined) logSettings.set(application, declaredLog);
 	if (tracer !== undefined) traceSettings.set(application, tracer);
+	if (declaredFlags !== undefined) flagSettings.set(application, declaredFlags);
 	if (runtime !== undefined) runtimeSettings.set(application, runtime);
 	if (replaced !== undefined) replacedSettings.set(application, replaced);
 	if (test !== undefined) testSettings.set(application, test);

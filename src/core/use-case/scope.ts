@@ -1,6 +1,7 @@
 import type { AuditedCall } from "../audit/types/audit.interface";
 import type { CurrentDeliveryInfo } from "../delivery/current";
 import type { EntityEvent } from "../entity/event";
+import type { FlagsHeld } from "../flags/key";
 import type { ILogger } from "../logger/logger";
 import type { IRepositoryProvider } from "../repository/types/repository.interface";
 import type { ITracer, ITraceSpan } from "../tracing/tracing";
@@ -22,6 +23,8 @@ export interface CallOrigin {
 	readonly native?: unknown;
 	/** The tenant of the call, which every use case it runs must work in (see `assertTenantOfCall`). */
 	readonly tenant?: CheckedTenant;
+	/** The flags the output already read for this call, for its use cases. */
+	readonly flags?: FlagsHeld;
 }
 
 /**
@@ -50,6 +53,8 @@ export interface ExecutionScope {
 	 * shared by every use case the call runs.
 	 */
 	readonly services?: Map<string, Promise<unknown>>;
+	/** The flags of the call, shared by every use case it runs. */
+	readonly flags?: FlagsHeld;
 	/** The context of the call (that of the command), for the factories of services. */
 	readonly context?: unknown;
 	/** The `signal` the caller of the command gave, read by every use case and service. */

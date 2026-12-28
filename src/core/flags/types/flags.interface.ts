@@ -133,3 +133,8 @@ export interface FlagRulesRepository {
 	create(entity: never): Promise<unknown>;
 	update(entity: never): Promise<unknown>;
 }
+
+/** What `this.flags` gives for the flags a use case declares. @experimental */
+export type FlagValues<Flags extends readonly AnyFlag[]> = {
+	readonly [F in Flags[number] as F["name"]]: FlagValueOf<F["field"]>;
+};
