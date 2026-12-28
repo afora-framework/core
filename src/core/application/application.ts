@@ -795,13 +795,12 @@ function flagsOf(
 
 /**
  * `provider` reading the repository this application binds, when it is over a
- * registered one. A test application takes a provider of its own, so that the
- * application it extends keeps reading its own rows.
+ * registered one: then a provider of this application alone, with its own
+ * cache, so that another one keeps reading its own rows.
  */
 function boundFlagProvider(
 	provider: FlagProvider | undefined,
 	boundByState: ReadonlyMap<object, unknown>,
-	copy: boolean,
 ): FlagProvider | undefined {
 	const binding = (
 		provider as
@@ -814,7 +813,7 @@ function boundFlagProvider(
 	);
 	return bound === undefined || bound === binding.repository
 		? provider
-		: binding.over(bound as object, copy);
+		: binding.over(bound as object);
 }
 
 /** Whether `value` is a declaration of `collection`'s kind. */
@@ -2110,7 +2109,10 @@ function describeRegistry(
 							{
 								from: flags.from[flag.name] as string,
 								field: fieldDescriptionOf(flag.field, scope),
-								default: JSON.parse(JSON.stringify(flag.default)),
+								// An optional flag may have none.
+								...(flag.default === undefined
+									? {}
+									: { default: JSON.parse(JSON.stringify(flag.default)) }),
 								...(flag.visible ? { visible: true as const } : {}),
 							},
 						]),
@@ -3012,11 +3014,7 @@ export function applicationOf<
 	// The flags, read through the repository this application binds.
 	const flags = declaredFlags && {
 		...declaredFlags,
-		provider: boundFlagProvider(
-			declaredFlags.provider,
-			boundByState,
-			test !== undefined,
-		),
+		provider: boundFlagProvider(declaredFlags.provider, boundByState),
 	};
 
 	// What stores and runs its jobs, over the use cases and commands bound below.

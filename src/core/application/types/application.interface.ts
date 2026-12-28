@@ -1014,7 +1014,8 @@ export interface FlagDescription {
 	readonly from: string;
 	/** What its value is. */
 	readonly field: FieldDescription;
-	readonly default: unknown;
+	/** Absent for an optional flag that has no value without a rule. */
+	readonly default?: unknown;
 	/** Present when a client may be told of it. */
 	readonly visible?: true;
 }

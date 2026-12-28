@@ -693,6 +693,11 @@ export function contractsDocumentFrom(
 	const flags = visibleFlagsOf(operations).flatMap((among) => among.flags);
 	if (flags.length > 0) {
 		writer.open = true;
+		if (Object.hasOwn(useCases, FLAGS_USE_CASE)) {
+			throw fail(
+				`${source}.contracts cannot serve both the use case "${FLAGS_USE_CASE}" and the one of that name that reads the visible flags: rename your use case, or declare no flag visible.`,
+			);
+		}
 		writer.claim(FLAGS_USE_CASE, "use case", FLAGS_USE_CASE);
 		useCases[FLAGS_USE_CASE] = {
 			route: {

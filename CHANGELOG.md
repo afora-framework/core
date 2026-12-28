@@ -40,7 +40,7 @@
 ### Feature flags
 
 - **`flagOf` declares a value read per call from rules,** experimental (#373): `flags` and `flagProvider` of an application, `this.flags` and `$flags`, rules by subject, scope, tenant, claim and percent, `inMemoryFlags`, `repositoryFlags` and `flagProviderContract`. See [Feature flags](docs/flags.md).
-- **`access: { flag }` opens an operation only while the flag is on,** with the same 403 as any other refusal, and a 503 (`FlagUnavailable`) when the flag cannot be read. `accessChangesOf` counts losing it as weaker.
+- **`access: { flag }` opens an operation only while the flag is on,** with the same 403 as any other refusal, and a 503 (`FlagUnavailable`) when the flag or its saved rules cannot be read. `accessChangesOf` counts losing it as weaker.
 - **An HTTP output serves the values of the visible flags at `<contracts path>/flags`,** per caller and never cached; a flag that is not visible appears in nothing a client reads.
 - **`flags` is in `afora.json`,** in `describe()` and in `afora_project`.
 

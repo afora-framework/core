@@ -90,6 +90,63 @@ describe("access.flag", () => {
 		});
 	});
 
+	test("closes on rules that are there and cannot be read, not on none (#373)", async () => {
+		const open = flagOf({
+			name: "beta",
+			field: BooleanProperty,
+			default: true,
+		});
+		class Open extends useCaseOf({
+			name: "Open",
+			blueprint: Empty,
+			response: Seen,
+			flags: [open],
+			access: { public: true, flag: "beta" },
+			steps: [{ return: { on: "$flags.beta" } }],
+		}) {}
+		class Plain extends useCaseOf({
+			name: "Plain",
+			blueprint: Empty,
+			response: Seen,
+			flags: [open],
+			steps: [{ return: { on: "$flags.beta" } }],
+		}) {}
+		const answerOf = async (rules: unknown, UseCase: typeof Open) => {
+			const app = applicationOf({
+				name: "read",
+				flags: { beta: open },
+				flagProvider: { rulesOf: async () => rules as never },
+				commands: {
+					Things: commandOf({
+						name: "Things",
+						useCases: { run: UseCase as never },
+					}),
+				},
+			});
+			const tools = operationToolsOf(
+				outputOf({ name: "o", commands: [app.commands.Things as never] })
+					.operations,
+			);
+			return tools.call("things_run", {}, { principal: null });
+		};
+		const unreadable = [
+			null,
+			'{"rules":[{"value":false}]}',
+			{ rules: [{ when: { regions: ["br"] }, value: false }] },
+			{ rules: [{ value: "no" }] },
+		];
+		for (const rules of unreadable) {
+			expect(await answerOf(rules, Open)).toMatchObject({
+				problem: { title: "FlagUnavailable", status: 503 },
+			});
+			// Outside access it is the default.
+			expect(await answerOf(rules, Plain as never)).toEqual({
+				value: { on: true },
+			});
+		}
+		expect(await answerOf(undefined, Open)).toEqual({ value: { on: true } });
+	});
+
 	test("gives the use case the value the gate read (#373)", async () => {
 		let reads = 0;
 		const Once = useCaseOf({

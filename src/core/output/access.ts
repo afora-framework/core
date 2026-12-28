@@ -133,8 +133,8 @@ function handledValue(
  * The gate of `access.flag` of the operation `id`, made once, or `undefined`
  * without one. It reads the flag for the caller and gives the flags of the
  * call, which its use cases read too. It fails closed: `FlagUnavailable`
- * when the flag is not one of the use case or of its application, or its
- * provider fails, and `Forbidden` when it is not on.
+ * when the flag is not one of the use case or of its application, its
+ * provider fails or its rules cannot be read, and `Forbidden` when it is not on.
  */
 export function flagGateOf(
 	id: string,

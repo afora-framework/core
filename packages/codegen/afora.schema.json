@@ -568,7 +568,7 @@
 			"patternProperties": {
 				"^[A-Za-z_$][A-Za-z0-9_$]*$": {
 					"type": "object",
-					"required": ["field", "default"],
+					"required": ["field"],
 					"properties": {
 						"field": {
 							"$ref": "#/$defs/Field"

@@ -79,7 +79,9 @@ const CACHED = 10_000;
  * The rules of the flags kept in a repository of yours, whose entity has a
  * unique text `key` and a JSON `rules`. What is read is kept for `cacheFor`
  * (30 seconds by default), so a change made by another instance takes that
- * long to hold here.
+ * long to hold here. An application that registers the repository reads it
+ * bound to its own provider, through a provider of its own: save its rules
+ * with `repositoryFlags(app.repositories.<Name>)`.
  *
  * @throws {@link InvalidFlagDeclaration} when the repository has no `findMany`, `create` or `update`, or `cacheFor` is not a duration.
  *
@@ -100,7 +102,7 @@ export function repositoryFlags(
 		fail("Expected a repository with findMany, create and update.");
 	}
 	const keptFor = millisecondsOf(cacheFor) ?? fail("Expected cacheFor.");
-	let rows = repository as unknown as Rows;
+	const rows = repository as unknown as Rows;
 	const read = new Map<
 		string,
 		{ readonly until: number; readonly row: Promise<Row | undefined> }
@@ -117,14 +119,8 @@ export function repositoryFlags(
 		next.row.catch(() => read.delete(key));
 		return next.row;
 	};
-	const over = (bound: object, copy: boolean): FlagStore => {
-		if (copy) {
-			return repositoryFlags(bound as FlagRulesRepository, { cacheFor });
-		}
-		if (bound !== rows) read.clear();
-		rows = bound as Rows;
-		return provider;
-	};
+	const over = (bound: object): FlagStore =>
+		repositoryFlags(bound as FlagRulesRepository, { cacheFor });
 	const provider: FlagStore = Object.freeze({
 		[FlagRepositoryKey]: { repository, over },
 		async rulesOf(name: string, { tenant }: { readonly tenant?: Tenant }) {

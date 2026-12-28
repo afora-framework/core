@@ -45,8 +45,10 @@ function hold(
 				principal: principal ?? null,
 				...(named === undefined ? {} : { tenant: named }),
 			});
-			if (stale) warnStale(flag.name, rules, logger);
-			return { value };
+			if (!stale) return { value };
+			warnStale(flag.name, rules, logger);
+			// Rules that are there and cannot be read: as a provider that failed.
+			return { value, failed: true };
 		} catch (error) {
 			writeLog(logger, "warn", "flag-provider-failed", {
 				flag: flag.name,

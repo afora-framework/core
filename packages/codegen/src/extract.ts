@@ -697,7 +697,9 @@ function describedFlags(extraction: Extraction): { flags?: Json } {
 				name,
 				{
 					field: canonicalField(extraction.field(flag.field)),
-					default: structuredClone(flag.default),
+					...(flag.default === undefined
+						? {}
+						: { default: structuredClone(flag.default) }),
 					...(flag.visible ? { visible: true } : {}),
 				},
 			]),

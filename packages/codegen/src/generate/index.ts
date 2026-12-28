@@ -2662,7 +2662,12 @@ export function generate(
 						[
 							["name", literal(name)],
 							["field", returnsDoc(flag.field, e)],
-							["default", literal(flag.default as Json)],
+							[
+								"default",
+								flag.default === undefined
+									? "undefined"
+									: literal(flag.default as Json),
+							],
 							...(flag.visible === true ? [["visible", "true"] as const] : []),
 						],
 						true,

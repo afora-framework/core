@@ -243,10 +243,64 @@ describe("this.flags", () => {
 			useCases: { Inner },
 			provider: (await import("../repository/in-memory")).inMemoryProvider(),
 		});
-		await flags.save(NewCheckout, { rules: [{ value: true }] });
-		expect(await app.repositories.Rules.findMany({})).toHaveLength(1);
+		await repositoryFlags(app.repositories.Rules).save(NewCheckout, {
+			rules: [{ value: true }],
+		});
 		expect((await app.useCases.Inner.run({})).on).toBe(true);
 	});
+
+	test("binds a provider of its own to each application, and never the one given (#373)", async () => {
+		class FlagRules extends entityOf(
+			blueprintOf((ctx) => ({ key: ctx.string.with({}), rules: ctx.json })),
+			{ name: "FlagRules", unique: ["key"], change: ["rules"] },
+		) {}
+		const Rules = repositoryOf({
+			entity: FlagRules,
+			actions: ["findMany", "create", "update"],
+		});
+		const given = repositoryFlags(Rules);
+		const { inMemoryProvider } = await import("../repository/in-memory");
+		const [prod, staging] = ["prod", "staging"].map((name) =>
+			applicationOf({
+				name,
+				entities: { FlagRules },
+				repositories: { Rules },
+				flags: { newCheckout: NewCheckout, greeting: Greeting },
+				flagProvider: given,
+				useCases: { Inner },
+				provider: inMemoryProvider(),
+			}),
+		) as unknown as [Stored, Stored];
+		await repositoryFlags(staging.repositories.Rules).save(NewCheckout, {
+			rules: [{ value: true }],
+		});
+		expect((await staging.useCases.Inner.run({})).on).toBe(true);
+		expect((await prod.useCases.Inner.run({})).on).toBe(false);
+		// The one given still has the repository it was made with, which the
+		// applications registered: it is not read.
+		await expect(given.rulesOf("newCheckout", {})).rejects.toThrow();
+	});
+});
+
+/** What the test above reads of its applications. */
+interface Stored {
+	readonly repositories: { readonly Rules: never };
+	readonly useCases: {
+		readonly Inner: { run(input: object): Promise<{ on: boolean }> };
+	};
+}
+
+test("describe gives an optional flag with no default value (#373)", () => {
+	const note = flagOf({
+		name: "note",
+		field: blueprintOf((ctx) => ({ value: ctx.optionalOf(ctx.boolean) }))
+			.properties.value,
+		default: undefined,
+		visible: true,
+	});
+	const app = applicationOf({ name: "noted", flags: { note } });
+	expect(app.describe().flags?.note).toMatchObject({ visible: true });
+	expect(app.describe().flags?.note).not.toHaveProperty("default");
 });
 
 describe("$flags", () => {

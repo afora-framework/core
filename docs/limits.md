@@ -195,7 +195,7 @@ Of [`@afora/payments/plans`](plans-and-seats.md):
 ## Feature flags
 
 - **A provider that never answers is not timed out.** Give it a timeout of its own. See [Feature flags](flags.md#providers).
-- **No subject, no share:** jobs, schedules and `public: true` calls over HTTP have no principal, so `subjects`, `scopes` and `percent` rules never match them. See [A flag that opens an operation](flags.md#a-flag-that-opens-an-operation).
+- **No principal, no match:** jobs, schedules and `public: true` operations over HTTP, WebSocket and MCP have none, so `subjects`, `scopes`, `claims` and `percent` rules never match them. See [A flag that opens an operation](flags.md#a-flag-that-opens-an-operation).
 - **Calls in the process and subscriptions skip `access.flag`,** as they skip scopes, and a stage output that streams refuses it. See [A flag that opens an operation](flags.md#a-flag-that-opens-an-operation).
 - **The values for a client take the tenant from the claims only,** and only the Hono, Express, Fastify and Elysia sinks mount their path. See [The client](flags.md#the-client).
 - **An `afora.json` has no key for the provider:** give `flagProvider` in code. See [In an afora.json](flags.md#in-an-aforajson).

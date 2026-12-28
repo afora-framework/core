@@ -10058,7 +10058,9 @@ const App = applicationOf({ name: "blog", trace: tracer });
 The rules of the flags kept in a repository of yours, whose entity has a
 unique text `key` and a JSON `rules`. What is read is kept for `cacheFor`
 (30 seconds by default), so a change made by another instance takes that
-long to hold here.
+long to hold here. An application that registers the repository reads it
+bound to its own provider, through a provider of its own: save its rules
+with `repositoryFlags(app.repositories.<Name>)`.
 
 **Throws** {
 

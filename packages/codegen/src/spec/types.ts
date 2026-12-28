@@ -995,7 +995,7 @@ export interface FlagSpec {
 	/** What its value is: any field. */
 	readonly field: FieldSpec;
 	/** Its value when no rule gives one. */
-	readonly default: unknown;
+	readonly default?: unknown;
 	/** Whether a client may be told of it. */
 	readonly visible?: boolean;
 }

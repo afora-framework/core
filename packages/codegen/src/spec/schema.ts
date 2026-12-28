@@ -2363,7 +2363,7 @@ export const specSchema = Type.Object(
 				Type.Object(
 					{
 						field: FieldRef,
-						default: Type.Unknown(),
+						default: Type.Optional(Type.Unknown()),
 						visible: Type.Optional(Type.Boolean({ default: false })),
 					},
 					{ additionalProperties: false },

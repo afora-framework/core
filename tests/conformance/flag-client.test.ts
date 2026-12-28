@@ -281,6 +281,36 @@ describe.each(Object.keys(SINKS))("flags to a client through %s", (sink) => {
 	});
 });
 
+test("a use case named Flags cannot be served beside visible flags (#373)", () => {
+	const served = (flag: typeof newCheckout | typeof hidden) => {
+		class Own extends useCaseOf({
+			name: "Flags",
+			blueprint: Empty,
+			response: Empty,
+			route: { method: "post", path: "/own" },
+			access: { public: true },
+		}) {
+			async execute() {
+				return {};
+			}
+		}
+		const Things = commandOf({ name: "Things", useCases: { own: Own } });
+		const app = applicationOf({
+			name: "clash",
+			flags: { [flag.name]: flag },
+			useCases: { Flags: Own },
+			commands: { Things },
+		});
+		return outputOf({
+			name: "Things",
+			commands: [app.commands.Things],
+			pipe: [hono({ contracts: {} }, { authenticator }) as never],
+		}).build();
+	};
+	expect(() => served(newCheckout)).toThrow('use case "Flags"');
+	expect(() => served(hidden)).not.toThrow();
+});
+
 test("an application with no visible flag serves no path for them (#373)", async () => {
 	class Ping extends useCaseOf({
 		name: "Ping",

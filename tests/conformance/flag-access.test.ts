@@ -44,7 +44,7 @@ const reports = flagOf({
 	default: false,
 });
 
-type Flag = "off" | "on" | "failing";
+type Flag = "off" | "on" | "failing" | "unreadable";
 type Kind = "guarded" | "open" | "scoped";
 
 const Empty = blueprintOf(() => ({}));
@@ -53,6 +53,20 @@ const Done = blueprintOf((ctx) => ({ ran: ctx.boolean }));
 const ana: Principal = { subject: "ana", scopes: [] };
 const principalOf = (user: string | undefined) =>
 	user === undefined ? null : ana;
+
+/** A provider that fails, or whose rules cannot be read; none otherwise. */
+const brokenProvider = (state: Flag) => {
+	if (state === "failing") {
+		return {
+			rulesOf: async (): Promise<undefined> => {
+				throw new Error("down");
+			},
+		};
+	}
+	return state === "unreadable"
+		? { rulesOf: async () => null as never }
+		: undefined;
+};
 
 /** The application with its flag as `state` says, and what each use case ran. */
 function appOf(state: Flag) {
@@ -83,14 +97,7 @@ function appOf(state: Flag) {
 	const app = applicationOf({
 		name: `flags-${state}`,
 		flags: { secretReports: reports },
-		flagProvider:
-			state === "failing"
-				? {
-						rulesOf: async () => {
-							throw new Error("down");
-						},
-					}
-				: flags,
+		flagProvider: brokenProvider(state) ?? flags,
 		useCases: { guarded, open, scoped },
 		commands: { Things },
 	});
@@ -286,17 +293,20 @@ describe.each(Object.keys(SINKS))("access.flag through %s", (sink) => {
 		expect(ran).toEqual(["guarded", "open"]);
 	});
 
-	test("a provider that fails closes it with a 503 (#373)", async () => {
-		const { ran, call } = await callOf("failing");
-		for (const answer of [
-			await call("guarded", "ana"),
-			await call("open", undefined),
-		]) {
-			expect(answer.status).toBe(503);
-			expect(answer.body).not.toContain("secretReports");
-		}
-		expect(ran).toEqual([]);
-	});
+	test.each(["failing", "unreadable"] as const)(
+		"a provider that is %s closes it with a 503 (#373)",
+		async (state) => {
+			const { ran, call } = await callOf(state);
+			for (const answer of [
+				await call("guarded", "ana"),
+				await call("open", undefined),
+			]) {
+				expect(answer.status).toBe(503);
+				expect(answer.body).not.toContain("secretReports");
+			}
+			expect(ran).toEqual([]);
+		},
+	);
 });
 
 /** The sinks no caller asks: a message of a queue, and a job. */
@@ -304,6 +314,7 @@ describe.each([
 	["off", 0],
 	["on", 1],
 	["failing", 0],
+	["unreadable", 0],
 ] as const)("access.flag %s", (state, runs) => {
 	const shop = () => {
 		const ran: string[] = [];
@@ -330,14 +341,7 @@ describe.each([
 			useCases: { Run },
 			commands: { Things },
 			flags: { secretReports: reports },
-			flagProvider:
-				state === "failing"
-					? {
-							rulesOf: async () => {
-								throw new Error("down");
-							},
-						}
-					: flags,
+			flagProvider: brokenProvider(state) ?? flags,
 			delivery: { repository: Deliveries },
 			queues: { orders: { backend } },
 			jobs: { run: { run: Run } },

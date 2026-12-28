@@ -1,5 +1,6 @@
 /** The top-level `flags`, `access.flag` and the `flags` of a use case. */
 import { rootOf } from "./graph";
+import { checkValues } from "./message-values";
 import { type Field, parseField } from "./model";
 import { canonicalField } from "./normalize";
 import { issue, type Scope } from "./scope";
@@ -67,6 +68,36 @@ export function flagFieldsOf(
 			const field = flag && parseField(flag.spec.field, [], []);
 			return field ? [[name as string, field]] : [];
 		}),
+	);
+}
+
+/** Checks the default of a flag by its field, as far as the spec tells it. */
+function checkDefault(
+	name: string,
+	field: Field,
+	value: unknown,
+	scope: Scope,
+	issues: SpecIssue[],
+): void {
+	checkValues(
+		"input",
+		// A constant: a text that starts with `$` is one here.
+		{ default: { literal: value } },
+		{ default: field },
+		{},
+		scope,
+		(at, code) => {
+			// A flag no client reads may hold a sensitive value.
+			if (code === "sensitive_message_value") return;
+			const where = at.slice(1).filter((key) => key !== "literal");
+			issues.push(
+				issue(
+					["flags", name, ...where],
+					"invalid_flag",
+					`The default of "${name}" does not pass its field at "${where.join(".")}".`,
+				),
+			);
+		},
 	);
 }
 
@@ -143,7 +174,13 @@ export function checkFlags(
 				),
 			);
 		}
-		if (flag.field === undefined || flag.default === undefined) {
+		const field =
+			flag.field === undefined ? undefined : parseField(flag.field, [], []);
+		// An optional flag may have no value without a rule.
+		if (
+			flag.field === undefined ||
+			(flag.default === undefined && !field?.optional)
+		) {
 			issues.push(
 				issue(
 					path,
@@ -154,19 +191,8 @@ export function checkFlags(
 			continue;
 		}
 		inline({ field: flag.field }, path);
-		const field = parseField(flag.field, [], []);
-		if (
-			field !== undefined &&
-			isBoolean({ spec: flag }, scope) &&
-			typeof flag.default !== "boolean"
-		) {
-			issues.push(
-				issue(
-					[...path, "default"],
-					"invalid_flag",
-					`The default of "${name}" must be true or false.`,
-				),
-			);
+		if (field !== undefined && flag.default !== undefined) {
+			checkDefault(name, field, flag.default, scope, issues);
 		}
 	}
 	checkFlagReferences(scope, issues);
@@ -241,7 +267,9 @@ export function canonicalFlags(spec: Json): {
 						name,
 						{
 							field: field ? canonicalField(field) : flag.field,
-							default: structuredClone(flag.default),
+							...(flag.default === undefined
+								? {}
+								: { default: structuredClone(flag.default) }),
 							...(flag.visible === true ? { visible: true } : {}),
 						},
 					];

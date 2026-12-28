@@ -13,7 +13,10 @@ export interface FlagCaller {
 	readonly tenant?: unknown;
 }
 
-/** A value read for a call; `failed` when the provider did, and it is the default. */
+/**
+ * A value read for a call; `failed` when the provider did, or its rules cannot
+ * be read, and it is the default.
+ */
 export interface FlagRead {
 	readonly value: unknown;
 	readonly failed?: true;
@@ -64,6 +67,6 @@ export const FlagRepositoryKey: unique symbol = Symbol("afora.flag.repository");
 
 export interface FlagRepositoryBinding {
 	readonly repository: object;
-	/** With `copy`, a provider of its own, leaving the given one as it was. */
-	over(bound: object, copy: boolean): FlagProvider;
+	/** A provider of its own over `bound`: the given one is left as it was. */
+	over(bound: object): FlagProvider;
 }

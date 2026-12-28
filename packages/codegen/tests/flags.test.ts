@@ -181,4 +181,49 @@ describe("afora.json flags", () => {
 		expect(written).toMatch(/export \{[^}]*NewCheckoutFlag/);
 		expect(written).not.toContain("flagOf");
 	});
+
+	test("checks the default of every flag against its field (#373)", () => {
+		const at = (field: unknown, value: unknown) =>
+			codes({
+				...spec,
+				flags: { ...spec.flags, other: { field, default: value } },
+			});
+		for (const [field, value] of [
+			["number", "lots"],
+			["string", 3],
+			["number", null],
+			["Plan", "gold"],
+			[{ fields: { max: "integer" } }, { max: "many" }],
+			[{ fields: { max: "integer" } }, {}],
+		] as const) {
+			expect(at(field, value).join()).toContain("invalid_flag@flags.other");
+		}
+		for (const [field, value] of [
+			["number", 1.5],
+			["string", "$x"],
+			["Plan", "pro"],
+			[{ fields: { max: "integer" } }, { max: 2 }],
+		] as const) {
+			expect(at(field, value)).toEqual([]);
+		}
+	});
+
+	test("takes an optional flag with no default, and extracts it back (#373)", async () => {
+		const optional: Spec = {
+			...spec,
+			flags: {
+				...spec.flags,
+				note: { field: "boolean?", visible: true } as never,
+			},
+		};
+		expect(validateSpec(optional)).toEqual([]);
+		expect(Value.Check(specSchema, optional)).toBe(true);
+		const dir = await makeProject(generate(optional), {});
+		projects.push(dir);
+		const checked = await run(dir, "bun", "check");
+		expect(checked.code).toBe(0);
+		const { App } = await import(join(dir, "src/domain/index.ts"));
+		const canonical = (given: Spec) => compactSpec(normalizeSpec(given));
+		expect(canonical(extractSpec(App))).toEqual(canonical(optional));
+	});
 });

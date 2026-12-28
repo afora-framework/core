@@ -5,21 +5,20 @@ import type {
 } from "../../blueprint/types/blueprint.interface";
 import type { Kind } from "../../symbols/kind";
 
+/** The value of the key `value`, `undefined` included for an optional field. */
+type ValueIn<Held> = Held extends { readonly value?: unknown }
+	? Held["value"]
+	: never;
+
 /** The value a flag of `Field` gives. @experimental */
-export type FlagValueOf<Field extends BlueprintField> =
-	BlueprintValue<{ readonly value: Field }> extends {
-		readonly value?: infer Value;
-	}
-		? Value
-		: never;
+export type FlagValueOf<Field extends BlueprintField> = ValueIn<
+	BlueprintValue<{ readonly value: Field }>
+>;
 
 /** What the default of a flag of `Field` is written as. @experimental */
-export type FlagInputOf<Field extends BlueprintField> =
-	BlueprintInput<{ readonly value: Field }> extends {
-		readonly value?: infer Value;
-	}
-		? Value
-		: never;
+export type FlagInputOf<Field extends BlueprintField> = ValueIn<
+	BlueprintInput<{ readonly value: Field }>
+>;
 
 /**
  * A flag, made by `flagOf`: a name, what its value must be and the value it
