@@ -76,6 +76,7 @@ import type {
 	Text,
 } from "../properties/primitives";
 import type { DateTime } from "../properties/time";
+import type { LocalizedDefault } from "../types/localized.interface";
 import type { AuditLogMaker, AuditOfMaker } from "./audit.types";
 import type { TransferStorage } from "./transfer";
 
@@ -723,7 +724,13 @@ type SensitiveKey<Repository> =
 				readonly type: { readonly sensitive: true };
 			}
 				? Key
-				: never;
+				: LocalizedProperty<Props<Repository>[Key]> extends infer Property
+					? [Property] extends [never]
+						? never
+						: Property extends { readonly type: { readonly sensitive: true } }
+							? Key
+							: never
+					: never;
 	  }[KeyOf<Repository>];
 
 /** Whether an entity may have no value for `Field`. */
@@ -738,9 +745,38 @@ type MayBeAbsent<Field> = Field extends { readonly optional: true }
 			: false
 		: false;
 
+/**
+ * The property of the default language, when `Field` is a localized field
+ * (`localizedOf`), optional or not; `never` otherwise.
+ */
+type LocalizedProperty<Field> = Field extends {
+	readonly properties: infer Properties;
+}
+	? Extract<Properties[keyof Properties], LocalizedDefault>
+	: never;
+
+/** A localized field as `update` takes it: any of its languages, `null` removing one. */
+type SomeLanguages<Field> = Field extends {
+	readonly properties: infer Properties extends IBlueprintCollection;
+}
+	? {
+			[Language in keyof Properties]: Properties[Language] extends LocalizedDefault &
+				AnyPropertyConstructor
+				? OptionalProperty<Properties[Language]>
+				: ClearableField<Properties[Language]>;
+		}
+	: never;
+
 /** `Field` as `update` takes it: absent to stay as it is, and `null` to clear an optional one. */
-type Changed<Field extends BlueprintField> =
-	MayBeAbsent<Field> extends true ? ClearableField<Field> : Optional<Field>;
+type Changed<Field extends BlueprintField> = [
+	LocalizedProperty<Field>,
+] extends [never]
+	? MayBeAbsent<Field> extends true
+		? ClearableField<Field>
+		: Optional<Field>
+	: MayBeAbsent<Field> extends true
+		? ClearableField<IBlueprint<SomeLanguages<Field>>>
+		: IBlueprint<SomeLanguages<Field>, true>;
 
 /** The input of `update`: the id, and each change key that is not sensitive, optional; `null` clears one the entity may lack. */
 type UpdateInput<Repository> = {

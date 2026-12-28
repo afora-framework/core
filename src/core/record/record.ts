@@ -1,5 +1,6 @@
 import { clearablePathOf } from "../blueprint/clearable-path";
 import { isFileField } from "../blueprint/files";
+import { isSensitiveLocalized } from "../blueprint/localized-info";
 import type {
 	AnyBlueprint,
 	IBlueprint,
@@ -245,7 +246,8 @@ export function declareRecord(
 			keys.filter(
 				(key) =>
 					sensitive.includes(key) ||
-					isMarked(blueprint.properties[key], "sensitive", { lists: true }),
+					isMarked(blueprint.properties[key], "sensitive", { lists: true }) ||
+					isSensitiveLocalized(blueprint.properties[key]),
 			),
 		),
 		unique: Object.freeze(

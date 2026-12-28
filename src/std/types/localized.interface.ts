@@ -20,6 +20,17 @@ export interface LocalizedPluginOptions<
 	readonly fallback?: Readonly<Record<string, readonly string[]>>;
 }
 
+/** Marks the property of the default language of a localized field. */
+declare const Localized: unique symbol;
+
+/**
+ * Tells a localized field from any other nested blueprint by its type, for
+ * the input of `update`, which takes some of its languages.
+ */
+export interface LocalizedDefault {
+	readonly [Localized]: true;
+}
+
 /** One key for each language: the default required, the others optional. */
 export type LocalizedProperties<
 	Property extends AnyPropertyConstructor,
@@ -27,7 +38,7 @@ export type LocalizedProperties<
 	Other extends string,
 > = {
 	[Language in Default | Other]: Language extends Default
-		? Property
+		? Property & LocalizedDefault
 		: OptionalProperty<Property>;
 };
 
