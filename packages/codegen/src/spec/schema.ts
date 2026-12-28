@@ -2222,98 +2222,60 @@ const MessagesOptions = Type.Object(
 	{ additionalProperties: false },
 );
 
-const SiteInput = Type.Record(Type.String(), Type.Unknown(), {
-	description: "The input of the listing, besides its paging.",
-});
-const SiteOrigin = Type.String({
-	description:
-		'Where the site is served, as "https://site.example": every address starts with it.',
-});
-const SiteMaxAge = Type.Integer({
-	minimum: 0,
-	maximum: 3600,
-	description: "The seconds a built document is kept. 300 by default.",
-});
+const SiteOptions = {
+	origin: Type.String({ description: '"https://site.example".' }),
+	maxAge: Type.Optional(Type.Integer({ minimum: 0, maximum: 3600 })),
+};
+const SiteInput = Type.Optional(Type.Record(Type.String(), Type.Unknown()));
 
 /** The options of the `sitemap` sink; `validateSpec` checks what they mean. */
 const SitemapOptions = Type.Object(
 	{
-		origin: SiteOrigin,
-		path: Type.Optional(
-			Type.String({ description: '"/sitemap.xml" by default.' }),
-		),
+		...SiteOptions,
+		path: Type.Optional(Type.String()),
 		entries: Type.Array(
 			Type.Object(
 				{
-					from: Type.String({
-						description: 'A public listing of the output: "Site.pages".',
-					}),
-					page: Type.String({
-						description:
-							'The path of a row, with {key} for its values: "/posts/{slug}".',
-					}),
-					lastmod: Type.Optional(
-						Type.String({
-							description: "The key that says when the page changed.",
-						}),
-					),
-					input: Type.Optional(SiteInput),
-					languages: Type.Optional(
-						Type.Array(Type.String(), {
-							minItems: 1,
-							description:
-								"One address for each language; page has {lang} then.",
-						}),
-					),
+					from: Type.String({ description: 'A public listing: "Site.pages".' }),
+					page: Type.String({ description: '"/posts/{slug}", of a row.' }),
+					lastmod: Type.Optional(Type.String()),
+					input: SiteInput,
+					languages: Type.Optional(Type.Array(Type.String(), { minItems: 1 })),
 				},
 				{ additionalProperties: false },
 			),
 		),
-		static: Type.Optional(
-			Type.Array(Type.String(), {
-				description: 'Pages that come from no listing: "/about".',
-			}),
-		),
-		maxAge: Type.Optional(SiteMaxAge),
+		static: Type.Optional(Type.Array(Type.String())),
 	},
 	{ additionalProperties: false },
 );
 
-const FeedKey = (description: string) => Type.String({ description });
+const Key = Type.String();
 
 /** The options of the `feed` sink; `validateSpec` checks what they mean. */
 const FeedOptions = Type.Object(
 	{
-		origin: SiteOrigin,
-		path: Type.String({ description: 'Where it is served: "/feed.xml".' }),
+		...SiteOptions,
+		path: Type.String(),
 		format: Type.Union([Type.Literal("atom"), Type.Literal("json")]),
-		from: Type.String({
-			description: 'A public listing of the output: "Site.posts".',
-		}),
+		from: Type.String({ description: 'A public listing: "Site.posts".' }),
 		title: Type.String(),
-		id: Type.Optional(FeedKey("The id of an Atom feed.")),
-		limit: Type.Optional(
-			Type.Integer({
-				minimum: 1,
-				maximum: 100,
-				description: "The most items. 20 by default.",
-			}),
-		),
-		input: Type.Optional(SiteInput),
+		id: Type.Optional(Key),
+		limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
+		input: SiteInput,
 		map: Type.Object(
 			{
-				title: FeedKey("A key of the row."),
-				link: FeedKey("A key with a path or an http(s) address."),
-				id: Type.Optional(FeedKey("The link by default.")),
-				summary: Type.Optional(FeedKey("A key of the row.")),
-				content: Type.Optional(FeedKey("A key with plain text.")),
-				published: Type.Optional(FeedKey("A key with a date.")),
-				updated: FeedKey("A key with a date."),
-				author: Type.Optional(FeedKey("A key of the row.")),
+				title: Key,
+				link: Key,
+				updated: Key,
+				id: Type.Optional(Key),
+				summary: Type.Optional(Key),
+				content: Type.Optional(Key),
+				published: Type.Optional(Key),
+				author: Type.Optional(Key),
 			},
-			{ additionalProperties: false },
+			{ additionalProperties: false, description: "Keys of the row." },
 		),
-		maxAge: Type.Optional(SiteMaxAge),
 	},
 	{ additionalProperties: false },
 );
@@ -2331,18 +2293,14 @@ const PipeEntry = Type.Union(
 		),
 		Type.Object(
 			{
-				sink: Type.Literal("sitemap", {
-					description: "The sitemap of a site, from its public listings.",
-				}),
+				sink: Type.Literal("sitemap"),
 				options: SitemapOptions,
 			},
 			{ additionalProperties: false },
 		),
 		Type.Object(
 			{
-				sink: Type.Literal("feed", {
-					description: "The Atom or JSON Feed of a public listing.",
-				}),
+				sink: Type.Literal("feed"),
 				options: FeedOptions,
 			},
 			{ additionalProperties: false },

@@ -3363,8 +3363,7 @@
 										"properties": {
 											"sink": {
 												"type": "string",
-												"const": "sitemap",
-												"description": "The sitemap of a site, from its public listings."
+												"const": "sitemap"
 											},
 											"options": {
 												"type": "object",
@@ -3372,11 +3371,15 @@
 												"properties": {
 													"origin": {
 														"type": "string",
-														"description": "Where the site is served, as \"https://site.example\": every address starts with it."
+														"description": "\"https://site.example\"."
+													},
+													"maxAge": {
+														"type": "integer",
+														"minimum": 0,
+														"maximum": 3600
 													},
 													"path": {
-														"type": "string",
-														"description": "\"/sitemap.xml\" by default."
+														"type": "string"
 													},
 													"entries": {
 														"type": "array",
@@ -3386,30 +3389,27 @@
 															"properties": {
 																"from": {
 																	"type": "string",
-																	"description": "A public listing of the output: \"Site.pages\"."
+																	"description": "A public listing: \"Site.pages\"."
 																},
 																"page": {
 																	"type": "string",
-																	"description": "The path of a row, with {key} for its values: \"/posts/{slug}\"."
+																	"description": "\"/posts/{slug}\", of a row."
 																},
 																"lastmod": {
-																	"type": "string",
-																	"description": "The key that says when the page changed."
+																	"type": "string"
 																},
 																"input": {
 																	"type": "object",
 																	"patternProperties": {
 																		"^.*$": {}
-																	},
-																	"description": "The input of the listing, besides its paging."
+																	}
 																},
 																"languages": {
 																	"type": "array",
 																	"items": {
 																		"type": "string"
 																	},
-																	"minItems": 1,
-																	"description": "One address for each language; page has {lang} then."
+																	"minItems": 1
 																}
 															},
 															"additionalProperties": false
@@ -3419,14 +3419,7 @@
 														"type": "array",
 														"items": {
 															"type": "string"
-														},
-														"description": "Pages that come from no listing: \"/about\"."
-													},
-													"maxAge": {
-														"type": "integer",
-														"minimum": 0,
-														"maximum": 3600,
-														"description": "The seconds a built document is kept. 300 by default."
+														}
 													}
 												},
 												"additionalProperties": false
@@ -3440,8 +3433,7 @@
 										"properties": {
 											"sink": {
 												"type": "string",
-												"const": "feed",
-												"description": "The Atom or JSON Feed of a public listing."
+												"const": "feed"
 											},
 											"options": {
 												"type": "object",
@@ -3456,11 +3448,15 @@
 												"properties": {
 													"origin": {
 														"type": "string",
-														"description": "Where the site is served, as \"https://site.example\": every address starts with it."
+														"description": "\"https://site.example\"."
+													},
+													"maxAge": {
+														"type": "integer",
+														"minimum": 0,
+														"maximum": 3600
 													},
 													"path": {
-														"type": "string",
-														"description": "Where it is served: \"/feed.xml\"."
+														"type": "string"
 													},
 													"format": {
 														"anyOf": [
@@ -3476,72 +3472,56 @@
 													},
 													"from": {
 														"type": "string",
-														"description": "A public listing of the output: \"Site.posts\"."
+														"description": "A public listing: \"Site.posts\"."
 													},
 													"title": {
 														"type": "string"
 													},
 													"id": {
-														"type": "string",
-														"description": "The id of an Atom feed."
+														"type": "string"
 													},
 													"limit": {
 														"type": "integer",
 														"minimum": 1,
-														"maximum": 100,
-														"description": "The most items. 20 by default."
+														"maximum": 100
 													},
 													"input": {
 														"type": "object",
 														"patternProperties": {
 															"^.*$": {}
-														},
-														"description": "The input of the listing, besides its paging."
+														}
 													},
 													"map": {
 														"type": "object",
 														"required": ["title", "link", "updated"],
 														"properties": {
 															"title": {
-																"type": "string",
-																"description": "A key of the row."
+																"type": "string"
 															},
 															"link": {
-																"type": "string",
-																"description": "A key with a path or an http(s) address."
-															},
-															"id": {
-																"type": "string",
-																"description": "The link by default."
-															},
-															"summary": {
-																"type": "string",
-																"description": "A key of the row."
-															},
-															"content": {
-																"type": "string",
-																"description": "A key with plain text."
-															},
-															"published": {
-																"type": "string",
-																"description": "A key with a date."
+																"type": "string"
 															},
 															"updated": {
-																"type": "string",
-																"description": "A key with a date."
+																"type": "string"
+															},
+															"id": {
+																"type": "string"
+															},
+															"summary": {
+																"type": "string"
+															},
+															"content": {
+																"type": "string"
+															},
+															"published": {
+																"type": "string"
 															},
 															"author": {
-																"type": "string",
-																"description": "A key of the row."
+																"type": "string"
 															}
 														},
-														"additionalProperties": false
-													},
-													"maxAge": {
-														"type": "integer",
-														"minimum": 0,
-														"maximum": 3600,
-														"description": "The seconds a built document is kept. 300 by default."
+														"additionalProperties": false,
+														"description": "Keys of the row."
 													}
 												},
 												"additionalProperties": false
