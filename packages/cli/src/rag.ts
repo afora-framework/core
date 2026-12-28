@@ -341,7 +341,13 @@ export async function ragIndex(
 			s.io.out(
 				`${JSON.stringify({ command: "rag index", ok: false, exitCode: code, error }, null, 2)}\n`,
 			);
-		} else s.io.err(`${error.split("\n").map(safeText).join("\n")}\n`);
+		} else
+			s.io.err(
+				`${error
+					.split("\n")
+					.map((line) => safeText(line))
+					.join("\n")}\n`,
+			);
 		return code;
 	};
 	if (values["vector-store"] && !values.embedder) {
