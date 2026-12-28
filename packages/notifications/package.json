@@ -44,6 +44,134 @@
 		"bun": ">=1.4.4",
 		"node": ">=22"
 	},
+	"afora": {
+		"formulas": [
+			{
+				"name": "notificationPreferences",
+				"module": "@afora/notifications",
+				"export": "NotificationFormulas",
+				"version": "1.0.0",
+				"description": "Which channels of each notification its owner wants, read and changed by them alone.",
+				"options": {
+					"notifications": {
+						"type": "value",
+						"field": {
+							"type": "string",
+							"list": {
+								"minItems": 1
+							}
+						}
+					}
+				},
+				"recordPlugins": [
+					{
+						"name": "notificationPreference",
+						"version": "1.0.0",
+						"description": "Whether its owner wants a notification over a channel.",
+						"fields": {
+							"owner": "string",
+							"notification": "string",
+							"channel": {
+								"enum": [
+									"mail",
+									"inApp",
+									"push",
+									"sms"
+								]
+							},
+							"enabled": "boolean",
+							"choice": "string"
+						},
+						"unique": [
+							"choice"
+						],
+						"change": [
+							"enabled"
+						]
+					}
+				],
+				"useCasePlugins": [
+					{
+						"name": "preferenceList",
+						"version": "1.0.0",
+						"description": "The notification preferences of the caller.",
+						"actions": [
+							"findMany"
+						],
+						"plugins": [
+							"notificationPreference"
+						]
+					},
+					{
+						"name": "preferenceSet",
+						"version": "1.0.0",
+						"description": "Turns a channel of a notification on or off for the caller, of the notifications that may be chosen.",
+						"actions": [
+							"findByChoice",
+							"create",
+							"update"
+						],
+						"plugins": [
+							"notificationPreference"
+						]
+					}
+				],
+				"gives": {
+					"useCases": {
+						"preferenceList": {
+							"plugin": "preferenceList",
+							"options": {
+								"notifications": {
+									"$option": "notifications"
+								}
+							},
+							"route": {
+								"method": "get",
+								"path": ""
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"preferenceSet": {
+							"plugin": "preferenceSet",
+							"options": {
+								"notifications": {
+									"$option": "notifications"
+								}
+							},
+							"route": {
+								"method": "put",
+								"path": ""
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						}
+					},
+					"operations": {
+						"create": {
+							"omit": [
+								"owner",
+								"choice"
+							]
+						}
+					},
+					"indexes": {
+						"byOwner": {
+							"where": [
+								"owner"
+							]
+						}
+					}
+				}
+			}
+		]
+	},
 	"publishConfig": {
 		"access": "public",
 		"provenance": true
@@ -51,7 +179,8 @@
 	"scripts": {
 		"typecheck": "bun check",
 		"build": "rm -rf dist && bun build ./src/index.ts ./src/testing.ts --outdir ./dist --target node --format esm --splitting --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
-		"test": "bun test"
+		"test": "bun test",
+		"catalog": "bun ../../scripts/afora-fields.ts"
 	},
 	"devDependencies": {
 		"@types/bun": "^1.4.4",

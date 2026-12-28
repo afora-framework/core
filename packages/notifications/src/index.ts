@@ -12,9 +12,19 @@ export {
 } from "./channels";
 export { InvalidNotification, InvalidNotificationData } from "./exceptions";
 export {
+	formulas,
+	NotificationFormulas,
+	notificationPreferences,
+} from "./formulas";
+export {
 	type Notification,
 	type NotificationDeclaration,
 	type NotificationTemplates,
 	notificationOf,
 	type Template,
 } from "./notification";
+export {
+	NotificationPreference,
+	NotificationPreferenceRecord,
+} from "./preference";
+export { preferenceList, preferenceSet } from "./preference-use-cases";

@@ -1,0 +1,63 @@
+import {
+	applicationOf,
+	blueprintOf,
+	commandOf,
+	entityOf,
+	inMemoryProvider,
+	repositoryOf,
+	resourceOf,
+} from "@afora/core";
+import { NotificationFormulas } from "../src/index";
+
+const formulas = [
+	NotificationFormulas.context.notificationPreferences({
+		notifications: ["orderShipped", "mention"],
+	}),
+] as const;
+
+class Preference extends entityOf(
+	blueprintOf(() => ({})),
+	{ name: "Preference", formulas },
+) {}
+
+class TeamPreference extends entityOf(
+	blueprintOf((ctx) => ({ teamId: ctx.string })),
+	{ name: "Preference", formulas },
+) {}
+
+/** An application with the preferences, in one tenant or in none. */
+export function preferencesOf({ tenants = false } = {}) {
+	const entity = (tenants ? TeamPreference : Preference) as typeof Preference;
+	const Preferences = repositoryOf({
+		entity,
+		actions: ["findByChoice", "findMany", "create", "update"],
+		...(tenants ? { scope: { key: "teamId", context: "teamId" } } : {}),
+	} as never) as never;
+	const Notices = commandOf({
+		name: "Notices",
+		transaction: true,
+		context: blueprintOf((ctx) => ({
+			userId: ctx.optional.string,
+			teamId: ctx.optional.string,
+		})),
+		useCases: resourceOf(Preferences, { path: "/preferences", actions: [] }),
+	});
+	const App = applicationOf({
+		name: "shop",
+		provider: inMemoryProvider(),
+		entities: { Preference: entity },
+		repositories: { Preferences },
+		commands: { Notices },
+	});
+	return {
+		App,
+		run: (name: string, input: unknown, userId?: string, teamId?: string) =>
+			// biome-ignore lint/suspicious/noExplicitAny: the operations of a formula, by name
+			(App.commands.Notices as any).run(name, input, {
+				context: {
+					...(userId === undefined ? {} : { userId }),
+					...(teamId === undefined ? {} : { teamId }),
+				},
+			}) as Promise<{ items: unknown[] } & Record<string, unknown>>,
+	};
+}
