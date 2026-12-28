@@ -230,3 +230,17 @@ test("the afora.json block of docs/rag.md is valid and indexes what is written (
 	} as never);
 	expect(found.value.items).toHaveLength(1);
 }, 60_000);
+
+test("with ownable, a spec takes a formula of a package only when its data says carriesOwner (#655)", () => {
+	const owned = structuredClone(spec) as any;
+	owned.entities.Article.formulas.unshift("ownable");
+	// the caller creates and reads nothing the entity does not give
+	const said = (given: typeof catalog) =>
+		validateSpec(owned, {}, given).map((found) => found.message);
+	expect(said(catalog).join("\n")).not.toContain("cannot hold to the owner");
+	const silent = {
+		...catalog,
+		formulas: catalog.formulas.map(({ carriesOwner, ...entry }) => entry),
+	};
+	expect(said(silent).join("\n")).toContain("cannot hold to the owner");
+});

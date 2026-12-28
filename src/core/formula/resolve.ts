@@ -25,6 +25,7 @@ import {
 	runsOf,
 } from "./formula";
 import { withOptionValues } from "./option";
+import { ownerlessPartOf, ownerlessReason } from "./owner";
 import {
 	checkedKeyOptions,
 	checkRequirements,
@@ -610,6 +611,16 @@ export function resolveFormulas(
 		});
 		declared.set(descriptor, formula);
 		formulas.push(descriptor);
+	}
+	const ownerless = ownerlessPartOf(
+		plan,
+		applied.map(({ formula }) => formula),
+	);
+	if (ownerless !== undefined) {
+		throw new InvalidFormula({
+			source: model.name,
+			details: { reason: ownerlessReason(model.name, ownerless) },
+		});
 	}
 	return Object.freeze({
 		formulas: Object.freeze(formulas),

@@ -243,6 +243,7 @@ function formulaOfEntry(
 			),
 		),
 		options: Object.fromEntries(options),
+		...(entry.carriesOwner === undefined ? {} : { carriesOwner: true }),
 		...(entry.requires === undefined ? {} : { requires: entry.requires }),
 		...(entry.sensitive === undefined
 			? {}

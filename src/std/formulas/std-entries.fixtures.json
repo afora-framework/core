@@ -316,6 +316,7 @@
 		"module": "@afora/core/experimental",
 		"export": "StdFormulas",
 		"version": "1.0.0",
+		"carriesOwner": true,
 		"description": "An email and a password, and the use cases of an account: register, sign in and out, refresh the token, change the password.",
 		"options": {
 			"token": {

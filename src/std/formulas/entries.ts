@@ -486,6 +486,9 @@ function entryOf(
 		...(formula.keeps.length === 0 && formula.protects === undefined
 			? {}
 			: { keeps: keepsData(formula) }),
+		...(formula.carriesOwner === undefined
+			? {}
+			: { carriesOwner: true as const }),
 		...listed("drops", formula.drops ?? []),
 		...(formula.upgrade === undefined ? {} : { upgrade: true as const }),
 		...(recordPlugins.length === 0 ? {} : { recordPlugins }),
