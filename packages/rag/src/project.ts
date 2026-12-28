@@ -14,6 +14,8 @@ export interface ProjectDescription {
 	readonly blueprints?: Declarations;
 	/** `fields`, `options`, `encrypted`, `plugins`, `formulas`, `events`, `derive`. */
 	readonly entities?: Declarations;
+	/** Read for their sensitive and encrypted keys, and given no chunk. */
+	readonly records?: Declarations;
 	/** `entity`, `actions`, `deletion`, `indexes`, `scope`, `relations`, `parents`. */
 	readonly repositories?: Declarations;
 	/**

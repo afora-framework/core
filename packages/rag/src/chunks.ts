@@ -2,13 +2,12 @@ import { fieldLines, rulesOf } from "./field-lines";
 import type { ProjectDescription } from "./project";
 import { byCode, entriesOf, list, record, text, texts } from "./read";
 import { refsOf } from "./refs";
+import { type Secrets, secretsOf } from "./secrets";
 import { stepLines } from "./step-lines";
 import type { Chunk } from "./types";
 
 /** Past this, a chunk is split by section. */
 const MAX_LENGTH = 4000;
-
-const secretOf = (): boolean => false;
 
 /** A part of a chunk that can be read apart: its name and its lines. */
 type Section = readonly [name: string, lines: readonly string[]];
@@ -64,9 +63,13 @@ const limitLines = (limits: unknown): string[] =>
 		return line("limit", `${max} per ${[per].flat().join(", ")} in ${span}`);
 	});
 
-function property(name: string, value: unknown): Declaration {
+function property(name: string, value: unknown, secrets: Secrets): Declaration {
 	const own = record(value);
 	const type = text(record(own.schema).type) ?? text(own.name);
+	if (secrets.property(name)) {
+		const lines = [...line("type", type), "sensitive: true"];
+		return { kind: "property", name, sections: [["head", lines]] };
+	}
 	return {
 		kind: "property",
 		name,
@@ -85,19 +88,23 @@ function property(name: string, value: unknown): Declaration {
 	};
 }
 
-function blueprint(name: string, value: unknown): Declaration {
+function blueprint(
+	name: string,
+	value: unknown,
+	secrets: Secrets,
+): Declaration {
 	const own = record(value);
 	return {
 		kind: "blueprint",
 		name,
 		sections: [
 			["head", line("view of", record(own.view).of)],
-			["fields", fieldLines("", own.fields, secretOf)],
+			["fields", fieldLines("", own.fields, secrets.field)],
 		],
 	};
 }
 
-function entity(name: string, value: unknown): Declaration {
+function entity(name: string, value: unknown, secrets: Secrets): Declaration {
 	const own = record(value);
 	const options = record(own.options);
 	const marked = new Map(
@@ -126,7 +133,7 @@ function entity(name: string, value: unknown): Declaration {
 			],
 			[
 				"fields",
-				fieldLines("", own.fields, secretOf, (key) =>
+				fieldLines("", own.fields, secrets.field, (key) =>
 					["unique", "change"].filter((flag) =>
 						marked.get(flag as "unique")?.has(key),
 					),
@@ -177,7 +184,7 @@ function repository(name: string, value: unknown): Declaration {
 	};
 }
 
-function useCase(name: string, value: unknown): Declaration {
+function useCase(name: string, value: unknown, secrets: Secrets): Declaration {
 	const own = record(value);
 	const refs = record(own.refs);
 	const generic = record(own.generic);
@@ -185,7 +192,7 @@ function useCase(name: string, value: unknown): Declaration {
 		section,
 		[
 			...line(`${section} blueprint`, refs[section]),
-			...fieldLines(section, own[section], secretOf),
+			...fieldLines(section, own[section], secrets.field),
 		],
 	];
 	return {
@@ -218,7 +225,7 @@ function useCase(name: string, value: unknown): Declaration {
 				[
 					...fields("response")[1],
 					...(own.responseList
-						? fieldLines("", { response: own.responseList }, secretOf)
+						? fieldLines("", { response: own.responseList }, secrets.field)
 						: []),
 				],
 			],
@@ -228,7 +235,7 @@ function useCase(name: string, value: unknown): Declaration {
 	};
 }
 
-function command(name: string, value: unknown): Declaration {
+function command(name: string, value: unknown, secrets: Secrets): Declaration {
 	const own = record(value);
 	return {
 		kind: "command",
@@ -255,7 +262,7 @@ function command(name: string, value: unknown): Declaration {
 				"context",
 				[
 					...line("context blueprint", record(own.refs).context),
-					...fieldLines("context", own.context, secretOf),
+					...fieldLines("context", own.context, secrets.field),
 				],
 			],
 		],
@@ -444,11 +451,12 @@ function chunked(
  */
 export function chunksOf(description: ProjectDescription): Chunk[] {
 	const references = refsOf(description);
+	const secrets = secretsOf(description);
 	const declarations = [
 		...KINDS.flatMap(([section, kind, declared]) =>
 			entriesOf(description[section]).map(
 				([name, value]): Declaration => ({
-					...declared(name, value),
+					...declared(name, value, secrets),
 					refs:
 						kind in references
 							? references[kind as keyof typeof references](record(value))

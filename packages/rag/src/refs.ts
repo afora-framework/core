@@ -7,7 +7,7 @@ const id = (kind: string, name: unknown): string[] => {
 };
 
 /** What a field refers to, at any depth. */
-function refsOfField(field: unknown): string[] {
+export function refsOfField(field: unknown): string[] {
 	const own = record(field);
 	const base = record(record(own.lineage).base).ref;
 	switch (own.kind) {
