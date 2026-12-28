@@ -1,0 +1,116 @@
+# Language models
+
+`@afora/ai` calls a language model from a use case. The application names its models (`fast`, `careful`) and a use case asks for one by that name. The whole package is experimental.
+
+There is no adapter for a provider yet: you write one as a `ModelBackend`, which makes one request, and give it to `modelOf`. Everything on this page is done by `modelOf`, so it is the same for every backend.
+
+## The service
+
+`Model` is the service `"model"`. A use case declares it in `dependencies`, and the application gives a model in `services.model`.
+
+<!-- docs:code context
+import { Model, type ModelBackend, modelOf } from "@afora/ai";
+import { applicationOf } from "@afora/core";
+declare const backend: ModelBackend<{ readonly id: string }>;
+-->
+```ts
+applicationOf({
+	name: "desk",
+	services: {
+		model: () =>
+			modelOf({ name: "mine", models: { fast: { id: "small-1" } }, backend }),
+	},
+});
+```
+
+`generate` gives `output` (the text, or the value of a blueprint), `text`, `model` (the id that answered), `usage`, `turns` and `messages`, those the call added.
+
+## Output that passes a blueprint
+
+With `output`, the answer is read as JSON and checked against the blueprint. An answer that fails is asked again with its issues, `limits.retries` times (1 by default, 0 to 5), and is then `ModelOutputInvalid`. Over HTTP it is a masked 500: its issues are about what the model wrote, not about the call.
+
+## Operations as tools
+
+`modelTools({ include })` is a sink of an output. `include` is required: it lists the operation ids the model may call. `toolsOf` gives the tools of one caller.
+
+<!-- docs:code context
+import { type ModelMessage, type ModelService, type ModelTools, modelTools, toolsOf } from "@afora/ai";
+import { type AnyCommand, outputOf, type Principal } from "@afora/core";
+declare const Orders: AnyCommand;
+declare const model: ModelService<"careful">;
+declare const messages: ModelMessage[];
+declare const principal: Principal;
+-->
+```ts
+const built = outputOf({
+	name: "Assistant",
+	commands: [Orders],
+	pipe: [modelTools({ include: ["Orders.find"] })],
+}).build() as ModelTools;
+
+await model.generate({
+	model: "careful",
+	messages,
+	tools: toolsOf(built, { principal }),
+});
+```
+
+- `principal` is required, `null` for an anonymous caller. It and `context` come from your code, never from the model.
+- A call of a tool validates its input, checks `access` and the limits of the use case, and masks its response, as over HTTP. A problem goes back to the model as an error result, and the loop goes on.
+- A result is sent as a tool result, a list as the list, and is cut at 20,000 characters.
+- Calls of one turn run one by one. A tool the model invents gets an error result.
+- `limits.turns` (5 by default, 1 to 50) bounds the requests of a loop, retries included. Past it, `ModelTurnsReached`, and the tools of the last request are not run.
+- An abort lets no other tool start. A tool that started is waited for, and is not undone.
+
+## Streams
+
+`stream` takes what `generate` takes, without `output`. Its parts are `{ type: "text", text }`, from every turn, and `{ type: "tool", name }` when a tool starts. `answer.text` is the text of the last turn: what the model wrote before a tool call is in the parts and in `answer.messages`. Leaving the iteration early aborts the call.
+
+## Limits per call
+
+`limits.maxTokens` bounds the output of one request (1024 by default). An answer cut there is `ModelAnswerCut`, and its tool calls are not run.
+
+## Limits per caller
+
+`limits` of `modelOf` counts over all the calls of a caller. It needs `scope`, the scope of the service, which says who calls.
+
+<!-- docs:code context
+import { type ModelBackend, modelOf } from "@afora/ai";
+import type { ServiceScope } from "@afora/core";
+declare const backend: ModelBackend<{ readonly id: string }>;
+-->
+```ts
+const model = (scope: ServiceScope) =>
+	modelOf({
+		name: "mine",
+		models: { fast: { id: "small-1" } },
+		backend,
+		scope,
+		limits: {
+			calls: { max: 100, per: ["subject", "context.team"], window: { days: 1 } },
+			tokens: { max: 200_000, per: "context.team", window: { days: 1 } },
+		},
+	});
+```
+
+- `per` is `"subject"`, `"context.<key>"` or a list of them, counted together. `"subject"` alone is one count for a person in every tenant. A key of the context must be one your application sets: one the caller picks lets them pick the count.
+- Without the value a limit counts by, the call is refused with `Forbidden`.
+- Every request to the provider counts, retries and turns of tools included.
+- Tokens are reserved before a request, its input estimated as a third of its characters plus `maxTokens`, and settled with the usage of the reply. A limit smaller than that reserve refuses every call. Input above the estimate passes a limit by one request at most.
+- A request that was sent and gave no reply, by a transport error or an abort, stays reserved until the window ends.
+- Past a limit, `ModelLimitReached`, a 429 with `Retry-After`. The tools already run are not undone.
+- The counts are in `memoryModelBudget()`, one per process, unless you give a `budget`. Several instances need a shared one, and none ships: implement `ModelBudget` over your store, with `reserve` atomic. Its keys are digests, and two applications that share a budget and a `name` share the counts.
+
+## Traces and errors
+
+In a traced application a call shows as the span of the service, `service model.generate`, with no attributes of the model. No span, log or error holds a prompt, an answer, the arguments or result of a tool, or a key.
+
+The errors, of layer `Service`: `InvalidModelDeclaration`, `UnknownModel`, `InvalidModelSchema`, `ModelOutputInvalid`, `ModelRefused`, `ModelAnswerCut`, `ModelTurnsReached`, `ModelLimitReached`, `ModelTransportFailed` (a status and a code, never a body) and `ModelAborted`.
+
+## In afora.json
+
+A model is a service written by hand, `"services": { "model": { "import": "./model.ts#model" } }`, which a `service` step calls. `modelTools` is a stage of an output, `{ "sink": "modelTools", "options": { "include": ["Orders.find"] } }`, found in the `"afora"` field of the package. A step cannot name a blueprint of the spec as the `output` of a call.
+
+## Testing
+
+`fakeModel(script)`, from `@afora/ai/testing`, answers each request from a script and records them in `requests`. It is a backend of `modelOf`, so the loop and the limits are the real ones. `modelContract` runs the shared cases against an adapter.

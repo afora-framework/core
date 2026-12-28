@@ -98,6 +98,11 @@
 					"type": "guide"
 				},
 				{
+					"title": "Language models",
+					"path": "docs/ai.md",
+					"type": "guide"
+				},
+				{
 					"title": "Testing an application",
 					"path": "docs/testing.md",
 					"type": "guide"
