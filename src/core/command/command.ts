@@ -52,6 +52,7 @@ import {
 	startSpan,
 	traced,
 } from "../tracing/tracing";
+import { partsReachedBy } from "../use-case/parts";
 import { keepsWrites } from "../use-case/plugin";
 import { isUseCaseCatalog } from "../use-case/plugin-catalog";
 import {
@@ -440,6 +441,12 @@ function declareCommand<
 	// At declaration only the providers the repositories declared are checked:
 	// an application binds the others to its provider later. All of them are
 	// checked on the first call, or when an application binds the command.
+	const streamed = transaction ? partsReachedBy(useCases) : undefined;
+	if (streamed !== undefined) {
+		invalid(
+			`${streamed.useCase} answers in parts, and a transaction would be held open for the whole stream: a command with transaction: true cannot hold it, nor a use case that depends on it (operation "${streamed.operation}").`,
+		);
+	}
 	if (transaction) transactionProviderOf(source, useCases, true);
 	const locks = locksOf(Object.values(useCases));
 	const [lock] = locks;

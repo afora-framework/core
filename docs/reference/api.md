@@ -6,7 +6,15 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 677 exports.
+Tier: stable. 679 exports.
+
+### AbstractPartsUseCase
+
+*class* · tier: stable · `import { AbstractPartsUseCase } from "@afora/core"`
+
+An instance of a use case that declares `parts`: as any other, and its
+`execute` may be `async *execute()`, yielding parts and returning the
+response. A type only: no class of this name exists at run time.
 
 ### Access
 
@@ -2171,6 +2179,13 @@ positive integer.
 The result of a parse, in the shape of a Standard Schema result: the value,
 handled by its fields, or every issue found, never both.
 
+### PartsUseCaseConstructor
+
+*type* · tier: stable · `import type { PartsUseCaseConstructor } from "@afora/core"`
+
+What `useCaseOf` gives with `parts`: an abstract class to extend,
+implementing `execute` as an `async *` generator or as an async method.
+
 ### Password
 
 *class* · tier: stable · `import { Password } from "@afora/core"`
@@ -3972,7 +3987,8 @@ events with the response.
 What {@link useCaseOf} takes: the `name`, the `blueprint` of the input, the
 `response` blueprint, the `dependencies` and the `context`, with the
 documentation of the operation (`description`, `tags`, `deprecated`,
-`errors`) and where it is served and who may call it (`route`, `access`).
+`errors`) and where it is served and who may call it (`route`, `access`),
+and what it answers in while it runs (`parts`).
 
 ### UseCaseStep
 
@@ -9273,7 +9289,7 @@ Refuses the repository `source` of an entity whose formulas, those of
 
 `UseCase`, a class written by hand, once it is known to declare what
 `declaration` does: the same `route`, `access`, `input`, `response`,
-`context`, `errors`, `idempotent`, `limits` and `live`. The application `@afora/codegen` generates calls it
+`context`, `errors`, `idempotent`, `parts`, `limits` and `live`. The application `@afora/codegen` generates calls it
 for each use case whose `implementation` is an `import`, with the
 `<Name>Base` of the spec.
 

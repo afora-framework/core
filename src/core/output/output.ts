@@ -382,6 +382,7 @@ function operationsOfCommand(
 			...(limits === undefined ? {} : { limits }),
 			...(live === undefined ? {} : { live }),
 			...(UseCase.idempotent ? { idempotent: true } : {}),
+			...(UseCase.parts === undefined ? {} : { parts: UseCase.parts }),
 			...(isVersionedUseCase(UseCase) ? { versioned: true } : {}),
 			...(useCaseOriginOf(UseCase)?.postOnly ? { postOnly: true } : {}),
 			meta: Object.freeze({}),

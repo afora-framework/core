@@ -2110,12 +2110,16 @@ function describeRegistry(
 					: {
 							context: fieldsDescriptionOf(UseCase.context.properties, scope),
 						}),
+				...(UseCase.parts === undefined
+					? {}
+					: { parts: fieldsDescriptionOf(UseCase.parts.properties, scope) }),
 				...refsOf({
 					input: UseCase.blueprint,
 					response: isBlueprintList(UseCase.response)
 						? undefined
 						: UseCase.response,
 					context: UseCase.context,
+					parts: UseCase.parts,
 				}),
 				errors: UseCase.errors.map((Thrown) => {
 					const ref = exceptionRefs.get(Thrown);

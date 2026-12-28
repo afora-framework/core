@@ -77,6 +77,8 @@ export interface OperationDescriptor {
 	readonly presentation?: UseCasePresentation;
 	/** Present when a call repeated with the same `idempotencyKey` is answered once. */
 	readonly idempotent?: true;
+	/** What each part of its answer must be, when the use case declares `parts`. @experimental */
+	readonly parts?: AnyBlueprint;
 	/** Present when its optional input `version` is the one the stored entity must have: `If-Match` over HTTP. */
 	readonly versioned?: true;
 	/** Present when a sink that serves HTTP may route it only as a `post`, with its input in the body. */

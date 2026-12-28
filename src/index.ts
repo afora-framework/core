@@ -623,11 +623,13 @@ export type {
 	RouteSettings,
 } from "./core/use-case/types/route.interface";
 export type {
+	AbstractPartsUseCase,
 	AnyExceptionClass,
 	AnyUseCaseClass,
 	DependencyFunctions,
 	DependencyOf,
 	DependencyOverrides,
+	PartsUseCaseConstructor,
 	ReplacementOf,
 	StepsUseCaseConstructor,
 	UseCaseCollection,

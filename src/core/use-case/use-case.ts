@@ -131,6 +131,11 @@ import { limitsDeclarationOf, setUseCaseLimits } from "./limits";
 import { setUseCaseLive } from "./live";
 import { liveInputOf } from "./live-input";
 import {
+	isAsyncGeneratorFunction,
+	partsDeclarationOf,
+	refuseGenerator,
+} from "./parts";
+import {
 	type AnyUseCaseResponse,
 	isUseCaseResponse,
 	parseResponse,
@@ -193,13 +198,15 @@ export interface AnyUseCaseClass {
 	readonly access: AccessDeclaration | undefined;
 	/** Whether a call repeated with the same key is answered once. */
 	readonly idempotent: boolean;
+	/** What each part it yields must be, if it answers in parts. @experimental */
+	readonly parts: AnyBlueprint | undefined;
 	new (
 		// biome-ignore lint/suspicious/noExplicitAny: heterogeneous concrete UseCase constructors
 		input: any,
 		// biome-ignore lint/suspicious/noExplicitAny: with or without a context
 		...options: any[]
 	): {
-		execute(): Promise<unknown>;
+		execute(): Promise<unknown> | AsyncGenerator<unknown, unknown, unknown>;
 		pullEvents(): EntityEvent[];
 	};
 }
@@ -401,13 +408,15 @@ export type UseCaseRunArgs<
  * What {@link useCaseOf} takes: the `name`, the `blueprint` of the input, the
  * `response` blueprint, the `dependencies` and the `context`, with the
  * documentation of the operation (`description`, `tags`, `deprecated`,
- * `errors`) and where it is served and who may call it (`route`, `access`).
+ * `errors`) and where it is served and who may call it (`route`, `access`),
+ * and what it answers in while it runs (`parts`).
  */
 export interface UseCaseSettings<
 	Input extends IBlueprintCollection,
 	Output extends UseCaseOutput,
 	Dependencies extends UseCaseCollection,
 	Context extends IBlueprintCollection | undefined = undefined,
+	Parts extends IBlueprintCollection | undefined = undefined,
 > {
 	readonly name: string;
 	readonly blueprint: IBlueprint<Input>;
@@ -475,6 +484,15 @@ export interface UseCaseSettings<
 	 * @experimental
 	 */
 	readonly live?: LiveDeclaration;
+	/**
+	 * What each part of an answer given in parts must be: with it, `execute`
+	 * may be `async *execute()`, which yields the parts and returns the
+	 * response. Not with `steps`, `idempotent`, `live` or a route that sets
+	 * cookies, and not in a command with `transaction: true`.
+	 *
+	 * @experimental
+	 */
+	readonly parts?: IBlueprint<Exclude<Parts, undefined>>;
 }
 
 /** `UseCaseSettings` with the `steps` that are its `execute`. */
@@ -504,7 +522,8 @@ export interface UseCaseDeclaration<
 	Context extends IBlueprintCollection | undefined = undefined,
 	Steps extends readonly UseCaseStep<Dependencies>[] | undefined = undefined,
 	Strict extends boolean = false,
-> extends UseCaseSettings<Input, Output, Dependencies, Context> {
+	Parts extends IBlueprintCollection | undefined = undefined,
+> extends UseCaseSettings<Input, Output, Dependencies, Context, Parts> {
 	/**
 	 * What the use case does, as data (see `UseCaseStep`), which makes the
 	 * class concrete: validated here, interpreted by its `execute`, and
@@ -605,6 +624,7 @@ export const InvalidUseCaseDependencies = exceptionOf({
 });
 
 interface RuntimeDeclaration extends Declaration {
+	readonly parts?: AnyBlueprint | undefined;
 	readonly useCaseName: string;
 	readonly context: AnyBlueprint | undefined;
 	readonly steps?: unknown;
@@ -1630,6 +1650,18 @@ export abstract class AbstractUseCase<
 				details: { reason: "Implement execute as a prototype method." },
 			});
 		}
+		if (
+			declaration.parts === undefined &&
+			isAsyncGeneratorFunction(implementation)
+		) {
+			throw new InvalidUseCaseDeclaration({
+				source,
+				details: {
+					reason:
+						"execute is a generator, which answers in parts: declare what each part is with the parts setting.",
+				},
+			});
+		}
 		rememberCaller(this, scope?.origin?.principal);
 		const state: ExecutionState = {
 			context,
@@ -1920,6 +1952,9 @@ export abstract class AbstractUseCase<
 					keepConflictFrame(error);
 					throw error;
 				});
+				if (declaration.parts === undefined) {
+					refuseGenerator(returned, source);
+				}
 				// The view `withStatus` made carries the status of this call.
 				const { status, body } = takeStatus(returned);
 				const parsed = parseResponse(declaration.response, body);
@@ -2001,12 +2036,37 @@ export abstract class AbstractUseCase<
 	}
 }
 
+/**
+ * An instance of a use case that declares `parts`: as any other, and its
+ * `execute` may be `async *execute()`, yielding parts and returning the
+ * response. A type only: no class of this name exists at run time.
+ *
+ * @experimental
+ */
+export declare abstract class AbstractPartsUseCase<
+	Input extends IBlueprintCollection,
+	Output extends UseCaseOutput,
+	Dependencies extends UseCaseCollection,
+	Parts extends IBlueprintCollection,
+> {
+	readonly input: Readonly<BlueprintValue<Input>>;
+	get dependencies(): DependencyFunctions<Dependencies>;
+	/** Immediately drains collected events; never executes their handlers. */
+	pullEvents(): EntityEvent[];
+	abstract execute(
+		dependencies?: DependencyOverrides<Dependencies>,
+	):
+		| Promise<ResponseValue<Output>>
+		| AsyncGenerator<BlueprintInput<Parts>, ResponseValue<Output>, unknown>;
+}
+
 /** What every use case class carries, abstract or not. */
 type UseCaseStatics<
 	Input extends IBlueprintCollection,
 	Output extends UseCaseOutput,
 	Dependencies extends UseCaseCollection,
 	Context extends IBlueprintCollection | undefined,
+	Parts extends IBlueprintCollection | undefined = undefined,
 > = {
 	readonly [Kind]: "use-case";
 	readonly useCaseName: string;
@@ -2028,6 +2088,10 @@ type UseCaseStatics<
 	readonly access: AccessDeclaration | undefined;
 	/** Whether a call repeated with the same key is answered once, from the `idempotent` setting. */
 	readonly idempotent: boolean;
+	/** What each part of its answer must be, from the `parts` setting. @experimental */
+	readonly parts: Parts extends IBlueprintCollection
+		? IBlueprint<Parts>
+		: undefined;
 	/**
 	 * Runs a new instance and gives its response:
 	 * `new UseCase(input, { context }).execute(dependencies)`, with every
@@ -2071,6 +2135,25 @@ export type UseCaseConstructor<
 ) => AbstractUseCase<Input, Output, Dependencies> &
 	UseCaseInstanceContext<Context>) &
 	UseCaseStatics<Input, Output, Dependencies, Context>;
+
+/**
+ * What `useCaseOf` gives with `parts`: an abstract class to extend,
+ * implementing `execute` as an `async *` generator or as an async method.
+ *
+ * @experimental
+ */
+export type PartsUseCaseConstructor<
+	Input extends IBlueprintCollection,
+	Output extends UseCaseOutput,
+	Dependencies extends UseCaseCollection,
+	Context extends IBlueprintCollection | undefined,
+	Parts extends IBlueprintCollection,
+> = (abstract new (
+	input: BlueprintInput<Input>,
+	...options: OptionsArgs<Context>
+) => AbstractPartsUseCase<Input, Output, Dependencies, Parts> &
+	UseCaseInstanceContext<Context>) &
+	UseCaseStatics<Input, Output, Dependencies, Context, Parts>;
 
 /**
  * What `useCaseOf` gives with `steps`: concrete, its `execute` interprets the
@@ -2125,6 +2208,7 @@ export function useCaseOf<
 		| readonly UseCaseStep<NoInfer<Dependencies>>[]
 		| undefined = undefined,
 	Strict extends boolean = false,
+	Parts extends IBlueprintCollection | undefined = undefined,
 >(
 	settings: UseCaseDeclaration<
 		Input,
@@ -2132,10 +2216,13 @@ export function useCaseOf<
 		Dependencies,
 		Context,
 		Steps,
-		Strict
+		Strict,
+		Parts
 	>,
 ): [Steps] extends [undefined]
-	? UseCaseConstructor<Input, Output, Dependencies, Context>
+	? [Parts] extends [IBlueprintCollection]
+		? PartsUseCaseConstructor<Input, Output, Dependencies, Context, Parts>
+		: UseCaseConstructor<Input, Output, Dependencies, Context>
 	: StepsUseCaseConstructor<Input, Output, Dependencies, Context>;
 export function useCaseOf(
 	settings: Parameters<typeof declareUseCase>[0],
@@ -2269,6 +2356,7 @@ function declareUseCase(
 		IBlueprintCollection,
 		UseCaseOutput,
 		UseCaseCollection,
+		IBlueprintCollection | undefined,
 		IBlueprintCollection | undefined
 	> & { readonly steps?: unknown; readonly strictSteps?: unknown },
 ): unknown {
@@ -2376,6 +2464,16 @@ function declareUseCase(
 		});
 		live = typeof declared === "string" ? invalidSetting(declared) : declared;
 	}
+	const declaredParts = partsDeclarationOf(settings.parts, {
+		steps: settings.steps,
+		idempotent,
+		live,
+		route,
+	});
+	const parts =
+		typeof declaredParts === "string"
+			? invalidSetting(declaredParts)
+			: declaredParts;
 	if (settings.steps !== undefined) {
 		validateSteps(
 			{ name, blueprint, context, dependencies, errors, access },
@@ -2406,6 +2504,7 @@ function declareUseCase(
 		static readonly route = route;
 		static readonly access = access;
 		static readonly idempotent = idempotent;
+		static readonly parts = parts;
 		static run(input: unknown = {}, options?: unknown): Promise<unknown> {
 			// biome-ignore lint/complexity/noThisInStatic: the class it is called on, a subclass
 			return runUseCase(this as unknown as AnyUseCaseClass, input, options);
