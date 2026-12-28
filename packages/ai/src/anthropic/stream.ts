@@ -10,11 +10,13 @@ type Json = any;
 /** Each event, as its chunks arrive. */
 async function* eventsOf(exchange: Exchange): AsyncGenerator<Json> {
 	for await (const data of dataOf(exchange)) {
+		let event: Json;
 		try {
-			yield JSON.parse(data);
+			event = JSON.parse(data);
 		} catch {
 			throw failed("invalid_reply");
 		}
+		yield event;
 	}
 }
 
