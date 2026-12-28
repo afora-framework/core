@@ -604,6 +604,7 @@ const CONTRACT_SETTINGS = [
 	"route",
 	"idempotent",
 	"live",
+	"parts",
 	"versioned",
 	"description",
 	"tags",
@@ -2361,6 +2362,20 @@ export function useCaseOf(
 export function implementationOf<
 	Input extends IBlueprintCollection,
 	Output extends UseCaseOutput,
+	Parts extends IBlueprintCollection,
+	const Dependencies extends UseCaseCollection = Record<never, never>,
+	Context extends IBlueprintCollection | undefined = undefined,
+>(
+	contract: UseCaseContract<Input, Output, RouteDeclaration | undefined> & {
+		readonly parts: IBlueprint<Parts>;
+	},
+	settings?: UseCaseImplementation<Input, Output, Dependencies, Context> & {
+		readonly steps?: undefined;
+	},
+): PartsUseCaseConstructor<Input, Output, Dependencies, Context, Parts>;
+export function implementationOf<
+	Input extends IBlueprintCollection,
+	Output extends UseCaseOutput,
 	const Dependencies extends UseCaseCollection = Record<never, never>,
 	Context extends IBlueprintCollection | undefined = undefined,
 	const Steps extends
@@ -2433,6 +2448,7 @@ function settingsOfContract(
 	}
 	const { name, blueprint, response, route } = contract;
 	const { description, tags, deprecated, errors, idempotent, live } = contract;
+	const { parts } = contract as { readonly parts?: AnyBlueprint };
 	const presentation = declaredPresentationOf(contract);
 	return {
 		...(presentation === undefined ? {} : { presentation }),
@@ -2447,6 +2463,7 @@ function settingsOfContract(
 		errors,
 		idempotent,
 		...(live === undefined ? {} : { live }),
+		...(parts === undefined ? {} : { parts }),
 	};
 }
 

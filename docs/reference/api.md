@@ -4276,6 +4276,12 @@ blueprint (or list). Nothing unchecked is returned.
   raised as that class, with the `detail` of the problem as its message
   and its `issues` in `details.issues`; any other answer, and a transport
   that fails, is a `ContractCallFailed` with the `status` and the `problem`.
+- The function of a contract with `parts` also has `parts(input, { signal })`:
+  an async iterable of the parts, each checked by the `parts` blueprint,
+  and `result`, the response. An error the server tells midway is raised as
+  above; a stream that ends before the result is a `ContractCallFailed`.
+  Leaving the loop aborts the call, and nothing reconnects. A server that
+  does not stream gives the result and no part. Experimental.
 
 It imports no module only a server runs: a client bundle that calls the
 API takes the contracts and this function.
@@ -6036,6 +6042,12 @@ blueprint (or list). Nothing unchecked is returned.
   raised as that class, with the `detail` of the problem as its message
   and its `issues` in `details.issues`; any other answer, and a transport
   that fails, is a `ContractCallFailed` with the `status` and the `problem`.
+- The function of a contract with `parts` also has `parts(input, { signal })`:
+  an async iterable of the parts, each checked by the `parts` blueprint,
+  and `result`, the response. An error the server tells midway is raised as
+  above; a stream that ends before the result is a `ContractCallFailed`.
+  Leaving the loop aborts the call, and nothing reconnects. A server that
+  does not stream gives the result and no part. Experimental.
 
 It imports no module only a server runs: a client bundle that calls the
 API takes the contracts and this function.
@@ -7012,6 +7024,14 @@ only reads, coerces and runs:
   (the output `statuses` first), and `Retry-After` when a limit was
   reached. `requestId` puts the request id on every
   result, `notFound` and `failure` included.
+- An operation with `parts` answers a request that `takesStream` and whose
+  `Accept` names `text/event-stream`, with no lower q than it gives
+  `application/json`, with a stream: a `part` event for
+  each part, masked as a response, then one `result` or `problem` event.
+  What fails before the first part is answered as for any request; after
+  it, the status is 200 and a status of `withStatus` is checked and not
+  sent. Any other request gets the final value. Both have `Vary: Accept`.
+  A client that leaves aborts the call. Experimental.
 - `docs.path` serves the `openapi` document of the same operations, and
   `contracts.path` their contracts (`contractsDocumentOf`).
 
@@ -7423,7 +7443,7 @@ name; 400 for invalid input or context (and any exception whose
 `InvalidCommandEnvironment`, a 500); 404 for a missing entity or operation; 409 for
 a unique violation, a concurrency conflict, an entity that already exists
 a delete its children restrict or an idempotency key in use; 401 for
-`UseCaseInvalidCredentials` and `Unauthenticated`; 403 for `Forbidden` and `EmailNotVerified`; 429 for `UseCaseLimitReached`; 502 for `IdentityProviderFailed`; 422 for `IdempotencyKeyReused` and a class in `operation.errors`; 500 for the
+`UseCaseInvalidCredentials` and `Unauthenticated`; 403 for `Forbidden` and `EmailNotVerified`; 429 for `UseCaseLimitReached`; 502 for `IdentityProviderFailed`; 422 for `IdempotencyKeyReused` and a class in `operation.errors`; 499 for `CallAborted`; 500 for the
 rest, errors that are not exceptions included. Exceptions match by name,
 or by class for `operation.errors`.
 
@@ -10430,7 +10450,10 @@ The cases every sink that serves HTTP must pass, whatever its server: the
 routes use cases declare, where each input key is read from, the context,
 access, statuses, problems, cookies, the request id and the document. A
 sink built on `compileRoutes` passes when it routes each method and path
-to `handle` and sends the result as is.
+to `handle` and sends the result as is. With `streams`, it also has to send
+the parts of an answer as they are made and tell when the client leaves:
+a request that sets `takesStream` and gives a `signal`, and a `stream` sent
+without being held back and cancelled with the connection.
 
 ```ts
 import { describe, expect, it } from "bun:test";

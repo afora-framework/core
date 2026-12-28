@@ -28,6 +28,7 @@ export interface ContractSettings<
 	Output extends UseCaseOutput,
 	Route extends RouteSettings | undefined = undefined,
 	Live extends LiveDeclaration | undefined = LiveDeclaration | undefined,
+	Parts extends IBlueprintCollection | undefined = undefined,
 > {
 	/** The name of the use case, `useCaseName` of the class that implements it. */
 	readonly name: string;
@@ -63,6 +64,14 @@ export interface ContractSettings<
 	 * @experimental
 	 */
 	readonly live?: Live;
+	/**
+	 * What each part of an answer given in parts must be, as the `parts`
+	 * setting of `useCaseOf`: a client reads them with
+	 * `api.Name.parts(input)`.
+	 *
+	 * @experimental
+	 */
+	readonly parts?: IBlueprint<Exclude<Parts, undefined>>;
 	/** The exceptions (made by `exceptionOf`) a caller should expect; documentation only. */
 	readonly errors?: readonly AnyExceptionClass[];
 }
@@ -106,6 +115,8 @@ export interface UseCaseContract<
 	/** The topics that change its answer; absent from a contract without `live`. */
 	readonly live?: LiveDeclaration;
 	readonly errors: readonly AnyExceptionClass[];
+	/** Only a contract that answers in parts has it. @experimental */
+	readonly parts?: { readonly properties: object };
 }
 
 /** Any contract, whatever its input, response and route. */
@@ -124,17 +135,18 @@ export type ContractInput<Contract extends AnyContract> =
 		: never;
 
 /** What a use case of `Contract` resolves with: the value of its response. */
-export type ContractResponse<Contract extends AnyContract> = Contract extends {
-	readonly live: LiveDeclaration;
-}
-	? ResponseOf<Contract["response"]>
-	: Contract extends UseCaseContract<
-				IBlueprintCollection,
-				infer Output,
-				infer _Route
-			>
-		? ResponseValue<Output>
-		: never;
+export type ContractResponse<Contract extends AnyContract> =
+	Contract extends // The response of a contract intersected with its `live` or `parts` is not
+	// inferred from it, so it is read from the key.
+	{ readonly live: LiveDeclaration } | { readonly parts: object }
+		? ResponseOf<Contract["response"]>
+		: Contract extends UseCaseContract<
+					IBlueprintCollection,
+					infer Output,
+					infer _Route
+				>
+			? ResponseValue<Output>
+			: never;
 
 /** The HTTP method of `Contract`, in lower case; `undefined` without a route. */
 export type ContractMethod<Contract extends AnyContract> =

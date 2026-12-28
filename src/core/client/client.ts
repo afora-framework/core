@@ -13,8 +13,10 @@ import type { AnyUseCaseResponse } from "../use-case/response";
 import { parametersOfPath } from "../use-case/route";
 import type { RouteDeclaration } from "../use-case/types/route.interface";
 import type { AnyExceptionClass } from "../use-case/use-case";
+import { readEvents } from "./event-stream";
 import { ContractCallFailed, InvalidClientDeclaration } from "./exceptions";
 import { answersOf } from "./live";
+import { partsAnswer } from "./parts-answer";
 import type {
 	ClientOf,
 	ContractProblem,
@@ -24,6 +26,8 @@ import type {
 import type { LiveLink } from "./types/live.interface";
 
 const ACCEPT = "application/json, application/problem+json";
+/** Of a call with parts: JSON no higher than the stream, which is asked for. */
+const PARTS_ACCEPT = `text/event-stream, ${ACCEPT}`;
 
 /** The options of one call: the `signal` that aborts it, and its key. */
 type CallOptions =
@@ -56,6 +60,12 @@ const DOT_SEGMENTS: ReadonlySet<string> = new Set(["", ".", ".."]);
  *   raised as that class, with the `detail` of the problem as its message
  *   and its `issues` in `details.issues`; any other answer, and a transport
  *   that fails, is a `ContractCallFailed` with the `status` and the `problem`.
+ * - The function of a contract with `parts` also has `parts(input, { signal })`:
+ *   an async iterable of the parts, each checked by the `parts` blueprint,
+ *   and `result`, the response. An error the server tells midway is raised as
+ *   above; a stream that ends before the result is a `ContractCallFailed`.
+ *   Leaving the loop aborts the call, and nothing reconnects. A server that
+ *   does not stream gives the result and no part. Experimental.
  *
  * It imports no module only a server runs: a client bundle that calls the
  * API takes the contracts and this function.
@@ -142,13 +152,14 @@ export function clientOf<
 				`The contract ${contract.name} has no route path: a client calls a use case at the path its route declares.`,
 			);
 		}
-		const call = callOf(contract, transport as Transport);
-		client[key] =
+		const { call, parts } = callOf(contract, transport as Transport);
+		client[key] = Object.assign(
+			call,
 			(contract as AnyContract).live === undefined
-				? call
-				: Object.assign(call, {
-						live: liveCallOf(contract, call, transport as Transport, link),
-					});
+				? {}
+				: { live: liveCallOf(contract, call, transport as Transport, link) },
+			(contract as AnyContract).parts === undefined ? {} : { parts },
+		);
 	}
 	return Object.freeze(client) as ClientOf<Contracts>;
 }
@@ -156,7 +167,7 @@ export function clientOf<
 /** The answers of `contract`, read with `call` each time `link` says so. */
 function liveCallOf(
 	contract: AnyContract,
-	call: ReturnType<typeof callOf>,
+	call: ReturnType<typeof callOf>["call"],
 	transport: Transport,
 	link: LiveLink | undefined,
 ) {
@@ -209,11 +220,8 @@ function errorOf(
 	});
 }
 
-/** The function that calls `contract` through `transport`. */
-function callOf(
-	contract: AnyContract,
-	transport: Transport,
-): (input?: unknown, options?: CallOptions) => Promise<unknown> {
+/** The functions that call `contract` through `transport`: for its response, and for its parts too. */
+function callOf(contract: AnyContract, transport: Transport) {
 	const route = contract.route as RouteDeclaration & { readonly path: string };
 	const blueprint = contract.blueprint as AnyBlueprint;
 	const method = route.method.toUpperCase() as TransportRequest["method"];
@@ -237,7 +245,12 @@ function callOf(
 	const cookieKeys = Object.keys(route.setCookie ?? {});
 	const expected = responseOf(contract.response, cookieKeys);
 
-	return async (input: unknown = {}, options: CallOptions = {}) => {
+	/** Sends the request of a call, which `accept`s what is named. */
+	const send = async (
+		input: unknown,
+		options: CallOptions,
+		accept: string,
+	): Promise<Response> => {
 		const signal = options?.signal;
 		const given = options?.idempotencyKey;
 		if (given !== undefined && !contract.idempotent) {
@@ -260,8 +273,8 @@ function callOf(
 		}
 		const search: string[] = [];
 		const sent: Record<string, string> = sendsBody
-			? { accept: ACCEPT, "content-type": "application/json" }
-			: { accept: ACCEPT };
+			? { accept, "content-type": "application/json" }
+			: { accept };
 		if (contract.idempotent) sent["idempotency-key"] = given ?? newKey();
 		const body: Record<string, unknown> = {};
 		for (const [key, value] of Object.entries(values)) {
@@ -306,7 +319,11 @@ function callOf(
 				cause,
 			});
 		}
+		return response;
+	};
 
+	/** The checked response of a JSON answer, or what it raises. */
+	const answerOf = async (response: Response): Promise<unknown> => {
 		const answered = response.status;
 		const type = response.headers.get("content-type") ?? "";
 		if (
@@ -332,6 +349,91 @@ function callOf(
 		const problem = await problemOf(response);
 		throw errorOf(contract, problem, answered);
 	};
+
+	/** The data of an event, read as JSON. */
+	const jsonOf = (data: string, status: number): unknown => {
+		try {
+			return JSON.parse(data);
+		} catch (cause) {
+			throw new ContractCallFailed({
+				source: contract.name,
+				details: { status },
+				cause,
+			});
+		}
+	};
+
+	/** Yields the parts of the stream of `response`, and returns its result. */
+	async function* partsOf(response: Response, signal: AbortSignal) {
+		const { status: answered, body } = response;
+		const cut = (cause: unknown) =>
+			new ContractCallFailed({
+				source: contract.name,
+				details: { status: answered },
+				cause,
+			});
+		if (typeof body?.getReader !== "function") {
+			throw new InvalidClientDeclaration({
+				source: contract.name,
+				details: {
+					reason: `The transport gave no stream to read the parts of ${contract.name} from: use one whose Response has a readable body, such as fetchTransport with a fetch that streams.`,
+				},
+			});
+		}
+		const reader = body.getReader();
+		const leave = () => void reader.cancel().catch(() => {});
+		signal.addEventListener("abort", leave);
+		const events = readEvents(reader);
+		try {
+			for (;;) {
+				let step: Awaited<ReturnType<typeof events.next>>;
+				try {
+					signal.throwIfAborted();
+					step = await events.next();
+					signal.throwIfAborted();
+				} catch (cause) {
+					throw cut(cause);
+				}
+				if (step.done) {
+					throw cut(new TypeError("The stream ended before the result."));
+				}
+				const { event, data } = step.value;
+				if (event === "part") {
+					yield (contract.parts as AnyBlueprint).parse(jsonOf(data, answered));
+				} else if (event === "result") {
+					return status === 204
+						? undefined
+						: expected.parse(jsonOf(data, answered));
+				} else if (event === "problem") {
+					const problem = problemFrom(jsonOf(data, answered));
+					throw errorOf(contract, problem, problem?.status);
+				}
+			}
+		} finally {
+			signal.removeEventListener("abort", leave);
+			leave();
+		}
+	}
+
+	const call = async (input: unknown = {}, options: CallOptions = {}) =>
+		answerOf(await send(input, options, ACCEPT));
+
+	const parts = (input: unknown = {}, options: CallOptions = {}) =>
+		partsAnswer(
+			async function* (signal) {
+				const response = await send(input, { signal }, PARTS_ACCEPT);
+				const type = response.headers.get("content-type") ?? "";
+				if (!response.ok || !type.includes("text/event-stream")) {
+					return await answerOf(response);
+				}
+				return yield* partsOf(response, signal);
+			},
+			options?.signal,
+			(cause) =>
+				new ContractCallFailed({ source: contract.name, details: {}, cause }),
+		);
+
+	return { call, parts };
 }
 
 /** 128 random bits as text. `crypto.randomUUID` is not there on a page served over plain HTTP. */
@@ -410,12 +512,15 @@ function dotSegment(contract: string, key: string): Exception {
 async function problemOf(
 	response: Response,
 ): Promise<ContractProblem | undefined> {
-	let body: unknown;
 	try {
-		body = JSON.parse(await response.text());
+		return problemFrom(JSON.parse(await response.text()));
 	} catch {
 		return undefined;
 	}
+}
+
+/** `body` as a problem document, when it is one. */
+function problemFrom(body: unknown): ContractProblem | undefined {
 	if (typeof body !== "object" || body === null) return undefined;
 	const {
 		type,

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, jest, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import {
 	type CompiledRoute,
 	compileRoutes,
@@ -464,17 +464,28 @@ describe("the events", () => {
 		const result = await talk({ body: { mode: "hangs" } });
 		const { reader, next } = readerOf(result);
 		await next();
-		jest.useFakeTimers();
+		// Only the heartbeat's own timer is held: fake timers would stay on for
+		// every later test if this one timed out.
+		const real = globalThis.setTimeout;
+		const beats: (() => void)[] = [];
+		const hold = (run: () => void, ms?: number) => {
+			if (ms !== 15_000) return real(run, ms);
+			beats.push(run);
+			return real(() => {}, 0);
+		};
+		const timers = spyOn(globalThis, "setTimeout").mockImplementation(
+			hold as never,
+		);
 		try {
 			for (let beat = 0; beat < 2; beat++) {
 				const read = next();
-				jest.advanceTimersByTime(14_999);
-				jest.advanceTimersByTime(1);
+				while (beats.length === beat) await Bun.sleep(1);
+				beats[beat]?.();
 				expect(await read).toBe(": \n\n");
 			}
 			await reader.cancel();
 		} finally {
-			jest.useRealTimers();
+			timers.mockRestore();
 		}
 	});
 });

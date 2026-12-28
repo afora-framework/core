@@ -626,6 +626,15 @@ export function contractsDocumentFrom(
 			...(operation.live === undefined
 				? {}
 				: { live: { topics: [...operation.live.topics] } }),
+			...(operation.parts === undefined
+				? {}
+				: {
+						parts: {
+							fields: writer.fields(
+								operation.parts.properties as IBlueprintCollection,
+							),
+						},
+					}),
 			route: routeOf(route),
 			input: {
 				fields: writer.fields(
