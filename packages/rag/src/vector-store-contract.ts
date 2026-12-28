@@ -88,10 +88,15 @@ export function vectorStoreContract(
 
 		it("replaces the item of an id it has", async () => {
 			const store = await claimed();
-			await store.upsert([item("a", EAST, { version: 1 })]);
+			await store.upsert([
+				item("a", EAST, { version: 1, old: true }),
+				item("b", NORTH_EAST),
+			]);
 			await store.upsert([item("a", NORTH, { version: 2 })]);
-			const hits = await store.search([...NORTH], { limit: 10 });
+			// the vector moved, and no key of the first metadata is left
+			const hits = await store.search([...EAST], { limit: 10 });
 			expect(hits.map(({ id, metadata }) => ({ id, metadata }))).toEqual([
+				{ id: "b", metadata: {} },
 				{ id: "a", metadata: { version: 2 } },
 			]);
 		});
@@ -152,6 +157,7 @@ export function vectorStoreContract(
 				[{ kind: "entity", line: 2 }, ["b"]],
 				[{ line: "1" }, []],
 				[{ kind: "none" }, []],
+				[{ kind: "ent" }, []],
 			];
 			for (const [filter, expected] of cases) {
 				expect(await ids(store, { filter })).toEqual(expected);

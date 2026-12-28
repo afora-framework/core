@@ -96,4 +96,43 @@ describe("embedderContract fails an embedder that (#397)", () => {
 			"gives a finite vector for an empty string",
 		]);
 	});
+
+	test("has no name, or no whole number of dimensions (#397)", async () => {
+		const name = "has a name and a whole number of dimensions";
+		expect(await failed({ ...fake, name: "" })).toContain(name);
+		expect(await failed({ ...fake, dimensions: 1.5 })).toContain(name);
+	});
+
+	const batches = "keeps every text and its place in a batch of 40";
+
+	test("gives one vector for a repeated text (#397)", async () => {
+		const unique = broken((texts) => fake.embed([...new Set(texts)]));
+		expect(await failed(unique)).toEqual([batches]);
+	});
+
+	test("cuts a batch at 16 texts (#397)", async () => {
+		const cut = broken((texts) => fake.embed(texts.slice(0, 16)));
+		expect(await failed(cut)).toEqual([batches]);
+	});
+
+	test("moves the parts of 8 of a batch (#397)", async () => {
+		const moved = broken(async (texts) => {
+			const vectors = await fake.embed(texts);
+			const parts: number[][][] = [];
+			for (let at = 0; at < vectors.length; at += 8) {
+				parts.push(vectors.slice(at, at + 8));
+			}
+			return parts.reverse().flat();
+		});
+		expect(await failed(moved)).toEqual([batches]);
+	});
+
+	test("cuts long texts of a large batch (#397)", async () => {
+		const short = broken((texts) =>
+			fake.embed(
+				texts.length > 16 ? texts.map((text) => text.slice(0, 200)) : texts,
+			),
+		);
+		expect(await failed(short)).toEqual([batches]);
+	});
 });
