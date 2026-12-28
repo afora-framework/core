@@ -18,6 +18,7 @@ import {
 } from "./messages-view";
 import { payloadsViewOf } from "./payloads-view";
 import { sequencesViewOf } from "./sequence-view";
+import { type SiteView, siteViewOf } from "./site-view";
 import {
 	type LiveView,
 	liveViewOf,
@@ -239,6 +240,8 @@ export interface ProjectView {
 		readonly authentication: string;
 		/** The queue it reads and what each message runs; only with the `messages` sink, which has no routes. */
 		readonly messages?: MessagesView;
+		/** What a `sitemap` or `feed` sink serves and the listings it reads; it has no routes. */
+		readonly site?: SiteView;
 		readonly streams?: readonly StreamView[];
 		/** The sink was given hooks in code (an authenticator, middlewares): read from an application only. */
 		readonly hooks?: true;
@@ -599,6 +602,23 @@ function viewOf(facts: ProjectFacts): ProjectView {
 						: `Output "${name}": ${ids} ${NO_ACCESS_AT_ALL}; say { "public": true } where that is meant, or set access: { "required": true } on the output to refuse them.`,
 				);
 			}
+		}
+		if (sink?.name === "sitemap" || sink?.name === "feed") {
+			const site = siteViewOf(sink.name, options);
+			for (const from of site.from) {
+				if (routes.some((r) => r.operation === from && r.access === "open")) {
+					notes.push(
+						`Output "${name}": ${from} declares no access, so the ${sink.name} shows it to anyone; say { "public": true } where that is meant.`,
+					);
+				}
+			}
+			return {
+				name,
+				sink: sink.name,
+				authentication: "none: it reads as a caller with no principal",
+				site,
+				routes: [],
+			};
 		}
 		if (sink?.name === "messages") {
 			return {

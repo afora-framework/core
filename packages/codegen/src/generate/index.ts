@@ -2066,6 +2066,9 @@ function policyDoc(
 		: `${factory}()`;
 }
 
+/** The built-in stages `@afora/core/experimental` exports. */
+const EXPERIMENTAL_STAGES: readonly string[] = ["messages", "sitemap", "feed"];
+
 /** `select({ tags: ["public"] })`, `openapi({ ... })` or the imported stage. */
 function stageDoc(
 	entry: Record<string, unknown>,
@@ -2077,7 +2080,7 @@ function stageDoc(
 	const supplied = providers.stages.get(name);
 	const factory = supplied
 		? e.bind(supplied.module, supplied.export, providers.taken)
-		: name === "messages"
+		: EXPERIMENTAL_STAGES.includes(name)
 			? e.bind("@afora/core/experimental", name, providers.taken)
 			: e.use(name);
 	const { options, convert } = messagesOptionsOf(entry);

@@ -95,6 +95,7 @@ import {
 	misplacedSequence,
 } from "./sequence";
 import { checkServiceCalls } from "./service-step";
+import { checkSites } from "./site";
 import { isIdentifier, isObject } from "./spec/field";
 import {
 	COLLECTIONS,
@@ -1857,6 +1858,7 @@ function check(
 		checkQueueBackends(kind, all, over, queues, found),
 	);
 	checkMessages(input, scope, issues);
+	checkSites(scope, issues);
 	checkSchedules(input, scope, issues);
 	checkTeams(input, scope, catalog().reservedDeclarationNames, issues);
 	checkRetriesInTransactions(scope, issues);

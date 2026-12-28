@@ -2222,6 +2222,102 @@ const MessagesOptions = Type.Object(
 	{ additionalProperties: false },
 );
 
+const SiteInput = Type.Record(Type.String(), Type.Unknown(), {
+	description: "The input of the listing, besides its paging.",
+});
+const SiteOrigin = Type.String({
+	description:
+		'Where the site is served, as "https://site.example": every address starts with it.',
+});
+const SiteMaxAge = Type.Integer({
+	minimum: 0,
+	maximum: 3600,
+	description: "The seconds a built document is kept. 300 by default.",
+});
+
+/** The options of the `sitemap` sink; `validateSpec` checks what they mean. */
+const SitemapOptions = Type.Object(
+	{
+		origin: SiteOrigin,
+		path: Type.Optional(
+			Type.String({ description: '"/sitemap.xml" by default.' }),
+		),
+		entries: Type.Array(
+			Type.Object(
+				{
+					from: Type.String({
+						description: 'A public listing of the output: "Site.pages".',
+					}),
+					page: Type.String({
+						description:
+							'The path of a row, with {key} for its values: "/posts/{slug}".',
+					}),
+					lastmod: Type.Optional(
+						Type.String({
+							description: "The key that says when the page changed.",
+						}),
+					),
+					input: Type.Optional(SiteInput),
+					languages: Type.Optional(
+						Type.Array(Type.String(), {
+							minItems: 1,
+							description:
+								"One address for each language; page has {lang} then.",
+						}),
+					),
+				},
+				{ additionalProperties: false },
+			),
+		),
+		static: Type.Optional(
+			Type.Array(Type.String(), {
+				description: 'Pages that come from no listing: "/about".',
+			}),
+		),
+		maxAge: Type.Optional(SiteMaxAge),
+	},
+	{ additionalProperties: false },
+);
+
+const FeedKey = (description: string) => Type.String({ description });
+
+/** The options of the `feed` sink; `validateSpec` checks what they mean. */
+const FeedOptions = Type.Object(
+	{
+		origin: SiteOrigin,
+		path: Type.String({ description: 'Where it is served: "/feed.xml".' }),
+		format: Type.Union([Type.Literal("atom"), Type.Literal("json")]),
+		from: Type.String({
+			description: 'A public listing of the output: "Site.posts".',
+		}),
+		title: Type.String(),
+		id: Type.Optional(FeedKey("The id of an Atom feed.")),
+		limit: Type.Optional(
+			Type.Integer({
+				minimum: 1,
+				maximum: 100,
+				description: "The most items. 20 by default.",
+			}),
+		),
+		input: Type.Optional(SiteInput),
+		map: Type.Object(
+			{
+				title: FeedKey("A key of the row."),
+				link: FeedKey("A key with a path or an http(s) address."),
+				id: Type.Optional(FeedKey("The link by default.")),
+				summary: Type.Optional(FeedKey("A key of the row.")),
+				content: Type.Optional(FeedKey("A key with plain text.")),
+				published: Type.Optional(FeedKey("A key with a date.")),
+				updated: FeedKey("A key with a date."),
+				author: Type.Optional(FeedKey("A key of the row.")),
+			},
+			{ additionalProperties: false },
+		),
+		maxAge: Type.Optional(SiteMaxAge),
+	},
+	{ additionalProperties: false },
+);
+
 const PipeEntry = Type.Union(
 	[
 		Type.Object(
@@ -2230,6 +2326,24 @@ const PipeEntry = Type.Union(
 					description: "Runs the messages another system puts in a queue.",
 				}),
 				options: MessagesOptions,
+			},
+			{ additionalProperties: false },
+		),
+		Type.Object(
+			{
+				sink: Type.Literal("sitemap", {
+					description: "The sitemap of a site, from its public listings.",
+				}),
+				options: SitemapOptions,
+			},
+			{ additionalProperties: false },
+		),
+		Type.Object(
+			{
+				sink: Type.Literal("feed", {
+					description: "The Atom or JSON Feed of a public listing.",
+				}),
+				options: FeedOptions,
 			},
 			{ additionalProperties: false },
 		),
