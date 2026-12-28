@@ -124,10 +124,18 @@ export {
 } from "./core/repository/conditions";
 export { exactSumOf } from "./core/repository/decimal";
 export { foldText, prefixRangeOf } from "./core/repository/fold";
+// For providers that query one language of a localized field
+// (`capabilities.localized`), as `"title.pt"`.
+export {
+	type LocalizedPath,
+	localizedPathOf,
+} from "./core/repository/localized-path";
 // What a provider with `capabilities.many` checks each row it added to with.
 export { keyOutsideOf } from "./core/repository/many";
 export { offsetTextOf, periodOf } from "./core/repository/period";
 export { providerDescriptionOf } from "./core/repository/provider";
+// The value a row holds for a key, or for one language of it.
+export { valueAt } from "./core/repository/value-at";
 // For providers that filter, order and page rows themselves (document stores):
 // the same rules as `inMemoryProvider`.
 export {

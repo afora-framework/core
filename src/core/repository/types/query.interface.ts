@@ -1,3 +1,5 @@
+import type { IBlueprint } from "../../blueprint/types/blueprint.interface";
+import type { LocalizedDefault } from "../../blueprint/types/localized.interface";
 import type {
 	PageWithIncludes,
 	ReadWithIncludes,
@@ -13,12 +15,41 @@ import type {
 } from "./repository.interface";
 import type { ProviderSearch, SearchLanguage } from "./search.interface";
 
-type QueryKey<Entity> = unknown extends Entity ? string : EntityKeyOf<Entity>;
+type QueryKey<Entity> = unknown extends Entity
+	? string
+	: EntityKeyOf<Entity> | LocalizedPathOf<Entity>;
 type QueryValue<Entity, Key extends string> = unknown extends Entity
 	? unknown
 	: Key extends keyof EntityValueOf<Entity>
 		? QueryValueOf<EntityValueOf<Entity>[Key]>
-		: unknown;
+		: Key extends `${infer Base}.${infer Language}`
+			? Base extends keyof EntityValueOf<Entity>
+				? Language extends keyof NonNullable<EntityValueOf<Entity>[Base]>
+					? NonNullable<EntityValueOf<Entity>[Base]>[Language]
+					: unknown
+				: unknown
+			: unknown;
+
+/** The languages of `Field`, when it is a localized field. */
+type LanguagesOf<Field> = Field extends IBlueprint<infer Properties, boolean>
+	? [Extract<Properties[keyof Properties], LocalizedDefault>] extends [never]
+		? never
+		: keyof Properties & string
+	: never;
+
+/**
+ * The keys that read one language of a localized field of `Entity`, as
+ * `"title.pt"`, for `where`, `orderBy` and the indexes.
+ *
+ * @experimental
+ */
+export type LocalizedPathOf<Entity> = Entity extends {
+	readonly blueprint: IBlueprint<infer Properties>;
+}
+	? {
+			[Key in keyof Properties & string]: `${Key}.${LanguagesOf<Properties[Key]>}`;
+		}[keyof Properties & string]
+	: never;
 
 /** Equality, or membership in a list, by key: what every provider serves. */
 export type RepositoryEquality<Entity = unknown> = {
@@ -459,6 +490,14 @@ export interface ProviderCapabilities {
 	 * `{ lock: true }` needs it.
 	 */
 	readonly locks?: boolean;
+	/**
+	 * Whether it serves `where`, `orderBy` and indexes over one language of a
+	 * localized field, as `"title.pt"`. A query or an index with one is
+	 * refused without it.
+	 *
+	 * @experimental
+	 */
+	readonly localized?: boolean;
 }
 
 /** Declaration input for a named provider, implemented by providerOf in T10. */

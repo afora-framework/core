@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
 	applicationOf,
+	blueprintBuilderOf,
 	blueprintOf,
 	commandOf,
 	Exception,
@@ -12,6 +13,7 @@ import {
 	memoryLogProvider,
 	repositoryOf,
 	Serial,
+	Std,
 	useCaseOf,
 } from "@afora/core";
 import {
@@ -21,6 +23,7 @@ import {
 	type SchemaPlan,
 	schemaLockOf,
 } from "@afora/core/adapters";
+import { localizedPluginOf } from "@afora/core/experimental";
 import { providerContract } from "@afora/core/testing";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import {
@@ -79,6 +82,12 @@ function contractDatabase() {
 			deletedAt: text("deletedAt"),
 		}),
 		afora_sequences: drizzleSequencesTable("sqlite"),
+		LocalizedAccounts: sqliteTable("localized_accounts", {
+			id: text("id").primaryKey(),
+			group: integer("group"),
+			title: text("title", { mode: "json" }),
+			rank: text("rank", { mode: "json" }),
+		}),
 		ScopedAccounts: sqliteTable(
 			"scoped_accounts",
 			{
@@ -115,6 +124,9 @@ function contractDatabase() {
 	);
 	sqlite.run(
 		"CREATE TABLE numbered_accounts (id TEXT PRIMARY KEY, tenantId TEXT, parentId TEXT, name TEXT, number INTEGER, deletedAt TEXT)",
+	);
+	sqlite.run(
+		'CREATE TABLE localized_accounts (id TEXT PRIMARY KEY, "group" INTEGER, title TEXT, rank TEXT)',
 	);
 	sqlite.run(
 		"CREATE TABLE afora_sequences (counter TEXT PRIMARY KEY NOT NULL, value INTEGER NOT NULL)",
@@ -989,6 +1001,23 @@ class ContractAccount extends entityOf(
 		schemaVersion: 2,
 	},
 ) {}
+/** The localized entity of the contract kit, for its table. */
+const contractI18n = localizedPluginOf({
+	default: "pt",
+	others: ["en", "pt-BR"],
+});
+class ContractLocalized extends entityOf(
+	blueprintBuilderOf(
+		Std,
+		contractI18n,
+	)((ctx) => ({
+		group: ctx.integer,
+		title: ctx.optionalOf(ctx.localizedOf(ctx.string)),
+		rank: ctx.optionalOf(ctx.localizedOf(ctx.integer)),
+	})),
+	{ name: "LocalizedAccounts" },
+) {}
+
 class ContractSerial extends entityOf(
 	blueprintOf((ctx) => ({
 		email: ctx.optionalOf(ctx.string),
@@ -1058,6 +1087,16 @@ function derivedContractDatabase() {
 			overrides: { createdAt: text("createdAt") },
 		}),
 		afora_sequences: drizzleSequencesTable("sqlite"),
+		LocalizedAccounts: drizzleTableOf(ContractLocalized, {
+			dialect: "sqlite",
+			name: "localized_accounts",
+			indexes: {
+				byTitle: { where: ["group"], orderBy: "title.en" },
+				byRank: { where: ["group"], orderBy: "rank.en" },
+				byName: { where: ["title.pt"] },
+			},
+			overrides: { createdAt: text("createdAt") },
+		}),
 	};
 	for (const table of Object.values(tables))
 		for (const statement of createStatementsOf(table)) sqlite.run(statement);

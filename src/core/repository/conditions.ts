@@ -9,6 +9,7 @@ import { rawTypeOf } from "../schema/schema";
 import { InvalidRepositoryQuery } from "./exceptions";
 import { foldText } from "./fold";
 import type { KeyReader } from "./key-reader";
+import { baseKeyOf, fieldAt } from "./localized-path";
 import type { ProviderQuery } from "./types/query.interface";
 import type { AnyRepositoryEntity } from "./types/repository.interface";
 import { hasUpgrades } from "./upcast";
@@ -176,8 +177,7 @@ function shapeOf(entity: AnyRepositoryEntity, key: string): KeyShape {
 	shapes.set(entity, known);
 	let shape = known.get(key);
 	if (shape === undefined) {
-		const fields = fieldsOf(entity);
-		const field = Object.hasOwn(fields, key) ? fields[key] : undefined;
+		const field = fieldAt(entity, key);
 		const property = field && fieldOf(field);
 		shape = isProperty(property)
 			? shapeOfSchema(rawTypeOf(property.type.schema))
@@ -351,7 +351,9 @@ function conditionOf(
 			details: { reason },
 		});
 	};
-	if (isEncryptedKey(entity, key)) {
+	// One language of a localized field is as secret as the field.
+	const base = baseKeyOf(entity, key);
+	if (isEncryptedKey(entity, base)) {
 		return fail(`"${key}" is encrypted and cannot be in where.`);
 	}
 	if (isMissingValue(written)) return { kind: "nothing" };
@@ -370,8 +372,7 @@ function conditionOf(
 			? { kind: "nothing" }
 			: { kind: "equal", value };
 	};
-	const fields = fieldsOf(entity);
-	const field = Object.hasOwn(fields, key) ? fields[key] : undefined;
+	const field = fieldAt(entity, key);
 	if (!plain(written) || field === undefined) return equal();
 	const names = Object.keys(written);
 	const shape = shapeOf(entity, key);
@@ -455,7 +456,7 @@ function conditionOf(
 			return fail(`"${match}" of "${key}" goes with no "${beside}".`);
 		if (shape.order !== "text")
 			return fail(`"${key}" is no text, so it takes no "${match}".`);
-		if ((entity.options?.sensitive as readonly string[])?.includes(key))
+		if ((entity.options?.sensitive as readonly string[])?.includes(base))
 			return fail(`"${key}" is sensitive and cannot be searched.`);
 		if (typeof exact !== "boolean")
 			return fail(`"exact" of "${key}" takes true or false.`);
@@ -471,7 +472,7 @@ function conditionOf(
 	if (shape.order === undefined) {
 		return fail(`"${key}" has no order, so it takes no range.`);
 	}
-	if ((entity.options?.sensitive as readonly string[])?.includes(key)) {
+	if ((entity.options?.sensitive as readonly string[])?.includes(base)) {
 		return fail(`"${key}" is sensitive and cannot be in a range.`);
 	}
 	let missing = false;
@@ -689,10 +690,14 @@ export function assertSearchable(
 		for (const [key, condition] of conditions) {
 			if (condition.kind !== "text" || condition.exact) continue;
 			if (text?.includes(key)) continue;
+			// The option text takes whole keys: a language is compared as stored.
+			const option = key.includes(".")
+				? ""
+				: ` the key in the option text of the repository, { text: ["${key}"] }, or`;
 			throw new InvalidRepositoryQuery({
 				source,
 				details: {
-					reason: `"${condition.match}" of "${key}" needs the key in the option text of the repository, { text: ["${key}"] }, or { exact: true } to compare the values as they are stored.`,
+					reason: `"${condition.match}" of "${key}" needs${option} { exact: true } to compare the values as they are stored.`,
 				},
 			});
 		}

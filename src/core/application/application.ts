@@ -123,6 +123,7 @@ import {
 	assertSequences,
 	isRepository,
 } from "../repository/repository";
+import { assertLocalizedIndexes } from "../repository/localized-path";
 import { assertSharedCounters } from "../repository/sequence";
 import {
 	assertScopes,
@@ -3315,6 +3316,7 @@ export function applicationOf<
 					assertSequences(name, inspection.entity, made);
 				}
 				if (inspection.scope !== undefined) assertScopes(key, made);
+				assertLocalizedIndexes(key, inspection.entity, inspection.indexes, made);
 			}
 		}
 		results.clear();

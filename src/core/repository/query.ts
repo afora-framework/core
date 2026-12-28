@@ -13,6 +13,12 @@ import {
 	type WhereReading,
 } from "./conditions";
 import { InvalidRepositoryQuery } from "./exceptions";
+import {
+	baseKeyOf,
+	fieldAt,
+	languageRefusal,
+	localizedPathOf,
+} from "./localized-path";
 import { holdsWords, rankOf } from "./search";
 import type {
 	ProviderQuery,
@@ -33,6 +39,7 @@ import {
 	plain,
 	sameValue,
 } from "./values";
+import { valueAt } from "./value-at";
 
 export { isMissingValue, sameValue };
 
@@ -68,7 +75,11 @@ export function prepareQuery(
 		if (!options.includes(key)) fail(`Unknown query option "${key}".`);
 	const properties = context.entity.blueprint.properties;
 	const keyOf = (key: string) => {
-		if (!Object.hasOwn(properties, key)) fail(`Unknown query field "${key}".`);
+		if (Object.hasOwn(properties, key)) return;
+		if (localizedPathOf(context.entity, key) !== undefined) return;
+		fail(
+			languageRefusal(context.entity, key) ?? `Unknown query field "${key}".`,
+		);
 	};
 	for (const name of ["limit", "offset"] as const) {
 		const value = input[name];
@@ -109,7 +120,7 @@ export function prepareQuery(
 			)
 				return fail("Expected an order with key and optional direction.");
 			keyOf(order.key);
-			if (isEncryptedKey(context.entity, order.key))
+			if (isEncryptedKey(context.entity, baseKeyOf(context.entity, order.key)))
 				fail(`"${order.key}" is encrypted and cannot be ordered by.`);
 			if (
 				order.direction !== undefined &&
@@ -117,7 +128,7 @@ export function prepareQuery(
 				order.direction !== "desc"
 			)
 				fail("Expected order direction asc or desc.");
-			const field = properties[order.key];
+			const field = fieldAt(context.entity, order.key);
 			if (
 				isBlueprint(field) ||
 				isBlueprintList(field) ||
@@ -185,9 +196,10 @@ export function matchesQuery(
 			isMembership(value)
 				? value.in.some(
 						(candidate) =>
-							!isMissingValue(candidate) && sameValue(data[key], candidate),
+							!isMissingValue(candidate) &&
+							sameValue(valueAt(data, key), candidate),
 					)
-				: !isMissingValue(value) && sameValue(data[key], value),
+				: !isMissingValue(value) && sameValue(valueAt(data, key), value),
 		)
 	);
 }
@@ -205,7 +217,7 @@ export function rowMatcherOf(
 	const now = expiry === undefined ? 0 : nowOf(query);
 	const meets = (conditions: ParsedWhere["all"], row: RepositoryData) => {
 		for (const [key, condition] of conditions) {
-			if (!holds(condition, row[key])) return false;
+			if (!holds(condition, valueAt(row, key))) return false;
 		}
 		return true;
 	};
@@ -223,7 +235,7 @@ function compareRows(
 	b: RepositoryData,
 ): number {
 	for (const { key, direction } of orders) {
-		const [x, y] = [a[key], b[key]];
+		const [x, y] = [valueAt(a, key), valueAt(b, key)];
 		const [missingX, missingY] = [
 			x === undefined || x === null,
 			y === undefined || y === null,

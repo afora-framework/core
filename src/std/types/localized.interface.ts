@@ -1,5 +1,6 @@
 import type { IBlueprint } from "../../core/blueprint/types/blueprint.interface";
 import type { IBlueprintPlugin } from "../../core/blueprint/types/blueprint-plugin.interface";
+import type { LocalizedDefault } from "../../core/blueprint/types/localized.interface";
 import type { OptionalProperty } from "../../core/property/types/optional-property.type";
 import type { AnyPropertyConstructor } from "../../core/property/types/property-collection.type";
 import type { StoredField } from "../../core/property/types/property-options.interface";
@@ -20,16 +21,7 @@ export interface LocalizedPluginOptions<
 	readonly fallback?: Readonly<Record<string, readonly string[]>>;
 }
 
-/** Marks the property of the default language of a localized field. */
-declare const Localized: unique symbol;
-
-/**
- * Tells a localized field from any other nested blueprint by its type, for
- * the input of `update`, which takes some of its languages.
- */
-export interface LocalizedDefault {
-	readonly [Localized]: true;
-}
+export type { LocalizedDefault };
 
 /** One key for each language: the default required, the others optional. */
 export type LocalizedProperties<
