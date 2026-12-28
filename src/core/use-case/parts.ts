@@ -4,8 +4,9 @@ import { ExceptionLayers } from "../exception/enums/exception-layers";
 import { Exception } from "../exception/exception";
 import type { Issue } from "../parse/types/parse.interface";
 import { Kind } from "../symbols/kind";
+import { CallAborted } from "./call-aborted";
 import { parseResponse } from "./response";
-import type { OnPart } from "./types/parts.interface";
+import type { OnPart, PartsCall } from "./types/parts.interface";
 import type { RouteDeclaration } from "./types/route.interface";
 
 /** Why a use case with `parts` cannot be served on `route`, if it cannot. @internal */
@@ -90,22 +91,65 @@ export function refuseGenerator(returned: unknown, source: string): void {
 	}
 }
 
+/** The `CallAborted` of a call of `source` whose `signal` was aborted. @internal */
+export const callAborted = (source: string, signal: AbortSignal) =>
+	new CallAborted({ source, cause: signal.reason });
+
 /** What the iteration of the parts of one execution reads of it. */
-export interface PartsHost {
+export interface PartsHost extends PartsCall {
 	readonly source: string;
-	/** Who takes the parts; only the use case a command runs has one. */
-	readonly onPart: OnPart | undefined;
 	/** Takes the events of the entities a part holds. */
 	collect(part: unknown): void;
 	/** Throws what a part that does not fit `parts` is. */
 	invalid(issues: readonly Issue[]): never;
+	/** Told of a generator that is left running, and closes once it settles. */
+	abandon(closing: Promise<void>): void;
+}
+
+const ignore = (): void => {};
+
+/**
+ * Waits for work unless `signal` is aborted, then rejecting at once with
+ * `CallAborted` whatever the work does later. One listener, until `end`.
+ */
+function interruptedBy(signal: AbortSignal | undefined, source: string) {
+	if (signal === undefined) {
+		return {
+			check: ignore,
+			wait: <Value>(work: Promise<Value>): Promise<Value> => work,
+			end: ignore,
+		};
+	}
+	let stop: (() => void) | undefined;
+	const listener = () => stop?.();
+	signal.addEventListener("abort", listener);
+	const check = () => {
+		if (signal.aborted) throw callAborted(source, signal);
+	};
+	return {
+		check,
+		wait: <Value>(work: Promise<Value>): Promise<Value> =>
+			new Promise<Value>((resolve, reject) => {
+				stop = () => reject(callAborted(source, signal));
+				// What the work does after an abort is of the abort.
+				const settle = (done: () => void) => () =>
+					signal.aborted ? stop?.() : done();
+				work.then(
+					(value) => settle(() => resolve(value))(),
+					(error) => settle(() => reject(error))(),
+				);
+				if (signal.aborted) stop();
+			}),
+		end: () => signal.removeEventListener("abort", listener),
+	};
 }
 
 /**
  * What `execute` of a use case with `parts` answers: what it returned, once
  * every part it yields, if it is a generator, passed `parts` and was taken.
  * Each part is asked for after the one before it was taken; a part that is
- * invalid or not taken closes the generator. @internal
+ * invalid or not taken closes the generator, and so does an aborted
+ * `signal`, which does not wait for what the generator awaits. @internal
  */
 export async function partsAnswerOf(
 	returned: unknown,
@@ -122,40 +166,68 @@ export async function partsAnswerOf(
 	}
 	if (tag !== "[object AsyncGenerator]") return value;
 	const generator = value as AsyncGenerator<unknown, unknown, undefined>;
-	for (;;) {
-		const step = await generator.next();
-		if (step.done) return step.value;
-		try {
-			const parsed = parseResponse(parts, step.value);
-			if (parsed.issues) host.invalid(parsed.issues);
-			host.collect(parsed.value);
-			if (host.onPart !== undefined) await host.onPart(parsed.value);
-		} catch (error) {
-			// Its `finally` runs now; what it throws does not hide the failure.
-			await generator.return(undefined).catch(() => {});
-			throw error;
+	const take = async (part: unknown): Promise<void> => {
+		const parsed = parseResponse(parts, part);
+		if (parsed.issues) host.invalid(parsed.issues);
+		host.collect(parsed.value);
+		if (host.onPart !== undefined) await host.onPart(parsed.value);
+	};
+	const until = interruptedBy(host.signal, host.source);
+	/** Whether the generator is between a `next` and what it gives. */
+	let running = false;
+	const settled = () => {
+		running = false;
+	};
+	try {
+		for (;;) {
+			until.check();
+			running = true;
+			const next = generator.next();
+			next.then(settled, settled);
+			const step = await until.wait(next);
+			if (step.done) return step.value;
+			await until.wait(take(step.value));
 		}
+	} catch (error) {
+		// Its `finally` runs now, or once what it awaits settles; what it
+		// throws does not hide the failure.
+		const closing = generator.return(undefined).then(ignore, ignore);
+		if (running) host.abandon(closing);
+		else await closing;
+		throw error;
+	} finally {
+		until.end();
 	}
 }
 
 /**
- * The `onPart` of one `command.run`, keeping what it threw: the call rejects
- * with that very value, not with what the layers make of it. @internal
+ * The `PartsCall` of one `command.run`, keeping what its `onPart` threw: the
+ * call rejects with that very value, not with what the layers make of it.
+ * @internal
  */
-export function partsSinkOf(onPart: OnPart): {
-	readonly onPart: OnPart;
+export function partsSinkOf(
+	onPart: OnPart | undefined,
+	signal: AbortSignal | undefined,
+): {
+	readonly call: PartsCall;
 	/** Rethrows what `onPart` threw, else `error`. */
 	rethrow(error: unknown): never;
 } {
 	let failure: { readonly error: unknown } | undefined;
 	return {
-		onPart: async (part) => {
-			try {
-				await onPart(part);
-			} catch (error) {
-				failure = { error };
-				throw error;
-			}
+		call: {
+			signal,
+			onPart:
+				onPart &&
+				(async (part) => {
+					try {
+						await onPart(part);
+					} catch (error) {
+						// After an abort, the call rejects with `CallAborted`.
+						if (!signal?.aborted) failure = { error };
+						throw error;
+					}
+				}),
 		},
 		rethrow: (error) => {
 			throw failure === undefined ? error : failure.error;

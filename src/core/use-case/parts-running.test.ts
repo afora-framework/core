@@ -479,3 +479,20 @@ describe("a use case that yields (#675)", () => {
 		);
 	});
 });
+
+describe("steps over a use case with parts (#675)", () => {
+	test("get its value, and onPart is not called for it (#675)", async () => {
+		reset();
+		class Steps extends useCaseOf({
+			name: "Steps",
+			blueprint: Nothing,
+			response: Text,
+			dependencies: { ask: Ask },
+			steps: [{ call: "ask", input: {}, as: "answer" }, { return: "$answer" }],
+		}) {}
+		const C = commandOf({ name: "C", useCases: { steps: Steps } });
+		expect(await C.run("steps", {}, { onPart })).toEqual({ text: "done" });
+		expect(received).toEqual([]);
+		expect(log).toContain("finally ff");
+	});
+});

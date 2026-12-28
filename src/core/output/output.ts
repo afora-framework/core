@@ -191,14 +191,19 @@ function withDeliveryOf(
 		: ({ ...run, [CurrentDeliveryKey]: delivery } as KeyedRunOptions);
 }
 
-/** `run` with the `onPart` of `options`, when the caller takes the parts. */
+/** `run` with the `onPart` and the `signal` of `options`, when the caller gives them. */
 function withPartsOf(
 	run: KeyedRunOptions,
 	options: OperationCallOptions | undefined,
 ): KeyedRunOptions {
-	return options?.onPart === undefined
-		? run
-		: ({ ...run, onPart: options.onPart } as KeyedRunOptions);
+	if (options?.onPart === undefined && options?.signal === undefined)
+		return run;
+	const { onPart, signal } = options;
+	return {
+		...run,
+		...(onPart === undefined ? {} : { onPart }),
+		...(signal === undefined ? {} : { signal }),
+	} as KeyedRunOptions;
 }
 
 /** `run` with the span the command is a child of, when there is one. */

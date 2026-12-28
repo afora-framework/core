@@ -55,6 +55,14 @@ export interface ServiceScope {
 	 * gives it; a scope made by hand may leave it out.
 	 */
 	readonly requestId?: string;
+	/**
+	 * The `signal` of the call, the one `this.signal` of its use cases gives,
+	 * for a service to abort its own work. An application always gives it; a
+	 * scope made by hand may leave it out.
+	 *
+	 * @experimental
+	 */
+	readonly signal?: AbortSignal;
 	/** The variables of `environment` for this call. */
 	environment<Environment extends AnyEnvironment>(
 		environment: Environment,

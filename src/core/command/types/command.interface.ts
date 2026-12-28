@@ -194,13 +194,20 @@ export type CommandOptions<
 				];
 
 /**
- * What `command.run` takes besides, for a use case that answers in parts.
+ * What `command.run` takes besides: the parts of a use case that answers in
+ * parts, and the signal of the call.
  *
  * @experimental
  */
 export interface CommandPartsOption {
 	/** Called with each part, in order; without it the parts are dropped. */
 	readonly onPart?: OnPart;
+	/**
+	 * Read as `this.signal`. Aborted before or while a use case yields its
+	 * parts, the call rejects with `CallAborted`. It asks, and does not undo:
+	 * a use case without `parts` is not interrupted, and what was done stays.
+	 */
+	readonly signal?: AbortSignal;
 }
 
 /**

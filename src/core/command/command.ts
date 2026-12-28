@@ -69,7 +69,7 @@ import {
 } from "../use-case/scope";
 import { serviceFactoriesOf } from "../use-case/service";
 import { cannotLock, locksOf } from "../use-case/steps/locks";
-import type { OnPart } from "../use-case/types/parts.interface";
+import type { OnPart, PartsCall } from "../use-case/types/parts.interface";
 import type {
 	IUseCaseCatalog,
 	UseCasePluginContext,
@@ -514,7 +514,7 @@ function declareCommand<
 					[CallerSpanKey]?: ITraceSpan;
 					[CurrentDeliveryKey]?: CurrentDeliveryInfo;
 					[SettleKey]?: (outcome: CallOutcome) => Promise<void>;
-					[PartsKey]?: OnPart;
+					[PartsKey]?: PartsCall;
 			  }
 			| undefined,
 		keepSpan: boolean,
@@ -603,6 +603,7 @@ function declareCommand<
 					: subscribed?.hears;
 			// Who calls: for the services, and for the steps that check a scope.
 			const origin = options?.[OriginKey];
+			const signal = options?.[PartsKey]?.signal;
 			const audit = isAuditedCommand(command)
 				? { operation: where }
 				: undefined;
@@ -615,6 +616,7 @@ function declareCommand<
 				!storesEvent &&
 				!origin &&
 				!audit &&
+				!signal &&
 				!replacements
 			) {
 				return scope;
@@ -630,6 +632,7 @@ function declareCommand<
 				...(storesEvent ? { storesEvent } : {}),
 				...(origin ? { origin } : {}),
 				...(audit ? { audit } : {}),
+				...(signal ? { signal } : {}),
 				...(services ? { services: new Map(), context: callContext } : {}),
 			};
 		};
@@ -775,14 +778,17 @@ function declareCommand<
 				env?: unknown;
 				replace?: unknown;
 				onPart?: OnPart;
+				signal?: AbortSignal;
 			},
 		) {
 			const sink =
-				options?.onPart === undefined ? undefined : partsSinkOf(options.onPart);
+				options?.onPart === undefined && options?.signal === undefined
+					? undefined
+					: partsSinkOf(options.onPart, options.signal);
 			const performed = perform(
 				op,
 				input,
-				sink === undefined ? options : { ...options, [PartsKey]: sink.onPart },
+				sink === undefined ? options : { ...options, [PartsKey]: sink.call },
 				true,
 				true,
 			);

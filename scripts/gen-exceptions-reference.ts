@@ -228,6 +228,8 @@ const HANDLING: Record<string, string> = {
 	UnusedUseCaseReplacement: `${BUG} Replace only what a use case of the call declares; a renamed or removed dependency is listed in \`details.replacements\`.`,
 	WebhookSecretMissing:
 		"None of the variables named by `secret.env` of a webhook is set: an HTTP sink answers a masked 500 to every request of that route. Set the variable (or the binding) where the server runs.",
+	CallAborted:
+		"Whoever called asked to stop, so it is logged at `debug` and its span does not fail. What the use case had already done stays done.",
 	UseCaseAlreadyExecuted: `${BUG} Create a new instance for each call (\`app.run\` and commands do).`,
 	UseCaseEntityConflict:
 		"An output answers 409. Pass your own error in the use case's options to name it in your domain.",

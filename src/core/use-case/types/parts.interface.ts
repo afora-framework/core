@@ -6,3 +6,10 @@
  * @experimental
  */
 export type OnPart = (part: unknown) => void | Promise<void>;
+
+/** What `command.run` hands the use case it runs, when the caller gave either. @internal */
+export interface PartsCall {
+	readonly onPart?: OnPart | undefined;
+	/** Ends the iteration of the parts when aborted. */
+	readonly signal?: AbortSignal | undefined;
+}

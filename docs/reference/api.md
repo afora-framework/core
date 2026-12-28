@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 680 exports.
+Tier: stable. 681 exports.
 
 ### AbstractPartsUseCase
 
@@ -404,6 +404,14 @@ The variants of a variant field, by the value its key has for each: blueprints, 
 
 A boolean.
 
+### CallAborted
+
+*const* · tier: stable · `import { CallAborted } from "@afora/core"`
+
+The `signal` of a call was aborted before a use case that answers in parts
+started, or while it was yielding them; `cause` is the reason of the
+signal. It asks: what the use case already did is not undone.
+
 ### CallableProperty
 
 *type* · tier: stable · `import type { CallableProperty } from "@afora/core"`
@@ -531,7 +539,8 @@ otherwise those of the use case; the `env` of the call, and `replace`
 
 *interface* · tier: stable · `import type { CommandPartsOption } from "@afora/core"`
 
-What `command.run` takes besides, for a use case that answers in parts.
+What `command.run` takes besides: the parts of a use case that answers in
+parts, and the signal of the call.
 
 ### CommandReplaceOption
 
@@ -2093,7 +2102,8 @@ declares, and `principal` is who calls, as the sink authenticated it
 checks the principal before it runs. `native` is the native request of the
 sink (e.g. the Hono context), given to the factories of services.
 `idempotencyKey` is the key the caller sent, which only an `idempotent`
-operation reads. `onPart` takes the parts of an operation with `parts`.
+operation reads. `onPart` takes the parts of an operation with `parts`, and
+`signal` asks the call to stop (see `command.run`).
 
 ### OperationPatch
 

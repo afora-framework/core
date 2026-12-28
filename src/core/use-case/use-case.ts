@@ -131,6 +131,7 @@ import { limitsDeclarationOf, setUseCaseLimits } from "./limits";
 import { setUseCaseLive } from "./live";
 import { liveInputOf } from "./live-input";
 import {
+	callAborted,
 	generatorIssue,
 	type PartsHost,
 	partsAnswerOf,
@@ -150,6 +151,7 @@ import {
 import { routeDeclarationOf } from "./route";
 import {
 	applicationReplacementsOf,
+	CallerKey,
 	type ExecutionScope,
 	PartsKey,
 	ScopeKey,
@@ -181,7 +183,7 @@ import { missingScopeContext, tenantAccessIssue } from "./tenant";
 import type { AccessDeclaration } from "./types/access.interface";
 import type { UseCaseLimit } from "./types/limits.interface";
 import type { LiveDeclaration } from "./types/live.interface";
-import type { OnPart } from "./types/parts.interface";
+import type { PartsCall } from "./types/parts.interface";
 import type { RouteDeclaration, RouteSettings } from "./types/route.interface";
 
 /** A concrete UseCase declaration, usable as a dependency. */
@@ -634,6 +636,12 @@ interface RuntimeDeclaration extends Declaration {
 	readonly steps?: unknown;
 }
 interface ExecutionState {
+	/** The execution that called this one as a dependency. */
+	caller?: ExecutionState;
+	/** The signal of the outermost execution, when the call gave none. */
+	idle?: AbortSignal;
+	/** A generator of parts left running by an abort, resolved once closed. */
+	closing?: Promise<void>;
 	readonly context: object | undefined;
 	/** Given by the caller; `execute` adds the services of the call, if it needs them. */
 	scope: ExecutionScope | undefined;
@@ -937,16 +945,31 @@ function takeEvents(
 	state.events.push(...pulled);
 }
 
+/**
+ * The signal of the execution `state`: that of its call, else one of the
+ * outermost use case of it, made when first read.
+ */
+function signalOf(state: ExecutionState): AbortSignal {
+	if (state.scope?.signal !== undefined) return state.scope.signal;
+	if (state.caller !== undefined) return signalOf(state.caller);
+	state.idle ??= new AbortController().signal;
+	return state.idle;
+}
+
 /** The `PartsHost` of an execution of the use case `source`, whose events go to `state`. */
 function partsHostOf(
 	source: string,
 	parts: AnyBlueprint,
 	state: ExecutionState,
-	onPart: OnPart | undefined,
+	call: PartsCall | undefined,
 ): PartsHost {
 	return {
 		source,
-		onPart,
+		onPart: call?.onPart,
+		signal: call?.signal,
+		abandon: (closing) => {
+			state.closing = closing;
+		},
 		collect: (part) => collectEvents(parts, part, state),
 		invalid: (issues) => invalidUseCaseValue(issues, source, "part"),
 	};
@@ -1401,6 +1424,10 @@ function serviceOfCall(
 			principal: scope.origin?.principal,
 			native: scope.origin?.native,
 			logger: loggerOfCall(state) ?? silentLogger,
+			// Made only if it is read.
+			get signal() {
+				return signalOf(state);
+			},
 			environment: (environment) =>
 				(scope.environments?.get(environment) ?? environment.load()) as never,
 		};
@@ -1630,7 +1657,12 @@ export abstract class AbstractUseCase<
 		if (parsed.issues) invalidUseCaseValue(parsed.issues, source, "input");
 		this.input = parsed.value as BlueprintValue<Input>;
 		const options = args[0] as
-			| { context?: unknown; [ScopeKey]?: ExecutionScope; [PartsKey]?: OnPart }
+			| {
+					context?: unknown;
+					[ScopeKey]?: ExecutionScope;
+					[PartsKey]?: PartsCall;
+					[CallerKey]?: ExecutionState;
+			  }
 			| undefined;
 		// Bound by an application made by `app.with`: its replacements reach
 		// every use case of the call, under those of the call itself.
@@ -1687,6 +1719,9 @@ export abstract class AbstractUseCase<
 			events: [],
 			dependencies: Object.create(null),
 			owner: this.constructor,
+			...(options?.[CallerKey] === undefined
+				? {}
+				: { caller: options[CallerKey] }),
 		};
 		states.set(this, state);
 		for (const [key, dependency] of Object.entries(declaration.dependencies)) {
@@ -1757,6 +1792,7 @@ export abstract class AbstractUseCase<
 				const child = new Child(value, {
 					context: narrowedContext(Child, state.context),
 					[ScopeKey]: state.childScope ?? state.scope,
+					[CallerKey]: state,
 				});
 				try {
 					return await child.execute();
@@ -1793,6 +1829,11 @@ export abstract class AbstractUseCase<
 			let substituted: Map<string, unknown> | undefined;
 			const services: [string, Promise<unknown>][] = [];
 			try {
+				// Before anything of a use case that answers in parts is made.
+				const signal = options?.[PartsKey]?.signal;
+				if (declaration.parts !== undefined && signal?.aborted) {
+					throw callAborted(source, signal);
+				}
 				if (
 					typeof overrides !== "object" ||
 					overrides === null ||
@@ -2020,9 +2061,14 @@ export abstract class AbstractUseCase<
 				failSpan(span, error, ExceptionLayers.UseCase);
 				throw error;
 			} finally {
-				state.active = false;
-				state.resolved = undefined;
-				if (tracer !== undefined) untrace(state);
+				const release = () => {
+					state.active = false;
+					state.resolved = undefined;
+					if (tracer !== undefined) untrace(state);
+				};
+				// A generator an abort left running cleans up with what it had.
+				if (state.closing === undefined) release();
+				else state.closing.then(release);
 			}
 		};
 		// Bound by an application with a `runtime`: the call runs with its services.
@@ -2053,6 +2099,19 @@ export abstract class AbstractUseCase<
 		const state = states.get(this);
 		return (state?.resolved ??
 			state?.dependencies) as DependencyFunctions<Dependencies>;
+	}
+
+	/**
+	 * The `signal` of the call, that of its caller and of its services: the
+	 * one given to `command.run`, else one that never aborts. It asks, and
+	 * does not undo: give it to what can stop (a request to a model), and what
+	 * was already done stays done. A use case without `parts` is not
+	 * interrupted by it.
+	 *
+	 * @experimental
+	 */
+	get signal(): AbortSignal {
+		return signalOf(states.get(this) as ExecutionState);
 	}
 
 	/**
@@ -2090,6 +2149,8 @@ export declare abstract class AbstractPartsUseCase<
 > {
 	readonly input: Readonly<BlueprintValue<Input>>;
 	get dependencies(): DependencyFunctions<Dependencies>;
+	/** The `signal` of the call, else one that never aborts. */
+	get signal(): AbortSignal;
 	/** Immediately drains collected events; never executes their handlers. */
 	pullEvents(): EntityEvent[];
 	abstract execute(

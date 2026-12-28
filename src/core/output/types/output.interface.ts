@@ -30,7 +30,8 @@ export type OutputStatuses = Readonly<Record<string, number>>;
  * checks the principal before it runs. `native` is the native request of the
  * sink (e.g. the Hono context), given to the factories of services.
  * `idempotencyKey` is the key the caller sent, which only an `idempotent`
- * operation reads. `onPart` takes the parts of an operation with `parts`.
+ * operation reads. `onPart` takes the parts of an operation with `parts`, and
+ * `signal` asks the call to stop (see `command.run`).
  */
 export interface OperationCallOptions {
 	readonly context?: unknown;
@@ -39,6 +40,8 @@ export interface OperationCallOptions {
 	readonly idempotencyKey?: string;
 	/** Takes each part, checked and not masked, of an operation that answers in parts. @experimental */
 	readonly onPart?: OnPart;
+	/** Read as `this.signal`; aborted while parts are yielded, the call rejects with `CallAborted`. It asks, and does not undo. @experimental */
+	readonly signal?: AbortSignal;
 }
 
 /**

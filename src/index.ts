@@ -530,6 +530,7 @@ export type {
 	TraceStatus,
 } from "./core/tracing/tracing";
 export { memoryTracer } from "./core/tracing/tracing";
+export { CallAborted } from "./core/use-case/call-aborted";
 export { Access, Route } from "./core/use-case/decorators";
 export {
 	IncompatibleUseCasePlugin,

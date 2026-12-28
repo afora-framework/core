@@ -52,6 +52,8 @@ export interface ExecutionScope {
 	readonly services?: Map<string, Promise<unknown>>;
 	/** The context of the call (that of the command), for the factories of services. */
 	readonly context?: unknown;
+	/** The `signal` the caller of the command gave, read by every use case and service. */
+	readonly signal?: AbortSignal;
 	/** Who calls and the native request, when an output runs the command. */
 	readonly origin?: CallOrigin;
 	/** The delivery the call runs for, read by the `CurrentDelivery` dependency. */
@@ -128,9 +130,16 @@ export const StatusKey: unique symbol = Symbol("afora.call.status");
 
 /**
  * Key of the options of the constructor of the use case a command runs that
- * takes its `onPart`. Not part of the scope: a use case it calls gets none.
+ * takes its `PartsCall`. Not part of the scope: a use case it calls gets none.
  */
 export const PartsKey: unique symbol = Symbol("afora.call.parts");
+
+/**
+ * Key of the options of the constructor of a use case run as a dependency,
+ * that holds the execution of who calls it: where its `signal` comes from
+ * when the call gave none.
+ */
+export const CallerKey: unique symbol = Symbol("afora.use-case.caller");
 
 /**
  * Key of the options of `command.run` that takes a function to call with
