@@ -18,6 +18,7 @@ bun add @afora/core @afora/notifications
 
 ## Declaring a notification
 
+<!-- docs:code file: src/order-shipped.ts -->
 ```ts
 import { blueprintOf } from "@afora/core";
 import { notificationOf } from "@afora/notifications";
@@ -52,6 +53,16 @@ A template is a string or a function of the data. In a string, `{{key}}` or `{{k
 
 `notifierOf(notification)` gives the use case a dependency calls, the use cases to register and the jobs that deliver them:
 
+<!-- docs:code context
+import { applicationOf, blueprintOf, inMemoryProvider, useCaseOf } from "@afora/core";
+import { Delivery, deliveriesOf } from "@afora/core/experimental";
+import { NotificationChannels, notifierOf, Recipients } from "@afora/notifications";
+import { memoryNotifications } from "@afora/notifications/testing";
+import { OrderShipped } from "./src/order-shipped";
+declare const addressBook: (subject: string, channel: string) => string | undefined;
+const { mail, sms } = memoryNotifications();
+const Deliveries = deliveriesOf();
+-->
 ```ts
 const notifier = notifierOf(OrderShipped);
 
@@ -97,6 +108,11 @@ A step calls it as any use case dependency: `{ call: "notify", input: { to, data
 
 The formula `notificationPreferences` keeps what each receiver chose. Its entity gives two use cases, for the caller only: `preferenceList` and `preferenceSet`.
 
+<!-- docs:code context
+import { blueprintOf, entityOf, repositoryOf } from "@afora/core";
+import { NotificationFormulas, notifierOf } from "@afora/notifications";
+import { OrderShipped } from "./src/order-shipped";
+-->
 ```ts
 class Preference extends entityOf(blueprintOf(() => ({})), {
 	name: "Preference",
@@ -123,6 +139,23 @@ The formula `inbox` is a box of notices for each owner. `inboxList` (paged, newe
 
 The box is written by a job of its own, which runs as an operation of a command, so that its events reach the live queries:
 
+<!-- docs:code context
+import { blueprintOf, commandOf, entityOf, publishEvents, repositoryOf } from "@afora/core";
+import { NotificationFormulas, notificationOf, notifierOf } from "@afora/notifications";
+const Mention = notificationOf({
+	name: "mention",
+	blueprint: blueprintOf((ctx) => ({ by: ctx.string })),
+	channels: { inApp: { title: "{{by}}", text: "{{by}}" } },
+});
+class Notice extends entityOf(blueprintOf(() => ({})), {
+	name: "Notice",
+	formulas: [NotificationFormulas.context.inbox({})],
+}) {}
+const Notices = repositoryOf({
+	entity: Notice,
+	actions: ["findById", "findByDelivery", "findPage", "findMany", "count", "create", "update"],
+});
+-->
 ```ts
 const notifier = notifierOf(Mention, { inbox: Notices });
 
@@ -133,14 +166,31 @@ const Desk = commandOf({
 	events: publishEvents({ publisher: "live", topic: "inbox" }),
 });
 
-// in applicationOf
-jobs: notifier.jobs({ inbox: "Desk.mention" }),
+// The `jobs` of applicationOf.
+const jobs = notifier.jobs({ inbox: "Desk.mention" });
 ```
 
 The entity of the box may have keys of its own only when they are optional (the key of its tenant apart): a notification gives no value for them.
 
 ## Web push
 
+<!-- docs:code context
+import type { Devices } from "./src/devices";
+declare const env: { VAPID_PUBLIC_KEY: string; VAPID_PRIVATE_KEY: string };
+declare const App: { repositories: { Devices: typeof Devices } };
+-->
+<!-- docs:code file: src/devices.ts
+import { blueprintOf, entityOf, repositoryOf } from "@afora/core";
+import { NotificationFormulas } from "@afora/notifications";
+class Device extends entityOf(blueprintOf(() => ({})), {
+	name: "Device",
+	formulas: [NotificationFormulas.context.pushSubscriptions({})],
+}) {}
+export const Devices = repositoryOf({
+	entity: Device,
+	actions: ["findByEndpoint", "findMany", "create", "delete"],
+});
+-->
 ```ts
 import { pushSubscriptionsOf, webPushChannel } from "@afora/notifications/web-push";
 
@@ -170,7 +220,7 @@ The formula `pushSubscriptions` keeps the devices: `pushSubscribe` (with the `en
 
 `notifications` names each notice, `notificationChannels` what delivers each channel and `recipients` the function that says where a receiver is. A use case depends on `Notify<Name>` and calls it from a step; the box is `Box<Name>`, which the command `inbox.operation` names holds.
 
-```json
+```json afora:partial
 {
   "delivery": {},
   "notifications": {
