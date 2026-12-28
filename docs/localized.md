@@ -97,6 +97,8 @@ A row without a value in that language matches nothing and is ordered as any abs
 - `@afora/dynamodb` serves a path as it does a plain key: only what a declared index serves.
 - An encrypted localized field is stored as one encrypted text and is not queried. A sensitive one is refused where a plain sensitive key is.
 
+A repository provider of your own reads a path with two helpers of `@afora/core/adapters`: `localizedPathOf(entity, key)` gives the field and the declared language a key such as `title.pt` names, and `valueAt(row, key)` the value a stored row holds for it.
+
 ## `afora.json`
 
 ```json
