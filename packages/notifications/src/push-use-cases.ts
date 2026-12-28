@@ -64,12 +64,15 @@ export const pushSubscribe = useCasePluginOf("pushSubscribe", {
 				`${target.entityName} is scoped by "${target.scope.key}", and a device is its owner's in every tenant: give its repository no scope`,
 			);
 		}
-		const keep = async (given: Given, owner: string, run: Run) => {
+		const sameKeys = (known: Given, given: Given) =>
+			known.p256dh === given.p256dh && known.auth === given.auth;
+		/** The device to create, or nothing when the caller has it already. */
+		const prepare = async (given: Given, owner: string, run: Run) => {
 			const devices = devicesOf(run);
 			const known = await devices.findByEndpoint(given.endpoint);
 			if (known) {
-				const same = known.p256dh === given.p256dh && known.auth === given.auth;
-				if (same && known.owner === owner) return { ok: true };
+				const same = sameKeys(known, given);
+				if (same && known.owner === owner) return undefined;
 				// A browser another signs in on keeps its keys: who has only the
 				// endpoint does not take the device from its owner.
 				if (!same && known.owner !== owner) {
@@ -89,9 +92,24 @@ export const pushSubscribe = useCasePluginOf("pushSubscribe", {
 				await devices.delete(row);
 			}
 			const Entity = target.entity as unknown as new (value: object) => object;
-			await devices.create(new Entity({ ...given, owner }));
+			return new Entity({ ...given, owner });
+		};
+		/** A device another call made at once is the caller's, or has their keys. */
+		const confirm = async (given: Given, owner: string, run: Run) => {
+			const known = await devicesOf(run).findByEndpoint(given.endpoint);
+			if (known && known.owner !== owner && !sameKeys(known, given)) {
+				throw new UseCaseEntityConflict({ source: "pushSubscribe" });
+			}
 			return { ok: true };
 		};
+		const args = [
+			{
+				endpoint: "$input.endpoint",
+				p256dh: "$input.p256dh",
+				auth: "$input.auth",
+			},
+			"$context.userId",
+		];
 		return {
 			...settings,
 			name: (name as string | undefined) ?? `PushSubscribe${target.entityName}`,
@@ -104,19 +122,20 @@ export const pushSubscribe = useCasePluginOf("pushSubscribe", {
 			response: Done,
 			dependencies: { repository: target.repository },
 			steps: [
+				{ run: "prepare", fn: prepare, args, as: "made" },
 				{
-					run: "keep",
-					fn: keep,
-					args: [
+					// Kept by another call made at once. `try` gives the insert a
+					// savepoint: in a transaction, Postgres needs it to read after.
+					try: [
 						{
-							endpoint: "$input.endpoint",
-							p256dh: "$input.p256dh",
-							auth: "$input.auth",
+							create: "repository",
+							value: "$made",
+							when: { exists: "$made" },
 						},
-						"$context.userId",
 					],
-					as: "done",
+					catch: [{ on: ["RepositoryUniqueViolation"], steps: [] }],
 				},
+				{ run: "confirm", fn: confirm, args, as: "done" },
 				{ return: "$done" },
 			],
 		} as never;
