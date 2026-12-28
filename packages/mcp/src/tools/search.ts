@@ -1,14 +1,19 @@
 import { printed } from "@afora/codegen";
 import {
 	type Chunk,
+	type Embedder,
 	hybridRetriever,
 	type RetrievedHit,
+	type VectorStore,
 } from "@afora/rag/experimental";
 import { type Static, Type } from "typebox";
 import { docChunksOf } from "../doc-chunks";
 import { docsLibrary } from "../docs";
 import { ToolError } from "../extract";
-import { projectChunks } from "../search-project";
+import { docsIndexName, mergedStore, vectorsOf } from "../search-index";
+import { type Retrieval, reasonOf } from "../search-models";
+import { type ProjectChunks, projectChunks } from "../search-project";
+import type { Project } from "../spec-file";
 import { json, type ToolDefinition } from "./shared";
 
 /** The kinds `chunksOf` gives, and that of a page of the documentation. */
@@ -170,6 +175,67 @@ function bounded(answer: Answer): Answer {
 	return { ...answer, hits };
 }
 
+interface Asked {
+	readonly query: string;
+	readonly limit: number;
+	readonly expand: boolean;
+	/** The chunks of each side that the answer may give. */
+	readonly own: readonly Chunk[];
+	readonly docs: readonly Chunk[];
+}
+
+const ranked = (
+	{ query, limit, expand, own, docs }: Asked,
+	vectors?: { embedder: Embedder; store: VectorStore },
+) =>
+	hybridRetriever({
+		chunks: [...own, ...docs],
+		...vectors,
+		...(expand ? { expand: 1 } : {}),
+	}).retrieve(query, { limit });
+
+/**
+ * The hits ranked by words and meaning, the indexes brought up to date first:
+ * that of the project (all of it, whatever was asked) and that of the docs.
+ */
+async function byMeaning(
+	project: Project,
+	retrieval: Retrieval,
+	asked: Asked,
+	read: ProjectChunks | undefined,
+): Promise<RetrievedHit[]> {
+	const embedder = await retrieval.embedder();
+	const deadline = Date.now() + retrieval.buildMs;
+	const stores: VectorStore[] = [];
+	if (read && asked.own.length > 0) {
+		stores.push(
+			await vectorsOf(project, retrieval, {
+				name: "index.json",
+				chunks: read.chunks,
+				embedder,
+				external: await retrieval.vectorStore(),
+				write: read.whole,
+				deadline,
+			}),
+		);
+	}
+	if (asked.docs.length > 0) {
+		stores.push(
+			await vectorsOf(project, retrieval, {
+				name: await docsIndexName(),
+				chunks: docChunksOf(docsLibrary()),
+				embedder,
+				write: true,
+				deadline,
+			}),
+		);
+	}
+	return ranked(asked, {
+		embedder,
+		store: mergedStore(stores, embedder),
+	});
+}
+
 export const aforaSearchTool: ToolDefinition = {
 	name: "afora_search",
 	description:
@@ -179,18 +245,36 @@ export const aforaSearchTool: ToolDefinition = {
 	readOnly: true,
 	async handle(args, project): Promise<Answer> {
 		const { query, scope, kinds, limit, expand } = argumentsOf(args);
-		const own = scope === "docs" ? undefined : await projectChunks(project);
-		const docs = scope === "project" ? [] : docChunksOf(docsLibrary());
 		const wanted = (chunk: Chunk) => !kinds || kinds.includes(chunk.kind);
-		const chunks = [...(own?.chunks ?? []), ...docs].filter(wanted);
-		const hits = await hybridRetriever({
-			chunks,
-			...(expand ? { expand: 1 } : {}),
-		}).retrieve(query, { limit });
+		const read =
+			scope === "docs" || kinds?.every((kind) => kind === "doc")
+				? undefined
+				: await projectChunks(project);
+		const asked: Asked = {
+			query,
+			limit,
+			expand,
+			own: read?.chunks.filter(wanted) ?? [],
+			docs:
+				scope === "project" ? [] : docChunksOf(docsLibrary()).filter(wanted),
+		};
+		let hits: RetrievedHit[] | undefined;
+		let reason: string | undefined;
+		if (project.retrieval && asked.own.length + asked.docs.length > 0) {
+			try {
+				hits = await byMeaning(project, project.retrieval, asked, read);
+			} catch (error) {
+				if (project.signal?.aborted) throw error;
+				reason = reasonOf(error);
+			}
+		}
+		const mode = hits ? "hybrid" : "lexical";
+		hits ??= await ranked(asked);
 		return bounded({
-			mode: "lexical",
-			...(own?.note ? { note: own.note } : {}),
-			hits: hits.map((hit) => hitOf(hit, own?.source ?? "")),
+			mode,
+			...(reason ? { reason } : {}),
+			...(read?.note ? { note: read.note } : {}),
+			hits: hits.map((hit) => hitOf(hit, read?.source ?? "")),
 		});
 	},
 };
