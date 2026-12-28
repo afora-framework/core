@@ -23,6 +23,7 @@ import {
 	RepositoryUsedOutsideApplication,
 	RepositoryWrittenOutsideApplication,
 } from "./exceptions";
+import { assertLocalizedIndexes } from "./localized-path";
 import type { RepositoryIndex, RepositoryScans } from "./types/query.interface";
 import type {
 	AnyRepositoryEntity,
@@ -207,6 +208,20 @@ function assertBoundScopes(name: string, provider: IRepositoryProvider): void {
 	assertScopes(name, provider);
 }
 
+/** `assertLocalizedIndexes` when an application binds a repository, as `assertBoundScopes`. */
+function assertBoundLocalized(
+	name: string,
+	entity: AnyRepositoryEntity,
+	indexes: Readonly<Record<string, RepositoryIndex>>,
+	provider: IRepositoryProvider,
+): void {
+	if ((provider as { readonly [Kind]?: unknown })[Kind] === "provider-slot") {
+		return;
+	}
+	if ("capabilities" in provider && provider.capabilities === undefined) return;
+	assertLocalizedIndexes(name, entity, indexes, provider);
+}
+
 /** What an application reads from a repository, without reaching its state. */
 export interface RepositoryInspection {
 	readonly entity: AnyRepositoryEntity;
@@ -363,6 +378,7 @@ function bindState(
 		),
 	};
 	if (copy.scope !== undefined) assertBoundScopes(copy.name, copy.provider);
+	assertBoundLocalized(copy.name, copy.entity, copy.indexes, copy.provider);
 	origins.set(copy, declarationOf(state));
 	bound.set(state, copy);
 	return copy;

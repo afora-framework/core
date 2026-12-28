@@ -10,6 +10,7 @@
 			"@afora/ai": ["./src/index.ts"],
 			"@afora/ai/chat": ["./src/chat.ts"],
 			"@afora/ai/anthropic": ["./src/anthropic.ts"],
+			"@afora/ai/openrouter": ["./src/openrouter.ts"],
 			"@afora/ai/testing": ["./src/testing.ts"],
 			"@afora/drizzle": ["../drizzle/src/index.ts"]
 		}

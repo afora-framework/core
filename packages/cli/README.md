@@ -27,6 +27,7 @@ afora client --from https://api.example.com/.afora/contracts
 afora diagram --view operations
 afora rag index --embedder ./embedder.ts   # index the project for retrieval (needs @afora/rag)
 afora init                           # set up Claude Code, Cursor, Codex... and install
+afora models check                   # do the ids of openRouterModel exist?
 afora new package afora-provider-audit --kind provider   # a package that passes its contract test
 afora mcp --project .                # the MCP server, on stdio
 afora --version

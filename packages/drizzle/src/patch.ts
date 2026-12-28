@@ -17,6 +17,8 @@ export interface PatchTable {
 	readonly kept: readonly KeptColumn[];
 	readonly toColumn: (column: Column, value: unknown) => unknown;
 	readonly invalid: (reason: string) => never;
+	/** The value of one language of a localized field, for a key that reads one. */
+	readonly languageOf?: (key: string) => SQL | undefined;
 }
 
 /**
@@ -50,12 +52,13 @@ export function patchChangesOf(
 
 /** The conditions of the keys the stored row must have no value for. */
 export function absentConditionsOf(
-	{ name, columns, invalid }: PatchTable,
+	{ name, columns, invalid, languageOf }: PatchTable,
 	{ absent = [] }: ProviderPatchOptions,
 ): SQL[] {
 	return absent.map((key) =>
 		isNull(
 			columns[key] ??
+				languageOf?.(key) ??
 				invalid(`"${key}" has no column in the table of "${name}".`),
 		),
 	);

@@ -697,7 +697,10 @@ export function assertNotEncrypted(
 		for (const [index, { where, orderBy, startsWith }] of Object.entries(
 			indexes,
 		)) {
-			if (where.includes(key) || orderBy === key || startsWith === key) {
+			const named = [...where, orderBy, startsWith].some(
+				(each) => each === key || each?.startsWith(`${key}.`),
+			);
+			if (named) {
 				refuse(`The index "${index}" names "${key}"`);
 			}
 		}

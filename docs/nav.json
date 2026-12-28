@@ -33,6 +33,11 @@
 					"type": "guide"
 				},
 				{
+					"title": "Localized fields",
+					"path": "docs/localized.md",
+					"type": "guide"
+				},
+				{
 					"title": "Presentation",
 					"path": "docs/presentation.md",
 					"type": "guide"

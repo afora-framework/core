@@ -22,6 +22,7 @@ import {
 } from "../index";
 import { aggregateCases } from "./aggregate-contract";
 import { encryptionCases } from "./encryption-contract";
+import { localizedCases } from "./localized-contract";
 import { manyCases } from "./many-contract";
 import { patchCases } from "./patch-contract";
 import { choiceCases, rangeCases } from "./query-contract";
@@ -76,6 +77,15 @@ export interface ProviderContractOptions {
 	readonly versioning?: boolean;
 	/** Run the cases of `increment`. Defaults to `provider.capabilities?.atomic`. */
 	readonly atomic?: boolean;
+	/**
+	 * Run the cases of `where` and `orderBy` over one language of a localized
+	 * field. Their entity is named `LocalizedAccounts`, with the keys `id`, an
+	 * integer `group` and two of JSON, `title` and `rank`. Defaults to
+	 * `provider.capabilities?.localized`.
+	 *
+	 * @experimental
+	 */
+	readonly localized?: boolean;
 	/** Run the cases of `patch`. Defaults to `provider.capabilities?.patch`. */
 	readonly patch?: boolean;
 	/**
@@ -1156,6 +1166,16 @@ export function providerContract(
 			textCases(kit);
 			aggregateCases(kit);
 			searchCases(kit);
+			localizedCases({
+				...kit,
+				it: (name, body) =>
+					it(name, async () => {
+						const enabled =
+							options.localized ??
+							(await makeProvider()).capabilities?.localized;
+						if (enabled === true) await body();
+					}),
+			});
 		});
 
 		const withTransactions = async () => {

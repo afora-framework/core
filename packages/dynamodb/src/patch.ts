@@ -1,8 +1,9 @@
 import { InvalidRepositoryQuery } from "@afora/core";
-import type {
-	ProviderPatchOptions,
-	RepositoryContext,
-	RepositoryData,
+import {
+	localizedPathOf,
+	type ProviderPatchOptions,
+	type RepositoryContext,
+	type RepositoryData,
 } from "@afora/core/adapters";
 import {
 	type DynamoDBDocumentClient,
@@ -98,11 +99,18 @@ function patchInputOf(
 	const values: Record<string, unknown> = {};
 	const named = new Map<string, string>();
 	/** The path of `key` in the item. */
+	const aliasOf = (part: string): string => {
+		const name = named.get(part) ?? `#k${named.size}`;
+		named.set(part, name);
+		names[name] = part;
+		return name;
+	};
 	const at = (key: string): string => {
-		const name = named.get(key) ?? `#k${named.size}`;
-		named.set(key, name);
-		names[name] = key;
-		return `#data.${name}`;
+		// One language of a localized field is read inside its map.
+		const path = localizedPathOf(context.entity, key);
+		return path === undefined
+			? `#data.${aliasOf(key)}`
+			: `#data.${aliasOf(path.base)}.${aliasOf(path.language)}`;
 	};
 	const valued = (value: unknown): string => {
 		const name = `:v${Object.keys(values).length}`;

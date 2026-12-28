@@ -53,10 +53,12 @@ import {
 	isMultipart,
 	TooManyParts,
 } from "./form";
+import { inLanguagesOf, languagesOptionIssue } from "./language";
 import {
 	type OpenAPISinkOptions,
 	type OperationRoute,
 	openapi,
+	openapiDocumentOf,
 	operationRoutes,
 	ROUTE_OPTION_KEYS,
 	type RouteOptions,
@@ -128,6 +130,7 @@ export const HTTP_OPTION_KEYS = [
 	"context",
 	"auth",
 	"webhooks",
+	"languages",
 ] as const;
 
 /** The options of `auth` that say who calls, at least one of which is there. */
@@ -157,7 +160,11 @@ export function httpOptionsIssue(
 	) {
 		return `Expected ${where}.maxParts to be a whole number, 1 or more.`;
 	}
-	const { docs, contracts, context, auth, webhooks } = given;
+	const { docs, contracts, context, auth, webhooks, languages } = given;
+	if (languages !== undefined) {
+		const bad = languagesOptionIssue(languages, where);
+		if (bad) return bad;
+	}
 	if (webhooks !== undefined) {
 		const bad = webhooksIssue(webhooks, `${where}.webhooks`);
 		if (bad) return bad;
@@ -1137,10 +1144,11 @@ export function compileRoutes(
 				return failed(error, operation, request);
 			}
 		};
+		const serve = inLanguagesOf(respond, operation, options, problem);
 		const spanName = `output ${output.name} ${method.toUpperCase()} ${path}`;
 		const traced = async (request: HttpRequest): Promise<HttpResult> => {
 			const tracer = tracerOfOperation(output, operation);
-			if (tracer === undefined) return respond(request, undefined);
+			if (tracer === undefined) return serve(request, undefined);
 			const span = startSpan(
 				tracer,
 				spanName,
@@ -1153,10 +1161,10 @@ export function compileRoutes(
 				},
 				undefined,
 			);
-			if (span === undefined) return respond(request, undefined);
+			if (span === undefined) return serve(request, undefined);
 			const tracing: RequestTrace = { span };
 			const result = await runInSpan(tracer, span, () =>
-				respond(request, tracing),
+				serve(request, tracing),
 			);
 			if (tracing.streamed !== undefined) {
 				// The span lasts as long as the call, not as the answer to it.
@@ -1209,11 +1217,17 @@ export function compileRoutes(
 		if (first !== undefined) {
 			routing.security = { schemes: { [first]: schemes[first] } };
 		}
-		const built = openapi({
+		const stage = openapi({
 			info,
 			...(servers ? { servers } : {}),
 			...(routing as RouteOptions),
-		}).build(operations, context);
+		});
+		const built = openapiDocumentOf(
+			operations,
+			stage.options as OpenAPISinkOptions,
+			context.output,
+			options.languages?.negotiate === true,
+		);
 		const document =
 			first === undefined ? built : withAlternatives(built, first, schemes);
 		const streamed = withStreams(document, added, Object.keys(schemes));

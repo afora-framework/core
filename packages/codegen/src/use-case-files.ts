@@ -23,6 +23,7 @@ const RECORD_FILE_SUFFIX = ".record.ts";
  * `<kebab-name>.use-case.ts`: one per use case a hand-written class needs (see `useCaseFiles`).
  */
 export const GENERATED_FILES = [
+	"localized.ts",
 	"properties.ts",
 	"blueprints.ts",
 	"records.ts",
@@ -323,6 +324,7 @@ export function generatedFileIssues(
 	// Written only for a spec with views, or with teams: another may have a module of that name.
 	if (input.views === undefined) generated.delete("views.ts");
 	if (input.teams === undefined) generated.delete("teams.ts");
+	if (input.languages === undefined) generated.delete("localized.ts");
 	const found: { path: (string | number)[]; module: string }[] = [];
 	importedModules(input, [], found);
 	const issues: SpecIssue[] = [];

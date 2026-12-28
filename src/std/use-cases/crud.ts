@@ -1,7 +1,15 @@
 import { clearableOf } from "../../core/blueprint/clearable";
 import { listOf } from "../../core/blueprint/list";
+import { localizedInfoOf } from "../../core/blueprint/localized-info";
+import {
+	localizedChangeOf,
+	mergeLocalized,
+} from "../../core/blueprint/localized-update";
 import { optionalOf } from "../../core/blueprint/optional";
-import type { BlueprintField } from "../../core/blueprint/types/blueprint.interface";
+import type {
+	AnyBlueprint,
+	BlueprintField,
+} from "../../core/blueprint/types/blueprint.interface";
 import {
 	generatesIds,
 	isVersionedEntityClass,
@@ -28,6 +36,7 @@ import type {
 	AnyExceptionClass,
 	UseCaseDependency,
 } from "../../core/use-case/use-case";
+import { invalidUseCaseValue } from "../../core/use-case/use-case";
 import { Integer } from "../properties/primitives";
 import { builtFrom } from "./derived";
 import { heldChecks, ownerReferenceOf } from "./held";
@@ -713,6 +722,41 @@ export const list = useCasePluginOf<"list", ListMaker>("list", {
 	},
 });
 
+/** The languages of the key of `plan`, when it is a localized field. */
+function localizedOfPlan(plan: UseCaseFieldPlan) {
+	return plan.kind === "blueprint"
+		? localizedInfoOf(plan.input.field as AnyBlueprint)
+		: undefined;
+}
+
+/**
+ * `change` over `current`, and the issue of a value that would be left without
+ * its default language: that of an absent key, started with another one.
+ */
+function localizedOver(
+	current: unknown,
+	change: unknown,
+	main: string,
+	[useCase, key]: readonly [string, string],
+): unknown {
+	const merged = mergeLocalized(current, change);
+	if (merged && !Object.hasOwn(merged as object, main)) {
+		invalidUseCaseValue(
+			[
+				{
+					code: "required",
+					message: "is required",
+					path: [key, main],
+					source: key,
+				},
+			],
+			useCase,
+			"input",
+		);
+	}
+	return merged;
+}
+
 /** `convert`, for a key `null` clears: that is no value to convert. */
 const clearing =
 	(convert: (value: unknown) => unknown) =>
@@ -768,6 +812,7 @@ export const update = useCasePluginOf<"update", UpdateMaker>("update", {
 				`"${owner.plan.key}" holds the owner, so with owner it cannot be a change key: the caller could give the entity away`,
 			);
 		}
+		const meta = metaOf(target, options, "Update");
 		const steps: Step[] = [];
 		for (const plan of plans) {
 			const given = `${hooks.input}.${plan.input.key}`;
@@ -780,6 +825,22 @@ export const update = useCasePluginOf<"update", UpdateMaker>("update", {
 					as: `${plan.key}Converted`,
 				});
 				value = `$${plan.key}Converted`;
+			}
+			// Some languages of a localized key: over those the entity holds.
+			const info = localizedOfPlan(plan);
+			if (info) {
+				const { key } = plan;
+				steps.push({
+					run: `merge${capitalize(key)}`,
+					fn: (item: Readonly<Record<string, unknown>>, change: unknown) =>
+						localizedOver(item[key], change, info.default, [
+							String(meta.name),
+							plan.input.key,
+						]),
+					args: ["$item", value],
+					as: `${key}Merged`,
+				});
+				value = `$${key}Merged`;
 			}
 			steps.push({
 				change: "$item",
@@ -794,7 +855,6 @@ export const update = useCasePluginOf<"update", UpdateMaker>("update", {
 		const keys = plans.map((plan) => plan.key);
 		steps.unshift(...held.before("$item", keys));
 		steps.push(...held.after("$item", keys, "$heldBefore"));
-		const meta = metaOf(target, options, "Update");
 		const version = versionOf(target);
 		return {
 			...meta,
@@ -802,12 +862,16 @@ export const update = useCasePluginOf<"update", UpdateMaker>("update", {
 			blueprint: fields(() => ({
 				id: idOf(target),
 				...Object.fromEntries(
-					plans.map((plan) => [
-						plan.input.key,
-						plan.optional
-							? clearableOf(plan.input.field)
-							: optionalOf(plan.input.field),
-					]),
+					plans.map((plan) => {
+						const info = localizedOfPlan(plan);
+						const field = info
+							? localizedChangeOf(plan.input.field as AnyBlueprint, info)
+							: plan.input.field;
+						return [
+							plan.input.key,
+							plan.optional ? clearableOf(field) : optionalOf(field),
+						];
+					}),
 				),
 				...version.input,
 			})),

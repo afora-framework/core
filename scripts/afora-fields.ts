@@ -26,7 +26,7 @@ export const CATALOG_PACKAGES: Readonly<Record<string, string | string[]>> = {
 	storage: "src/std.ts",
 	sqs: "src/index.ts",
 	cache: "src/std.ts",
-	ai: ["src/index.ts", "src/anthropic.ts", "src/chat.ts"],
+	ai: ["src/index.ts", "src/anthropic.ts", "src/openrouter.ts", "src/chat.ts"],
 };
 
 const KEYS = [
@@ -50,7 +50,8 @@ export async function fieldOf(
 		>;
 		for (const key of KEYS) {
 			const value = module[key];
-			if (Array.isArray(value)) field[key] = value;
+			// Two modules of a package may each export their own of a kind.
+			if (Array.isArray(value)) field[key] = [...(field[key] ?? []), ...value];
 		}
 	}
 	return field;

@@ -1,4 +1,5 @@
 import { blueprintFromProperties } from "../blueprint/blueprint";
+import { hasLocalized } from "../blueprint/has-localized";
 import { isBlueprint } from "../blueprint/is-blueprint";
 import { invalidValueOf } from "../blueprint/parse";
 import type {
@@ -16,10 +17,11 @@ import type { AnyExceptionClass } from "../use-case/use-case";
 import { readEvents } from "./event-stream";
 import { ContractCallFailed, InvalidClientDeclaration } from "./exceptions";
 import { answersOf } from "./live";
+import { oneLanguageOf } from "./one-language";
 import { partsAnswer } from "./parts-answer";
 import type {
-	ClientOf,
 	ContractProblem,
+	LocalizedClientOf,
 	Transport,
 	TransportRequest,
 } from "./types/client.interface";
@@ -111,7 +113,7 @@ export function clientOf<
 		 */
 		readonly live?: LiveLink;
 	},
-): ClientOf<Contracts> {
+): LocalizedClientOf<Contracts> {
 	const invalid = (reason: string): never => {
 		throw new InvalidClientDeclaration({
 			source: "clientOf",
@@ -161,7 +163,7 @@ export function clientOf<
 			(contract as PartsContract).parts === undefined ? {} : { parts },
 		);
 	}
-	return Object.freeze(client) as ClientOf<Contracts>;
+	return Object.freeze(client) as LocalizedClientOf<Contracts>;
 }
 
 /** The answers of `contract`, read with `call` each time `link` says so. */
@@ -247,11 +249,16 @@ function callOf(contract: AnyContract, transport: Transport) {
 	const statuses = route.statuses ?? [];
 	const cookieKeys = Object.keys(route.setCookie ?? {});
 	const expected = responseOf(contract.response, cookieKeys);
+	// What `lang` asks for, unless the input has a key of that name.
+	const inOne =
+		hasLocalized(expected) && !Object.hasOwn(blueprint.properties, "lang")
+			? (oneLanguageOf(expected) as AnyUseCaseResponse)
+			: undefined;
 
 	/** Sends the request of a call, which `accept`s what is named. */
 	const send = async (
 		input: unknown,
-		options: CallOptions,
+		options: CallOptions & { readonly lang?: string },
 		accept: string,
 	): Promise<Response> => {
 		const signal = options?.signal;
@@ -261,6 +268,15 @@ function callOf(contract: AnyContract, transport: Transport) {
 				source: contract.name,
 				details: {
 					reason: `${contract.name} is not idempotent: the server would run a repeated call again, whatever its idempotencyKey.`,
+				},
+			});
+		}
+		const lang = options?.lang;
+		if (lang !== undefined && inOne === undefined) {
+			throw new InvalidClientDeclaration({
+				source: contract.name,
+				details: {
+					reason: `${contract.name} takes no lang: its response has no localized field to read in one language, or its input has a key "lang" of its own.`,
 				},
 			});
 		}
@@ -286,6 +302,7 @@ function callOf(contract: AnyContract, transport: Transport) {
 			else addQuery(search, key, value);
 		}
 		for (const key of query) addQuery(search, key, values[key]);
+		addQuery(search, "lang", lang);
 		for (const [key, name] of headers) {
 			const text = textOf(values[key]);
 			if (text !== undefined) sent[name] = text;
@@ -326,7 +343,10 @@ function callOf(contract: AnyContract, transport: Transport) {
 	};
 
 	/** The checked response of a JSON answer, or what it raises. */
-	const answerOf = async (response: Response): Promise<unknown> => {
+	const answerOf = async (
+		response: Response,
+		read: typeof expected = expected,
+	): Promise<unknown> => {
 		const answered = response.status;
 		const type = response.headers.get("content-type") ?? "";
 		if (
@@ -347,7 +367,7 @@ function callOf(contract: AnyContract, transport: Transport) {
 			if (cookieKeys.length > 0 && isPlainObject(value)) {
 				for (const key of cookieKeys) delete value[key];
 			}
-			return expected.parse(value);
+			return read.parse(value);
 		}
 		const problem = await problemOf(response);
 		throw errorOf(contract, problem, answered);
@@ -422,8 +442,14 @@ function callOf(contract: AnyContract, transport: Transport) {
 		}
 	}
 
-	const call = async (input: unknown = {}, options: CallOptions = {}) =>
-		answerOf(await send(input, options, ACCEPT));
+	const call = async (
+		input: unknown = {},
+		options: CallOptions & { readonly lang?: string } = {},
+	) =>
+		answerOf(
+			await send(input, options, ACCEPT),
+			options?.lang === undefined ? expected : inOne,
+		);
 
 	const parts = (input: unknown = {}, options: CallOptions = {}) =>
 		partsAnswer(
