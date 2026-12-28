@@ -155,6 +155,7 @@ export function boxOf({
 	const Send = app.useCases.NotifyMention;
 	return {
 		App: app,
+		Entity: Notice,
 		hub,
 		notifier,
 		Notices,

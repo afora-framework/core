@@ -7,6 +7,7 @@ import {
 	repositoryOf,
 	resourceOf,
 } from "@afora/core";
+import type { IRepositoryProvider } from "@afora/core/adapters";
 import { NotificationFormulas } from "../src/index";
 
 const formulas = [
@@ -26,7 +27,10 @@ class TeamPreference extends entityOf(
 ) {}
 
 /** An application with the preferences, in one tenant or in none. */
-export function preferencesOf({ tenants = false } = {}) {
+export function preferencesOf({
+	tenants = false,
+	provider = inMemoryProvider() as IRepositoryProvider,
+} = {}) {
 	const entity = (tenants ? TeamPreference : Preference) as typeof Preference;
 	const Preferences = repositoryOf({
 		entity,
@@ -44,13 +48,14 @@ export function preferencesOf({ tenants = false } = {}) {
 	});
 	const App = applicationOf({
 		name: "shop",
-		provider: inMemoryProvider(),
+		provider,
 		entities: { Preference: entity },
 		repositories: { Preferences },
 		commands: { Notices },
 	});
 	return {
 		App,
+		Entity: entity,
 		run: (name: string, input: unknown, userId?: string, teamId?: string) =>
 			// biome-ignore lint/suspicious/noExplicitAny: the operations of a formula, by name
 			(App.commands.Notices as any).run(name, input, {
