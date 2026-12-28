@@ -44,6 +44,8 @@ export interface ToolDefinition {
 	readonly name: string;
 	readonly description: string;
 	readonly inputSchema: Json;
+	/** Of what `handle` gives: the server then answers it as structured content too. */
+	readonly outputSchema?: Json;
 	readonly readOnly: boolean;
 	handle(args: Json, project: Project): Promise<unknown>;
 }

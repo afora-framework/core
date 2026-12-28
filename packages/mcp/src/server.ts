@@ -124,6 +124,9 @@ export async function createServer(
 			name: tool.name,
 			description: tool.description,
 			inputSchema: tool.inputSchema as { type: "object" },
+			...(tool.outputSchema
+				? { outputSchema: tool.outputSchema as { type: "object" } }
+				: {}),
 			annotations: {
 				readOnlyHint: tool.readOnly,
 				destructiveHint: false,
@@ -153,6 +156,9 @@ export async function createServer(
 				);
 				return {
 					content: [{ type: "text", text: renderResult(result) }],
+					...(tool.outputSchema
+						? { structuredContent: result as Record<string, unknown> }
+						: {}),
 				};
 			} catch (error) {
 				const message =
