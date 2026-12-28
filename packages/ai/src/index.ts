@@ -19,6 +19,13 @@ export {
 	UnknownModel,
 } from "./exceptions";
 export { type ModelDeclaration, modelOf } from "./model";
+export {
+	type ModelTools,
+	type ModelToolsCaller,
+	type ModelToolsOptions,
+	modelTools,
+	toolsOf,
+} from "./tools";
 export type {
 	GenerateOptions,
 	ModelAnswer,

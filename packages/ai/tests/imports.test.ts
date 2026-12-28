@@ -18,6 +18,8 @@ test("the entries load without a runtime module or an SDK (#370)", async () => {
 			if (
 				!specifier.startsWith(".") &&
 				specifier !== "@afora/core" &&
+				specifier !== "@afora/core/adapters" &&
+				specifier !== "@afora/core/experimental" &&
 				specifier !== "@afora/core/testing"
 			) {
 				offenders.push(`${file}: ${specifier}`);

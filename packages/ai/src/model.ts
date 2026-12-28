@@ -6,20 +6,25 @@ import {
 	ModelOutputInvalid,
 	ModelRefused,
 	ModelTransportFailed,
+	ModelTurnsReached,
 	UnknownModel,
 } from "./exceptions";
+import { offeredOf, resultsOf } from "./loop";
 import { correctionOf, outputShapeOf } from "./output";
 import type {
 	GenerateOptions,
 	ModelAnswer,
 	ModelBackend,
 	ModelLimits,
+	ModelMessage,
 	ModelOutput,
 	ModelReply,
 	ModelRequest,
 	ModelService,
 	ModelStream,
 	ModelStreamPart,
+	ModelTool,
+	ModelToolCall,
 	ModelUsage,
 	StreamOptions,
 } from "./types";
@@ -36,6 +41,7 @@ export interface ModelDeclaration<Alias extends string, Entry> {
 const SOURCE = "modelOf";
 const MAX_TOKENS = 1024;
 const RETRIES = 1;
+const TURNS = 5;
 const RANGES = {
 	maxTokens: [1, Number.MAX_SAFE_INTEGER],
 	retries: [0, 5],
@@ -123,6 +129,17 @@ function guarded<Value>(
 const isCount = (value: unknown) =>
 	Number.isFinite(value) && Number(value) >= 0;
 
+/** Whether each call has a name and an id of its own, so that each is answered once. */
+function areCalls(calls: readonly ModelToolCall[]): boolean {
+	const ids = new Set<string>();
+	return calls.every((call) => {
+		const { id, name } = call ?? {};
+		if (typeof id !== "string" || id === "" || ids.has(id)) return false;
+		ids.add(id);
+		return typeof name === "string";
+	});
+}
+
 /** `reply` when it has the shape of one. */
 function checked(reply: ModelReply): ModelReply {
 	if (
@@ -132,7 +149,8 @@ function checked(reply: ModelReply): ModelReply {
 		!ENDS.includes(reply.end) ||
 		!isCount(reply.usage?.inputTokens) ||
 		!isCount(reply.usage.outputTokens) ||
-		(reply.usage.cost !== undefined && !isCount(reply.usage.cost))
+		(reply.usage.cost !== undefined && !isCount(reply.usage.cost)) ||
+		!areCalls(reply.toolCalls)
 	) {
 		throw transportFailed("invalid_reply");
 	}
@@ -140,7 +158,7 @@ function checked(reply: ModelReply): ModelReply {
 }
 
 /** Throws what the end of `reply` stands for, when it is not an answer. */
-function ensureAnswer({ end, toolCalls }: ModelReply): void {
+function ensureAnswer({ end }: ModelReply): void {
 	if (end === "refusal") throw new ModelRefused({ source: SOURCE });
 	if (end === "length") throw new ModelAnswerCut({ source: SOURCE });
 	if (end === "schema") {
@@ -157,10 +175,20 @@ function ensureAnswer({ end, toolCalls }: ModelReply): void {
 			},
 		});
 	}
-	// No tool was offered, so none can be run.
-	if (end === "tools" || toolCalls.length > 0) {
-		throw transportFailed("unexpected_tool_calls");
-	}
+}
+
+/**
+ * The tools `reply` asks to run, none when it is an answer. `offered` says
+ * whether the call gave any: without them, none can be run.
+ */
+function callsOf(
+	{ end, toolCalls }: ModelReply,
+	offered: boolean,
+): readonly ModelToolCall[] {
+	if (end !== "tools" && toolCalls.length === 0) return [];
+	if (!offered) throw transportFailed("unexpected_tool_calls");
+	if (toolCalls.length === 0) throw transportFailed("invalid_reply");
+	return toolCalls.map(({ id, name, input }) => ({ id, name, input }));
 }
 
 /** The tokens of `total`, when there is one, and of `usage`. */
@@ -182,6 +210,7 @@ function answerOf<Value>(
 	output: Value,
 	usage: ModelUsage,
 	turns: number,
+	before: readonly ModelMessage[] = [],
 ): ModelAnswer<Value> {
 	const { text, model } = reply;
 	return {
@@ -190,20 +219,28 @@ function answerOf<Value>(
 		model,
 		usage,
 		turns,
-		messages: [{ role: "assistant", content: text }],
+		messages: [...before, { role: "assistant", content: text }],
 	};
 }
 
 /** The answer of a text call, or the error its end stands for. */
 function textAnswerOf(reply: ModelReply): ModelAnswer<string> {
 	ensureAnswer(reply);
+	callsOf(reply, false);
 	return answerOf(reply, reply.text, sumOf(undefined, reply.usage), 1);
 }
 
 /**
  * A `ModelService` over `backend`, which only makes one request: what a call
  * may ask, its aliases and its errors are here. An adapter for a provider is
- * a backend. Tools are not built yet, and are refused.
+ * a backend.
+ *
+ * With `tools`, `generate` is a loop: the model asks for tools, they run one
+ * by one, their results go back, until it answers. Each result is sent as a
+ * tool result, cut at 20,000 characters. `limits.turns` bounds the requests of
+ * such a loop, 5 by default: past it, `ModelTurnsReached`, and the tools of
+ * the last request are not run. An abort lets no other tool start; one that
+ * started is waited for and is not undone. `stream` takes no tools yet.
  *
  * @throws {@link InvalidModelDeclaration} without a name, an alias or a backend.
  *
@@ -237,6 +274,7 @@ export function modelOf<Alias extends string, Entry = unknown>(
 	/** The request of a call, once everything it asks but `output` was accepted. */
 	function requestOf(
 		options: Omit<StreamOptions, "output">,
+		tools: ReadonlyMap<string, ModelTool>,
 	): ModelRequest<Entry> {
 		const entry = entries.get(options.model);
 		if (entry === undefined) {
@@ -257,15 +295,12 @@ export function modelOf<Alias extends string, Entry = unknown>(
 				);
 			}
 		}
-		if (options.tools !== undefined && options.tools.length > 0) {
-			throw invalid("`tools` are not supported yet.");
-		}
 		const { system, messages, signal } = options;
 		return {
 			entry,
 			...(system === undefined ? {} : { system }),
 			messages,
-			tools: [],
+			tools: Object.freeze([...tools.values()]),
 			maxTokens: options.limits?.maxTokens ?? MAX_TOKENS,
 			...(signal === undefined ? {} : { signal }),
 		};
@@ -305,7 +340,8 @@ export function modelOf<Alias extends string, Entry = unknown>(
 		async generate<Output extends AnyBlueprint | undefined>(
 			options: GenerateOptions<Output, Alias>,
 		): Promise<ModelAnswer<ModelOutput<Output>>> {
-			let request = requestOf(options);
+			const offered = offeredOf(options.tools);
+			let request = requestOf(options, offered);
 			const { output, limits } = options;
 			const shape = output === undefined ? undefined : outputShapeOf(output);
 			if (output !== undefined) {
@@ -316,24 +352,52 @@ export function modelOf<Alias extends string, Entry = unknown>(
 				request = { ...request, schema: shape.schema };
 			}
 			const retries = limits?.retries ?? RETRIES;
+			// Without tools there is no loop: only `retries` bounds the requests.
+			const last =
+				offered.size > 0 ? (limits?.turns ?? TURNS) : Number.POSITIVE_INFINITY;
+			const added: ModelMessage[] = [];
 			let usage: ModelUsage | undefined;
+			let corrections = 0;
 			for (let turns = 1; ; turns++) {
 				const reply = checked(
 					await guarded(request.signal, () => backend.request(request)),
 				);
 				usage = sumOf(usage, reply.usage);
 				ensureAnswer(reply);
+				const calls = callsOf(reply, offered.size > 0);
+				if (calls.length > 0) {
+					// Nobody would read what these tools give: they are not run.
+					if (turns >= last) {
+						throw new ModelTurnsReached({
+							source: SOURCE,
+							details: { turns: last },
+						});
+					}
+					const asked: ModelMessage = {
+						role: "assistant",
+						content: reply.text,
+						toolCalls: calls,
+					};
+					const results = await resultsOf(calls, offered, request.signal);
+					added.push(asked, ...results);
+					request = {
+						...request,
+						messages: [...request.messages, asked, ...results],
+					};
+					continue;
+				}
 				const read = shape ? shape.read(reply.text) : { value: reply.text };
 				if ("value" in read) {
 					const value = read.value as ModelOutput<Output>;
-					return answerOf(reply, value, usage, turns);
+					return answerOf(reply, value, usage, turns, added);
 				}
-				if (turns > retries) {
+				if (corrections >= retries || turns >= last) {
 					throw new ModelOutputInvalid({
 						source: SOURCE,
 						details: { issues: read.kept },
 					});
 				}
+				corrections++;
 				request = {
 					...request,
 					messages: [
@@ -355,7 +419,10 @@ export function modelOf<Alias extends string, Entry = unknown>(
 			};
 			const answer = (async () => {
 				try {
-					const request = requestOf(options);
+					if (offeredOf(options.tools).size > 0) {
+						throw invalid("`stream` takes no `tools` yet.");
+					}
+					const request = requestOf(options, new Map());
 					if ((options as { readonly output?: unknown }).output !== undefined) {
 						throw invalid("`stream` takes no `output`.");
 					}

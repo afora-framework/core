@@ -1,7 +1,13 @@
 import { blueprintOf } from "@afora/core";
 import type { ContractRunner } from "@afora/core/testing";
 import type { FakeReply } from "./fake";
-import type { ModelAnswer, ModelService, ModelStream } from "./types";
+import type {
+	ModelAnswer,
+	ModelService,
+	ModelStream,
+	ModelTool,
+	ModelToolResult,
+} from "./types";
 
 /** One case of the contract: what a model is prepared to do, and what to ask it. */
 export interface ModelScenarioSpec {
@@ -30,6 +36,13 @@ const City = blueprintOf((ctx) => ({
 	population: ctx.number,
 }));
 
+const CAPITAL_CALL = {
+	id: "call-1",
+	name: "capital_of",
+	input: { country: "France" },
+};
+const ASKS_CAPITAL = { toolCalls: [CAPITAL_CALL] };
+
 const SCENARIOS = {
 	text: { reply: { text: ANSWER } },
 	system: { reply: { text: "Bonjour." }, system: "Answer in French." },
@@ -51,6 +64,11 @@ const SCENARIOS = {
 		next: [{ output: CITY, usage: { inputTokens: 30, outputTokens: 8 } }],
 	},
 	outputInvalid: { reply: { output: INVALID }, next: [{ output: INVALID }] },
+	toolRoundTrip: { reply: ASKS_CAPITAL, next: [{ text: ANSWER }] },
+	toolProblem: {
+		reply: ASKS_CAPITAL,
+		next: [{ text: "I may not look that up." }],
+	},
 } as const satisfies Record<string, ModelScenarioSpec>;
 
 /** The name of a scenario of {@link MODEL_SCENARIOS}. */
@@ -74,6 +92,9 @@ export type ModelScenario = keyof typeof SCENARIOS;
  * - `outputValid`: the JSON of a value that passes the output.
  * - `outputRetried`: the JSON of a value that does not, then of one that does.
  * - `outputInvalid`: the JSON of a value that does not, twice.
+ * - `toolRoundTrip`: a call of the tool `capital_of` with
+ *   `{ country: "France" }` and the id `call-1`, then that text.
+ * - `toolProblem`: the same call, then that text.
  *
  * @experimental
  */
@@ -118,6 +139,25 @@ async function rejectionOf(work: PromiseLike<unknown>): Promise<string> {
 		);
 	}
 	return outcome.slice("rejected ".length);
+}
+
+/** The tool of the tool scenarios, which gives `result` and records what it got. */
+function capitalOf(result: ModelToolResult) {
+	const inputs: unknown[] = [];
+	const tool: ModelTool = {
+		name: CAPITAL_CALL.name,
+		description: "The capital of a country.",
+		inputSchema: {
+			type: "object",
+			properties: { country: { type: "string" } },
+			required: ["country"],
+		},
+		async run(input) {
+			inputs.push(input);
+			return result;
+		},
+	};
+	return { tool, inputs };
 }
 
 async function textOf(stream: ModelStream): Promise<string> {
@@ -175,6 +215,24 @@ export function modelContract(
 		const stream = (await make(scenario)).stream(ASK);
 		expect(await rejectionOf(textOf(stream))).toBe(failure);
 		expect(await rejectionOf(stream.answer)).toBe(failure);
+	};
+
+	/** A tool scenario: the call runs once, and `result` goes back as its result. */
+	const toolTurn = async (
+		scenario: "toolRoundTrip" | "toolProblem",
+		result: ModelToolResult,
+	) => {
+		const { tool, inputs } = capitalOf(result);
+		const model = await make(scenario);
+		const answer = await model.generate({ ...ASK, tools: [tool] });
+		const { text } = SCENARIOS[scenario].next[0];
+		expect(inputs).toEqual([CAPITAL_CALL.input]);
+		expect([answer.output, answer.turns]).toEqual([text, 2]);
+		expect(answer.messages).toEqual([
+			{ role: "assistant", content: "", toolCalls: [CAPITAL_CALL] },
+			{ role: "tool", toolCallId: CAPITAL_CALL.id, ...result },
+			{ role: "assistant", content: text },
+		]);
 	};
 
 	const cases: Record<ModelScenario, [string, () => Promise<void>]> = {
@@ -289,6 +347,18 @@ export function modelContract(
 				const call = model.generate({ ...ASK, output: City });
 				expect(await rejectionOf(call)).toBe("ModelOutputInvalid");
 			},
+		],
+		toolRoundTrip: [
+			"a tool is run and its result goes back",
+			() => toolTurn("toolRoundTrip", { content: '"Paris"' }),
+		],
+		toolProblem: [
+			"a problem of a tool is an error result, and the model answers",
+			() =>
+				toolTurn("toolProblem", {
+					content: '{"title":"Forbidden","status":403}',
+					isError: true,
+				}),
 		],
 	};
 
