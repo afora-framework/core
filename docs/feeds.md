@@ -101,8 +101,8 @@ export const Blog = applicationOf({
 
 The sinks that serve HTTP ([`@afora/hono`](../packages/hono/README.md), `@afora/express`, `@afora/fastify`, `@afora/elysia`) take the two stages as options, and serve the documents beside the routes, with `HEAD` and conditional requests:
 
+<!-- docs:code continue -->
 ```ts
-import { feed, sitemap } from "@afora/core/experimental";
 import { hono } from "@afora/hono";
 
 hono({
