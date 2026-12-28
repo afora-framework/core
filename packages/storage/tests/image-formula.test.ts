@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { memoryLogProvider } from "@afora/core";
 import type { ImageProcessor } from "@afora/storage/images";
 import { memoryImageProcessor, memoryStorage } from "@afora/storage/testing";
 import { bytesOf, gif, gifFrame } from "./fixtures/images";
@@ -226,6 +227,48 @@ describe("the job of the variants", () => {
 		await blog.settle();
 		expect(storage.keys().filter((key) => key.includes(directory))).toEqual([]);
 		expect((await blog.coverOf(id))?.state).toBe("ready");
+	});
+
+	test("why an image failed is logged, without the file (#678)", async () => {
+		const log = memoryLogProvider();
+		const blog = illustratedApp(
+			{ process: () => Promise.reject(new TypeError("no codec")) },
+			memoryStorage(),
+			undefined,
+			{ log },
+		);
+		const id = await blog.create();
+		await blog.setImage(id);
+		for (let attempt = 1; attempt <= 10; attempt++) {
+			await blog.drain();
+			blog.later();
+		}
+		expect((await blog.coverOf(id))?.state).toBe("failed");
+		const line = log.entries.find((entry) => entry.event === "images.failed");
+		expect(line).toMatchObject({
+			level: "error",
+			fields: { entity: "Post", id, error: "TypeError", reason: "no codec" },
+		});
+		expect(Object.keys(line?.fields ?? {})).toEqual([
+			"entity",
+			"id",
+			"error",
+			"reason",
+		]);
+	});
+
+	test("a processor that cannot run is told by setImage, which stores nothing (#678)", async () => {
+		const storage = memoryStorage();
+		const blog = illustratedApp(
+			{
+				...memoryImageProcessor(),
+				ready: () => Promise.reject(new Error("no sharp")),
+			},
+			storage,
+		);
+		const id = await blog.create();
+		await expect(blog.setImage(id)).rejects.toThrow("no sharp");
+		expect(storage.keys()).toEqual([]);
 	});
 
 	test("a job that fails for good marks the image failed, keeps the upload and nothing else (#678)", async () => {

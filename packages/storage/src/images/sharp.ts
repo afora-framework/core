@@ -71,10 +71,16 @@ export function sharpImageProcessor({
 		});
 	}
 	let loading: Promise<Sharp> | undefined;
+	const loaded = () => {
+		loading ??= load(concurrency);
+		return loading;
+	};
 	return Object.freeze({
+		async ready() {
+			await loaded();
+		},
 		async process(bytes: Uint8Array, options: ImageProcessing) {
-			loading ??= load(concurrency);
-			const sharp = await loading;
+			const sharp = await loaded();
 			const { width, height, fit, format, maxPixels } = options;
 			const refuse = (cause?: unknown): never => {
 				throw new InvalidStorageRequest({

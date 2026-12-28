@@ -6,6 +6,7 @@ import {
 	entityOf,
 	inMemoryProvider,
 	Key,
+	type memoryLogProvider,
 	repositoryOf,
 	resourceOf,
 	Std,
@@ -38,6 +39,8 @@ export function illustratedApp(
 		readonly textIds?: boolean;
 		readonly maxBytes?: number;
 		readonly maxPixels?: number;
+		/** Where the lines of the application go. */
+		readonly log?: ReturnType<typeof memoryLogProvider>;
 	} = {},
 ) {
 	// Transactions that hold no one back, as those of a database server: the
@@ -109,6 +112,7 @@ export function illustratedApp(
 		commands: { Blog },
 		provider: provider as typeof memory,
 		runtime: { clock },
+		...(rows.log && { log: { providers: [rows.log] } }),
 		delivery: { repository: Deliveries },
 		services: {
 			storage: () => storage,

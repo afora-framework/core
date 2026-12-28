@@ -28,5 +28,10 @@ export interface ProcessedImage {
  * it. Experimental.
  */
 export interface ImageProcessor {
+	/**
+	 * Rejects when the processor cannot run, as when what it needs is not
+	 * installed. `setImage` asks before it stores anything.
+	 */
+	ready?(): Promise<void>;
 	process(bytes: Uint8Array, options: ImageProcessing): Promise<ProcessedImage>;
 }

@@ -3,6 +3,8 @@ import {
 	blueprintOf,
 	type EventDefinition,
 	eventOf,
+	type ILogger,
+	Logger,
 	RepositoryConcurrencyConflict,
 	serviceOf,
 	type UseCaseCompilation,
@@ -80,6 +82,8 @@ interface Run {
 		readonly repository: Rows;
 		readonly storage: StorageService;
 		readonly processor: ImageProcessor;
+		/** Of the job alone. */
+		readonly logger: ILogger;
 	};
 }
 
@@ -262,7 +266,9 @@ export const setImage = useCasePluginOf("setImage", {
 		const settings = settingsOf(target, options);
 		const owner = context(target, options);
 		const store = async (id: unknown, file: Blob, run: Run) => {
-			const { repository, storage } = run.dependencies;
+			const { repository, storage, processor } = run.dependencies;
+			// Told to who sends the image, not ten attempts later.
+			await processor.ready?.();
 			const found = await checked(file, settings.declaration);
 			const value: ImageValue = {
 				key: uploadKeyOf(
@@ -294,6 +300,7 @@ export const setImage = useCasePluginOf("setImage", {
 			dependencies: {
 				repository: target.repository,
 				storage: Storages,
+				processor: Processors,
 			},
 			errors: [UseCaseEntityNotFound, InvalidImage],
 			steps: [
@@ -487,6 +494,14 @@ export const makeImageVariants = useCasePluginOf("makeImageVariants", {
 				return saved === undefined ? {} : { saved };
 			} catch (error) {
 				if (attempt < ATTEMPTS) throw error;
+				// The delivery ends as done: this is what is left of why. The file
+				// is not told, nor the cause, which may quote it.
+				run.dependencies.logger.error("images.failed", {
+					entity: settings.entity,
+					id,
+					error: (error as Error).name,
+					reason: (error as Error).message,
+				});
 				const failed = await repository.patch(
 					id,
 					{ [key]: { ...value, state: "failed" } },
@@ -526,6 +541,7 @@ export const makeImageVariants = useCasePluginOf("makeImageVariants", {
 				storage: Storages,
 				processor: Processors,
 				delivery: CurrentDelivery,
+				logger: Logger,
 			},
 			errors: [UseCaseEntityNotFound],
 			steps: [

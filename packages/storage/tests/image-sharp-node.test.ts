@@ -51,7 +51,7 @@ test("without sharp, the first image says it is needed (#678)", async () => {
 			join(directory, "run.mjs"),
 			`import { sharpImageProcessor } from "./sharp.mjs";
 const processor = sharpImageProcessor();
-await processor.process(new Uint8Array(1), { width: 1, fit: "inside", format: "png", maxPixels: 1 })
+await processor.ready()
 	.catch((error) => console.log(error.message));`,
 		);
 		const child = Bun.spawn(["node", join(directory, "run.mjs")], {
