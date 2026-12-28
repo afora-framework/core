@@ -66,7 +66,7 @@ Changing the server is changing the import and the name of the sink. The use cas
 
 ## The same options
 
-Every provider takes the `HttpOptions`, as JSON, so the stage can live in an `afora.json`: `basePath`, `route`, `responses`, `requestId`, `security`, `docs`, `contracts`, `debug`, `maxParts`, `context`, `auth` and `webhooks`. They are described in [Outputs](outputs.md) ([Webhooks](outputs.md#webhooks) for the last), and each package lists them. A provider may add options of its own.
+Every provider takes the `HttpOptions`, as JSON, so the stage can live in an `afora.json`: `basePath`, `route`, `responses`, `requestId`, `security`, `docs`, `contracts`, `debug`, `maxParts`, `context`, `auth`, `webhooks`, `sitemap` and `feed` ([Sitemap and feed](feeds.md#serve-them)). They are described in [Outputs](outputs.md) ([Webhooks](outputs.md#webhooks) for the last), and each package lists them. A provider may add options of its own.
 
 ## The same hooks
 

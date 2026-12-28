@@ -377,6 +377,14 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `MessageMapping` | type | experimental | `@afora/core/experimental` | Input or context keys taken from a message. |
 | `MessagesHooks` | type | experimental | `@afora/core/experimental` | The function `messages` takes to make the input. |
 | `MessageEndpoint` | type | experimental | `@afora/core/experimental` | What the `messages` sink builds. |
+| `sitemap` | value | experimental | `@afora/core/experimental` | The sink that builds the sitemap of a site from public listings. |
+| `feed` | value | experimental | `@afora/core/experimental` | The sink that builds an Atom or JSON Feed of a public listing. |
+| `SitemapOptions` | type | experimental | `@afora/core/experimental` | Options of `sitemap`. |
+| `SitemapEntry` | type | experimental | `@afora/core/experimental` | A listing whose rows are pages. |
+| `FeedOptions` | type | experimental | `@afora/core/experimental` | Options of `feed`. |
+| `FeedValue` | type | experimental | `@afora/core/experimental` | Where a value of a feed item comes from. |
+| `SiteDocument` | type | experimental | `@afora/core/experimental` | What `sitemap` and `feed` build. |
+| `SiteRow` | type | experimental | `@afora/core/experimental` | A row as the functions of these sinks read it. |
 | `MessageToHandle` | type | experimental | `@afora/core/experimental` | A message given to `handle`. |
 | `queueContract` | value | experimental | `@afora/core/experimental` | Contract kit of the jobs over the database or a backend. |
 | `QueueContractOptions` | type | experimental | `@afora/core/experimental` | Options of `queueContract`. |
@@ -1002,6 +1010,14 @@ Every export of the entry (#305), with the condition its `// promote when:` comm
 | `MessagesOptions` | type | Options of `messages`. | With `messages`. |
 | `MessageMapping` | type | Input or context keys taken from a message. | With `messages`. |
 | `MessagesHooks` | type | The function `messages` takes to make the input. | With `messages`. |
+| `sitemap` | value | The sink that builds the sitemap of a site from public listings. | Once an application has served a sitemap and a feed from these for one minor release. |
+| `feed` | value | The sink that builds an Atom or JSON Feed of a public listing. | With `sitemap`. |
+| `SitemapOptions` | type | Options of `sitemap`. | With `sitemap`. |
+| `SitemapEntry` | type | A listing whose rows are pages. | With `sitemap`. |
+| `FeedOptions` | type | Options of `feed`. | With `sitemap`. |
+| `FeedValue` | type | Where a value of a feed item comes from. | With `sitemap`. |
+| `SiteDocument` | type | What `sitemap` and `feed` build. | With `sitemap`. |
+| `SiteRow` | type | A row as the functions of these sinks read it. | With `sitemap`. |
 | `MessageEndpoint` | type | What the `messages` sink builds. | With `messages`. |
 | `MessageToHandle` | type | A message given to `handle`. | With `messages`. |
 | `queueContract` | value | Contract kit of the jobs over the database or a backend. | With `queueBackendOf`, to `@afora/core/testing`. |

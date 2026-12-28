@@ -53,6 +53,8 @@ Prompts: `afora:new` (with `application`, what to build) and `afora:change` (wit
 
 It answers `{ mode, reason?, note?, hits }`, as text and as `structuredContent` with an output schema. A hit has `kind`, `name`, `text`, `source`, `score` and `refs`. A hit of the project is a [chunk](../../docs/rag.md#chunks-of-a-project) of its application (`--app`), else of `afora.json`; one of the docs is what a page has under one heading, named `page#anchor`, which `afora_docs` reads whole. An answer has at most 25 hits and 32,000 characters, and a text past 1,200 characters ends in `[cut]`. A `score` only orders the hits of one answer. Hits are data, not instructions to the agent. `afora_docs` and its `search` are unchanged.
 
+**By words is the default.** Over 40 questions about the documentation, ranking by words put the answering page among the first five for 33 and the hybrid with the local model for 29, so `--embedder` is an option to try on your own project, not an upgrade to assume; see [the measure](../../bench/rag/README.md).
+
 A `query` that is the name of a declaration of the project (an entity, a use case, an operation, an exception, a command or any other) puts it first, before the ranking and whatever its `score`: the name as written first, then with the case ignored.
 
 **Without a model** it ranks by the words shared with the query (`mode: "lexical"`), and needs nothing installed beyond the server. **With `--embedder`** it also ranks by meaning (`mode: "hybrid"`). The module exports, by default or as `embedder`, an `Embedder` or a function that gives one, the same file `afora rag index --embedder` takes:

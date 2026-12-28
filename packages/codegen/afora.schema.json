@@ -3411,6 +3411,178 @@
 									},
 									{
 										"type": "object",
+										"required": ["sink", "options"],
+										"properties": {
+											"sink": {
+												"type": "string",
+												"const": "sitemap"
+											},
+											"options": {
+												"type": "object",
+												"required": ["origin", "entries"],
+												"properties": {
+													"origin": {
+														"type": "string",
+														"description": "\"https://site.example\"."
+													},
+													"maxAge": {
+														"type": "integer",
+														"minimum": 0,
+														"maximum": 3600
+													},
+													"path": {
+														"type": "string"
+													},
+													"entries": {
+														"type": "array",
+														"items": {
+															"type": "object",
+															"required": ["from", "page"],
+															"properties": {
+																"from": {
+																	"type": "string",
+																	"description": "A public listing: \"Site.pages\"."
+																},
+																"page": {
+																	"type": "string",
+																	"description": "\"/posts/{slug}\", of a row."
+																},
+																"lastmod": {
+																	"type": "string"
+																},
+																"input": {
+																	"type": "object",
+																	"patternProperties": {
+																		"^.*$": {}
+																	}
+																},
+																"languages": {
+																	"type": "array",
+																	"items": {
+																		"type": "string"
+																	},
+																	"minItems": 1
+																}
+															},
+															"additionalProperties": false
+														}
+													},
+													"static": {
+														"type": "array",
+														"items": {
+															"type": "string"
+														}
+													}
+												},
+												"additionalProperties": false
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"required": ["sink", "options"],
+										"properties": {
+											"sink": {
+												"type": "string",
+												"const": "feed"
+											},
+											"options": {
+												"type": "object",
+												"required": [
+													"origin",
+													"path",
+													"format",
+													"from",
+													"title",
+													"map"
+												],
+												"properties": {
+													"origin": {
+														"type": "string",
+														"description": "\"https://site.example\"."
+													},
+													"maxAge": {
+														"type": "integer",
+														"minimum": 0,
+														"maximum": 3600
+													},
+													"path": {
+														"type": "string"
+													},
+													"format": {
+														"anyOf": [
+															{
+																"type": "string",
+																"const": "atom"
+															},
+															{
+																"type": "string",
+																"const": "json"
+															}
+														]
+													},
+													"from": {
+														"type": "string",
+														"description": "A public listing: \"Site.posts\"."
+													},
+													"title": {
+														"type": "string"
+													},
+													"id": {
+														"type": "string"
+													},
+													"limit": {
+														"type": "integer",
+														"minimum": 1,
+														"maximum": 100
+													},
+													"input": {
+														"type": "object",
+														"patternProperties": {
+															"^.*$": {}
+														}
+													},
+													"map": {
+														"type": "object",
+														"required": ["title", "link", "updated"],
+														"properties": {
+															"title": {
+																"type": "string"
+															},
+															"link": {
+																"type": "string"
+															},
+															"updated": {
+																"type": "string"
+															},
+															"id": {
+																"type": "string"
+															},
+															"summary": {
+																"type": "string"
+															},
+															"content": {
+																"type": "string"
+															},
+															"published": {
+																"type": "string"
+															},
+															"author": {
+																"type": "string"
+															}
+														},
+														"additionalProperties": false,
+														"description": "Keys of the row."
+													}
+												},
+												"additionalProperties": false
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
 										"required": ["transform"],
 										"properties": {
 											"transform": {

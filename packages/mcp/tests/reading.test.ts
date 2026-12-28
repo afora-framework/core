@@ -327,7 +327,8 @@ describe("afora_catalog answers the names (#466)", () => {
 		// Raised from 1_480 with the messages of a queue (#489) and the audit log (#367).
 		// Raised with the sink of the messages of a queue (#489).
 		// Raised with the five use cases of files and their options (#665).
-		expect(await tokensOf("afora_catalog", {})).toBeLessThan(1_670);
+		// Raised from 1_670 with the stages `sitemap` and `feed` (#679).
+		expect(await tokensOf("afora_catalog", {})).toBeLessThan(1_680);
 	});
 
 	test('section "all" gives what {} gave, and takes no name (#466)', async () => {
