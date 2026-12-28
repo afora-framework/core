@@ -204,8 +204,10 @@ describe("afora_schema answers an outline (#466)", () => {
 			expect(data.text).toContain(`\n  ${collection}?: { [name]: ${kind} }\n`);
 		}
 		// Per key, so that a new one brings its own budget.
+		// Raised from 32 with `notifications` and `notificationChannels`, whose
+		// shapes the outline writes out (#372).
 		expect(await tokensOf("afora_schema", {})).toBeLessThan(
-			32 * Object.keys(specSchema.properties).length,
+			33 * Object.keys(specSchema.properties).length,
 		);
 	});
 
