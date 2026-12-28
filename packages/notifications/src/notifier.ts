@@ -4,7 +4,6 @@ import {
 	blueprintBuilderOf,
 	blueprintOf,
 	enumOf,
-	hasPlugin,
 	Integer,
 	JsonProperty,
 	type OptionalProperty,
@@ -20,11 +19,11 @@ import {
 	DeliveryRejected,
 	type JobSettings,
 	jobOf,
-	useCaseTargetOf,
 } from "@afora/core/experimental";
 import { Type } from "typebox";
 import { CHANNELS, type ChannelName } from "./channels";
 import { InvalidNotification, InvalidNotificationData } from "./exceptions";
+import { targetWith } from "./guard";
 import type { Notification } from "./notification";
 import { contentOf, type NotificationData, storedOf } from "./render";
 import { type Chosen, enabledChannelsOf } from "./resolve";
@@ -83,6 +82,12 @@ export interface NotifierOptions {
 	/** A repository of `notificationPreferences`, with `findMany`; without one, the defaults hold. */
 	readonly preferences?: AnyRepository;
 	/**
+	 * A repository of `inbox`, with `findByDelivery` and `create`: the channel
+	 * `inApp` is then the box, written by a job of its own that runs as an
+	 * operation of a command, whose events the live queries of the box follow.
+	 */
+	readonly inbox?: AnyRepository;
+	/**
 	 * The context key of the tenant, when no repository here has a `scope` to
 	 * say it: it is part of the key of each delivery, and given to the job.
 	 */
@@ -95,30 +100,13 @@ export interface Notifier<Blueprint extends AnyBlueprint = AnyBlueprint> {
 	readonly Send: NotifyUseCase<Blueprint>;
 	/** Every use case, by name, for the `useCases` of the application. */
 	readonly useCases: Readonly<Record<string, never>>;
-	/** The `jobs` of the application that deliver it. */
-	jobs(): Readonly<Record<string, JobSettings>>;
-}
-
-/** The tenant of `repository`, and what it must have. */
-function scopeOf(
-	repository: AnyRepository,
-	plugin: string,
-	actions: readonly string[],
-	fail: (reason: string) => never,
-): string | undefined {
-	const target = useCaseTargetOf(repository, "notifierOf");
-	if (!hasPlugin(target.entity, plugin)) {
-		fail(
-			`${target.entityName} is not an entity of the plugin "${plugin}": give it the formula that has it.`,
-		);
-	}
-	const missing = actions.filter((action) => !target.actions.includes(action));
-	if (missing.length > 0) {
-		fail(
-			`The repository of ${target.entityName} needs the actions ${missing.join(", ")}.`,
-		);
-	}
-	return target.scope?.context;
+	/**
+	 * The `jobs` of the application that deliver it. With an `inbox`, `runs.inbox`
+	 * names the operation of the command that holds `useCases.Box<Name>`.
+	 */
+	jobs(runs?: {
+		readonly inbox?: string;
+	}): Readonly<Record<string, JobSettings>>;
 }
 
 interface Preferences {
@@ -135,8 +123,17 @@ interface SendDependencies {
 			options: { readonly key: string },
 		): Promise<{ readonly stored: boolean }>;
 	};
+	readonly box?: SendDependencies["deliveries"];
 	readonly preferences?: Preferences;
 	readonly recipients?: RecipientsService;
+}
+
+interface BoxDependencies {
+	readonly delivery: { readonly id: string } | undefined;
+	readonly inbox: {
+		findByDelivery(id: string): Promise<unknown>;
+		create(row: object): Promise<unknown>;
+	};
 }
 
 interface DeliverDependencies {
@@ -181,12 +178,30 @@ export function notifierOf<Name extends string, Blueprint extends AnyBlueprint>(
 		});
 	};
 	const { preferences } = options;
+	const chosen =
+		preferences &&
+		targetWith(preferences, "notificationPreference", ["findMany"], fail);
+	const inbox = notification.channels.includes("inApp")
+		? options.inbox
+		: undefined;
+	const box =
+		inbox && targetWith(inbox, "inboxItem", ["findByDelivery", "create"], fail);
+	const asked = box?.fields.find(
+		(field) =>
+			!field.identity &&
+			field.plugin !== "inboxItem" &&
+			!field.optional &&
+			field.key !== box.scope?.key,
+	);
+	if (asked) {
+		fail(
+			`The key "${asked.key}" of ${box?.entityName} is required, and a notification gives no value for it: make it optional.`,
+		);
+	}
 	const tenants = new Set(
-		[
-			options.tenant,
-			preferences &&
-				scopeOf(preferences, "notificationPreference", ["findMany"], fail),
-		].filter((key): key is string => key !== undefined),
+		[options.tenant, chosen?.scope?.context, box?.scope?.context].filter(
+			(key): key is string => key !== undefined,
+		),
 	);
 	if (tenants.size > 1) {
 		fail(
@@ -198,6 +213,9 @@ export function notifierOf<Name extends string, Blueprint extends AnyBlueprint>(
 		tenant === undefined
 			? {}
 			: { context: blueprintOf(() => ({ [tenant]: Tenant })) };
+	/** A job takes its context from a key that is always there. */
+	const tenantInput: Record<string, typeof Tenant> =
+		tenant === undefined ? {} : { tenant: Tenant };
 	const title = `${name[0]?.toUpperCase()}${name.slice(1)}`;
 	const addressed = notification.channels.some(isAddressed);
 	const deliverJob = `${name}Delivery`;
@@ -220,7 +238,7 @@ export function notifierOf<Name extends string, Blueprint extends AnyBlueprint>(
 			receiver: StringProperty,
 			channel: enumOf(CHANNELS),
 			data: JsonProperty,
-			tenant: optionalOf(Tenant),
+			...tenantInput,
 		})),
 		response: fields(() => ({})),
 		dependencies: {
@@ -260,6 +278,53 @@ export function notifierOf<Name extends string, Blueprint extends AnyBlueprint>(
 		}
 	}
 
+	const boxJob = `${name}Inbox`;
+	const boxName = `Box${title}`;
+	const Box =
+		box === undefined
+			? undefined
+			: class Box extends useCaseOf({
+					name: boxName,
+					blueprint: blueprintOf(() => ({
+						receiver: StringProperty,
+						data: JsonProperty,
+						...tenantInput,
+					})),
+					response: fields(() => ({})),
+					dependencies: { delivery: CurrentDelivery, inbox },
+					...context,
+				} as never) {
+					async execute() {
+						const dependencies = this
+							.dependencies as unknown as BoxDependencies;
+						const { id } = attempt(dependencies.delivery, boxName);
+						const { receiver, data } = this.input as {
+							readonly receiver: string;
+							readonly data: NotificationData;
+						};
+						const rows = dependencies.inbox;
+						if (await rows.findByDelivery(id)) return {};
+						const content = rendered(() =>
+							contentOf(notification, "inApp", data),
+						);
+						const own = tenantIn(
+							(this as { readonly context?: unknown }).context,
+						);
+						await rows.create(
+							new (box.entity as unknown as new (value: object) => object)({
+								...(box.scope === undefined ? {} : { [box.scope.key]: own }),
+								...content,
+								owner: receiver,
+								notification: name,
+								unread: true,
+								archived: false,
+								delivery: id,
+							}),
+						);
+						return {};
+					}
+				};
+
 	const sendName = `Notify${title}`;
 	class Send extends useCaseOf({
 		name: sendName,
@@ -271,6 +336,7 @@ export function notifierOf<Name extends string, Blueprint extends AnyBlueprint>(
 		response: Counted,
 		dependencies: {
 			deliveries: jobOf(deliverJob, Deliver as never),
+			...(Box ? { box: jobOf(boxJob, Box as never) } : {}),
 			...(preferences ? { preferences } : {}),
 			...(addressed ? { recipients: Recipients } : {}),
 		},
@@ -313,10 +379,11 @@ export function notifierOf<Name extends string, Blueprint extends AnyBlueprint>(
 							answer.skipped++;
 							continue;
 						}
-						const receipt = await dependencies.deliveries.enqueue(
+						const boxed = channel === "inApp" ? dependencies.box : undefined;
+						const receipt = await (boxed ?? dependencies.deliveries).enqueue(
 							{
 								receiver,
-								channel,
+								...(boxed ? {} : { channel }),
 								data: stored,
 								...(own === undefined ? {} : { tenant: own }),
 							},
@@ -343,15 +410,27 @@ export function notifierOf<Name extends string, Blueprint extends AnyBlueprint>(
 		useCases: Object.freeze({
 			[sendName]: Send,
 			[deliverName]: Deliver,
+			...(Box ? { [boxName]: Box } : {}),
 		}) as unknown as Readonly<Record<string, never>>,
-		jobs: () =>
-			Object.freeze({
-				[deliverJob]: {
-					run: Deliver,
-					...(tenant === undefined
-						? {}
-						: { context: { [tenant]: "$input.tenant" } }),
-				} as unknown as JobSettings,
-			}),
+		jobs: (runs: { readonly inbox?: string } = {}) => {
+			if (Box !== undefined && runs.inbox === undefined) {
+				fail(
+					`Give jobs({ inbox: "<Command>.<operation>" }): the operation of a command that holds "${boxName}", so that its events reach the live queries of the box.`,
+				);
+			}
+			const given =
+				tenant === undefined ? {} : { context: { [tenant]: "$input.tenant" } };
+			return Object.freeze({
+				[deliverJob]: { run: Deliver, ...given } as unknown as JobSettings,
+				...(Box === undefined
+					? {}
+					: {
+							[boxJob]: {
+								run: runs.inbox,
+								...given,
+							} as unknown as JobSettings,
+						}),
+			});
+		},
 	});
 }

@@ -8,6 +8,7 @@ import {
 	useCasePluginOf,
 } from "@afora/core";
 import { CHANNELS } from "./channels";
+import { checkFormulas, tenantOf } from "./guard";
 
 const fields = blueprintBuilderOf();
 const Caller = blueprintOf((ctx) => ({ userId: ctx.string({ min: 1 }) }));
@@ -58,6 +59,7 @@ export const preferenceList = useCasePluginOf("preferenceList", {
 		plugins: ["notificationPreference"],
 	},
 	compile: (target, { name, notifications, ...settings }) => {
+		checkFormulas(target, "notificationPreferences");
 		const offered = chosenOf({ notifications });
 		const list = async (owner: string, { dependencies }: Run) => {
 			const rows = await (dependencies.repository as Preferences).findMany({
@@ -91,11 +93,8 @@ export const preferenceSet = useCasePluginOf("preferenceSet", {
 		plugins: ["notificationPreference"],
 	},
 	compile: (target, { name, notifications, ...settings }) => {
+		checkFormulas(target, "notificationPreferences");
 		const offered = chosenOf({ notifications });
-		const tenant =
-			target.scope === undefined
-				? {}
-				: { [target.scope.key]: `$context.${target.scope.context}` };
 		const find = (as: string) => ({
 			find: "repository.findByChoice",
 			args: ["$choice"],
@@ -126,7 +125,7 @@ export const preferenceSet = useCasePluginOf("preferenceSet", {
 				{
 					build: target.entity,
 					values: {
-						...tenant,
+						...tenantOf(target),
 						owner: "$context.userId",
 						notification: "$input.notification",
 						channel: "$input.channel",

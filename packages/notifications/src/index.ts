@@ -13,9 +13,18 @@ export {
 export { InvalidNotification, InvalidNotificationData } from "./exceptions";
 export {
 	formulas,
+	inbox,
 	NotificationFormulas,
 	notificationPreferences,
 } from "./formulas";
+export { InboxItem, InboxItemRecord } from "./inbox";
+export {
+	inboxArchive,
+	inboxList,
+	inboxRead,
+	inboxReadAll,
+	inboxUnread,
+} from "./inbox-use-cases";
 export {
 	type Notification,
 	type NotificationDeclaration,

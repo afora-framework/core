@@ -1,14 +1,23 @@
-import { listOf, StringProperty } from "@afora/core";
+import { eventOf, listOf, StringProperty } from "@afora/core";
 import {
 	formulaCatalogOf,
 	formulaEntriesOf,
 	formulaOf,
 	formulaOption,
 } from "@afora/core/experimental";
+import { KEPT, OTHERS, OWNED } from "./guard";
+import { InboxItem } from "./inbox";
+import {
+	inboxArchive,
+	inboxList,
+	inboxRead,
+	inboxReadAll,
+	inboxUnread,
+} from "./inbox-use-cases";
 import { NotificationPreference } from "./preference";
 import { preferenceList, preferenceSet } from "./preference-use-cases";
 
-const CALLER = { context: { userId: "subject" } } as const;
+const CALLER = OWNED.access;
 const options = { notifications: formulaOption("notifications") };
 
 /** What a receiver chose, with `preferenceList` and `preferenceSet` for the caller. */
@@ -38,15 +47,105 @@ export const notificationPreferences = formulaOf("notificationPreferences", {
 			access: CALLER,
 		},
 	},
-	// A create that took its input could choose for somebody else.
-	operations: { create: { omit: ["owner", "choice"] } },
-});
+	// `preferenceSet` alone makes and changes them, by its allowlist.
+	operations: {
+		create: {
+			...OWNED,
+			refused:
+				'preferenceSet makes the preferences, of the notifications that may be chosen: leave "create" out of the actions',
+		},
+		get: OWNED,
+		list: OWNED,
+		update: {
+			...OWNED,
+			refused:
+				'preferenceSet changes the preferences: leave "update" out of the actions',
+		},
+		delete: OWNED,
+		...OTHERS,
+	},
+	keeps: KEPT,
+} as const);
+
+const topicOptions = { topic: formulaOption("topic") };
+const byId = <const Path extends string>(path: Path) =>
+	({ method: "post", path }) as const;
+
+/** The box of each owner in the application, written by the job of a notification. */
+export const inbox = formulaOf("inbox", {
+	version: "1.0.0",
+	description:
+		"A box of notices for each owner, written by the delivery of a notification and read, archived and followed by them alone.",
+	options: {
+		/** The topic the command of the box publishes to, for its live queries. */
+		topic: { type: "value", field: StringProperty, optional: true },
+	},
+	plugins: [InboxItem],
+	indexes: {
+		byBox: { where: ["owner", "archived"], orderBy: "createdAt" },
+		byUnread: { where: ["owner", "archived", "unread"] },
+	},
+	events: (entity) => ({
+		onCreate: eventOf("inboxNotified", entity),
+		onUpdate: eventOf("inboxChanged", entity),
+		onDelete: eventOf("inboxRemoved", entity),
+	}),
+	useCases: {
+		inboxList: {
+			plugin: inboxList,
+			options: topicOptions,
+			route: { method: "get", path: "/box" },
+			access: CALLER,
+		},
+		inboxUnread: {
+			plugin: inboxUnread,
+			options: topicOptions,
+			route: { method: "get", path: "/unread" },
+			access: CALLER,
+		},
+		inboxReadAll: {
+			plugin: inboxReadAll,
+			route: byId("/read"),
+			access: CALLER,
+		},
+		inboxRead: {
+			plugin: inboxRead,
+			route: byId("/{id}/read"),
+			access: CALLER,
+		},
+		inboxArchive: {
+			plugin: inboxArchive,
+			route: byId("/{id}/archive"),
+			access: CALLER,
+		},
+	},
+	operations: {
+		create: {
+			...OWNED,
+			refused:
+				'the job of a notification writes the box: leave "create" out of the actions',
+		},
+		get: OWNED,
+		list: OWNED,
+		update: {
+			...OWNED,
+			refused:
+				'inboxRead and inboxArchive change the box: leave "update" out of the actions',
+		},
+		delete: OWNED,
+		...OTHERS,
+	},
+	keeps: KEPT,
+} as const);
 
 /**
  * The formulas of notifications, the export the package.json names. After a
  * change, run `bun run catalog`, which writes it there as data.
  */
-export const NotificationFormulas = formulaCatalogOf(notificationPreferences);
+export const NotificationFormulas = formulaCatalogOf(
+	notificationPreferences,
+	inbox,
+);
 
 /**
  * The same formulas as data, for the `--formulas` flag of codegen: what the

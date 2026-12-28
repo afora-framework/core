@@ -125,5 +125,12 @@ formulaContract({ describe, it, expect }, NotificationFormulas, {
 				),
 			options: { notifications: ["mention"] },
 		},
+		inbox: {
+			entity: (formulas) =>
+				entityOf(
+					blueprintOf(() => ({})),
+					{ name: "Box", formulas },
+				),
+		},
 	},
 });
