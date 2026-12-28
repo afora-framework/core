@@ -95,7 +95,6 @@ const news = outputOf({
 			map: {
 				title: "slug",
 				link: "slug",
-				summary: "note",
 				content: (row) => JSON.stringify(row),
 				updated: "updatedAt",
 			},
@@ -151,7 +150,7 @@ describe("what a site shows", () => {
 		}
 	});
 
-	test("never a sensitive value, asked for by key or by function (#679)", async () => {
+	test("never a sensitive value, asked for by function (#679)", async () => {
 		const documents = await blog();
 		const atom = (await documents.feed.handle()).body as string;
 		expect(atom.match(/<entry>/g)).toHaveLength(5);
@@ -254,6 +253,36 @@ describe("a listing that is not for anyone", () => {
 	test("an undeclared access follows access.required (#679)", () => {
 		expect(() => declare({}, undefined, true)).toThrow(/declares no access/);
 		expect(() => declare({})).not.toThrow();
+	});
+
+	test("and one that maps a sensitive key, which is named (#679)", () => {
+		const map = { title: "slug", link: "slug", updated: "updatedAt" };
+		const declared = (stage: ReturnType<typeof sitemap | typeof feed>) => () =>
+			outputOf({ name: "seo", commands: [Site], pipe: [stage] });
+		for (const entry of [{ page: "/posts/{note}" }, { lastmod: "note" }]) {
+			expect(
+				declared(
+					sitemap({
+						origin: ORIGIN,
+						entries: [{ from: "Site.published", page: "/{slug}", ...entry }],
+					}),
+				),
+			).toThrow(/"note" is sensitive/);
+		}
+		for (const key of ["title", "summary", "content", "author", "id"]) {
+			expect(
+				declared(
+					feed({
+						origin: ORIGIN,
+						path: "/feed.json",
+						format: "json",
+						from: "Site.published",
+						title: "News",
+						map: { ...map, [key]: "note" },
+					}),
+				),
+			).toThrow(/"note" is sensitive/);
+		}
 	});
 
 	test("and so is what is no listing (#679)", () => {

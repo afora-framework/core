@@ -10,6 +10,7 @@ import {
 	originOf,
 	pathOf,
 	refuse,
+	refuseSecrets,
 	rowsOf,
 	type SiteFile,
 	siteDocumentOf,
@@ -225,6 +226,7 @@ const stored = sinkOf<SiteDocument, FeedOptions, Hooks>({
 		});
 		const { from, path, format, limit, input, maxAge } = settings;
 		const listing = listingOf(SOURCE, operations, from);
+		refuseSecrets(SOURCE, listing, Object.values(settings.map));
 		if (listing.operation.access === undefined) {
 			warn("output.undeclared_access", { sink: SOURCE, from });
 		}
@@ -279,7 +281,11 @@ const coded = codedSinkOf(stored, (given: FeedOptions) => {
 		options: { ...given, map: plain as FeedOptions["map"] },
 		hooks: Object.keys(functions).length > 0 ? { map: functions } : undefined,
 		check: (operations) => {
-			listingOf(SOURCE, operations, from);
+			refuseSecrets(
+				SOURCE,
+				listingOf(SOURCE, operations, from),
+				Object.values(plain),
+			);
 		},
 	};
 });

@@ -5,6 +5,7 @@
  */
 import { isBlueprint } from "../blueprint/is-blueprint";
 import { isBlueprintList } from "../blueprint/list";
+import { sensitivePathOf } from "../record/sensitive";
 import type {
 	AnyBlueprint,
 	BlueprintField,
@@ -152,6 +153,8 @@ export interface Listing {
 	readonly operation: OperationDescriptor;
 	/** How it is paged: a list answers at once, a page by offset or by cursor. */
 	readonly paging: "list" | "offset" | "cursor";
+	/** What each row is, as the response declares it. */
+	readonly item: AnyBlueprint;
 }
 
 /**
@@ -192,7 +195,9 @@ export function listingOf(
 		refuse(source, `"${from}" is not routed as a get: it is no listing.`);
 	}
 	const { response, input } = operation;
-	if (isBlueprintList(response)) return { operation, paging: "list" };
+	if (isBlueprintList(response)) {
+		return { operation, paging: "list", item: response.item as AnyBlueprint };
+	}
 	const keys = isBlueprint(response)
 		? (response as AnyBlueprint).properties
 		: {};
@@ -211,7 +216,24 @@ export function listingOf(
 			`"${from}" answers in pages and its input has no "${asked}" to ask for the next.`,
 		);
 	}
-	return { operation, paging };
+	const item = (keys.items as { readonly item: unknown }).item;
+	return { operation, paging, item: item as AnyBlueprint };
+}
+
+/** Refuses a key of the rows of `listing` that is sensitive: a document would hold its mask. */
+export function refuseSecrets(
+	source: string,
+	{ operation, item }: Listing,
+	mapped: readonly unknown[],
+): void {
+	for (const key of mapped) {
+		if (typeof key !== "string") continue;
+		if (sensitivePathOf(item, [key]) === undefined) continue;
+		refuse(
+			source,
+			`"${key}" is sensitive in what "${operation.id}" answers: a public document would hold only its mask. Map another key.`,
+		);
+	}
 }
 
 /** The largest page the input of `operation` takes, up to `wanted`. */

@@ -10,6 +10,7 @@ import {
 	originOf,
 	pathOf,
 	refuse,
+	refuseSecrets,
 	rowsOf,
 	type SiteFile,
 	siteDocumentOf,
@@ -110,10 +111,18 @@ function sourcesOf(
 	entries: readonly SitemapEntry[],
 	operations: readonly OperationDescriptor[],
 ): Source[] {
-	return entries.map((entry) => ({
-		entry,
-		listing: listingOf(SOURCE, operations, entry.from),
-	}));
+	return entries.map((entry) => {
+		const listing = listingOf(SOURCE, operations, entry.from);
+		const { page, lastmod } = entry;
+		const inPage =
+			typeof page === "string"
+				? [...page.matchAll(PLACEHOLDER)]
+						.map(([, key]) => key)
+						.filter((key) => key !== "lang" || !entry.languages)
+				: [];
+		refuseSecrets(SOURCE, listing, [...inPage, lastmod]);
+		return { entry, listing };
+	});
 }
 
 interface Address {
