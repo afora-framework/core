@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Language models
+
+- **`@afora/ai`, a new package, calls a language model from a use case,** experimental (#370): models by an alias of your own, output checked against a blueprint, `stream`, the operations of an application as tools (`modelTools`, with their `access` and masking), limits per call and per caller, and `fakeModel` and `modelContract` to test. It ships no adapter for a provider yet.
+- **`operationToolsOf`, from `@afora/core/experimental`,** gives the operations as tools, as `mcpTools` serves them; `mcpTools` is built on it (#370).
+
+- **A factory of a service gets `scope.startSpan`** in a traced application, experimental: a span that is a child of that of the call, which the core ends if the service did not (#370).
+
 ### Retrieval
 
 - **`@afora/rag`,** a new package, experimental: the ports `Embedder`, `VectorStore`, `Reranker` and `Retriever`, `inMemoryVectorStore`, `lexicalRanker` (BM25), `hybridRetriever`, which fuses a ranking by words with one by vectors, and `fakeEmbedder` for tests. A store opened with another embedder is an error that says to rebuild the index. See [Retrieval](docs/rag.md) (#395).

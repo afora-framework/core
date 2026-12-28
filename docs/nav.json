@@ -98,6 +98,11 @@
 					"type": "guide"
 				},
 				{
+					"title": "Language models",
+					"path": "docs/ai.md",
+					"type": "guide"
+				},
+				{
 					"title": "Retrieval",
 					"path": "docs/rag.md",
 					"type": "guide"
@@ -414,6 +419,11 @@
 				{
 					"title": "@afora/cache",
 					"path": "packages/cache/README.md",
+					"type": "reference"
+				},
+				{
+					"title": "@afora/ai",
+					"path": "packages/ai/README.md",
 					"type": "reference"
 				},
 				{

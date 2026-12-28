@@ -28,6 +28,8 @@ const INTERNAL = new Set([
 	"InvalidUseCaseResponse",
 	"InvalidUseCaseStep",
 	"UndeclaredStatus",
+	// Of `@afora/ai`: its issues are about what a model wrote, not the call.
+	"ModelOutputInvalid",
 ]);
 
 /** Whether `error` is one of afora's internal exceptions, never shown to the caller. */
@@ -75,7 +77,8 @@ export function raisedOf(error: Exception): Exception {
  * (`UnexpectedError`, or any exception that carries its message,
  * `InvalidCommandEnvironment`, `InvalidEnvironment`,
  * `InvalidApplicationEnvironment`, `InvalidUseCaseResponse`,
- * `InvalidUseCaseStep`, `UndeclaredStatus`). Being made by
+ * `InvalidUseCaseStep`, `UndeclaredStatus`, the `ModelOutputInvalid` of
+ * `@afora/ai`). Being made by
  * `exceptionOf` is not enough: afora's own exceptions are made by it too.
  */
 export function isDeclaredError(
@@ -107,7 +110,8 @@ export function isDeclaredError(
  * `InvalidCommandEnvironment`, a 500); 404 for a missing entity or operation; 409 for
  * a unique violation, a concurrency conflict, an entity that already exists
  * a delete its children restrict or an idempotency key in use; 401 for
- * `UseCaseInvalidCredentials` and `Unauthenticated`; 403 for `Forbidden` and `EmailNotVerified`; 429 for `UseCaseLimitReached`; 502 for `IdentityProviderFailed`; 422 for `IdempotencyKeyReused` and a class in `operation.errors`; 500 for the
+ * `UseCaseInvalidCredentials` and `Unauthenticated`; 403 for `Forbidden` and `EmailNotVerified`; 429 for `UseCaseLimitReached` and the
+ * `ModelLimitReached` of `@afora/ai`; 502 for `IdentityProviderFailed`; 422 for `IdempotencyKeyReused` and a class in `operation.errors`; 500 for the
  * rest, errors that are not exceptions included. Exceptions match by name,
  * or by class for `operation.errors`.
  */
@@ -136,7 +140,9 @@ export function statusOf(
 		return 401;
 	}
 	if (name === "Forbidden" || name === "EmailNotVerified") return 403;
-	if (name === "UseCaseLimitReached") return 429;
+	if (name === "UseCaseLimitReached" || name === "ModelLimitReached") {
+		return 429;
+	}
 	if (name === "IdentityProviderFailed") return 502;
 	if (name === "IdempotencyKeyReused") return 422;
 	if (
