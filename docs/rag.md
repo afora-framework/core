@@ -51,6 +51,36 @@ console.log(hit?.chunk.name); // Password
 
 A `Chunk` has an `id`, a `kind`, a `name`, a `text` and `refs`, the ids of the chunks it refers to; `source` (a file and a line) and `metadata` are optional. Of two chunks with one id, the last is kept.
 
+## Chunks of a project
+
+`chunksOf(description)` gives a chunk per declaration of an application, from what `app.describe()` gives. `chunksOfSpec(spec)`, of `@afora/codegen/chunks`, gives the same kind of chunks from an `afora.json`, with no code generated or run; it takes what `specGraphOf` takes, and `@afora/rag` is an optional peer of `@afora/codegen` that only this entry needs.
+
+```ts
+import { applicationOf, blueprintOf, entityOf } from "@afora/core";
+import { chunksOf } from "@afora/rag/experimental";
+
+const User = entityOf(blueprintOf((ctx) => ({ email: ctx.email })));
+const App = applicationOf({ name: "people", entities: { User } });
+
+console.log(chunksOf(App.describe())[0]?.id); // entity:User
+```
+
+```ts
+import { chunksOfSpec } from "@afora/codegen/chunks";
+
+const chunks = chunksOfSpec(await Bun.file("afora.json").json());
+```
+
+- **One per declaration** of a property, blueprint, entity, repository, use case, command, output, exception, service, job, schedule, subscription and formula. The id is `<kind>:<name>`, and they come by kind, in that order, and then by name. The same project gives the same bytes.
+- **The text** is lines of `key: value`: the fields with their types and rules, what a use case depends on and throws, the verbs of its steps and what they name. The order of the keys of the project changes nothing in it.
+- **A chunk over 4,000 characters is split by section:** `useCase:X`, `useCase:X#input` and so on, each part referring to the first, which keeps the id. A section longer than that is cut between lines, into `#input`, `#input-2`. A `#` in a name is written `%23` in the id, so no two ids collide.
+- **`refs`** are the chunks this one uses, only ids that exist.
+- **A spec says less than the code:** a standard use case or a view is read as written, without the fields and errors the generated code gives it.
+
+**What is left out.** No default, example, demo value, pattern, environment value, option of a service or stage, or operand of a step is read, so none is in a text. A sensitive or encrypted key gives its name, its type and `sensitive`; so does a property that extends a sensitive one or that such a key uses, and every field of a blueprint, record or entity that such a key holds. A key with the name of a sensitive key of any entity is treated the same.
+
+**What goes in as written:** the names of declarations, fields, indexes, events, queues and services of the catalog; descriptions; messages of exceptions; tags; paths of routes; roles, scopes and the names of context keys; limits, schedules and timezones; and the limits and enum members of what is not sensitive. Keep secrets out of all of them, a token in a route path included.
+
 ## The ports
 
 | Port          | Methods                                                       |
