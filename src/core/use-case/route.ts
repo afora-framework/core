@@ -138,6 +138,7 @@ const ROUTE_KEYS = [
 	"cookie",
 	"setCookie",
 	"body",
+	"cache",
 ];
 const COOKIE_KEYS = [
 	"name",
@@ -202,7 +203,7 @@ export function routeDeclarationOf(
 	response: AnyUseCaseResponse,
 ): RouteDeclaration | string {
 	if (!isObject(route)) {
-		return "Expected route to be { method, path?, status?, statuses?, query?, headers?, cookie?, setCookie?, body? }.";
+		return "Expected route to be { method, path?, status?, statuses?, query?, headers?, cookie?, setCookie?, body?, cache? }.";
 	}
 	for (const key of Object.keys(route)) {
 		if (!ROUTE_KEYS.includes(key)) return `route has no option "${key}".`;
@@ -212,8 +213,20 @@ export function routeDeclarationOf(
 	if (!(ROUTE_METHODS as readonly unknown[]).includes(method)) {
 		return `Expected route.method to be one of ${ROUTE_METHODS.join(", ")}.`;
 	}
-	const { path, status, statuses, query, headers, cookie, setCookie, body } =
-		route;
+	const {
+		path,
+		status,
+		statuses,
+		query,
+		headers,
+		cookie,
+		setCookie,
+		body,
+		cache,
+	} = route;
+	if (cache !== undefined && cache !== "no-store") {
+		return 'Expected route.cache to be "no-store".';
+	}
 	if (body !== undefined) {
 		if (typeof body !== "boolean") {
 			return "Expected route.body to be a boolean.";
@@ -320,6 +333,7 @@ export function routeDeclarationOf(
 			? {}
 			: { statuses: Object.freeze([...(statuses as number[])]) }),
 		...(body === undefined ? {} : { body: body as boolean }),
+		...(cache === undefined ? {} : { cache: "no-store" as const }),
 		...(query === undefined
 			? {}
 			: { query: Object.freeze([...(query as string[])]) }),

@@ -57,15 +57,18 @@ export const FormulaConflict = exceptionOf({
 			part,
 			name,
 			owner,
+			why = "",
 		}: {
 			readonly formula: string;
 			readonly part: string;
 			readonly name: string;
 			readonly owner: string;
+			/** What the formula says of it, such as what to serve instead. */
+			readonly why?: string;
 		},
 		source,
 	) =>
-		`The formula "${formula}" gives "${source}" the ${part} "${name}", which ${owner} already has.`,
+		`The formula "${formula}" gives "${source}" the ${part} "${name}", which ${owner} already has.${why}`,
 });
 
 /** What `requirement` asks for, in words, and what there is in its place. */

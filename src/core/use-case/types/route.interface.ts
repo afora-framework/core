@@ -79,6 +79,13 @@ export interface RouteFields {
 	 * absent value sets none.
 	 */
 	readonly setCookie?: { readonly [responseKey: string]: RouteCookie };
+	/**
+	 * `"no-store"`: every answer of this operation over HTTP, a problem
+	 * included, has `Cache-Control: no-store`, whatever the sink adds.
+	 *
+	 * @experimental
+	 */
+	readonly cache?: "no-store";
 }
 
 /**

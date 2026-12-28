@@ -88,6 +88,11 @@
 					"type": "guide"
 				},
 				{
+					"title": "Content",
+					"path": "docs/content.md",
+					"type": "guide"
+				},
+				{
 					"title": "Plans, seats and meters",
 					"path": "docs/plans-and-seats.md",
 					"type": "guide"
@@ -419,6 +424,11 @@
 				{
 					"title": "@afora/store",
 					"path": "packages/store/README.md",
+					"type": "reference"
+				},
+				{
+					"title": "@afora/content",
+					"path": "packages/content/README.md",
 					"type": "reference"
 				},
 				{
