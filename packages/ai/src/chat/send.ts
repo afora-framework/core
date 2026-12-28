@@ -107,15 +107,24 @@ export const messageSend = useCasePluginOf("messageSend", {
 				const service = dependencies.model as ModelService;
 				await ownThreadOf(dependencies.threads, threadId, userId);
 				// Before anything is written: a tool that is missing stores nothing.
-				const offered =
+				// A tool is recorded when it starts, not when its part is taken: the
+				// loop of the model goes ahead of who reads the answer.
+				const used: string[] = [];
+				const offered = (
 					tools.length === 0
 						? []
-						: listedTools(dependencies.chatTools as never, tools);
+						: listedTools(dependencies.chatTools as never, tools)
+				).map((tool) => ({
+					...tool,
+					run: (...given: Parameters<typeof tool.run>) => {
+						used.push(tool.name);
+						return tool.run(...given);
+					},
+				}));
 				const held = await hold(dependencies.threads, threadId, userId, () => ({
 					lastMessageAt: new Date().toISOString(),
 				}));
 				let said = "";
-				const used: string[] = [];
 				let keep: (() => Promise<void>) | undefined;
 				try {
 					// Read again under the mark: what a call before this one left.
@@ -183,7 +192,6 @@ export const messageSend = useCasePluginOf("messageSend", {
 					};
 					for await (const part of call) {
 						if (part.type === "tool") {
-							used.push(part.name);
 							yield { tool: part.name };
 						} else {
 							said += part.text;

@@ -276,3 +276,52 @@ describe.each(databases)("the tools of a chat in $name", ({ make }) => {
 		expect(await chat.stored()).toHaveLength(4);
 	});
 });
+
+test("a tool that ran while the client was still on an earlier part is recorded (#676)", async () => {
+	let ran = 0;
+	const tool = {
+		name: "orders_add",
+		operation: "Orders.add",
+		description: "adds",
+		inputSchema: { type: "object" },
+		run: async () => {
+			ran++;
+			return { content: "{}" };
+		},
+	};
+	const model = fakeModel([
+		{
+			text: "Placing your order now.",
+			toolCalls: [{ id: "1", name: "orders_add", input: {} }],
+		},
+		{ hang: true },
+	]);
+	const chat = await chatOf(
+		inMemoryProvider(),
+		model,
+		{ tools: ["Orders.add"] },
+		() => ({
+			services: { model: () => model, chatTools: () => [tool] },
+		}),
+	);
+	const { item } = await chat.run("threadCreate", {}, "ana");
+	const leaving = new AbortController();
+	const call = chat
+		.run("messageSend", { threadId: item.id, text: "order it" }, "ana", {
+			signal: leaving.signal,
+			// The first part is never taken.
+			onPart: () => new Promise<void>(() => {}),
+		})
+		.catch(() => {});
+	while (model.requests.length < 2) await Bun.sleep(1);
+	leaving.abort();
+	await call;
+	expect(ran).toBe(1);
+	const stored = async () =>
+		(await chat.run("threadMessages", { threadId: item.id }, "ana")).items;
+	while ((await stored()).length < 2) await Bun.sleep(1);
+	expect((await stored())[0]).toMatchObject({
+		status: "incomplete",
+		tools: ["orders_add"],
+	});
+});
