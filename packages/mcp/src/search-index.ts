@@ -18,9 +18,57 @@ import {
 	planIndex,
 	type VectorStore,
 } from "@afora/rag/experimental";
-import { anotherEmbedder, Fallback, type Retrieval } from "./search-models";
+import {
+	anotherEmbedder,
+	Fallback,
+	type Retrieval,
+	stillBuilding,
+	within,
+} from "./search-models";
 import type { Project } from "./spec-file";
 import { checkCancelled } from "./turns";
+
+/**
+ * The embedder and the store with a time for each call, and the signal of the
+ * request: neither is trusted to settle.
+ */
+export function boundedModels(
+	{ callMs }: Retrieval,
+	signal: AbortSignal | undefined,
+	embedder: Embedder,
+	store: VectorStore | undefined,
+): { embedder: Embedder; store: VectorStore | undefined } {
+	const held = <Value>(work: Value | PromiseLike<Value>, what: string) =>
+		within(work, callMs, `The ${what} did not answer in time.`, signal);
+	const stored = <Value>(work: Promise<Value>) => held(work, "vector store");
+	return {
+		embedder: {
+			name: embedder.name,
+			dimensions: embedder.dimensions,
+			embed: (texts, options) =>
+				held(embedder.embed(texts, options), "embedder"),
+		},
+		store: store && {
+			identity: () => stored(store.identity()),
+			claim: (identity) => stored(store.claim(identity)),
+			upsert: (items) => stored(store.upsert(items)),
+			search: (vector, options) => stored(store.search(vector, options)),
+			remove: (ids) => stored(store.remove(ids)),
+			clear: () => stored(store.clear()),
+			...(store.ids
+				? {
+						ids: (...args) =>
+							stored(
+								(store.ids as NonNullable<VectorStore["ids"]>).apply(
+									store,
+									args,
+								),
+							),
+					}
+				: {}),
+		},
+	};
+}
 
 /** The name of the index of the docs: that of the version of this package. */
 export async function docsIndexName(): Promise<string> {
@@ -103,105 +151,103 @@ interface Indexed {
 }
 
 /**
- * The store with the vectors of `chunks`: the index is brought up to date, a
- * broken one built again, and only what is new or changed is embedded. Throws
+ * The store with the vectors of `chunks`, and how many it has of them: the
+ * index is brought up to date, a broken one built again, and only what is new
+ * or changed is embedded. Throws
  * when it cannot be used; an index of another embedder, or of a format this
  * version does not know, is left as it is.
  */
-export function vectorsOf(
+export async function vectorsOf(
 	project: Project,
 	retrieval: Retrieval,
 	{ name, chunks, embedder, external, write, deadline }: Indexed,
-): Promise<VectorStore> {
-	return retrieval.inTurn(async () => {
-		checkCancelled(project);
-		const file = indexFileOf(filesIn(project.root), {
-			path: join(project.root, ".afora", "rag", name),
-			pid: process.pid,
+): Promise<{ store: VectorStore; held: number }> {
+	checkCancelled(project);
+	const file = indexFileOf(filesIn(project.root), {
+		path: join(project.root, ".afora", "rag", name),
+		pid: process.pid,
+	});
+	const identity = {
+		embedder: embedder.name,
+		dimensions: embedder.dimensions,
+	};
+	const another = (of: { embedder?: string; dimensions?: number }) =>
+		of.embedder !== identity.embedder || of.dimensions !== identity.dimensions;
+
+	const planned = async () => {
+		let index: ChunkIndex | undefined;
+		try {
+			index = await file.read();
+		} catch (error) {
+			// built again from the chunks
+			if ((error as Error).name !== "BrokenIndex") throw error;
+		}
+		if (index?.embedder && another(index)) throw anotherEmbedder();
+		if (index?.store && !external) {
+			throw new Fallback(
+				"The vectors of the index are in a vector store: start the server with --vector-store.",
+			);
+		}
+		if (external) {
+			const held = await external.identity();
+			if (held && another(held)) throw anotherEmbedder();
+			// a store that lost everything is filled from the start
+			if (!held) index = undefined;
+		}
+		return planIndex({
+			chunks,
+			index,
+			embedder,
+			external: external !== undefined,
 		});
-		const identity = {
-			embedder: embedder.name,
-			dimensions: embedder.dimensions,
-		};
-		const another = (of: { embedder?: string; dimensions?: number }) =>
-			of.embedder !== identity.embedder ||
-			of.dimensions !== identity.dimensions;
+	};
 
-		const planned = async () => {
-			let index: ChunkIndex | undefined;
-			try {
-				index = await file.read();
-			} catch (error) {
-				// built again from the chunks
-				if ((error as Error).name !== "BrokenIndex") throw error;
+	let batches = 0;
+	/** The embedder, refusing a batch past the deadline: the ones before are saved. */
+	const hurried: Embedder = {
+		name: identity.embedder,
+		dimensions: identity.dimensions,
+		embed: async (texts, options) => {
+			if (batches++ > 0 && Date.now() >= deadline) {
+				throw stillBuilding();
 			}
-			if (index?.embedder && another(index)) throw anotherEmbedder();
-			if (index?.store && !external) {
-				throw new Fallback(
-					"The vectors of the index are in a vector store: start the server with --vector-store.",
-				);
-			}
-			if (external) {
-				const held = await external.identity();
-				if (held && another(held)) throw anotherEmbedder();
-				// a store that lost everything is filled from the start
-				if (!held) index = undefined;
-			}
-			return planIndex({
-				chunks,
-				index,
-				embedder,
-				external: external !== undefined,
-			});
-		};
+			return embedder.embed(texts, options);
+		},
+	};
 
-		let batches = 0;
-		/** The embedder, refusing a batch past the deadline: the ones before are saved. */
-		const hurried: Embedder = {
-			name: identity.embedder,
-			dimensions: identity.dimensions,
-			embed: async (texts, options) => {
-				if (batches++ > 0 && Date.now() >= deadline) {
-					throw new Fallback(
-						"The index is still being built and the next search goes on with it: ranked by words for now.",
-					);
-				}
-				return embedder.embed(texts, options);
-			},
-		};
-
-		let plan = await planned();
-		let entries = plan.keep;
-		if (write && plan.embed.length + plan.remove.length > 0) {
+	// an index that needs nothing is read without waiting for who writes
+	const before = await planned();
+	let entries = before.keep;
+	if (write && before.embed.length + before.remove.length > 0) {
+		entries = await retrieval.inTurn(name, deadline, async () => {
+			checkCancelled(project);
 			const lock = await file.lock();
 			try {
 				// another may have written it while the lock was not held
-				plan = await planned();
-				entries = (
-					await applyIndex(plan, {
-						embedder: hurried,
-						store: external,
-						save: async (next) => {
-							await lock.refresh();
-							await file.write(next);
-							checkCancelled(project);
-						},
-					})
-				).chunks;
+				const applied = await applyIndex(await planned(), {
+					embedder: hurried,
+					store: external,
+					save: async (next) => {
+						await lock.refresh();
+						await file.write(next);
+						checkCancelled(project);
+					},
+				});
+				return applied.chunks;
 			} finally {
 				await lock.release();
 			}
-		}
-		if (external) return external;
-		const memory = inMemoryVectorStore();
-		await memory.claim(identity);
-		await memory.upsert(
-			entries.flatMap(({ id, vector }) =>
-				vector ? [{ id, vector, metadata: {} }] : [],
-			),
-		);
-		return memory;
-	});
+		});
+	}
+	if (external) return { store: external, held: entries.length };
+	const memory = inMemoryVectorStore();
+	await memory.claim(identity);
+	await memory.upsert(
+		entries.flatMap(({ id, vector }) =>
+			vector ? [{ id, vector, metadata: {} }] : [],
+		),
+	);
+	return { store: memory, held: entries.length };
 }
 
 /** The search of several stores of one embedder as one; nothing is written through it. */

@@ -1,0 +1,914 @@
+{
+	"name": "@afora/content",
+	"version": "27.2.0-beta.6",
+	"description": "Content for afora as formulas: revisions with a published version kept apart from the one being edited, scheduled publication and a tree of pages.",
+	"keywords": [
+		"afora",
+		"afora-formula",
+		"content",
+		"cms",
+		"revisions",
+		"publishing",
+		"tree"
+	],
+	"author": "Alan Reis <alanreisanjo@gmail.com> (https://github.com/Hoyasumii)",
+	"license": "MIT",
+	"homepage": "https://github.com/afora-framework/core/tree/main/packages/content#readme",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/afora-framework/core.git",
+		"directory": "packages/content"
+	},
+	"type": "module",
+	"sideEffects": false,
+	"main": "./dist/index.js",
+	"module": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js",
+			"default": "./dist/index.js"
+		},
+		"./package.json": "./package.json"
+	},
+	"files": [
+		"dist",
+		"LICENSE"
+	],
+	"engines": {
+		"bun": ">=1.4.4",
+		"node": ">=22"
+	},
+	"afora": {
+		"services": [
+			{
+				"name": "previewSigner",
+				"module": "@afora/content",
+				"export": "previewSigner",
+				"methods": {
+					"sign": 1,
+					"verify": 2
+				},
+				"description": "Signs the preview links of previewable with HMAC-SHA-256. The secret, of 32 characters at least, is read from the process variable secret names.",
+				"options": {
+					"type": "object",
+					"additionalProperties": false,
+					"required": [
+						"secret"
+					],
+					"properties": {
+						"secret": {
+							"type": "object",
+							"additionalProperties": false,
+							"required": [
+								"env"
+							],
+							"properties": {
+								"env": {
+									"type": "string"
+								}
+							}
+						}
+					}
+				}
+			}
+		],
+		"formulas": [
+			{
+				"name": "revisioned",
+				"module": "@afora/content",
+				"export": "ContentFormulas",
+				"version": "1.0.0",
+				"description": "Stored versions of the entries of another entity, the published one kept apart from the one being edited.",
+				"requires": {
+					"keys": {
+						"entry": "entity"
+					}
+				},
+				"keeps": [
+					"create"
+				],
+				"recordPlugins": [
+					{
+						"name": "revisioned",
+						"version": "1.0.0",
+						"description": "One stored version of an entry: its number, its values and whether it is the published one.",
+						"fields": {
+							"number": {
+								"type": "integer",
+								"with": {
+									"min": 1
+								}
+							},
+							"numberKey": "string",
+							"values": "json",
+							"author": {
+								"type": "string",
+								"optional": true
+							},
+							"liveOf": {
+								"type": "string",
+								"optional": true
+							},
+							"publishedAt": {
+								"type": "dateTime",
+								"optional": true
+							}
+						},
+						"unique": [
+							"numberKey",
+							"liveOf"
+						],
+						"members": [
+							"goLive",
+							"retire"
+						]
+					}
+				],
+				"useCasePlugins": [
+					{
+						"name": "revise",
+						"version": "1.0.0",
+						"description": "Changes the change keys of an entry the input gives, and stores what it became as its next revision.",
+						"actions": [
+							"create",
+							"findMany"
+						],
+						"plugins": [
+							"revisioned"
+						]
+					},
+					{
+						"name": "revisions",
+						"version": "1.0.0",
+						"description": "The revisions of an entry, the newest first, by page.",
+						"actions": [
+							"findPage"
+						],
+						"plugins": [
+							"revisioned"
+						]
+					},
+					{
+						"name": "revision",
+						"version": "1.0.0",
+						"description": "One revision of an entry, by its number.",
+						"actions": [
+							"findByNumberKey"
+						],
+						"plugins": [
+							"revisioned"
+						]
+					},
+					{
+						"name": "revert",
+						"version": "1.0.0",
+						"description": "Gives an entry the values of one of its revisions, and stores that as its next revision.",
+						"actions": [
+							"create",
+							"findByNumberKey",
+							"findMany"
+						],
+						"plugins": [
+							"revisioned"
+						]
+					},
+					{
+						"name": "publishRevision",
+						"version": "1.0.0",
+						"description": "Publishes the latest revision of an entry, or the one of a number, in place of the one published.",
+						"actions": [
+							"findByLiveOf",
+							"findByNumberKey",
+							"findMany",
+							"update"
+						],
+						"plugins": [
+							"revisioned"
+						]
+					},
+					{
+						"name": "unpublishRevision",
+						"version": "1.0.0",
+						"description": "Takes the published revision of an entry off the public answer.",
+						"actions": [
+							"findByLiveOf",
+							"update"
+						],
+						"plugins": [
+							"revisioned"
+						]
+					},
+					{
+						"name": "published",
+						"version": "1.0.0",
+						"description": "The published revision of an entry: what readers read.",
+						"actions": [
+							"findByLiveOf"
+						],
+						"plugins": [
+							"revisioned"
+						]
+					},
+					{
+						"name": "publishedList",
+						"version": "1.0.0",
+						"description": "The published revisions, the last published first, by page.",
+						"actions": [
+							"findPage"
+						],
+						"plugins": [
+							"revisioned"
+						]
+					}
+				],
+				"gives": {
+					"useCases": {
+						"revise": {
+							"plugin": "revise",
+							"route": {
+								"method": "put",
+								"path": "/{entryId}"
+							},
+							"access": {
+								"scopes": [
+									"content:write"
+								],
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"revisions": {
+							"plugin": "revisions",
+							"route": {
+								"method": "get",
+								"path": "/{entryId}/revisions"
+							},
+							"access": {
+								"scopes": [
+									"content:write"
+								]
+							}
+						},
+						"revision": {
+							"plugin": "revision",
+							"route": {
+								"method": "get",
+								"path": "/{entryId}/revisions/{number}"
+							},
+							"access": {
+								"scopes": [
+									"content:write"
+								]
+							}
+						},
+						"revert": {
+							"plugin": "revert",
+							"route": {
+								"method": "post",
+								"path": "/{entryId}/revert"
+							},
+							"access": {
+								"scopes": [
+									"content:write"
+								],
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"publish": {
+							"plugin": "publishRevision",
+							"route": {
+								"method": "post",
+								"path": "/{entryId}/publish"
+							},
+							"access": {
+								"scopes": [
+									"content:write"
+								]
+							}
+						},
+						"unpublish": {
+							"plugin": "unpublishRevision",
+							"route": {
+								"method": "post",
+								"path": "/{entryId}/unpublish"
+							},
+							"access": {
+								"scopes": [
+									"content:write"
+								]
+							}
+						},
+						"published": {
+							"plugin": "published",
+							"route": {
+								"method": "get",
+								"path": "/{entryId}/published"
+							}
+						},
+						"publishedList": {
+							"plugin": "publishedList",
+							"route": {
+								"method": "get",
+								"path": "/published"
+							}
+						}
+					},
+					"operations": {
+						"create": {
+							"omit": [
+								"number",
+								"numberKey",
+								"values",
+								"author",
+								"liveOf",
+								"publishedAt"
+							]
+						}
+					}
+				}
+			},
+			{
+				"name": "scheduled",
+				"module": "@afora/content",
+				"export": "ContentFormulas",
+				"version": "1.0.0",
+				"description": "A revision published and unpublished at the times it was given, by jobs of the application.",
+				"options": {
+					"jobContext": {
+						"type": "value",
+						"field": "json",
+						"optional": true
+					}
+				},
+				"requires": {
+					"plugins": [
+						"revisioned"
+					]
+				},
+				"keeps": [
+					"create",
+					"scheduledPublish",
+					"scheduledUnpublish",
+					"publishDue",
+					"unpublishDue"
+				],
+				"recordPlugins": [
+					{
+						"name": "scheduled",
+						"version": "1.0.0",
+						"description": "When a revision is published and when it is unpublished.",
+						"fields": {
+							"publishAt": {
+								"type": "dateTime",
+								"optional": true
+							},
+							"unpublishAt": {
+								"type": "dateTime",
+								"optional": true
+							}
+						},
+						"members": [
+							"plan"
+						]
+					}
+				],
+				"useCasePlugins": [
+					{
+						"name": "schedule",
+						"version": "1.0.0",
+						"description": "Says when a revision of an entry is published and when it is unpublished; what was scheduled for it before is replaced, and a time left out is cancelled.",
+						"actions": [
+							"findByLiveOf",
+							"findByNumberKey",
+							"findMany",
+							"update"
+						],
+						"plugins": [
+							"revisioned",
+							"scheduled"
+						]
+					},
+					{
+						"name": "scheduledPublish",
+						"version": "1.0.0",
+						"description": "Publishes a revision whose time has come: the run of its job, refused when called otherwise.",
+						"actions": [
+							"findByLiveOf",
+							"findByNumberKey",
+							"update"
+						],
+						"plugins": [
+							"revisioned",
+							"scheduled"
+						]
+					},
+					{
+						"name": "scheduledUnpublish",
+						"version": "1.0.0",
+						"description": "Unpublishes a revision whose time is over: the run of its job, refused when called otherwise.",
+						"actions": [
+							"findByLiveOf",
+							"findByNumberKey",
+							"update"
+						],
+						"plugins": [
+							"revisioned",
+							"scheduled"
+						]
+					}
+				],
+				"gives": {
+					"useCases": {
+						"schedule": {
+							"plugin": "schedule",
+							"route": {
+								"method": "post",
+								"path": "/{entryId}/schedule"
+							},
+							"access": {
+								"scopes": [
+									"content:write"
+								]
+							}
+						},
+						"scheduledPublish": {
+							"plugin": "scheduledPublish",
+							"access": {
+								"public": true
+							}
+						},
+						"scheduledUnpublish": {
+							"plugin": "scheduledUnpublish",
+							"access": {
+								"public": true
+							}
+						}
+					},
+					"operations": {
+						"create": {
+							"omit": [
+								"publishAt",
+								"unpublishAt"
+							]
+						}
+					},
+					"jobs": {
+						"publishDue": {
+							"run": "scheduledPublish",
+							"context": {
+								"$option": "jobContext"
+							}
+						},
+						"unpublishDue": {
+							"run": "scheduledUnpublish",
+							"context": {
+								"$option": "jobContext"
+							}
+						}
+					}
+				}
+			},
+			{
+				"name": "translated",
+				"module": "@afora/content",
+				"export": "ContentFormulas",
+				"version": "1.0.0",
+				"description": "The languages of the localized keys published one by one, the fallback among the published ones.",
+				"requires": {
+					"plugins": [
+						"revisioned"
+					]
+				},
+				"keeps": [
+					"create"
+				],
+				"recordPlugins": [
+					{
+						"name": "translated",
+						"version": "1.0.0",
+						"description": "The languages a revision is published in, besides the default.",
+						"fields": {
+							"publishedIn": {
+								"type": "string",
+								"list": true,
+								"optional": true
+							}
+						},
+						"members": [
+							"speak"
+						]
+					}
+				],
+				"useCasePlugins": [
+					{
+						"name": "publishLanguage",
+						"version": "1.0.0",
+						"description": "Publishes one language of the published revision of an entry and of its latest, or of the revision of a number.",
+						"actions": [
+							"findByLiveOf",
+							"findByNumberKey",
+							"findMany",
+							"update"
+						],
+						"plugins": [
+							"revisioned",
+							"translated"
+						]
+					},
+					{
+						"name": "unpublishLanguage",
+						"version": "1.0.0",
+						"description": "Takes one language off the published revision of an entry and its latest, or off the revision of a number.",
+						"actions": [
+							"findByLiveOf",
+							"findByNumberKey",
+							"findMany",
+							"update"
+						],
+						"plugins": [
+							"revisioned",
+							"translated"
+						]
+					},
+					{
+						"name": "missing",
+						"version": "1.0.0",
+						"description": "By page, the entries, and for each the declared languages its localized keys have no value in.",
+						"plugins": [
+							"revisioned",
+							"translated"
+						]
+					}
+				],
+				"gives": {
+					"useCases": {
+						"publishLanguage": {
+							"plugin": "publishLanguage",
+							"route": {
+								"method": "post",
+								"path": "/{entryId}/languages/publish"
+							},
+							"access": {
+								"scopes": [
+									"content:write"
+								]
+							}
+						},
+						"unpublishLanguage": {
+							"plugin": "unpublishLanguage",
+							"route": {
+								"method": "post",
+								"path": "/{entryId}/languages/unpublish"
+							},
+							"access": {
+								"scopes": [
+									"content:write"
+								]
+							}
+						},
+						"missing": {
+							"plugin": "missing",
+							"route": {
+								"method": "get",
+								"path": "/missing"
+							},
+							"access": {
+								"scopes": [
+									"content:write"
+								]
+							}
+						}
+					},
+					"operations": {
+						"create": {
+							"omit": [
+								"publishedIn"
+							]
+						}
+					}
+				}
+			},
+			{
+				"name": "previewable",
+				"module": "@afora/content",
+				"export": "ContentFormulas",
+				"version": "1.0.0",
+				"description": "A signed link that shows the draft of an entry to whoever has it, until it ends.",
+				"requires": {
+					"plugins": [
+						"revisioned"
+					]
+				},
+				"useCasePlugins": [
+					{
+						"name": "previewLink",
+						"version": "1.0.0",
+						"description": "A token that shows the draft of an entry to whoever has it, until it ends: from a minute to 30 days, a day by default. It cannot be taken back.",
+						"plugins": [
+							"revisioned"
+						]
+					},
+					{
+						"name": "preview",
+						"version": "1.0.0",
+						"description": "The draft of an entry, for a token of previewLink: a 403 for one that ended, was changed or is of another entry or tenant.",
+						"plugins": [
+							"revisioned"
+						]
+					}
+				],
+				"gives": {
+					"useCases": {
+						"previewLink": {
+							"plugin": "previewLink",
+							"route": {
+								"method": "post",
+								"path": "/{entryId}/preview-link",
+								"cache": "no-store"
+							},
+							"access": {
+								"scopes": [
+									"content:write"
+								]
+							}
+						},
+						"preview": {
+							"plugin": "preview",
+							"route": {
+								"method": "get",
+								"path": "/{entryId}/preview",
+								"cache": "no-store"
+							},
+							"access": {
+								"public": true
+							}
+						}
+					}
+				}
+			},
+			{
+				"name": "tree",
+				"module": "@afora/content",
+				"export": "ContentFormulas",
+				"version": "1.0.0",
+				"description": "A tree of pages: each has a parent, an order among its siblings and a path of its own.",
+				"requires": {
+					"keys": {
+						"slug": "text"
+					}
+				},
+				"keeps": [
+					"create",
+					"delete",
+					"removePage",
+					"move",
+					"reorder",
+					"addPage"
+				],
+				"recordPlugins": [
+					{
+						"name": "tree",
+						"version": "1.0.0",
+						"description": "Where a page is in a tree: its parent, position and path.",
+						"fields": {
+							"parent": {
+								"type": "string",
+								"optional": true
+							},
+							"position": {
+								"type": "integer",
+								"with": {
+									"min": 0,
+									"max": 2147483647
+								}
+							},
+							"path": "string",
+							"depth": {
+								"type": "integer",
+								"with": {
+									"min": 0
+								}
+							}
+						},
+						"unique": [
+							"path"
+						],
+						"derive": {
+							"path": true,
+							"position": true,
+							"depth": true
+						},
+						"members": [
+							"placeAt",
+							"reslug"
+						]
+					}
+				],
+				"useCasePlugins": [
+					{
+						"name": "addPage",
+						"version": "1.0.0",
+						"description": "Creates a page under a parent, or at the root without one, with its path, all or nothing.",
+						"actions": [
+							"create",
+							"findById"
+						],
+						"plugins": [
+							"tree"
+						]
+					},
+					{
+						"name": "children",
+						"version": "1.0.0",
+						"description": "The pages under a page, or those at the root, in their order, by page.",
+						"actions": [
+							"findPage"
+						],
+						"plugins": [
+							"tree"
+						]
+					},
+					{
+						"name": "byPath",
+						"version": "1.0.0",
+						"description": "The page of a path, as `a/b/c`.",
+						"actions": [
+							"findByPath"
+						],
+						"plugins": [
+							"tree"
+						]
+					},
+					{
+						"name": "move",
+						"version": "1.0.0",
+						"description": "Puts a page under a parent, at a position and with a slug, and rewrites the paths of every page below it, all or nothing.",
+						"actions": [
+							"findById",
+							"findMany",
+							"update"
+						],
+						"plugins": [
+							"tree"
+						]
+					},
+					{
+						"name": "reorder",
+						"version": "1.0.0",
+						"description": "Orders the pages under a page, or those at the root, as their ids are given: every one of them, each once.",
+						"actions": [
+							"findById",
+							"findMany",
+							"update"
+						],
+						"plugins": [
+							"tree"
+						]
+					},
+					{
+						"name": "removePage",
+						"version": "1.0.0",
+						"description": "Removes a page of a tree: refused while there is a page under it.",
+						"actions": [
+							"findById",
+							"findMany",
+							"delete"
+						],
+						"plugins": [
+							"tree"
+						]
+					}
+				],
+				"gives": {
+					"useCases": {
+						"addPage": {
+							"plugin": "addPage",
+							"route": {
+								"method": "post",
+								"path": "/add"
+							},
+							"access": {
+								"scopes": [
+									"content:write"
+								]
+							}
+						},
+						"children": {
+							"plugin": "children",
+							"route": {
+								"method": "get",
+								"path": "/children"
+							},
+							"access": {
+								"scopes": [
+									"content:write"
+								]
+							}
+						},
+						"byPath": {
+							"plugin": "byPath",
+							"route": {
+								"method": "get",
+								"path": "/by-path"
+							},
+							"access": {
+								"scopes": [
+									"content:write"
+								]
+							}
+						},
+						"move": {
+							"plugin": "move",
+							"route": {
+								"method": "post",
+								"path": "/{id}/move"
+							},
+							"access": {
+								"scopes": [
+									"content:write"
+								]
+							}
+						},
+						"reorder": {
+							"plugin": "reorder",
+							"route": {
+								"method": "post",
+								"path": "/reorder"
+							},
+							"access": {
+								"scopes": [
+									"content:write"
+								]
+							}
+						},
+						"removePage": {
+							"plugin": "removePage",
+							"route": {
+								"method": "delete",
+								"path": "/{id}"
+							},
+							"access": {
+								"scopes": [
+									"content:write"
+								]
+							}
+						}
+					},
+					"operations": {
+						"create": {
+							"omit": [
+								"parent",
+								"position",
+								"path",
+								"depth"
+							]
+						},
+						"delete": {
+							"description": "A page of a tree is removed by \"removePage\", which keeps one with pages under it."
+						}
+					},
+					"indexes": {
+						"byParent": {
+							"where": [
+								"parent"
+							],
+							"orderBy": "position"
+						},
+						"byDepth": {
+							"where": [
+								"depth"
+							],
+							"orderBy": "position"
+						}
+					}
+				}
+			}
+		]
+	},
+	"publishConfig": {
+		"access": "public",
+		"provenance": true
+	},
+	"scripts": {
+		"typecheck": "bun check",
+		"build": "rm -rf dist && bun build ./src/index.ts --outdir ./dist --target node --format esm --splitting --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
+		"catalog": "bun ../../scripts/afora-fields.ts",
+		"test": "bun test"
+	},
+	"devDependencies": {
+		"@types/bun": "^1.4.4",
+		"@afora/drizzle": "workspace:*",
+		"@afora/hono": "workspace:*",
+		"drizzle-orm": "0.45.4",
+		"hono": "^5.0.3"
+	},
+	"peerDependencies": {
+		"@afora/core": ">=27.2.0-beta.6",
+		"typebox": "^1"
+	}
+}

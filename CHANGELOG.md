@@ -48,6 +48,11 @@
 - **OpenAPI says both shapes of such a response,** and `clientOf` takes `lang` and types the answer in one language (#677).
 - **`afora.json` declares them** with `languages` and `{ "localized": ... }` (#677).
 
+### Content
+
+- **`@afora/content`, a new package, gives content as formulas,** experimental (#657): `revisioned` keeps the published version apart from the one being edited, `scheduled` publishes at a time, `translated` publishes languages one by one, `previewable` shows a draft by a signed link that ends, and `tree` keeps pages with a parent, an order and a path (`addPage`, `move`, `removePage`). No write and no draft of them can be declared public, and a stored revision is read by the declaration of today. All are declared in `afora.json` too. See [Content](docs/content.md).
+- **A route takes `cache: "no-store"`,** experimental, sent with every answer of it, refusals included (#657).
+
 ### Feature flags
 
 - **`flagOf` declares a value read per call from rules,** experimental (#373): `flags` and `flagProvider` of an application, `this.flags` and `$flags`, rules by subject, scope, tenant, claim and percent, `inMemoryFlags`, `repositoryFlags` and `flagProviderContract`. See [Feature flags](docs/flags.md).

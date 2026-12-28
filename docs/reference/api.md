@@ -7507,7 +7507,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 357 exports.
+Tier: experimental (may change in any release). 361 exports.
 
 ### AbstractProperty
 
@@ -9583,6 +9583,14 @@ worker that stops halfway. Pass the `describe`, `it` and `expect` of your
 runner and a factory of fresh, empty providers (called once per case),
 which store the entity `Delivery`. Time is a `manualClock`: nothing waits.
 
+### entityClassesOf
+
+*function* · tier: experimental · `import { entityClassesOf } from "@afora/core/experimental"`
+
+The entity classes `properties` hold, at any depth: through blueprints,
+lists, optional records and records that are not entities, stopping at each
+entity, whose own entities are the concern of its repository.
+
 ### eventPolicyDescriptionOf
 
 *function* · tier: experimental · `import { eventPolicyDescriptionOf } from "@afora/core/experimental"`
@@ -9784,6 +9792,18 @@ it in `idempotency`:
 `applicationOf({ entities: { IdempotencyKey }, repositories: { IdempotencyKeys }, idempotency: { repository: IdempotencyKeys } })`.
 Without `provider`, it reads and writes through the one of the application.
 
+### inLanguage
+
+*function* · tier: experimental · `import { inLanguage } from "@afora/core/experimental"`
+
+`value`, of `field` (a blueprint, a list or any other field), with every
+localized field, at any depth, replaced by its value in `lang` or in the
+first language of its chain that has one: the fallback of the language, then
+the default. A tag is matched by the lookup of RFC 4647; of a list of them,
+the preferred first, the first that matches counts. `used` lists the
+languages that were read, those of a masked field left out. A record is read
+by its `toJSON`, and `value` is not changed.
+
 ### inMemoryFlags
 
 *function* · tier: experimental · `import { inMemoryFlags } from "@afora/core/experimental"`
@@ -9853,6 +9873,12 @@ team on each call. Gives the plugin back. Experimental.
 The topics of a live operation for `input`: its `live.topics`, with the
 values the use case would get. An invalid input throws as the call does.
 
+### localizedFieldsOf
+
+*function* · tier: experimental · `import { localizedFieldsOf } from "@afora/core/experimental"`
+
+The languages of every localized field a value of `field` can hold, at any depth.
+
 ### localizedPluginOf
 
 *function* · tier: experimental · `import { localizedPluginOf } from "@afora/core/experimental"`
@@ -9878,6 +9904,17 @@ const Post = blueprintOf((ctx) => ({ title: ctx.localizedOf(ctx.text) }));
 
 Post.safeParse({ title: { pt: "Olá", en: "Hello" } });
 ```
+
+### mapLocalized
+
+*function* · tier: experimental · `import { mapLocalized } from "@afora/core/experimental"`
+
+`value`, of `field`, with what `visit` gives in the place of every localized
+value, at any depth: it is told the languages of the field, the value by
+language and the keys that lead to it, as `seo.title` (the items of a list
+share the path of the list). With `absent`, `visit` is told of the declared
+localized fields that have no value at all too, with no language; what it
+gives for them is left out. `value` is not changed.
 
 ### memoryCounter
 

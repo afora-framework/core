@@ -591,6 +591,18 @@ export interface OperationRoute {
 	readonly setCookies: { readonly [responseKey: string]: RouteCookie };
 }
 
+/** The static headers of a success: a route that says `no-store` keeps it. */
+function headersOf(
+	given: Readonly<Record<string, string>>,
+	cache: "no-store" | undefined,
+): Record<string, string> {
+	if (cache === undefined) return { ...given };
+	const others = Object.entries(given).filter(
+		([name]) => name.toLowerCase() !== "cache-control",
+	);
+	return { ...Object.fromEntries(others), "cache-control": cache };
+}
+
 /** Whether `name` is an input key that is a scalar property (no object, no list). */
 function isScalarKey(operation: OperationDescriptor, name: string): boolean {
 	return isScalarInputKey(operation.input, name);
@@ -719,7 +731,10 @@ export function operationRoutes(
 			parameters,
 			status,
 			statuses,
-			headers: { ...(responses[operation.id]?.headers ?? {}) },
+			headers: headersOf(
+				responses[operation.id]?.headers ?? {},
+				declared?.cache,
+			),
 			body,
 			query,
 			requestHeaders,

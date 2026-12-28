@@ -62,6 +62,49 @@ export function reasonOf(error: unknown): string {
 
 export const anotherEmbedder = (): Fallback => new Fallback(ANOTHER_EMBEDDER);
 
+const BUILDING =
+	"The index is still being built and the next search goes on with it: ranked by words for now.";
+
+export const stillBuilding = (): Fallback => new Fallback(BUILDING);
+
+/**
+ * `work`, given `ms` and no longer than the request: a model or a store that
+ * never settles is left behind, with `late` as the reason.
+ */
+export function within<Value>(
+	work: Value | PromiseLike<Value>,
+	ms: number,
+	late: string,
+	signal?: AbortSignal,
+): Promise<Value> {
+	return new Promise<Value>((done, failed) => {
+		const abort = () => {
+			leave();
+			failed(new Error("The call was cancelled."));
+		};
+		const timer = setTimeout(() => {
+			leave();
+			failed(new Fallback(late));
+		}, ms);
+		const leave = () => {
+			clearTimeout(timer);
+			signal?.removeEventListener("abort", abort);
+		};
+		signal?.addEventListener("abort", abort, { once: true });
+		Promise.resolve(work).then(
+			(value) => {
+				leave();
+				done(value);
+			},
+			(error) => {
+				leave();
+				failed(error);
+			},
+		);
+		if (signal?.aborted) abort();
+	});
+}
+
 export interface Retrieval {
 	embedder(): Promise<Embedder>;
 	/** `undefined` with no `--vector-store`. */
@@ -71,8 +114,17 @@ export interface Retrieval {
 	 * words and leaves the rest to the next: clients give up on a call.
 	 */
 	readonly buildMs: number;
-	/** One run at a time in this process works on the indexes. */
-	inTurn<Value>(run: () => Promise<Value>): Promise<Value>;
+	/** How long one call of the embedder or of the vector store may take. */
+	readonly callMs: number;
+	/**
+	 * One run at a time in this process writes the index `name`. One whose turn
+	 * has not come by `until` never runs.
+	 */
+	inTurn<Value>(
+		name: string,
+		until: number,
+		run: () => Promise<Value>,
+	): Promise<Value>;
 }
 
 /** What the module at `path` gives, as `--providers` names one and `afora rag index` reads it. */
@@ -115,6 +167,7 @@ function kept<Value>(load: () => Promise<Value>): () => Promise<Value> {
 }
 
 const BUILD_MS = 30_000;
+const CALL_MS = 30_000;
 
 /** `undefined` with no embedder: a search then ranks by words. */
 export function retrievalOf(
@@ -124,25 +177,26 @@ export function retrievalOf(
 		vectorStore,
 	}: { readonly embedder?: string; readonly vectorStore?: string },
 	buildMs = BUILD_MS,
+	callMs = CALL_MS,
 ): Retrieval | undefined {
 	if (embedder === undefined) return undefined;
-	let last: Promise<unknown> = Promise.resolve();
+	const last = new Map<string, Promise<unknown>>();
+	/** A module that never loads is given up, and tried again by a next search. */
+	const load = (flag: string, path: string, named: string, method: string) =>
+		within(
+			moduleValue(root, flag, path, named, method),
+			callMs,
+			`The module of ${flag} did not load in time.`,
+		);
 	return {
 		embedder: kept(
 			async () =>
-				(await moduleValue(
-					root,
-					"--embedder",
-					embedder,
-					"embedder",
-					"embed",
-				)) as Embedder,
+				(await load("--embedder", embedder, "embedder", "embed")) as Embedder,
 		),
 		vectorStore: kept(async () =>
 			vectorStore === undefined
 				? undefined
-				: ((await moduleValue(
-						root,
+				: ((await load(
 						"--vector-store",
 						vectorStore,
 						"vectorStore",
@@ -150,10 +204,20 @@ export function retrievalOf(
 					)) as VectorStore),
 		),
 		buildMs,
-		inTurn(run) {
-			const done = last.then(run, run);
-			last = done.catch(() => {});
-			return done;
+		callMs,
+		inTurn(name, until, run) {
+			let given = false;
+			return new Promise((done, failed) => {
+				const timer = setTimeout(() => {
+					given = true;
+					failed(stillBuilding());
+				}, until - Date.now());
+				const turn = async () => {
+					clearTimeout(timer);
+					if (!given) await run().then(done, failed);
+				};
+				last.set(name, (last.get(name) ?? Promise.resolve()).then(turn));
+			});
 		},
 	};
 }
