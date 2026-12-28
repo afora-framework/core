@@ -1,3 +1,57 @@
 # @afora/rag
 
-Retrieval for [afora](https://github.com/afora-framework/core#readme): ports for an embedder, a vector store and a reranker, and a fake embedder for tests. **Experimental:** everything is exported from `@afora/rag/experimental` and `@afora/rag/testing`, and may change in any release (see [VERSIONING.md](../../VERSIONING.md)).
+Retrieval for [afora](https://github.com/afora-framework/core#readme): ports for an embedder, a vector store and a reranker, an in-memory vector store, and a retriever that fuses a ranking by words (BM25) with a ranking by vectors. **Experimental:** everything is exported from `@afora/rag/experimental` and `@afora/rag/testing`, and may change in any release (see [VERSIONING.md](../../VERSIONING.md)).
+
+```bash
+bun add @afora/core @afora/rag
+# or: npm install @afora/core @afora/rag
+```
+
+```ts
+import {
+	type Chunk,
+	hybridRetriever,
+	inMemoryVectorStore,
+} from "@afora/rag/experimental";
+import { fakeEmbedder } from "@afora/rag/testing";
+
+const chunks: Chunk[] = [
+	{
+		id: "password",
+		kind: "property",
+		name: "Password",
+		text: "Stored hashed, masked in logs.",
+		refs: [],
+	},
+	{
+		id: "slug",
+		kind: "property",
+		name: "Slug",
+		text: "A readable part of a URL.",
+		refs: [],
+	},
+];
+const embedder = fakeEmbedder(); // for tests: give your model's in an application
+const store = inMemoryVectorStore();
+await store.claim({ embedder: embedder.name, dimensions: embedder.dimensions });
+const vectors = await embedder.embed(chunks.map((chunk) => chunk.text));
+await store.upsert(
+	chunks.map(({ id }, at) => ({ id, vector: vectors[at] ?? [], metadata: {} })),
+);
+const retriever = hybridRetriever({ embedder, store, chunks });
+const [hit] = await retriever.retrieve("keep a password out of the logs");
+console.log(hit?.chunk.name); // Password
+```
+
+No model is in the package: `fakeEmbedder` shares words, not meaning, and is for tests. Without `embedder` and `store`, `hybridRetriever({ chunks })` ranks by words alone.
+
+## The ports
+
+| Port          | What it does                                                           |
+| ------------- | ---------------------------------------------------------------------- |
+| `Embedder`    | Turns texts into vectors, under a `name` and a number of `dimensions`. |
+| `VectorStore` | Keeps vectors with their metadata, and the identity of their embedder. |
+| `Reranker`    | Reorders or drops the hits of a query.                                 |
+| `Retriever`   | Gives the chunks that answer a query.                                  |
+
+What each one promises, what a filter means and what to do with retrieved text are in [docs/rag.md](../../docs/rag.md).
