@@ -35,3 +35,12 @@ describe("an exception of the Interface layer", () => {
 		);
 	});
 });
+
+test("a limit of a model is a 429 (#370)", () => {
+	const ModelLimitReached = exceptionOf({
+		layer: ExceptionLayers.Service,
+		name: "ModelLimitReached",
+		message: "The limit was reached.",
+	});
+	expect(statusOf(new ModelLimitReached({ source: "model" }))).toBe(429);
+});

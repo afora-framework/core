@@ -52,7 +52,10 @@ export interface ModelLimits {
 	readonly maxTokens?: number;
 	/** Retries of an invalid output, 0 to 5. 1 by default. */
 	readonly retries?: number;
-	/** Requests of a tool loop, 1 to 50. 5 by default. */
+	/**
+	 * Requests of a tool loop, retries included, 1 to 50. 5 by default.
+	 * Without tools there is no loop, and only `retries` bounds the requests.
+	 */
 	readonly turns?: number;
 }
 

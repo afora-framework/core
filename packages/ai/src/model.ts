@@ -157,14 +157,20 @@ function checked(reply: ModelReply): ModelReply {
 	return reply;
 }
 
-/** Throws what the end of `reply` stands for, when it is not an answer. */
-function ensureAnswer({ end }: ModelReply): void {
+/**
+ * Throws what the end of `reply` stands for, when it is not an answer.
+ * `usage` is what the call spent, this request included.
+ */
+function ensureAnswer({ end }: ModelReply, usage: ModelUsage): void {
 	if (end === "refusal") throw new ModelRefused({ source: SOURCE });
-	if (end === "length") throw new ModelAnswerCut({ source: SOURCE });
+	if (end === "length") {
+		throw new ModelAnswerCut({ source: SOURCE, details: { usage } });
+	}
 	if (end === "schema") {
 		throw new ModelOutputInvalid({
 			source: SOURCE,
 			details: {
+				usage,
 				issues: [
 					{
 						path: [],
@@ -225,9 +231,10 @@ function answerOf<Value>(
 
 /** The answer of a text call, or the error its end stands for. */
 function textAnswerOf(reply: ModelReply): ModelAnswer<string> {
-	ensureAnswer(reply);
+	const usage = sumOf(undefined, reply.usage);
+	ensureAnswer(reply, usage);
 	callsOf(reply, false);
-	return answerOf(reply, reply.text, sumOf(undefined, reply.usage), 1);
+	return answerOf(reply, reply.text, usage, 1);
 }
 
 /**
@@ -241,6 +248,11 @@ function textAnswerOf(reply: ModelReply): ModelAnswer<string> {
  * such a loop, 5 by default: past it, `ModelTurnsReached`, and the tools of
  * the last request are not run. An abort lets no other tool start; one that
  * started is waited for and is not undone. `stream` takes no tools yet.
+ *
+ * `limits.maxTokens` bounds the output of one request (1024 by default),
+ * `limits.retries` the requests made again for an invalid output (1 by
+ * default), and `limits.turns` all the requests of a tool loop, retries
+ * included.
  *
  * @throws {@link InvalidModelDeclaration} without a name, an alias or a backend.
  *
@@ -282,6 +294,16 @@ export function modelOf<Alias extends string, Entry = unknown>(
 				source: SOURCE,
 				details: { alias: String(options.model).slice(0, 64) },
 			});
+		}
+		const limits: unknown = options.limits;
+		if (
+			limits !== undefined &&
+			(typeof limits !== "object" ||
+				limits === null ||
+				Object.keys(limits).some((key) => !Object.hasOwn(RANGES, key)))
+		) {
+			// A misspelled limit would leave the default, unseen.
+			throw invalid("Expected `limits` to hold maxTokens, retries and turns.");
 		}
 		for (const key of Object.keys(RANGES) as (keyof ModelLimits)[]) {
 			const value = options.limits?.[key];
@@ -363,14 +385,14 @@ export function modelOf<Alias extends string, Entry = unknown>(
 					await guarded(request.signal, () => backend.request(request)),
 				);
 				usage = sumOf(usage, reply.usage);
-				ensureAnswer(reply);
+				ensureAnswer(reply, usage);
 				const calls = callsOf(reply, offered.size > 0);
 				if (calls.length > 0) {
 					// Nobody would read what these tools give: they are not run.
 					if (turns >= last) {
 						throw new ModelTurnsReached({
 							source: SOURCE,
-							details: { turns: last },
+							details: { turns: last, usage },
 						});
 					}
 					const asked: ModelMessage = {
@@ -394,7 +416,7 @@ export function modelOf<Alias extends string, Entry = unknown>(
 				if (corrections >= retries || turns >= last) {
 					throw new ModelOutputInvalid({
 						source: SOURCE,
-						details: { issues: read.kept },
+						details: { issues: read.kept, usage },
 					});
 				}
 				corrections++;

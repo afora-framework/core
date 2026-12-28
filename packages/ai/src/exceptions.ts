@@ -1,5 +1,5 @@
 import { ExceptionLayers, exceptionOf } from "@afora/core";
-import type { ModelIssue } from "./types";
+import type { ModelIssue, ModelUsage } from "./types";
 
 /** A model or a call was given what it cannot use; `reason` says what. */
 export const InvalidModelDeclaration = exceptionOf({
@@ -27,8 +27,10 @@ export const InvalidModelSchema = exceptionOf({
 export const ModelOutputInvalid = exceptionOf({
 	layer: ExceptionLayers.Service,
 	name: "ModelOutputInvalid",
-	message: (_details: { readonly issues: readonly ModelIssue[] }) =>
-		"The answer of the model does not pass the output.",
+	message: (_details: {
+		readonly issues: readonly ModelIssue[];
+		readonly usage: ModelUsage;
+	}) => "The answer of the model does not pass the output.",
 });
 
 /** The model refused to answer. */
@@ -38,19 +40,27 @@ export const ModelRefused = exceptionOf({
 	message: "The model refused to answer.",
 });
 
-/** The answer was cut at the limit of output tokens. */
+/** The answer was cut at the limit of output tokens; `usage` is what the call spent. */
 export const ModelAnswerCut = exceptionOf({
 	layer: ExceptionLayers.Service,
 	name: "ModelAnswerCut",
-	message: "The answer of the model was cut at its limit of tokens.",
+	message: (_details: { readonly usage: ModelUsage }) =>
+		"The answer of the model was cut at its limit of tokens.",
 });
 
-/** The tool loop made all the requests it may and the model still asked for tools. */
+/**
+ * The tool loop made all the requests it may (`limits.turns`) and the model
+ * still asked for tools, which were not run; `usage` is what the call spent.
+ */
 export const ModelTurnsReached = exceptionOf({
 	layer: ExceptionLayers.Service,
 	name: "ModelTurnsReached",
-	message: ({ turns }: { readonly turns: number }) =>
-		`The model did not finish in ${turns} requests.`,
+	message: ({
+		turns,
+	}: {
+		readonly turns: number;
+		readonly usage: ModelUsage;
+	}) => `The model did not finish in ${turns} requests.`,
 });
 
 /** The caller reached a limit of calls or of tokens. */

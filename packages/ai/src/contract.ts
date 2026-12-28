@@ -69,6 +69,10 @@ const SCENARIOS = {
 		reply: ASKS_CAPITAL,
 		next: [{ text: "I may not look that up." }],
 	},
+	turnsReached: {
+		reply: ASKS_CAPITAL,
+		next: [{ toolCalls: [{ ...CAPITAL_CALL, id: "call-2" }] }],
+	},
 } as const satisfies Record<string, ModelScenarioSpec>;
 
 /** The name of a scenario of {@link MODEL_SCENARIOS}. */
@@ -95,6 +99,7 @@ export type ModelScenario = keyof typeof SCENARIOS;
  * - `toolRoundTrip`: a call of the tool `capital_of` with
  *   `{ country: "France" }` and the id `call-1`, then that text.
  * - `toolProblem`: the same call, then that text.
+ * - `turnsReached`: the same call, then the same with the id `call-2`.
  *
  * @experimental
  */
@@ -359,6 +364,18 @@ export function modelContract(
 					content: '{"title":"Forbidden","status":403}',
 					isError: true,
 				}),
+		],
+		turnsReached: [
+			"past its turns a loop is ModelTurnsReached, and the last tools do not run",
+			async () => {
+				const { tool, inputs } = capitalOf({ content: '"Paris"' });
+				const model = await make("turnsReached");
+				const options = { ...ASK, tools: [tool], limits: { turns: 2 } };
+				expect(await rejectionOf(model.generate(options))).toBe(
+					"ModelTurnsReached",
+				);
+				expect(inputs.length).toBe(1);
+			},
 		],
 	};
 
