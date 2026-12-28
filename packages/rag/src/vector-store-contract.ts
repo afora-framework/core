@@ -193,6 +193,51 @@ export function vectorStoreContract(
 			).toEqual(["far-1", "far-2", "far-3"]);
 		});
 
+		/** The store, `undefined` with a note when it does not list its ids. */
+		const listing = async () => {
+			const store = await claimed();
+			if (store.ids) return store;
+			console.info(
+				`vector store contract${name ? ` (${name})` : ""}: SKIPPED, the store has no ids()`,
+			);
+			return undefined;
+		};
+
+		it("lists the ids that pass a filter, a page at a time, when it can", async () => {
+			const store = await listing();
+			if (!store) return;
+			await store.upsert(
+				["c", "a", "d", "b"].map((id) =>
+					item(id, EAST, { kind: id === "d" ? "other" : "one" }),
+				),
+			);
+			const filter = { kind: "one" };
+			const first = await store.ids?.(filter, { limit: 2 });
+			const rest = await store.ids?.(filter, {
+				limit: 2,
+				after: first?.[1] as string,
+			});
+			expect([...(first ?? []), ...(rest ?? [])].sort()).toEqual([
+				"a",
+				"b",
+				"c",
+			]);
+			expect(rest?.length).toBe(1);
+		});
+
+		it("goes on listing after the ids it gave were removed, when it can", async () => {
+			const store = await listing();
+			if (!store) return;
+			await store.upsert(["a", "b", "c"].map((id) => item(id, EAST)));
+			const first = (await store.ids?.({}, { limit: 2 })) ?? [];
+			await store.remove(first);
+			const rest = await store.ids?.(
+				{},
+				{ limit: 2, after: first[1] as string },
+			);
+			expect([...first, ...(rest ?? [])].sort()).toEqual(["a", "b", "c"]);
+		});
+
 		it("removes what it is told to", async () => {
 			const store = await claimed();
 			await store.upsert([item("a", EAST), item("b", NORTH)]);

@@ -1,6 +1,6 @@
 # @afora/rag
 
-Retrieval for [afora](https://github.com/afora-framework/core#readme): ports for an embedder, a vector store and a reranker, an in-memory vector store, and a retriever that fuses a ranking by words (BM25) with a ranking by vectors. **Experimental:** everything is exported from `@afora/rag/experimental` and `@afora/rag/testing`, and may change in any release (see [VERSIONING.md](../../VERSIONING.md)).
+Retrieval for [afora](https://github.com/afora-framework/core#readme): ports for an embedder, a vector store and a reranker, an in-memory vector store, and a retriever that fuses a ranking by words (BM25) with a ranking by vectors. **Experimental:** everything is exported from `@afora/rag/experimental`, `@afora/rag/domain` and `@afora/rag/testing`, and may change in any release (see [VERSIONING.md](../../VERSIONING.md)).
 
 ```bash
 bun add @afora/core @afora/rag
@@ -44,6 +44,10 @@ console.log(hit?.chunk.name); // Password
 ```
 
 No model is in the package: `fakeEmbedder` shares words, not meaning, and is for tests. Without `embedder` and `store`, `hybridRetriever({ chunks })` ranks by words alone.
+
+## Retrieval over entities
+
+The formula `retrievable`, of `@afora/rag/domain`, indexes the rows of an entity, and `retrieverOf` finds those a caller may read for a query. See [Retrieval over entities](../../docs/rag.md#retrieval-over-entities).
 
 ## Chunks of a project
 
