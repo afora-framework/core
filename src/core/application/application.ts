@@ -3,6 +3,7 @@ import { fieldOf } from "../blueprint/callable";
 import { clearedFieldOf } from "../blueprint/cleared";
 import { isBlueprint } from "../blueprint/is-blueprint";
 import { isBlueprintList } from "../blueprint/list";
+import { localizedInfoOf } from "../blueprint/localized-info";
 import { isRecordClass, recordFieldOf } from "../blueprint/record-field";
 import type {
 	AnyBlueprint,
@@ -118,6 +119,7 @@ import {
 	RepositoryDeleteRestricted,
 	RepositoryLimitExceeded,
 } from "../repository/exceptions";
+import { assertLocalizedIndexes } from "../repository/localized-path";
 import { providerDescriptionOf } from "../repository/provider";
 import {
 	assertGeneratedIds,
@@ -1395,11 +1397,13 @@ function fieldDescriptionOf(field: unknown, scope: Scope): FieldDescription {
 	}
 	if (isBlueprint(field)) {
 		const ref = scope.blueprints.get(blueprintKeyOf(field));
+		const localized = localizedInfoOf(field);
 		return ref === undefined
 			? {
 					kind: "blueprint",
 					optional: field.optional,
 					fields: fieldsDescriptionOf(field.properties, scope),
+					...(localized === undefined ? {} : { localized }),
 				}
 			: { kind: "blueprint", ref, optional: field.optional };
 	}
@@ -3320,6 +3324,12 @@ export function applicationOf<
 					assertSequences(name, inspection.entity, made);
 				}
 				if (inspection.scope !== undefined) assertScopes(key, made);
+				assertLocalizedIndexes(
+					key,
+					inspection.entity,
+					inspection.indexes,
+					made,
+				);
 			}
 		}
 		results.clear();

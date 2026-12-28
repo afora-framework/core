@@ -23,6 +23,7 @@ import { isMarked } from "./marks";
 import { markSensitiveKeys } from "./mask";
 import { declareRecordName, isRecordName } from "./name";
 import { applyPlugins, keptKeysOf, RecordPlugins } from "./plugin";
+import { isSensitiveLocalized } from "./sensitive-localized";
 import type {
 	AnyRecordPlugin,
 	IRecordPluginCatalog,
@@ -245,7 +246,8 @@ export function declareRecord(
 			keys.filter(
 				(key) =>
 					sensitive.includes(key) ||
-					isMarked(blueprint.properties[key], "sensitive", { lists: true }),
+					isMarked(blueprint.properties[key], "sensitive", { lists: true }) ||
+					isSensitiveLocalized(blueprint.properties[key]),
 			),
 		),
 		unique: Object.freeze(

@@ -1,6 +1,7 @@
 import { InvalidRepositoryCursor } from "./exceptions";
 import type { RepositoryOrder } from "./types/query.interface";
 import type { RepositoryData } from "./types/repository.interface";
+import { valueAt } from "./value-at";
 
 /** The version of the cursor format; a cursor of another one is rejected. */
 const VERSION = 1;
@@ -72,7 +73,7 @@ export function encodeCursor(
 	const payload: CursorPayload = {
 		v: VERSION,
 		k: signatureOf(orders),
-		a: orders.map(({ key }) => pack(row[key])),
+		a: orders.map(({ key }) => pack(valueAt(row, key))),
 	};
 	return encodeText(JSON.stringify(payload));
 }

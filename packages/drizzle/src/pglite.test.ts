@@ -1,12 +1,14 @@
 import { afterAll, describe, expect, it } from "bun:test";
 import {
 	applicationOf,
+	blueprintBuilderOf,
 	blueprintOf,
 	Exception,
 	entityOf,
 	memoryLogProvider,
 	repositoryOf,
 	Serial,
+	Std,
 	useCaseOf,
 } from "@afora/core";
 import {
@@ -16,6 +18,7 @@ import {
 	type SchemaPlan,
 	schemaLockOf,
 } from "@afora/core/adapters";
+import { localizedPluginOf } from "@afora/core/experimental";
 import { providerContract } from "@afora/core/testing";
 import { PGlite } from "@electric-sql/pglite";
 import { is, SQL } from "drizzle-orm";
@@ -80,6 +83,10 @@ async function freshDatabase() {
 	await client.exec(
 		`CREATE TABLE ${serials} (id serial PRIMARY KEY, email text UNIQUE, name text)`,
 	);
+	const localized = `localized_accounts_${round}`;
+	await client.exec(
+		`CREATE TABLE ${localized} (id text PRIMARY KEY, "group" integer, title jsonb, rank jsonb)`,
+	);
 	const scoped = `scoped_accounts_${round}`;
 	await client.exec(
 		`CREATE TABLE ${scoped} (id text PRIMARY KEY, "tenantId" text, email text, name text, visits integer, version integer, "deletedAt" text, "expiresAt" text)`,
@@ -94,6 +101,12 @@ async function freshDatabase() {
 	return {
 		db: drizzle(client),
 		tables: {
+			LocalizedAccounts: pgTable(localized, {
+				id: text("id").primaryKey(),
+				group: integer("group"),
+				title: jsonb("title"),
+				rank: jsonb("rank"),
+			}),
 			NumberedAccounts: pgTable(numbered, {
 				id: text("id").primaryKey(),
 				tenantId: text("tenantId"),
@@ -589,6 +602,23 @@ class ContractSerial extends entityOf(
 	{ name: "Serials", id: Serial, unique: ["email"] },
 ) {}
 
+/** The localized entity of the contract kit, for its table. */
+const contractI18n = localizedPluginOf({
+	default: "pt",
+	others: ["en", "pt-BR"],
+});
+class ContractLocalized extends entityOf(
+	blueprintBuilderOf(
+		Std,
+		contractI18n,
+	)((ctx) => ({
+		group: ctx.integer,
+		title: ctx.optionalOf(ctx.localizedOf(ctx.string)),
+		rank: ctx.optionalOf(ctx.localizedOf(ctx.integer)),
+	})),
+	{ name: "LocalizedAccounts" },
+) {}
+
 async function derivedDatabase() {
 	round += 1;
 	// The kit writes rows without createdAt nor version.
@@ -623,6 +653,16 @@ async function derivedDatabase() {
 			overrides: { createdAt: text("createdAt") },
 		}),
 		afora_sequences: drizzleSequencesTable("postgres"),
+		LocalizedAccounts: drizzleTableOf(ContractLocalized, {
+			dialect: "postgres",
+			name: `derived_localized_${round}`,
+			indexes: {
+				byTitle: { where: ["group"], orderBy: "title.en" },
+				byRank: { where: ["group"], orderBy: "rank.en" },
+				byName: { where: ["title.pt"] },
+			},
+			overrides: { createdAt: text("createdAt") },
+		}),
 	};
 	await client.exec("DROP TABLE IF EXISTS afora_sequences");
 	for (const table of Object.values(tables))

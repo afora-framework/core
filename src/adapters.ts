@@ -124,6 +124,12 @@ export {
 } from "./core/repository/conditions";
 export { exactSumOf } from "./core/repository/decimal";
 export { foldText, prefixRangeOf } from "./core/repository/fold";
+// For providers that query one language of a localized field
+// (`capabilities.localized`), as `"title.pt"`.
+export {
+	type LocalizedPath,
+	localizedPathOf,
+} from "./core/repository/localized-path";
 // What a provider with `capabilities.many` checks each row it added to with.
 export { keyOutsideOf } from "./core/repository/many";
 export { offsetTextOf, periodOf } from "./core/repository/period";
@@ -187,6 +193,8 @@ export type {
 	SchemaPlan,
 } from "./core/repository/types/schema.interface";
 export type { ProviderSearch } from "./core/repository/types/search.interface";
+// The value a row holds for a key, or for one language of it.
+export { valueAt } from "./core/repository/value-at";
 export { Demo } from "./core/symbols/demo";
 export { Kind } from "./core/symbols/kind";
 export {

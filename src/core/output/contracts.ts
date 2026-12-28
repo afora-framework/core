@@ -2,12 +2,14 @@ import { fieldOf } from "../blueprint/callable";
 import { clearedFieldOf } from "../blueprint/cleared";
 import { isBlueprint } from "../blueprint/is-blueprint";
 import { isBlueprintList } from "../blueprint/list";
+import { localizedInfoOf } from "../blueprint/localized-info";
 import { recordFieldOf } from "../blueprint/record-field";
 import type {
 	AnyBlueprint,
 	AnyRecordClass,
 	IBlueprintCollection,
 } from "../blueprint/types/blueprint.interface";
+import type { LocalizedInfo } from "../blueprint/types/localized.interface";
 import { isBlueprintVariant } from "../blueprint/variant";
 import {
 	EntityIdStrategy,
@@ -433,6 +435,34 @@ class ContractsWriter {
 		);
 	}
 
+	/** The `languages` of the document, those of the localized fields met. */
+	languages: Json | undefined;
+
+	/** A localized field: what each language holds, and the languages kept. */
+	private localized(field: AnyBlueprint, info: LocalizedInfo): JsonValue {
+		const languages: Json = {
+			default: info.default,
+			others: [...info.others],
+			...(Object.keys(info.fallback).length > 0
+				? { fallback: jsonOf(info.fallback) as Json }
+				: {}),
+		};
+		if (
+			this.languages !== undefined &&
+			JSON.stringify(this.languages) !== JSON.stringify(languages)
+		) {
+			this.problems.add(
+				'the localized fields have two sets of languages, and a spec has one "languages"',
+			);
+		}
+		this.languages = languages;
+		const one = this.field(field.properties[info.default]) as JsonValue;
+		return {
+			localized: one,
+			...(field.optional ? { optional: true } : {}),
+		};
+	}
+
 	/** A field of a blueprint, a record or a list, as the spec writes it. */
 	field(field: unknown): JsonValue {
 		const cleared = clearedFieldOf(field);
@@ -471,6 +501,8 @@ class ContractsWriter {
 			});
 		}
 		if (isBlueprint(field)) {
+			const localized = localizedInfoOf(field);
+			if (localized !== undefined) return this.localized(field, localized);
 			return {
 				fields: this.fields(field.properties as IBlueprintCollection),
 				...(field.optional ? { optional: true } : {}),
@@ -669,6 +701,7 @@ export function contractsDocumentFrom(
 	};
 	return {
 		version: 1,
+		...(writer.languages === undefined ? {} : { languages: writer.languages }),
 		...Object.fromEntries(
 			Object.entries(sections).filter(
 				([, section]) => Object.keys(section).length > 0,

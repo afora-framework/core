@@ -80,6 +80,11 @@ import {
 import { countedBy, countOf, firstOfEach, type QueryGroup } from "./group";
 import { type JsonReader, jsonReaderOf, readOf } from "./json-column";
 import { lazyTransactions, type Transaction } from "./lazy-transaction";
+import {
+	type LanguageField,
+	languageConditionOf,
+	languageFieldOf,
+} from "./localized";
 import { manyWrittenBy, OutsideBounds, PAST_LIMIT } from "./many";
 import { evolutionOf, snakeCaseOf } from "./migrate";
 import { distinctUniqueNameOf, storedNameOf, uniqueNameOf } from "./names";
@@ -272,6 +277,8 @@ export type DrizzleProvider = IRepositoryProvider & {
 		readonly generatedIds: true;
 		readonly scopes: true;
 		readonly sequences: true;
+		/** Queries and indexes over one language of a localized field. */
+		readonly localized: true;
 		/** The operators of `where` it serves. */
 		readonly operators: readonly QueryOperator[];
 		/** Not on an asynchronous SQLite driver (libsql), nor on one that runs no transaction (`neon-http`). */
@@ -362,6 +369,7 @@ const capabilitiesOf = (db: Executor): DrizzleProvider["capabilities"] =>
 		generatedIds: true,
 		scopes: true,
 		sequences: true,
+		localized: true,
 		operators: OPERATORS,
 		locks: holdsRows(db),
 		many: runsTransactions(db),
@@ -580,6 +588,14 @@ function columnOf(mapping: Mapping, key: string): Column {
 	if (!column) badQuery(`"${key}" is not a column of the table.`);
 	return column;
 }
+
+/** The language of a localized field `key` reads, if it reads one. */
+const languageOf = (
+	mapping: Mapping,
+	context: RepositoryContext,
+	key: string,
+): LanguageField | undefined =>
+	languageFieldOf(context, mapping.columns, mapping.postgres, key, badQuery);
 
 /** What a read of the column of `key` selects. */
 const selected = (mapping: Mapping, key: string): Column | SQL =>
@@ -848,6 +864,12 @@ function conditionsOf(
 	searched: Set<string>,
 ): SQL[] {
 	return [...conditions].map(([key, condition]) => {
+		const language = languageOf(mapping, context, key);
+		if (language !== undefined) {
+			return languageConditionOf(language, condition, () =>
+				badQuery(`"${key}" keeps no folded text: compare it with exact.`),
+			);
+		}
 		const column = columnOf(mapping, key);
 		const matching = (values: unknown): SQL =>
 			key === context.scope?.key
@@ -951,11 +973,16 @@ function collate(mapping: Mapping, column: Column): SQL {
  * missing values go: Postgres takes `NULLS FIRST` for another order than that
  * of an index (`orderedColumns` in table.ts, or the primary key), and sorts.
  */
-function orderOf(mapping: Mapping, query: RepositoryQuery): SQL[] {
+function orderOf(
+	mapping: Mapping,
+	context: RepositoryContext,
+	query: RepositoryQuery,
+): SQL[] {
 	const order: SQL[] = [];
 	for (const { key, direction = "asc" } of query.orderBy ?? []) {
-		const column = columnOf(mapping, key);
-		const collated = collate(mapping, column);
+		const collated =
+			languageOf(mapping, context, key)?.value ??
+			collate(mapping, columnOf(mapping, key));
 		if (mapping.postgres && key === "id") {
 			order.push(direction === "desc" ? sql`${collated} DESC` : collated);
 			// No two rows share an id, so nothing after it changes the order.
@@ -1000,7 +1027,7 @@ function compare(
  * is first when ascending and last when descending, as `orderOf` sorts it.
  */
 function keysetOf(
-	source: string,
+	context: RepositoryContext,
 	mapping: Mapping,
 	query: KeysetQuery,
 ): SQL | undefined {
@@ -1011,15 +1038,31 @@ function keysetOf(
 	const branches: (SQL | undefined)[] = [];
 	const equal: SQL[] = [];
 	orderBy.forEach(({ key, direction = "asc" }, index) => {
-		const column = columnOf(mapping, key);
 		const value = after[index];
+		const language = languageOf(mapping, context, key);
+		if (language !== undefined) {
+			const bound = isMissing(value) ? undefined : language.bind(value);
+			if (!isMissing(value) && bound === undefined) badCursor(context.name);
+			const field = language.value;
+			let next: SQL | undefined;
+			if (bound !== undefined) {
+				next =
+					direction === "desc"
+						? or(sql`${field} < ${bound}`, isNull(field))
+						: sql`${field} > ${bound}`;
+			} else if (direction === "asc") next = isNotNull(field);
+			if (next) branches.push(and(...equal, next));
+			equal.push(bound === undefined ? isNull(field) : eq(field, bound));
+			return;
+		}
+		const column = columnOf(mapping, key);
 		const bound = toColumn(column, value);
 		if (
 			// Postgres has no text with a NUL, so no row gave this position.
 			(mapping.postgres && typeof bound === "string" && bound.includes("\0")) ||
 			(bound instanceof Date && Number.isNaN(bound.getTime()))
 		)
-			badCursor(source);
+			badCursor(context.name);
 		let later: SQL | undefined;
 		if (direction === "desc") {
 			// Missing values are last: nothing comes after one of them.
@@ -1196,7 +1239,7 @@ function providerOver(
 		const searched = new Set<string>(search?.properties);
 		const matching = and(
 			whereOf(mapping, context, query, searched),
-			keysetOf(context.name, mapping, query),
+			keysetOf(context, mapping, query),
 			search?.matching,
 		);
 		if (search !== undefined) await assertSearch(context, mapping);
@@ -1210,7 +1253,7 @@ function providerOver(
 		);
 		const order =
 			search === undefined
-				? orderOf(mapping, query)
+				? orderOf(mapping, context, query)
 				: [search.order, collate(mapping, columnOf(mapping, "id"))];
 		if (query.group?.count) {
 			const by = columnOf(mapping, query.group.key);
@@ -1859,7 +1902,13 @@ function providerOver(
 			guarded(context, "patch", async () => {
 				const mapping = mappingOf(settings, context);
 				const { name, scope } = context;
-				const table = { ...mapping, name, toColumn, invalid };
+				const table = {
+					...mapping,
+					name,
+					toColumn,
+					invalid,
+					languageOf: (key: string) => languageOf(mapping, context, key)?.value,
+				};
 				const idColumn = columnOf(mapping, "id");
 				const changes = patchChangesOf(table, set, options);
 				// One condition, in the statement that writes: nothing is read first.
