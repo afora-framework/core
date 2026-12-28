@@ -14,6 +14,7 @@ describe("the entries of @afora/rag", () => {
 				"InvalidRetrieval",
 				"InvalidVector",
 				"inMemoryVectorStore",
+				"lexicalRanker",
 			],
 		);
 		expect(Object.keys(await import("@afora/rag/testing"))).toEqual([
