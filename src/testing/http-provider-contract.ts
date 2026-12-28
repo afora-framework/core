@@ -1,11 +1,14 @@
 import type { Authenticator, HttpOptions, SinkStage } from "../adapters";
 import { currentTime } from "../core/clock";
+import { feed } from "../core/output/feed";
+import { sitemap } from "../core/output/sitemap";
 import {
 	blueprintOf,
 	commandOf,
 	ExceptionLayers,
 	exceptionOf,
 	InvalidOutputStage,
+	listOf,
 	outputOf,
 	recordOf,
 	UseCaseLimitReached,
@@ -389,6 +392,26 @@ async function stripeSignature(
 	return `t=${timestamp},v1=${hex}`;
 }
 
+/** A public listing, for the documents of a site. */
+function siteOperations() {
+	class Pages extends useCaseOf({
+		name: "ContractPages",
+		access: { public: true },
+		blueprint: blueprintOf(() => ({})),
+		response: listOf(
+			blueprintOf((ctx) => ({ slug: ctx.string, at: ctx.string })),
+		),
+	}) {
+		override async execute() {
+			return [{ slug: "a", at: "2026-03-04T05:06:07.000Z" }];
+		}
+	}
+	return commandOf({
+		name: "ContractSite",
+		useCases: { pages: Pages },
+	}) as unknown as ReturnType<typeof operations>;
+}
+
 /** A value `ctx.password` accepts: the argon2 hash of a password. */
 async function hashed(): Promise<string> {
 	return "$argon2id$v=19$m=65536,t=2,p=1$c29tZXNhbHRzb21lc2FsdA$4VbQ3OqJ7xk8Y0mG0iZ1c2k1m2Qe0sQeJ7xk8Y0mG0i";
@@ -538,6 +561,60 @@ export function httpProviderContract<Server>(
 				expect(found.type).toBe("application/json");
 				expect(found.json).toEqual({ id: "a b", page: 2, flag: true });
 			});
+		});
+
+		it("serves a sitemap and a feed, with HEAD and conditional requests (#679)", async () => {
+			const origin = "https://site.example";
+			const from = "ContractSite.pages";
+			const options: HttpOptions = {
+				sitemap: sitemap({
+					origin,
+					entries: [{ from, page: "/{slug}", lastmod: "at" }],
+				}),
+				feed: feed({
+					origin,
+					path: "/feed.json",
+					format: "json",
+					from,
+					title: "News",
+					map: { title: "slug", link: "slug", updated: "at" },
+				}),
+			};
+			await withServer(
+				options,
+				async (send) => {
+					for (const [path, type] of [
+						["/sitemap.xml", "application/xml"],
+						["/feed.json", "application/feed+json"],
+					] as const) {
+						const whole = await send("GET", path);
+						expect(whole.status).toBe(200);
+						expect(whole.type).toBe(type);
+						expect(whole.text.includes("https://site.example/a")).toBe(true);
+						const etag = whole.headers.get("etag") as string;
+						expect(etag.startsWith('"')).toBe(true);
+						const head = await send("HEAD", path);
+						expect(head.status).toBe(200);
+						expect(head.type).toBe(type);
+						expect(head.headers.get("etag")).toBe(etag);
+						expect(head.text).toBe("");
+						const unchanged: Record<string, string>[] = [
+							{ "if-none-match": etag },
+							{ "if-modified-since": "Wed, 04 Mar 2026 05:06:07 GMT" },
+						];
+						for (const headers of unchanged) {
+							const again = await send("GET", path, { headers });
+							expect(again.status).toBe(304);
+							expect(again.text).toBe("");
+						}
+					}
+					const none = await send("GET", "/sitemap-2.xml");
+					expect(none.status).toBe(404);
+					expect(none.type).toBe("application/problem+json");
+				},
+				{},
+				[siteOperations()],
+			);
 		});
 
 		it("reads each key where the route places it, over the body", async () => {

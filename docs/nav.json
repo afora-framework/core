@@ -38,6 +38,11 @@
 					"type": "guide"
 				},
 				{
+					"title": "Sitemap and feed",
+					"path": "docs/feeds.md",
+					"type": "guide"
+				},
+				{
 					"title": "Presentation",
 					"path": "docs/presentation.md",
 					"type": "guide"

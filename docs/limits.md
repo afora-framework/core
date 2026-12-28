@@ -151,6 +151,20 @@ See [Localized fields](localized.md).
 - **The hits of the project name the file, not the line,** and a section of the docs longer than the model reads is matched by meaning from its start only. See [Search by meaning](../packages/mcp/README.md#search-by-meaning).
 
 
+## Sitemap and feed
+
+Experimental. See [Sitemap and feed](feeds.md).
+
+- **A stage catalog does not build them from JSON** in the options of an HTTP sink: `afora.json` generates the calls. See [Serve them](feeds.md#serve-them).
+- **A sitemap is held in memory while it is built and kept,** about 1 kB of the process for each address, so about 200 MB for 200,000. See [Caching](feeds.md#caching).
+- **A build ends at 60 seconds or 50,000 calls,** so a listing too slow or too small in its pages cannot be read whole. See [Caching](feeds.md#caching).
+- **A listing is read with no context,** so one that needs a context, a tenant included, cannot be built: the answer is a `500`. See [What is shown](feeds.md#what-is-shown).
+- **A document is kept in the memory of each process** for `maxAge`, so a row removed or made private may stay in it that long, and each instance builds its own. See [Caching](feeds.md#caching).
+- **`Last-Modified` is the newest date of the rows listed,** which a removed row does not move forward. The `ETag` does change. See [Caching](feeds.md#caching).
+- **A feed has no languages,** and its `content` is plain text, not HTML. A localized value is read by a function of your own. See [Feed](feeds.md#feed).
+- **A feed reads at most 1,000 rows** to find the ones it can show. See [Feed](feeds.md#feed).
+- **A function is not looked into:** one that reads a sensitive key shows its mask, not its value. See [What is shown](feeds.md#what-is-shown).
+
 ## Formulas
 
 - **What a formula declares is checked, not what its code reads.** A `run` function, a plugin of your own or the `from` of an event may use a sensitive key: review them. See [Sensitive keys](formulas.md#sensitive-keys).
