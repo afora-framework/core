@@ -7424,7 +7424,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 322 exports.
+Tier: experimental (may change in any release). 328 exports.
 
 ### AbstractProperty
 
@@ -8356,6 +8356,36 @@ The options of the `messages` sink. JSON, so the stage can live in an `afora.jso
 A formula reads the kind of a key that is not known, that of an opaque
 property of a spec: what it gives could differ from what the application
 has. `source` is the entity.
+
+### OperationTool
+
+*interface* · tier: experimental · `import type { OperationTool } from "@afora/core/experimental"`
+
+One operation as a tool a model or a client can call.
+
+### OperationToolCall
+
+*interface* · tier: experimental · `import type { OperationToolCall } from "@afora/core/experimental"`
+
+What one call of a tool is made with: nothing of it is kept.
+
+### OperationToolResult
+
+*type* · tier: experimental · `import type { OperationToolResult } from "@afora/core/experimental"`
+
+The response as sent (sensitive values masked), or the problem of the call.
+
+### OperationTools
+
+*interface* · tier: experimental · `import type { OperationTools } from "@afora/core/experimental"`
+
+The tools of a list of operations.
+
+### OperationToolsOptions
+
+*interface* · tier: experimental · `import type { OperationToolsOptions } from "@afora/core/experimental"`
+
+What {@link operationToolsOf} takes besides the operations.
 
 ### OutboxEventsOptions
 
@@ -9615,6 +9645,18 @@ could differ from what the application has.
 The operation a command has for each of `operations`, those a resource
 gives: itself, or what `names` calls it. A name for none of them, one that
 is not an identifier, and one of two operations are refused with `invalid`.
+
+### operationToolsOf
+
+*function* · tier: experimental · `import { operationToolsOf } from "@afora/core/experimental"`
+
+The operations as tools: what a sink for models and agents serves, such as
+`mcpTools`. A call runs `operation.invoke`, so its input is validated, its
+`access` and limits are checked and its response is masked
+(`outputValueOf`) as over HTTP. An error is its `problemOf`, with the
+status of `statusOf`.
+
+**Throws** {
 
 ### outboxEvents
 

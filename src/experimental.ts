@@ -276,6 +276,16 @@ export {
 	type MessageToHandle,
 	messages,
 } from "./core/output/messages";
+// promote when: `mcpTools` and `modelTools` of `@afora/ai` have served the
+// same tools for one minor release without a change to their options.
+export {
+	type OperationTool,
+	type OperationToolCall,
+	type OperationToolResult,
+	type OperationTools,
+	type OperationToolsOptions,
+	operationToolsOf,
+} from "./core/output/operation-tools";
 // promote when: with `LiveLink`, for a sink that reads a query again.
 export { uncountedCallOf } from "./core/output/output";
 // promote when: with `sse` of `@afora/ws`, what the `stream` of a stage takes

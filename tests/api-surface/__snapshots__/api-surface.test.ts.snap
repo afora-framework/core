@@ -8293,6 +8293,21 @@ exports[`experimental entry (not contract) 1`] = `
   "OpaqueFormulaKey": [
     "OpaqueFormulaKey: import("../../index.js").DeclaredExceptionClass<{ readonly formula: string; readonly key: string; }>",
   ],
+  "OperationTool": [
+    "export interface OperationTool { readonly name: string; readonly description: string; readonly inputSchema: { readonly type: "object"; readonly [key: string]: unknown; }; readonly outputSchema?: { readonly type: "object"; readonly [key: string]: unknown; }; readonly operation: string; readonly annotations?: { readonly readOnlyHint: boolean; readonly destructiveHint: boolean; }; }",
+  ],
+  "OperationToolCall": [
+    "export interface OperationToolCall { readonly principal: Principal | null | undefined; readonly context?: unknown; readonly native?: unknown; readonly signal?: AbortSignal; }",
+  ],
+  "OperationToolResult": [
+    "export type OperationToolResult = { readonly value: unknown; } | { readonly problem: { readonly [key: string]: unknown; }; };",
+  ],
+  "OperationTools": [
+    "export interface OperationTools { readonly tools: readonly OperationTool[]; call(name: string, args: unknown, call: OperationToolCall): Promise<OperationToolResult>; }",
+  ],
+  "OperationToolsOptions": [
+    "export interface OperationToolsOptions { readonly statuses?: OutputStatuses; readonly prefix?: string; readonly include?: readonly string[]; readonly source?: string; }",
+  ],
   "OutboxEventsOptions": [
     "export interface OutboxEventsOptions { readonly publisher: string; readonly topic: string; readonly events?: readonly string[]; readonly handle?: boolean; readonly queue?: string; }",
   ],
@@ -8764,6 +8779,9 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "operationNamesOf": [
     "export declare function operationNamesOf(names: unknown, operations: readonly string[], invalid: (reason: string) => never): Readonly<Record<string, string>>;",
+  ],
+  "operationToolsOf": [
+    "export declare function operationToolsOf(operations: readonly OperationDescriptor[], { statuses, prefix, include, source, }?: OperationToolsOptions): OperationTools;",
   ],
   "outboxEvents": [
     "outboxEvents: import("./types/event-policy.interface.js").EventPolicyFactory<OutboxEventsOptions>",
