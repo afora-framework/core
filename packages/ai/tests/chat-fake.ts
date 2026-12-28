@@ -109,3 +109,31 @@ export function streamed(body: string, size = 64): Response {
 		{ headers: { "content-type": "text/event-stream" } },
 	);
 }
+
+/** An error of the API, with the status of HTTP. */
+export function apiError(
+	status: number,
+	type: string,
+	headers: Record<string, string> = {},
+): Response {
+	return Response.json(
+		{
+			error: {
+				code: status,
+				message: "A message that quotes the request.",
+				metadata: { error_type: type },
+			},
+		},
+		{ status, headers },
+	);
+}
+
+/** The documented chunk of an error in the middle of a stream. */
+export const errorChunk = (code: number, type: string) => ({
+	...chunk({ content: "" }, "error"),
+	error: {
+		code,
+		message: "A message that quotes the request.",
+		metadata: { error_type: type },
+	},
+});
