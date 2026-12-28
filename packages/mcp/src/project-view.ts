@@ -248,6 +248,8 @@ export interface ProjectView {
 		readonly messages?: MessagesView;
 		/** What a `sitemap` or `feed` sink serves and the listings it reads; it has no routes. */
 		readonly site?: SiteView;
+		/** The sitemap and the feeds an HTTP sink serves by the options `sitemap` and `feed`. */
+		readonly documents?: readonly SiteView[];
 		readonly streams?: readonly StreamView[];
 		/** The sink was given hooks in code (an authenticator, middlewares): read from an application only. */
 		readonly hooks?: true;
@@ -618,15 +620,19 @@ function viewOf(facts: ProjectFacts): ProjectView {
 				);
 			}
 		}
-		if (sink?.name === "sitemap" || sink?.name === "feed") {
-			const site = siteViewOf(sink.name, options);
+		const siteOf = (kind: "sitemap" | "feed", given: Json): SiteView => {
+			const site = siteViewOf(kind, given);
 			for (const from of site.from) {
 				if (routes.some((r) => r.operation === from && r.access === "open")) {
 					notes.push(
-						`Output "${name}": ${from} declares no access, so the ${sink.name} shows it to anyone; say { "public": true } where that is meant.`,
+						`Output "${name}": ${from} declares no access, so the ${kind} shows it to anyone; say { "public": true } where that is meant.`,
 					);
 				}
 			}
+			return site;
+		};
+		if (sink?.name === "sitemap" || sink?.name === "feed") {
+			const site = siteOf(sink.name, options);
 			return {
 				name,
 				sink: sink.name,
@@ -644,9 +650,18 @@ function viewOf(facts: ProjectFacts): ProjectView {
 				routes: [],
 			};
 		}
+		const documents = http
+			? (["sitemap", "feed"] as const).flatMap((kind) =>
+					[options[kind]]
+						.flat()
+						.filter(isObject)
+						.map((given) => siteOf(kind, given as Json)),
+				)
+			: [];
 		return {
 			name,
 			...(sink?.name ? { sink: sink.name } : {}),
+			...(documents.length > 0 ? { documents } : {}),
 			...(basePath ? { basePath } : {}),
 			...(isObject(options.docs) && typeof options.docs.path === "string"
 				? { docs: options.docs.path }

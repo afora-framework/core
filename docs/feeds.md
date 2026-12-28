@@ -99,6 +99,47 @@ export const Blog = applicationOf({
 
 ## Serve them
 
+The sinks that serve HTTP ([`@afora/hono`](../packages/hono/README.md), `@afora/express`, `@afora/fastify`, `@afora/elysia`) take the two stages as options, and serve the documents beside the routes, with `HEAD` and conditional requests:
+
+```ts
+import { feed, sitemap } from "@afora/core/experimental";
+import { hono } from "@afora/hono";
+
+hono({
+	sitemap: sitemap({
+		origin: "https://site.example",
+		entries: [{ from: "Site.posts", page: "/posts/{slug}" }],
+	}),
+	// One feed, or a list of them.
+	feed: feed({
+		origin: "https://site.example",
+		path: "/feed.xml",
+		format: "atom",
+		from: "Site.posts",
+		title: "News",
+		map: { title: "title", link: "slug", updated: "updatedAt" },
+	}),
+});
+```
+
+The listings are operations of the same output. A path a route, `docs`, `contracts` or another document takes is refused when the output is built, and so is a value that is not one of these stages. In an `afora.json` they are the JSON options of each, and the calls are generated:
+
+```json
+{
+	"sink": "hono",
+	"options": {
+		"sitemap": {
+			"origin": "https://site.example",
+			"entries": [{ "from": "Site.posts", "page": "/posts/{slug}" }]
+		}
+	}
+}
+```
+
+The options of a sink that hold them are built from code: `resolve` of a stage catalog does not turn their JSON into stages.
+
+### Without an HTTP sink
+
 Each sink builds a document: `paths`, what it may be asked for, and `handle(request, path)`, which answers a `GET` or a `HEAD`. It reads `if-none-match` and `if-modified-since` of the request and nothing else, so any server can send it. With the web `Request` and `Response`:
 
 <!-- docs:code continue -->

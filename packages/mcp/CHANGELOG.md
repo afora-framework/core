@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- `afora_project` shows what an output of `sitemap` or `feed` serves and the listings it reads, and the schema of `afora.json` has both sinks (#679).
+- `afora_project` shows what an output of `sitemap` or `feed` serves and the listings it reads, the documents an HTTP sink serves by the options `sitemap` and `feed`, and the schema of `afora.json` has both sinks (#679).
 - `afora_project` shows the keys of each part of a use case that answers in parts (#675).
 - `afora_project` names the localized fields of each entity, and the schema of `afora.json` has `languages` and `localized` (#677).
 - `afora_project` shows the flags of a project, the ones each use case reads and the flag its access asks for, and the schema of `afora.json` has `flags` (#373).
