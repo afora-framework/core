@@ -10,12 +10,11 @@ import {
 
 /** The fake model prepared for a scenario, as an adapter prepares its exchange. */
 const prepared = (scenario: ModelScenario): ModelService => {
-	const { reply, system } = MODEL_SCENARIOS[scenario];
+	const { reply, next = [], system } = MODEL_SCENARIOS[scenario];
 	if (reply === undefined) return fakeModel([]);
+	if (system === undefined) return fakeModel([reply, ...next]);
 	return fakeModel((request) =>
-		system !== undefined && request.system !== system
-			? { text: "no system" }
-			: reply,
+		request.system !== system ? { text: "no system" } : reply,
 	);
 };
 
@@ -110,6 +109,28 @@ describe("what modelContract fails", () => {
 				}
 			},
 		}));
-		expect(await failuresOf(lossy)).toEqual(["system", "refusal", "usage"]);
+		expect(await failuresOf(lossy)).toEqual([
+			"system",
+			"refusal",
+			"usage",
+			"outputRetried",
+		]);
+	});
+
+	test("one that returns what the model said without checking it (#370)", async () => {
+		const trusting = broken((model) => ({
+			async generate({ output, ...options }) {
+				const answer = await model.generate(options);
+				return (
+					output === undefined
+						? answer
+						: { ...answer, output: JSON.parse(answer.text) }
+				) as never;
+			},
+		}));
+		expect(await failuresOf(trusting)).toEqual([
+			"outputRetried",
+			"outputInvalid",
+		]);
 	});
 });

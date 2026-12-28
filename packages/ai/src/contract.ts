@@ -1,3 +1,4 @@
+import { blueprintOf } from "@afora/core";
 import type { ContractRunner } from "@afora/core/testing";
 import type { FakeReply } from "./fake";
 import type { ModelAnswer, ModelService, ModelStream } from "./types";
@@ -10,6 +11,8 @@ export interface ModelScenarioSpec {
 	 * may be made.
 	 */
 	readonly reply?: FakeReply;
+	/** The answers to the requests that follow the first, in order. */
+	readonly next?: readonly FakeReply[];
 	/**
 	 * The `system` of the call. The model is prepared to give `reply` only to
 	 * a request that reaches the provider with it, and anything else
@@ -19,6 +22,13 @@ export interface ModelScenarioSpec {
 }
 
 const ANSWER = "Paris is the capital of France.";
+
+const CITY = { city: "Paris", population: 2 };
+const INVALID = { city: "Paris", population: "two million" };
+const City = blueprintOf((ctx) => ({
+	city: ctx.string,
+	population: ctx.number,
+}));
 
 const SCENARIOS = {
 	text: { reply: { text: ANSWER } },
@@ -32,6 +42,15 @@ const SCENARIOS = {
 	usage: {
 		reply: { text: ANSWER, usage: { inputTokens: 12, outputTokens: 7 } },
 	},
+	outputValid: { reply: { output: CITY } },
+	outputRetried: {
+		reply: {
+			output: INVALID,
+			usage: { inputTokens: 12, outputTokens: 7 },
+		},
+		next: [{ output: CITY, usage: { inputTokens: 30, outputTokens: 8 } }],
+	},
+	outputInvalid: { reply: { output: INVALID }, next: [{ output: INVALID }] },
 } as const satisfies Record<string, ModelScenarioSpec>;
 
 /** The name of a scenario of {@link MODEL_SCENARIOS}. */
@@ -39,7 +58,8 @@ export type ModelScenario = keyof typeof SCENARIOS;
 
 /**
  * The scenarios of {@link modelContract}, by name. `make(name)` gives a model
- * with the alias `fast`, prepared to answer one request as `reply` says.
+ * with the alias `fast`, prepared to answer its requests as `reply`, then
+ * `next`, say: one request unless there is a `next`.
  *
  * - `text`: that text.
  * - `system`: that text, only when the request has the `system`.
@@ -51,6 +71,9 @@ export type ModelScenario = keyof typeof SCENARIOS;
  *   is aborted.
  * - `unknownAlias`: nothing, since no request may be made.
  * - `usage`: that text, with that usage.
+ * - `outputValid`: the JSON of a value that passes the output.
+ * - `outputRetried`: the JSON of a value that does not, then of one that does.
+ * - `outputInvalid`: the JSON of a value that does not, twice.
  *
  * @experimental
  */
@@ -121,12 +144,11 @@ const ASK = {
  * 	{ describe, it: test, expect },
  * 	{
  * 		make: (scenario) => {
- * 			const { reply, system } = MODEL_SCENARIOS[scenario];
+ * 			const { reply, next = [], system } = MODEL_SCENARIOS[scenario];
  * 			if (reply === undefined) return fakeModel([]);
+ * 			if (system === undefined) return fakeModel([reply, ...next]);
  * 			return fakeModel((request) =>
- * 				system !== undefined && request.system !== system
- * 					? { text: "no system" }
- * 					: reply,
+ * 				request.system !== system ? { text: "no system" } : reply,
  * 			);
  * 		},
  * 	},
@@ -235,6 +257,37 @@ export function modelContract(
 				const answer = await (await make("usage")).generate(ASK);
 				expect(answer.usage.inputTokens).toBe(usage.inputTokens);
 				expect(answer.usage.outputTokens).toBe(usage.outputTokens);
+			},
+		],
+		outputValid: [
+			"a value that passes the output is returned",
+			async () => {
+				const model = await make("outputValid");
+				const answer = await model.generate({ ...ASK, output: City });
+				expect(answer.output).toEqual(CITY);
+				expect(answer.turns).toBe(1);
+			},
+		],
+		outputRetried: [
+			"an invalid output is asked again, and the usage is the sum",
+			async () => {
+				const model = await make("outputRetried");
+				const answer = await model.generate({ ...ASK, output: City });
+				expect(answer.output).toEqual(CITY);
+				expect(answer.turns).toBe(2);
+				expect(answer.messages).toEqual([
+					{ role: "assistant", content: answer.text },
+				]);
+				expect(answer.usage.inputTokens).toBe(42);
+				expect(answer.usage.outputTokens).toBe(15);
+			},
+		],
+		outputInvalid: [
+			"an output invalid to the end is ModelOutputInvalid",
+			async () => {
+				const model = await make("outputInvalid");
+				const call = model.generate({ ...ASK, output: City });
+				expect(await rejectionOf(call)).toBe("ModelOutputInvalid");
 			},
 		],
 	};

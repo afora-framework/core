@@ -144,7 +144,7 @@ describe("declaration", () => {
 		expect(requests).toEqual([]);
 	});
 
-	test("tools and output are refused until they are built, never ignored (#370)", async () => {
+	test("tools are refused until they are built, and `output` in a stream (#370)", async () => {
 		const { model, requests } = modelWith();
 		const output = blueprintOf((ctx) => ({ name: ctx.string }));
 		const tool = {
@@ -153,11 +153,9 @@ describe("declaration", () => {
 			inputSchema: {},
 			run: async () => ({ content: "" }),
 		};
-		for (const extra of [{ output }, { tools: [tool] }]) {
-			expect(
-				await failureOf(model.generate({ ...ask, ...extra })),
-			).toBeInstanceOf(InvalidModelDeclaration);
-		}
+		expect(
+			await failureOf(model.generate({ ...ask, tools: [tool] })),
+		).toBeInstanceOf(InvalidModelDeclaration);
 		const stream = model.stream({ ...ask, output: output as never });
 		expect(await failureOf(stream.answer)).toBeInstanceOf(
 			InvalidModelDeclaration,
