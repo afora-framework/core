@@ -132,6 +132,7 @@ export const modelTools = sinkOf<ModelTools, ModelToolsOptions>({
 							name,
 							description,
 							inputSchema,
+							operation,
 							async run(input, { signal }) {
 								const result = await call(name, input, {
 									principal,

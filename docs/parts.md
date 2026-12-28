@@ -103,7 +103,7 @@ The stream is server-sent events:
 | `result`  | The response, as JSON. Always the last event.         |
 | `problem` | The problem of an error, as JSON. In place of result. |
 
-Authentication, access, limits, the validation of the input and an error thrown before the first part answer with their usual status. Once the stream has started the status is 200, so an error after it is the `problem` event, and a status set with `withStatus` is checked but not sent. A comment is sent every 15 seconds while nothing else is. A client that leaves aborts the call. A route with status 204 sends a `result` event with `null`, as its JSON answer has no body. A proxy or a middleware that buffers or compresses the response holds the parts back.
+Authentication, access, limits, the validation of the input and an error thrown before the first part answer with their usual status. Once the stream has started the status is 200, so an error after it is the `problem` event, and a status set with `withStatus` is checked but not sent. A comment is sent every 15 seconds while nothing else is. A client that leaves aborts the call, whether it asked for the parts or for the JSON answer, when the server gives the signal of the request. A route with status 204 sends a `result` event with `null`, as its JSON answer has no body. A proxy or a middleware that buffers or compresses the response holds the parts back.
 
 On AWS Lambda, [`@afora/lambda`](../packages/lambda/README.md) gives the response alone.
 
