@@ -187,7 +187,7 @@ function checkSecrets(
 }
 
 /** The operation `id` of a command `output` serves, with its use case. */
-function operationOf(
+export function operationOf(
 	id: string,
 	output: Decl,
 	scope: Scope,

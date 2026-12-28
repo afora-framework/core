@@ -119,7 +119,17 @@ async function bundle(source: string) {
 	}
 }
 
+/** An application whose output a sink serves over HTTP, with no document of a site. */
+const HTTP = `export { compileRoutes } from ${JSON.stringify(join(root, "dist/adapters.js"))};
+export { outputOf } from ${JSON.stringify(dist)};
+`;
+
 const built = await bundle(ENTRY);
+const http = await bundle(HTTP);
+const sites = await bundle(
+	`${HTTP}export { feed, sitemap } from ${JSON.stringify(join(root, "dist/experimental.js"))};
+`,
+);
 const application = await bundle(APPLICATION);
 const steps = await bundle(STEPS);
 
@@ -170,5 +180,16 @@ test("@afora/core/steps has no byte of TypeBox, of the parser or of the records 
 		built.bytesOf(
 			/dist[\\/]core[\\/](parse|schema|property[\\/]property|record[\\/]abstract-record)/,
 		),
+	).toBeGreaterThan(0);
+});
+
+test("an HTTP output with no document has no byte of the sitemap or the feed (#679)", () => {
+	console.log(`HTTP output with no document: ${http.gzip} B gzipped`);
+	expect(
+		http.bytesOf(/core[\\/]output[\\/](sitemap|feed|site-document)\./),
+	).toBe(0);
+	// The same pattern finds them where they are.
+	expect(
+		sites.bytesOf(/core[\\/]output[\\/](sitemap|feed|site-document)\./),
 	).toBeGreaterThan(0);
 });

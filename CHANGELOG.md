@@ -60,6 +60,10 @@
 - **An HTTP output serves the values of the visible flags at `<contracts path>/flags`,** per caller and never cached; a flag that is not visible appears in nothing a client reads.
 - **`flags` is in `afora.json`,** in `describe()` and in `afora_project`.
 
+### Sites
+
+- **A sitemap and a feed are sinks of an output,** experimental: `sitemap` and `feed`, from `@afora/core/experimental`, read the public listings as a caller with no principal, give addresses from a declared origin, divide a large sitemap with an index, and answer with `ETag`, `Last-Modified` and `304` (#679). `StdStages` and `afora.json` have both, and `hono`, `express`, `fastify` and `elysia` serve them by the options `sitemap` and `feed` (`HttpOptions`). See [Sitemap and feed](docs/feeds.md).
+
 ## 27.2.0-beta.6 — 2026-12-27
 
 The sixth beta of 27.2 covers what a whole product needs, as declarations: a store and its orders, plans and seats for teams, sign-in with an identity provider, live queries and rooms, queues outside the database, an audit log, encrypted keys, files and a cache. Every new feature is experimental ([API tiers](docs/api-tiers.md)), and was tested against local servers, not against the hosted services of Google, AWS, Stripe or Redis. What behaves differently comes first.

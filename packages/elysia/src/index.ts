@@ -281,6 +281,14 @@ export const elysia = sinkOf<AnyElysia, ElysiaOptions, ElysiaHooks>({
 				flags.handle(requestOf(call)).then(send),
 			);
 		}
+		// The sitemap and the feeds of the options.
+		for (const { path, handle } of table.documents ?? []) {
+			for (const method of ["GET", "HEAD"]) {
+				app = app.route(method, path, TEXT_BODY, (call) =>
+					handle(requestOf(call)).then(send),
+				);
+			}
+		}
 		// The streams of the stages before this one, such as `sse`.
 		for (const stream of table.streams ?? []) {
 			app = app.route("GET", stream.path, TEXT_BODY, (call) =>

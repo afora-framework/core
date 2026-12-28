@@ -134,9 +134,11 @@ const edit = (change: (copy: Draft) => void): Spec => {
 describe("catalog", () => {
 	test("lists the built-in stages with their kind", () => {
 		expect(catalog().stages).toEqual([
+			{ name: "feed", kind: "sink", builtin: true },
 			{ name: "messages", kind: "sink", builtin: true },
 			{ name: "openapi", kind: "sink", builtin: true },
 			{ name: "select", kind: "transform", builtin: true },
+			{ name: "sitemap", kind: "sink", builtin: true },
 		]);
 	});
 });

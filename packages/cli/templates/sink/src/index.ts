@@ -48,6 +48,9 @@ class FetchRequest implements HttpRequest {
 			if (!(key in query)) query[key] = value;
 		return query;
 	}
+	get method() {
+		return this.native.method;
+	}
 	header(name: string) {
 		return this.native.headers.get(name) ?? undefined;
 	}
@@ -137,6 +140,14 @@ export const aforaTemplateSink = sinkOf<
 							params[name] = decodeURIComponent(match[index + 1] ?? "");
 						});
 						return send(await route.handle(new FetchRequest(native, params)));
+					}
+					// The sitemap and the feeds of the options, `HEAD` included.
+					for (const document of table.documents ?? []) {
+						if (
+							(method === "get" || method === "head") &&
+							pathname === document.path
+						)
+							return send(await document.handle(request));
 					}
 					for (const entry of served) {
 						if (method === "get" && pathname === entry.path)

@@ -4,6 +4,7 @@
 
 - **`afora_search`,** experimental: ranks the declarations of the project and the documentation of the installed version against a query, by words or, with `--embedder` (and `--vector-store`), by words and meaning, with an index under `.afora/rag` (#399). `@afora/rag` is a new dependency.
 - `afora_search` stays by words unless `--embedder` is given: over 40 questions about the docs the hybrid found fewer of the answering pages in the first five (29 against 33) (#401).
+- `afora_project` shows what an output of `sitemap` or `feed` serves and the listings it reads, the documents an HTTP sink serves by the options `sitemap` and `feed`, and the schema of `afora.json` has both sinks (#679).
 - `afora_project` shows the keys of each part of a use case that answers in parts (#675).
 - `afora_project` names the localized fields of each entity, and the schema of `afora.json` has `languages` and `localized` (#677).
 - `afora_project` shows the flags of a project, the ones each use case reads and the flag its access asks for, and the schema of `afora.json` has `flags` (#373).
