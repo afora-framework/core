@@ -56,7 +56,7 @@ export async function ask(question: string) {
 
 ## Declare it
 
-`parts` is an object blueprint: what each part must be. With it, `execute` may be `async *execute()`, which yields the input of that blueprint and returns what the `response` says. An ordinary `async execute()` stays valid, and yields nothing. `contractOf` takes `parts` too, and `implementationOf` keeps them.
+`parts` is an object blueprint: what each part must be. With it, `execute` may be `async *execute()`, which yields the input of that blueprint and returns what the `response` says. An ordinary `async execute()` stays valid, and yields nothing. Such a class extends `AbstractPartsUseCase`, which types its `execute`. `contractOf` takes `parts` too, and `implementationOf` keeps them.
 
 Each part is checked against the blueprint before it leaves. One that does not fit is an `InvalidUseCasePart`: the generator is closed and nothing of that part is sent. A part leaves through the same masking as a response.
 
