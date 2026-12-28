@@ -10,7 +10,7 @@ import {
 	UnknownModel,
 } from "./exceptions";
 import { offeredOf, resultsOf } from "./loop";
-import { correctionOf, outputShapeOf } from "./output";
+import { correctionOf, type OutputShape, outputShapeOf } from "./output";
 import type {
 	GenerateOptions,
 	ModelAnswer,
@@ -229,25 +229,99 @@ function answerOf<Value>(
 	};
 }
 
-/** The answer of a text call, or the error its end stands for. */
-function textAnswerOf(reply: ModelReply): ModelAnswer<string> {
-	const usage = sumOf(undefined, reply.usage);
-	ensureAnswer(reply, usage);
-	callsOf(reply, false);
-	return answerOf(reply, reply.text, usage, 1);
+/** What the loop of a call takes: a stream only asks and reads in another way. */
+interface Loop<Entry> {
+	readonly request: ModelRequest<Entry>;
+	readonly offered: ReadonlyMap<string, ModelTool>;
+	readonly retries: number;
+	/** The requests a tool loop may make; not read without tools. */
+	readonly turns: number;
+	/** One request to the provider. */
+	ask(request: ModelRequest<Entry>): Promise<ModelReply>;
+	/** The value of a final text, or why it is refused. */
+	read(text: string): ReturnType<OutputShape["read"]>;
+	onTool?(name: string): void;
 }
+
+/** Asks until the model answers: its tools are run and their results sent back. */
+async function loopOf<Entry, Value>({
+	request: first,
+	offered,
+	retries,
+	turns: most,
+	ask,
+	read,
+	onTool,
+}: Loop<Entry>): Promise<ModelAnswer<Value>> {
+	let request = first;
+	// Without tools there is no loop: only `retries` bounds the requests.
+	const last = offered.size > 0 ? most : Number.POSITIVE_INFINITY;
+	const added: ModelMessage[] = [];
+	let usage: ModelUsage | undefined;
+	let corrections = 0;
+	for (let turns = 1; ; turns++) {
+		const reply = await ask(request);
+		usage = sumOf(usage, reply.usage);
+		ensureAnswer(reply, usage);
+		const calls = callsOf(reply, offered.size > 0);
+		if (calls.length > 0) {
+			// Nobody would read what these tools give: they are not run.
+			if (turns >= last) {
+				throw new ModelTurnsReached({
+					source: SOURCE,
+					details: { turns: last, usage },
+				});
+			}
+			const asked: ModelMessage = {
+				role: "assistant",
+				content: reply.text,
+				toolCalls: calls,
+			};
+			const results = await resultsOf(calls, offered, request.signal, onTool);
+			added.push(asked, ...results);
+			request = {
+				...request,
+				messages: [...request.messages, asked, ...results],
+			};
+			continue;
+		}
+		const given = read(reply.text);
+		if ("value" in given) {
+			return answerOf(reply, given.value as Value, usage, turns, added);
+		}
+		if (corrections >= retries || turns >= last) {
+			throw new ModelOutputInvalid({
+				source: SOURCE,
+				details: { issues: given.kept, usage },
+			});
+		}
+		corrections++;
+		request = {
+			...request,
+			messages: [...request.messages, ...correctionOf(reply.text, given.told)],
+		};
+	}
+}
+
+/** A text is its own value. */
+const asText = (text: string) => ({ value: text });
 
 /**
  * A `ModelService` over `backend`, which only makes one request: what a call
  * may ask, its aliases and its errors are here. An adapter for a provider is
  * a backend.
  *
- * With `tools`, `generate` is a loop: the model asks for tools, they run one
+ * With `tools`, a call is a loop: the model asks for tools, they run one
  * by one, their results go back, until it answers. Each result is sent as a
  * tool result, cut at 20,000 characters. `limits.turns` bounds the requests of
  * such a loop, 5 by default: past it, `ModelTurnsReached`, and the tools of
  * the last request are not run. An abort lets no other tool start; one that
- * started is waited for and is not undone. `stream` takes no tools yet.
+ * started is waited for and is not undone.
+ *
+ * `stream` makes the same loop. Its parts are the text of every turn, in
+ * order, and the name of each tool as it starts. `answer.text` is the text of
+ * the last turn, as in `generate`: what the model wrote before a call of a
+ * tool is in the parts and in `answer.messages`, not in `answer.text`.
  *
  * `limits.maxTokens` bounds the output of one request (1024 by default),
  * `limits.retries` the requests made again for an invalid output (1 by
@@ -373,61 +447,15 @@ export function modelOf<Alias extends string, Entry = unknown>(
 				backend.check?.(shape.schema, request.entry);
 				request = { ...request, schema: shape.schema };
 			}
-			const retries = limits?.retries ?? RETRIES;
-			// Without tools there is no loop: only `retries` bounds the requests.
-			const last =
-				offered.size > 0 ? (limits?.turns ?? TURNS) : Number.POSITIVE_INFINITY;
-			const added: ModelMessage[] = [];
-			let usage: ModelUsage | undefined;
-			let corrections = 0;
-			for (let turns = 1; ; turns++) {
-				const reply = checked(
-					await guarded(request.signal, () => backend.request(request)),
-				);
-				usage = sumOf(usage, reply.usage);
-				ensureAnswer(reply, usage);
-				const calls = callsOf(reply, offered.size > 0);
-				if (calls.length > 0) {
-					// Nobody would read what these tools give: they are not run.
-					if (turns >= last) {
-						throw new ModelTurnsReached({
-							source: SOURCE,
-							details: { turns: last, usage },
-						});
-					}
-					const asked: ModelMessage = {
-						role: "assistant",
-						content: reply.text,
-						toolCalls: calls,
-					};
-					const results = await resultsOf(calls, offered, request.signal);
-					added.push(asked, ...results);
-					request = {
-						...request,
-						messages: [...request.messages, asked, ...results],
-					};
-					continue;
-				}
-				const read = shape ? shape.read(reply.text) : { value: reply.text };
-				if ("value" in read) {
-					const value = read.value as ModelOutput<Output>;
-					return answerOf(reply, value, usage, turns, added);
-				}
-				if (corrections >= retries || turns >= last) {
-					throw new ModelOutputInvalid({
-						source: SOURCE,
-						details: { issues: read.kept, usage },
-					});
-				}
-				corrections++;
-				request = {
-					...request,
-					messages: [
-						...request.messages,
-						...correctionOf(reply.text, read.told),
-					],
-				};
-			}
+			return loopOf<Entry, ModelOutput<Output>>({
+				request,
+				offered,
+				retries: limits?.retries ?? RETRIES,
+				turns: limits?.turns ?? TURNS,
+				ask: async (asked) =>
+					checked(await guarded(asked.signal, () => backend.request(asked))),
+				read: shape ? shape.read : asText,
+			});
 		},
 		stream(options: StreamOptions<Alias>): ModelStream {
 			// The answer is read as it comes, whether or not anybody iterates.
@@ -441,21 +469,28 @@ export function modelOf<Alias extends string, Entry = unknown>(
 			};
 			const answer = (async () => {
 				try {
-					if (offeredOf(options.tools).size > 0) {
-						throw invalid("`stream` takes no `tools` yet.");
-					}
-					const request = requestOf(options, new Map());
+					const offered = offeredOf(options.tools);
+					const request = requestOf(options, offered);
 					if ((options as { readonly output?: unknown }).output !== undefined) {
 						throw invalid("`stream` takes no `output`.");
 					}
 					const signal = request.signal
 						? AbortSignal.any([request.signal, left.signal])
 						: left.signal;
-					const reply = await streamed({ ...request, signal }, (text) => {
-						received.push({ type: "text", text });
+					const push = (part: ModelStreamPart) => {
+						received.push(part);
 						wake();
+					};
+					return await loopOf<Entry, string>({
+						request: { ...request, signal },
+						offered,
+						retries: 0,
+						turns: options.limits?.turns ?? TURNS,
+						ask: (asked) =>
+							streamed(asked, (text) => push({ type: "text", text })),
+						read: asText,
+						onTool: (tool) => push({ type: "tool", name: tool }),
 					});
-					return textAnswerOf(reply);
 				} finally {
 					done = true;
 					wake();

@@ -4,6 +4,7 @@ import {
 	ModelAborted,
 	ModelAnswerCut,
 	ModelRefused,
+	type ModelStream,
 	ModelTransportFailed,
 	UnknownModel,
 } from "@afora/ai";
@@ -23,9 +24,10 @@ const failureOf = async (work: Promise<unknown>): Promise<Error> => {
 	throw new Error("Expected a failure.");
 };
 
-const collect = async (parts: AsyncIterable<{ text: string }>) => {
+const collect = async (parts: ModelStream) => {
 	const texts: string[] = [];
-	for await (const part of parts) texts.push(part.text);
+	for await (const part of parts)
+		texts.push(part.type === "text" ? part.text : part.name);
 	return texts;
 };
 
@@ -140,7 +142,7 @@ describe("fakeModel", () => {
 		const stream = model.stream(ask);
 		let read = "";
 		for await (const part of stream) {
-			read += part.text;
+			read += part.type === "text" ? part.text : part.name;
 			if (read === "so far") break;
 		}
 		expect(await failureOf(stream.answer)).toBeInstanceOf(ModelAborted);

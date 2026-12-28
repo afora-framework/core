@@ -28,6 +28,8 @@ const INTERNAL = new Set([
 	"InvalidUseCaseResponse",
 	"InvalidUseCaseStep",
 	"UndeclaredStatus",
+	// Of `@afora/ai`: its issues are about what a model wrote, not the call.
+	"ModelOutputInvalid",
 ]);
 
 /** Whether `error` is one of afora's internal exceptions, never shown to the caller. */
@@ -75,7 +77,8 @@ export function raisedOf(error: Exception): Exception {
  * (`UnexpectedError`, or any exception that carries its message,
  * `InvalidCommandEnvironment`, `InvalidEnvironment`,
  * `InvalidApplicationEnvironment`, `InvalidUseCaseResponse`,
- * `InvalidUseCaseStep`, `UndeclaredStatus`). Being made by
+ * `InvalidUseCaseStep`, `UndeclaredStatus`, the `ModelOutputInvalid` of
+ * `@afora/ai`). Being made by
  * `exceptionOf` is not enough: afora's own exceptions are made by it too.
  */
 export function isDeclaredError(

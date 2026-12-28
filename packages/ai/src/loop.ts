@@ -62,7 +62,8 @@ function cut(content: string): string {
 }
 
 /**
- * The tool message of each of `calls`, run one by one in order. A tool not
+ * The tool message of each of `calls`, run one by one in order, `onStart`
+ * being told the name of each tool before it runs. A tool not
  * offered, or one that throws or gives no text, is an error result. Once
  * `signal` aborts, no other tool starts and `ModelAborted` is thrown.
  */
@@ -70,6 +71,7 @@ export async function resultsOf(
 	calls: readonly ModelToolCall[],
 	offered: ReadonlyMap<string, ModelTool>,
 	signal: AbortSignal | undefined,
+	onStart?: (name: string) => void,
 ): Promise<ModelMessage[]> {
 	const ensureGoing = () => {
 		if (signal?.aborted) throw new ModelAborted({ source: "modelOf" });
@@ -82,6 +84,7 @@ export async function resultsOf(
 		if (!tool) {
 			result = failed(404, "NotFound", "Unknown tool.");
 		} else {
+			onStart?.(tool.name);
 			try {
 				result = await tool.run(input, signal ? { signal } : {});
 				if (typeof result?.content !== "string") throw new TypeError();

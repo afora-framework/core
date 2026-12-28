@@ -103,11 +103,13 @@ export interface ModelAnswer<Value = string> {
 	readonly messages: readonly ModelMessage[];
 }
 
-/** A part of the answer, as it arrives. */
-export interface ModelStreamPart {
-	readonly type: "text";
-	readonly text: string;
-}
+/**
+ * A part of a stream, as it arrives: text of the answer, or the name of a tool
+ * that starts, never its arguments nor its result.
+ */
+export type ModelStreamPart =
+	| { readonly type: "text"; readonly text: string }
+	| { readonly type: "tool"; readonly name: string };
 
 /**
  * The answer as it arrives. Iterating throws what `answer` rejects with, and

@@ -69,6 +69,10 @@ const SCENARIOS = {
 		reply: ASKS_CAPITAL,
 		next: [{ text: "I may not look that up." }],
 	},
+	streamedToolRoundTrip: {
+		reply: { ...ASKS_CAPITAL, text: "Let me look. " },
+		next: [{ text: ANSWER }],
+	},
 	turnsReached: {
 		reply: ASKS_CAPITAL,
 		next: [{ toolCalls: [{ ...CAPITAL_CALL, id: "call-2" }] }],
@@ -99,6 +103,8 @@ export type ModelScenario = keyof typeof SCENARIOS;
  * - `toolRoundTrip`: a call of the tool `capital_of` with
  *   `{ country: "France" }` and the id `call-1`, then that text.
  * - `toolProblem`: the same call, then that text.
+ * - `streamedToolRoundTrip`: the streamed text `Let me look. ` with the same
+ *   call, then the streamed text.
  * - `turnsReached`: the same call, then the same with the id `call-2`.
  *
  * @experimental
@@ -167,7 +173,9 @@ function capitalOf(result: ModelToolResult) {
 
 async function textOf(stream: ModelStream): Promise<string> {
 	let text = "";
-	for await (const part of stream) text += part.text;
+	for await (const part of stream) {
+		text += part.type === "text" ? part.text : `<${part.name}>`;
+	}
 	return text;
 }
 
@@ -364,6 +372,21 @@ export function modelContract(
 					content: '{"title":"Forbidden","status":403}',
 					isError: true,
 				}),
+		],
+		streamedToolRoundTrip: [
+			"a stream gives the text of every turn and the tool that starts",
+			async () => {
+				const { tool, inputs } = capitalOf({ content: '"Paris"' });
+				const model = await make("streamedToolRoundTrip");
+				const stream = model.stream({ ...ASK, tools: [tool] });
+				const { reply, next } = SCENARIOS.streamedToolRoundTrip;
+				expect(await textOf(stream)).toBe(
+					`${reply.text}<${tool.name}>${next[0].text}`,
+				);
+				const answer = await stream.answer;
+				expect([answer.text, answer.turns]).toEqual([next[0].text, 2]);
+				expect(inputs).toEqual([CAPITAL_CALL.input]);
+			},
 		],
 		turnsReached: [
 			"past its turns a loop is ModelTurnsReached, and the last tools do not run",

@@ -74,9 +74,10 @@ const failureOf = async (work: Promise<unknown>): Promise<Error> => {
 	throw new Error("Expected a failure.");
 };
 
-const collect = async (parts: AsyncIterable<{ text: string }>) => {
+const collect = async (parts: ModelStream) => {
 	const texts: string[] = [];
-	for await (const part of parts) texts.push(part.text);
+	for await (const part of parts)
+		texts.push(part.type === "text" ? part.text : part.name);
 	return texts;
 };
 
@@ -144,18 +145,9 @@ describe("declaration", () => {
 		expect(requests).toEqual([]);
 	});
 
-	test("a stream takes no tools and no `output` (#370)", async () => {
+	test("a stream takes no `output` (#370)", async () => {
 		const { model, requests } = modelWith();
 		const output = blueprintOf((ctx) => ({ name: ctx.string }));
-		const tool = {
-			name: "t",
-			description: "t",
-			inputSchema: {},
-			run: async () => ({ content: "" }),
-		};
-		expect(
-			await failureOf(model.stream({ ...ask, tools: [tool] }).answer),
-		).toBeInstanceOf(InvalidModelDeclaration);
 		const stream = model.stream({ ...ask, output: output as never });
 		expect(await failureOf(stream.answer)).toBeInstanceOf(
 			InvalidModelDeclaration,
