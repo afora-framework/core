@@ -21,6 +21,8 @@ export {
 // promote when: with `Retriever`, below.
 export { hybridRetriever } from "./hybrid";
 // promote when: with `planIndex`, below.
+export { applyIndex } from "./index-apply";
+// promote when: with `planIndex`, below.
 export { type IndexFiles, type IndexLock, indexFileOf } from "./index-file";
 // promote when: `afora rag index` keeps the index of a project outside this
 // repository, and the format of the file has not changed for one minor release.
