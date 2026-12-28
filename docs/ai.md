@@ -212,6 +212,42 @@ When the model fails, the call is aborted, the client leaves or `onPart` throws,
 | `history.last` | How many messages are sent, the new one counted: 20, from 1 to 200. |
 | `history.maxCharacters` | How many characters they may have: 60,000. The oldest are dropped first, and the new message is always sent. |
 | `history.summary` | Sends the `summary` of the thread first. Your own use case writes it: the formula only reads it. |
+| `tools` | The ids of the operations the model may call, as `"Orders.find"`. |
+| `maxTokens` | The output of one request: 1024. |
+| `maxTurns` | The requests of a loop of tools: 5, from 1 to 50. |
+| `limits` | `[{ max: 20, window: { hours: 1 } }]`: the messages a caller may send in a window, then a 429. Counted through an output, as [the limits of a use case](use-cases.md). |
+
+**Tools.** The model calls them as the caller of `messageSend`: with their principal and the context of the call, so that `access`, validation and masking are those of any call. An output with [`modelTools`](#operations-as-tools) says which operations there are, and the service `chatTools` gives them to the chat:
+
+<!-- docs:code context
+import { modelTools } from "@afora/ai";
+import { anthropicModel } from "@afora/ai/anthropic";
+import { applicationOf, commandOf, outputOf } from "@afora/core";
+declare const Orders: ReturnType<typeof commandOf>;
+declare const Chat: ReturnType<typeof commandOf>;
+const models = { fast: { id: "claude-haiku-5-5" } };
+-->
+```ts
+import { chatToolsOf } from "@afora/ai/chat";
+
+const App = applicationOf({
+	name: "shop",
+	commands: { Chat, Orders },
+	outputs: {
+		Assistant: outputOf({
+			name: "Assistant",
+			commands: [Orders],
+			pipe: [modelTools({ include: ["Orders.find"] })],
+		}),
+	},
+	services: {
+		model: anthropicModel({ models }),
+		chatTools: chatToolsOf(() => App.outputs.Assistant.build()),
+	},
+});
+```
+
+A tool the option does not list is not given to the model, whatever the output has; one it lists and the output lacks fails the call before anything is stored. A part `{ tool }` says which tool starts, and the answer keeps the names in `tools`, never the arguments or the results.
 
 ## Testing
 

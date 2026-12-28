@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The tools of a chat: `chatToolsOf` makes the service `chatTools` for the caller of each call, the option `tools` of `message` lists the operations, with `maxTokens`, `maxTurns` and `limits`; a `ModelTool` made by `modelTools` has its `operation` (#676).
 - Threads and messages as formulas, `conversation` and `message`, in `@afora/ai/chat`, with `messageSend` in parts over a bounded history (#676).
 - `anthropicModel`, in `@afora/ai/anthropic`: the Messages API of Anthropic, with its catalog entry `anthropicModel` for `afora.json`. Tested against simulated exchanges, not against the service (#492).
 - The first version, experimental: the contract of a language model (`ModelService`), the service `Model`, `modelOf` with models by alias, a text answer and its stream, and the errors; `fakeModel` and `modelContract` in `@afora/ai/testing`; `output` with a blueprint in `generate`, checked and retried (#370).

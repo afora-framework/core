@@ -5,7 +5,13 @@
  * manage the threads of each caller. Experimental.
  */
 
-import { blueprintOf, propertyOf, StringProperty } from "@afora/core";
+import {
+	blueprintOf,
+	Integer,
+	listOf,
+	propertyOf,
+	StringProperty,
+} from "@afora/core";
 import {
 	formulaCatalogOf,
 	formulaEntriesOf,
@@ -35,6 +41,8 @@ export {
 	Message,
 	MessageRecord,
 } from "./chat/records";
+export type { Limit } from "./chat/send";
+export { ChatTools, chatToolsOf } from "./chat/tools";
 export {
 	messageSend,
 	threadCreate,
@@ -95,6 +103,17 @@ const History = blueprintOf((ctx) => ({
 	summary: ctx.optional.boolean,
 }));
 
+/** The messages a caller may send in a window of time. */
+const Limit = blueprintOf((ctx) => ({
+	max: ctx.integer({ min: 1 }),
+	window: blueprintOf((window) => ({
+		days: window.optional.integer({ min: 0 }),
+		hours: window.optional.integer({ min: 0 }),
+		minutes: window.optional.integer({ min: 0 }),
+		seconds: window.optional.integer({ min: 0 }),
+	})),
+}));
+
 /** The keys of a message that only the chat writes. */
 const KEPT = [
 	"position",
@@ -115,6 +134,18 @@ export const message = formulaOf("message", {
 		model: { type: "value", field: StringProperty },
 		system: { type: "value", field: SystemPrompt, optional: true },
 		history: { type: "value", field: History, optional: true },
+		tools: { type: "value", field: listOf(StringProperty), optional: true },
+		maxTokens: {
+			type: "value",
+			field: Integer.with({ min: 1 }),
+			optional: true,
+		},
+		maxTurns: {
+			type: "value",
+			field: Integer.with({ min: 1, max: 50 }),
+			optional: true,
+		},
+		limits: { type: "value", field: listOf(Limit), optional: true },
 	},
 	plugins: [Message],
 	indexes: { byThread: { where: ["thread"], orderBy: "position" } },
@@ -129,6 +160,10 @@ export const message = formulaOf("message", {
 				model: formulaOption("model"),
 				system: formulaOption("system"),
 				history: formulaOption("history"),
+				tools: formulaOption("tools"),
+				maxTokens: formulaOption("maxTokens"),
+				maxTurns: formulaOption("maxTurns"),
+				limits: formulaOption("limits"),
 			},
 			route: route("post", "/{threadId}/messages"),
 			access: CALLER,

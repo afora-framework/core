@@ -6,6 +6,7 @@
  */
 import {
 	blueprintOf,
+	type EntityDuration,
 	UseCaseEntityNotFound,
 	useCasePluginOf,
 } from "@afora/core";
@@ -17,6 +18,7 @@ import { type HistoryRule, historyOf, LAST, type Said } from "./history";
 import { hold } from "./mark";
 import { MAX_TEXT } from "./records";
 import { type Target, threadsOf } from "./target";
+import { ChatTools, listedTools } from "./tools";
 import { messageFields, messageView, type Row } from "./views";
 
 interface Messages {
@@ -29,6 +31,16 @@ interface Options {
 	readonly system?: () => string;
 	readonly history?: HistoryRule;
 	readonly name?: unknown;
+	readonly tools?: readonly string[];
+	readonly maxTokens?: number;
+	readonly maxTurns?: number;
+	readonly limits?: readonly Limit[];
+}
+
+/** One limit of messages of the option `limits`. */
+export interface Limit {
+	readonly max: number;
+	readonly window: EntityDuration;
 }
 
 export const messageSend = useCasePluginOf("messageSend", {
@@ -48,6 +60,10 @@ export const messageSend = useCasePluginOf("messageSend", {
 			system,
 			history = {},
 			name,
+			tools = [],
+			maxTokens = 1024,
+			maxTurns = 5,
+			limits,
 			// The rest are settings of the use case.
 			...settings
 		} = given as Options & Record<string, unknown>;
@@ -57,15 +73,29 @@ export const messageSend = useCasePluginOf("messageSend", {
 		const threads = threadsOf(target, ["findMany", "patchMany"]);
 		return {
 			...settings,
+			// Counted per caller, through an output, as the limits of a use case.
+			...(limits === undefined
+				? {}
+				: {
+						limits: limits.map(({ max, window }) => ({
+							max,
+							window,
+							per: "subject" as const,
+						})),
+					}),
 			name: (name as string | undefined) ?? `MessageSend${target.entityName}`,
 			blueprint: inputOf(threads.thread),
 			response: blueprintOf(() => ({ item: messageFields(target) })),
-			parts: blueprintOf((ctx) => ({ text: ctx.string })),
+			parts: blueprintOf((ctx) => ({
+				text: ctx.optional.string,
+				tool: ctx.optional.string,
+			})),
 			context: blueprintOf((ctx) => ({ userId: ctx.string({ min: 1 }) })),
 			dependencies: {
 				threads: threads.repository,
 				messages: target.repository,
 				model: Model,
+				...(tools.length === 0 ? {} : { chatTools: ChatTools }),
 			},
 			errors: [UseCaseEntityNotFound, ThreadBusy],
 			async *stream(input, { dependencies, context, signal }) {
@@ -74,10 +104,16 @@ export const messageSend = useCasePluginOf("messageSend", {
 				const messages = dependencies.messages as Messages;
 				const service = dependencies.model as ModelService;
 				await ownThreadOf(dependencies.threads, threadId, userId);
+				// Before anything is written: a tool that is missing stores nothing.
+				const offered =
+					tools.length === 0
+						? []
+						: listedTools(dependencies.chatTools as never, tools);
 				const held = await hold(dependencies.threads, threadId, userId, () => ({
 					lastMessageAt: new Date().toISOString(),
 				}));
 				let said = "";
+				const used: string[] = [];
 				let keep: (() => Promise<void>) | undefined;
 				try {
 					// Read again under the mark: what a call before this one left.
@@ -127,6 +163,8 @@ export const messageSend = useCasePluginOf("messageSend", {
 								: undefined,
 						),
 						...(system === undefined ? {} : { system: system() }),
+						...(offered.length === 0 ? {} : { tools: offered }),
+						limits: { maxTokens, turns: maxTurns },
 						signal,
 					});
 					const reply = (complete: boolean) =>
@@ -135,14 +173,19 @@ export const messageSend = useCasePluginOf("messageSend", {
 							text: said.slice(0, MAX_TEXT),
 							status:
 								complete && said.length <= MAX_TEXT ? "complete" : "incomplete",
+							...(used.length === 0 ? {} : { tools: [...used] }),
 						}) as const;
 					keep = async () => {
 						if (said !== "") await store(reply(false));
 					};
 					for await (const part of call) {
-						if (part.type !== "text") continue;
-						said += part.text;
-						yield { text: part.text };
+						if (part.type === "tool") {
+							used.push(part.name);
+							yield { tool: part.name };
+						} else {
+							said += part.text;
+							yield { text: part.text };
+						}
 					}
 					const { usage } = await call.answer;
 					// From here the answer is stored whole, or not at all.

@@ -413,6 +413,82 @@
 							}
 						},
 						"optional": true
+					},
+					"tools": {
+						"type": "value",
+						"field": {
+							"type": "string",
+							"list": true
+						},
+						"optional": true
+					},
+					"maxTokens": {
+						"type": "value",
+						"field": {
+							"type": "integer",
+							"with": {
+								"min": 1
+							}
+						},
+						"optional": true
+					},
+					"maxTurns": {
+						"type": "value",
+						"field": {
+							"type": "integer",
+							"with": {
+								"min": 1,
+								"max": 50
+							}
+						},
+						"optional": true
+					},
+					"limits": {
+						"type": "value",
+						"field": {
+							"fields": {
+								"max": {
+									"type": "integer",
+									"with": {
+										"min": 1
+									}
+								},
+								"window": {
+									"fields": {
+										"days": {
+											"type": "integer",
+											"optional": true,
+											"with": {
+												"min": 0
+											}
+										},
+										"hours": {
+											"type": "integer",
+											"optional": true,
+											"with": {
+												"min": 0
+											}
+										},
+										"minutes": {
+											"type": "integer",
+											"optional": true,
+											"with": {
+												"min": 0
+											}
+										},
+										"seconds": {
+											"type": "integer",
+											"optional": true,
+											"with": {
+												"min": 0
+											}
+										}
+									}
+								}
+							},
+							"list": true
+						},
+						"optional": true
 					}
 				},
 				"requires": {
@@ -605,6 +681,18 @@
 								},
 								"history": {
 									"$option": "history"
+								},
+								"tools": {
+									"$option": "tools"
+								},
+								"maxTokens": {
+									"$option": "maxTokens"
+								},
+								"maxTurns": {
+									"$option": "maxTurns"
+								},
+								"limits": {
+									"$option": "limits"
 								}
 							},
 							"route": {

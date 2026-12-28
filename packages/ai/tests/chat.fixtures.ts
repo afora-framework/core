@@ -73,7 +73,10 @@ export async function chatOf(
 	provider: IRepositoryProvider = inMemoryProvider(),
 	model: ModelService = fakeModel(() => ({ text: "An answer." })),
 	options: Partial<Parameters<typeof message>[0]> = {},
-	more: (Chat: AnyCommand) => Readonly<Record<string, unknown>> = () => ({}),
+	more: (
+		Chat: AnyCommand,
+		repositories: object,
+	) => Readonly<Record<string, unknown>> = () => ({}),
 ) {
 	class Line extends entityOf(
 		blueprintOf(() => ({ thread: Thread })),
@@ -106,7 +109,7 @@ export async function chatOf(
 		entities: { Thread, Line },
 		provider,
 		services: { model: () => model },
-		...more(Chat),
+		...more(Chat, { Threads, Lines }),
 	} as never) as unknown as Applied;
 	await App.migrate({ mode: "apply" });
 	/** Runs an operation, as `userId` when there is one. */
