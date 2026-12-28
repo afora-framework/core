@@ -7444,7 +7444,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 329 exports.
+Tier: experimental (may change in any release). 330 exports.
 
 ### AbstractProperty
 
@@ -8341,6 +8341,13 @@ The factories of the plugin `localizedPluginOf` makes.
 *type* · tier: experimental · `import type { LocalizedFactory } from "@afora/core/experimental"`
 
 `ctx.localizedOf`: a field of one value of `Property` per language.
+
+### LocalizedPathOf
+
+*type* · tier: experimental · `import type { LocalizedPathOf } from "@afora/core/experimental"`
+
+The keys that read one language of a localized field of `Entity`, as
+`"title.pt"`, for `where`, `orderBy` and the indexes.
 
 ### LocalizedPlugin
 

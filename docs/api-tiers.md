@@ -1015,6 +1015,13 @@ Every export of the entry (#305), with the condition its `// promote when:` comm
 | `RepositoryRestore`        | type  | Moved before 27.0: name the repository with `RepositoryOf` ([why](#moved-before-270)).                                | A stable signature or the docs name it.                                                                                           |
 | `RepositoryUpdate`         | type  | Moved before 27.0: name the repository with `RepositoryOf` ([why](#moved-before-270)).                                | A stable signature or the docs name it.                                                                                           |
 | `checkedUseCase` | value | Compares a use case written by hand with the declaration of its spec, for generated code. | What it compares has not changed for one minor release; then to `@afora/core/adapters`, as only generated code calls it. |
+| `localizedPluginOf` | value | The plugin of localized fields, `ctx.localizedOf` ([Localized fields](localized.md)). | A minor release without a change to what it declares, reads or queries. |
+| `LocalizedPlugin` | type | Type of `localizedPluginOf`. | With `localizedPluginOf`. |
+| `LocalizedPluginOptions` | type | Its languages. | With `localizedPluginOf`. |
+| `LocalizedFactories` | type | The `ctx` it adds. | With `localizedPluginOf`. |
+| `LocalizedFactory` | type | Type of `ctx.localizedOf`. | With `localizedPluginOf`. |
+| `LocalizedProperties` | type | The keys of a localized field. | With `localizedPluginOf`. |
+| `LocalizedPathOf` | type | The keys a query reads in one language, `title.pt`. | With `localizedPluginOf`. |
 
 ## `@afora/core/steps`
 

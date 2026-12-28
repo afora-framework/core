@@ -9,6 +9,18 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 
 - **`presentation` is data, not access,** and its default labels and plurals are English. A standard use case takes its `label` alone in `afora.json`, records take none, and a filter is checked one key at a time. See [Presentation](presentation.md).
 
+## Localized fields
+
+See [Localized fields](localized.md).
+
+- **Without `versioned`, two updates of different languages of one value at once may lose one:** the standard update reads the value, merges and stores it whole. Declare the entity `versioned`. See [Localized fields](localized.md).
+- **Code of your own and the steps `update` and `patch` replace the value,** every language included. Only the standard `update` merges. See [Localized fields](localized.md).
+- **Only `?lang=`, `Accept-Language` and `clientOf` give one language.** Server-sent streams, WebSocket and MCP give every language. See [Localized fields](localized.md).
+- **A query reads one language by a path only in `where`, `orderBy` and `indexes`,** with no fallback. The `where` and `orderBy` of a standard use case and of a step, `findManyBy<Key>`, the keys of `aggregate` and full-text search take keys. See [Localized fields](localized.md).
+- **`startsWith` and `contains` on a path take `exact: true`.** See [Localized fields](localized.md#query).
+- **`app.migrate` adds no index on a language to a table that exists,** as it adds no other index there. See [Localized fields](localized.md#query).
+- **MySQL is not one of the dialects of `@afora/drizzle`,** so there is no localized query there. See [Localized fields](localized.md#query).
+
 ## Queries and repositories
 
 - **`where` has no condition for "has no value".** A missing value matches nothing, under `not` too. Filter for it in your code. See [Or and not](repositories.md#or-and-not).

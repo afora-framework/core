@@ -246,10 +246,13 @@ exports[`exports of the package and their declarations 1`] = `
     "type ChangeStep<Step, Record, Scope> = [ Record ] extends [ never ] ? ValueStep<Step, "change", object, unknown, Scope> : [ Step ] extends [ { readonly keys: readonly (infer Name)[]; } ] ? ChangeFromStep<Step, Name, Record, Scope> : ChangeKeyStep<Step, Record, Scope>;",
   ],
   "(internal) Changed": [
-    "type Changed<Field extends BlueprintField> = MayBeAbsent<Field> extends true ? ClearableField<Field> : Optional<Field>;",
+    "type Changed<Field extends BlueprintField> = Field extends { readonly properties: infer Properties; } ? Extract<Properties[keyof Properties], LocalizedDefault> extends never ? ChangedWhole<Field> : MayBeAbsent<Field> extends true ? ClearableField<IBlueprint<SomeLanguages<Field>>> : IBlueprint<SomeLanguages<Field>, true> : ChangedWhole<Field>;",
   ],
   "(internal) ChangedById": [
     "type ChangedById<Repository extends AnyRepository, Name> = EntityUseCase<Repository, FormulaAdded<Repository, Name>, ById<Repository>>;",
+  ],
+  "(internal) ChangedWhole": [
+    "type ChangedWhole<Field extends BlueprintField> = MayBeAbsent<Field> extends true ? ClearableField<Field> : Optional<Field>;",
   ],
   "(internal) CheckArgs": [
     "type CheckArgs<Args, Parameters extends readonly unknown[], Scope> = [ Args ] extends [ \`$\${string}\` ] ? CheckReference<Args, readonly unknown[], Scope> : { readonly [Index in keyof Args]: StepValueCheck<Args[Index], ParameterAt<Parameters, Index>, Scope>; };",
@@ -398,6 +401,9 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "(internal) DeclaredRepositoryOf": [
     "type DeclaredRepositoryOf<Entity extends AnyRepositoryEntity, Actions extends readonly RepositoryAction<Entity>[], Environment, Keyset extends boolean, Scope> = Scope extends RepositoryScope ? ScopedRepositoryOf<Entity, Actions, Environment, Keyset, Scope> : Keyset extends true ? RepositoryType<Entity, Actions, Environment> : RepositoryType<Entity, Actions, Environment, false>;",
+  ],
+  "(internal) DefaultKeyOf": [
+    "type DefaultKeyOf<Properties> = { [Key in keyof Properties]: Properties[Key] extends LocalizedDefault ? Key : never; }[keyof Properties];",
   ],
   "(internal) Defaulted": [
     "type Defaulted = { readonly type: { readonly inputDefault: string | number; }; };",
@@ -596,7 +602,7 @@ exports[`exports of the package and their declarations 1`] = `
     "type FieldAt<Properties, Key extends string> = Properties extends { readonly [Name in Key]: infer Field extends BlueprintField; } ? Field : never;",
   ],
   "(internal) FieldDescription": [
-    "export type FieldDescription = { readonly kind: "property"; readonly ref: string; readonly optional: boolean; readonly clearable?: true; } | ({ readonly kind: "property"; readonly clearable?: true; } & PropertyDescription) | { readonly kind: "list"; readonly item: FieldDescription; readonly optional: boolean; readonly clearable?: true; readonly minItems?: number; readonly maxItems?: number; } | { readonly kind: "blueprint"; readonly ref: string; readonly optional: boolean; readonly clearable?: true; } | { readonly kind: "blueprint"; readonly optional: boolean; readonly clearable?: true; readonly fields: Readonly<Record<string, FieldDescription>>; } | { readonly kind: "record" | "entity"; readonly ref: string; readonly optional: boolean; readonly clearable?: true; } | { readonly kind: "variant"; readonly key: string; readonly optional: boolean; readonly clearable?: true; readonly variants: Readonly<Record<string, FieldDescription>>; };",
+    "export type FieldDescription = { readonly kind: "property"; readonly ref: string; readonly optional: boolean; readonly clearable?: true; } | ({ readonly kind: "property"; readonly clearable?: true; } & PropertyDescription) | { readonly kind: "list"; readonly item: FieldDescription; readonly optional: boolean; readonly clearable?: true; readonly minItems?: number; readonly maxItems?: number; } | { readonly kind: "blueprint"; readonly ref: string; readonly optional: boolean; readonly clearable?: true; } | { readonly kind: "blueprint"; readonly optional: boolean; readonly clearable?: true; readonly fields: Readonly<Record<string, FieldDescription>>; readonly localized?: { readonly default: string; readonly others: readonly string[]; readonly fallback: Readonly<Record<string, readonly string[]>>; }; } | { readonly kind: "record" | "entity"; readonly ref: string; readonly optional: boolean; readonly clearable?: true; } | { readonly kind: "variant"; readonly key: string; readonly optional: boolean; readonly clearable?: true; readonly variants: Readonly<Record<string, FieldDescription>>; };",
   ],
   "(internal) FieldMode": [
     "type FieldMode = "data" | "value" | "input";",
@@ -765,6 +771,12 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "(internal) HandlerScope": [
     "type HandlerScope<Handler, Scope> = Scope & ([ Handler ] extends [ { readonly when: infer Condition; } ] ? Existing<Condition, Scope> : unknown) & { readonly [Name in HandlerName<Handler>]: { readonly name: string; }; };",
+  ],
+  "(internal) HasLocalized": [
+    "type HasLocalized<Field> = 0 extends 1 & Field ? false : Field extends { readonly type: object; } ? false : Field extends AnyRecordClass ? HasLocalizedIn<Field["blueprint"]["properties"]> : Field extends OptionalRecord<infer Record> ? HasLocalizedIn<Record["blueprint"]["properties"]> : Field extends { readonly properties: infer Properties; } ? [ DefaultKeyOf<Properties> ] extends [ never ] ? HasLocalizedIn<Properties> : true : Field extends { readonly item: infer Item; } ? HasLocalized<Item> : Field extends { readonly variants: infer Variants; } ? HasLocalizedIn<Variants> : false;",
+  ],
+  "(internal) HasLocalizedIn": [
+    "type HasLocalizedIn<Fields> = true extends { [Key in keyof Fields]: HasLocalized<Fields[Key]>; }[keyof Fields] ? true : false;",
   ],
   "(internal) HistoryInput": [
     "interface HistoryInput extends PageInput { readonly id: typeof StringProperty; }",
@@ -968,6 +980,9 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) Language": [
     "Language: import("../../index.js").PropertyClass<Type.TUnsafe<SearchLanguage>, SearchLanguage>",
   ],
+  "(internal) LanguagesOf": [
+    "type LanguagesOf<Field> = Field extends IBlueprint<infer Properties, boolean> ? [ Extract<Properties[keyof Properties], LocalizedDefault> ] extends [ never ] ? never : keyof Properties & string : never;",
+  ],
   "(internal) Leaf": [
     "type Leaf = string | number | boolean | bigint | symbol | null | undefined | Date | readonly unknown[] | ((...args: any[]) => unknown);",
   ],
@@ -1007,6 +1022,21 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "(internal) LiveLinkRequest": [
     "export interface LiveLinkRequest { readonly contract: string; readonly input: unknown; readonly transport: Transport; readonly signal: AbortSignal; ready(): void; changed(): void; }",
+  ],
+  "(internal) Localized": [
+    "Localized: unique symbol",
+  ],
+  "(internal) LocalizedCallOf": [
+    "export type LocalizedCallOf<Contract extends AnyContract> = TakesLang<Contract> extends true ? (input: ContractInput<Contract>, options: LocalizedCallOptions) => Promise<OneLanguageResult<Contract>> : unknown;",
+  ],
+  "(internal) LocalizedCallOptions": [
+    "interface LocalizedCallOptions extends ClientCallOptions { readonly lang: string; }",
+  ],
+  "(internal) LocalizedDefault": [
+    "export interface LocalizedDefault { readonly [Localized]: true; }",
+  ],
+  "(internal) LocalizedPathOf": [
+    "export type LocalizedPathOf<Entity> = Entity extends { readonly blueprint: IBlueprint<infer Properties>; } ? { [Key in keyof Properties & string]: \`\${Key}.\${LanguagesOf<Properties[Key]>}\`; }[keyof Properties & string] : never;",
   ],
   "(internal) LogDescription": [
     "export interface LogDescription { readonly level: LogLevel; readonly providers: readonly ({ readonly kind: "log-provider"; readonly name: string; } | { readonly kind: "opaque"; })[]; }",
@@ -1127,6 +1157,18 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "(internal) OAuthStartResponse": [
     "type OAuthStartResponse = { readonly url: typeof StringProperty; readonly flow: typeof StringProperty; };",
+  ],
+  "(internal) OneLanguageObject": [
+    "type OneLanguageObject<Properties, Value> = Value extends object ? [ DefaultKeyOf<Properties> ] extends [ never ] ? { [Key in keyof Value as Key extends keyof Properties ? Key : never]: OneLanguageValue<Properties[Key & keyof Properties], Value[Key]>; } : Value[DefaultKeyOf<Properties> & keyof Value] : Value;",
+  ],
+  "(internal) OneLanguageResult": [
+    "export type OneLanguageResult<Contract extends AnyContract> = OneLanguageValue<Contract["response"], ResponseOf<Contract["response"]>>;",
+  ],
+  "(internal) OneLanguageValue": [
+    "type OneLanguageValue<Field, Value> = HasLocalized<Field> extends false ? Value : Field extends { readonly item: infer Item; } ? Value extends readonly (infer Each)[] ? readonly OneLanguageValue<Item, Each>[] : Value : Field extends { readonly key: infer Tag extends string; readonly variants: infer Variants; } ? OneLanguageVariant<Tag, Variants, Value> : OneLanguageObject<PropertiesOf<Field>, Value>;",
+  ],
+  "(internal) OneLanguageVariant": [
+    "type OneLanguageVariant<Tag extends PropertyKey, Variants, Value> = Value extends { readonly [Key in Tag]: infer Name extends keyof Variants; } ? { readonly [Key in Tag]: Name; } & OneLanguageObject<PropertiesOf<Variants[Name]>, Value> : Value;",
   ],
   "(internal) OperandType": [
     "type OperandType<Operand, Scope> = [ Operand ] extends [ \`$\${string}\` ] ? StepReferenceType<Scope, Operand> : [ Operand ] extends [ Primitive ] ? Operand : [ Operand ] extends [ { readonly literal: infer Literal; } ] ? Literal : [ Operand ] extends [ readonly unknown[] ] ? { readonly [Index in keyof Operand]: OperandType<Operand[Index], Scope>; } : ComputedType<Operand, Scope>;",
@@ -1302,6 +1344,7 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "(internal) PropertiesOf": [
     "type PropertiesOf<Entity> = Entity extends { readonly blueprint: IBlueprint<infer Properties extends IBlueprintCollection>; } ? Properties : never;",
+    "type PropertiesOf<Field> = Field extends AnyRecordClass ? Field["blueprint"]["properties"] : Field extends OptionalRecord<infer Record> ? Record["blueprint"]["properties"] : Field extends { readonly properties: infer Properties; } ? Properties : never;",
   ],
   "(internal) PropertyDescription": [
     "export interface PropertyDescription { readonly name: string; readonly optional: boolean; readonly sensitive: boolean; readonly unique: boolean; readonly schema: Readonly<Record<string, unknown>>; readonly lineage?: PropertyLineageDescription; }",
@@ -1332,7 +1375,7 @@ exports[`exports of the package and their declarations 1`] = `
     "type ProviderArgsOf<Fn> = Fn extends (context: never, ...args: infer Args) => unknown ? Readonly<Args> : never;",
   ],
   "(internal) ProviderCapabilities": [
-    "export interface ProviderCapabilities { readonly operators?: readonly string[]; readonly indexedOperators?: boolean; readonly transactions?: boolean; readonly keyset?: boolean; readonly groups?: boolean; readonly indexes?: boolean; readonly versioning?: boolean; readonly atomic?: boolean; readonly patch?: boolean; readonly aggregates?: boolean; readonly search?: boolean; readonly many?: boolean; readonly expiry?: boolean; readonly generatedIds?: true; readonly scopes?: boolean; readonly sequences?: boolean; readonly locks?: boolean; }",
+    "export interface ProviderCapabilities { readonly operators?: readonly string[]; readonly indexedOperators?: boolean; readonly transactions?: boolean; readonly keyset?: boolean; readonly groups?: boolean; readonly indexes?: boolean; readonly versioning?: boolean; readonly atomic?: boolean; readonly patch?: boolean; readonly aggregates?: boolean; readonly search?: boolean; readonly many?: boolean; readonly expiry?: boolean; readonly generatedIds?: true; readonly scopes?: boolean; readonly sequences?: boolean; readonly locks?: boolean; readonly localized?: boolean; }",
   ],
   "(internal) ProviderDescription": [
     "export type ProviderDescription = { readonly kind: "provider"; readonly name: string; readonly options: ProviderOptions; } | { readonly kind: "opaque"; };",
@@ -1392,10 +1435,10 @@ exports[`exports of the package and their declarations 1`] = `
     "PublishableRecord_base: import("../index.js").RecordConstructor<import("../experimental.js").StoredFields<{ publishedAt: import("../index.js").CallableProperty<Omit<typeof import("../index.js").DateTime, "prototype" | "safeParse" | "type" | "~standard" | typeof import("../experimental.js").Callable> & { new (value: string | undefined): import("../experimental.js").AbstractProperty<import("typebox").TOptional<import("typebox").TString>, string> & Omit<import("../index.js").DateTime, keyof import("../experimental.js").AbstractProperty<import("typebox").TSchema, unknown>>; readonly type: import("../index.js").IPropertyType<import("typebox").TOptional<import("typebox").TString>, string>; safeParse(value: unknown): import("../index.js").ParseResult<string | undefined>; readonly "~standard": import("../index.js").StandardSchemaV1.Props<string | undefined, string | undefined>; }>; }>, [ ], never, unknown, never, never, never>",
   ],
   "(internal) QueryKey": [
-    "type QueryKey<Entity> = unknown extends Entity ? string : EntityKeyOf<Entity>;",
+    "type QueryKey<Entity> = unknown extends Entity ? string : EntityKeyOf<Entity> | LocalizedPathOf<Entity>;",
   ],
   "(internal) QueryValue": [
-    "type QueryValue<Entity, Key extends string> = unknown extends Entity ? unknown : Key extends keyof EntityValueOf<Entity> ? QueryValueOf<EntityValueOf<Entity>[Key]> : unknown;",
+    "type QueryValue<Entity, Key extends string> = unknown extends Entity ? unknown : Key extends keyof EntityValueOf<Entity> ? QueryValueOf<EntityValueOf<Entity>[Key]> : Key extends \`\${infer Base}.\${infer Language}\` ? Base extends keyof EntityValueOf<Entity> ? Language extends keyof NonNullable<EntityValueOf<Entity>[Base]> ? NonNullable<EntityValueOf<Entity>[Base]>[Language] : unknown : unknown : unknown;",
   ],
   "(internal) QueueBackend": [
     "export interface QueueBackend extends QueueTransport { readonly [Kind]: "queue-backend"; readonly name: string; readonly options: Readonly<Record<string, JsonValue>>; readonly opaque: boolean; readonly address?: string; readonly capabilities: QueueCapabilities; }",
@@ -1766,7 +1809,7 @@ exports[`exports of the package and their declarations 1`] = `
     "type SecondFactorTarget<Repository> = Repository & UseCaseTarget<Repository, "findById", Authenticatable, "authenticatable">;",
   ],
   "(internal) SensitiveKey": [
-    "type SensitiveKey<Repository> = ScopeKeyOf<Repository> | (EntityOf<Repository> extends { readonly [RecordSensitiveKeys]?: infer Key; } ? Extract<Key, string> : never) | { [Key in KeyOf<Repository>]: Props<Repository>[Key] extends { readonly type: { readonly sensitive: true; }; } ? Key : never; }[KeyOf<Repository>];",
+    "type SensitiveKey<Repository> = ScopeKeyOf<Repository> | (EntityOf<Repository> extends { readonly [RecordSensitiveKeys]?: infer Key; } ? Extract<Key, string> : never) | { [Key in KeyOf<Repository>]: Props<Repository>[Key] extends { readonly type: { readonly sensitive: true; }; } ? Key : Props<Repository>[Key] extends { readonly properties: infer Properties; } ? Extract<Properties[keyof Properties], LocalizedDefault & { readonly type: { readonly sensitive: true; }; }> extends never ? never : Key : never; }[KeyOf<Repository>];",
   ],
   "(internal) SensitiveKeysOf": [
     "type SensitiveKeysOf<Class> = Class extends { readonly [RecordSensitiveKeys]?: infer Keys; } ? unknown extends Keys ? never : Keys : never;",
@@ -1854,6 +1897,9 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "(internal) SoftDeletableParts": [
     "export interface SoftDeletableParts { readonly useCases: { readonly restore: { readonly plugin: "restore"; }; }; }",
+  ],
+  "(internal) SomeLanguages": [
+    "type SomeLanguages<Field> = Field extends { readonly properties: infer Properties extends IBlueprintCollection; } ? { [Language in keyof Properties]: Properties[Language] extends LocalizedDefault & AnyPropertyConstructor ? OptionalProperty<Properties[Language]> : ClearableField<Properties[Language]>; } : never;",
   ],
   "(internal) SourceField": [
     "type SourceField<Source, Includes> = [ keyof Includes ] extends [ never ] ? JsonFieldOf<Source> : IBlueprint<{ [Name in keyof Includes]: Includes[Name] extends AnyRecordClass ? IBlueprintList<Extract<JsonFieldOf<Includes[Name]>, AnyBlueprint>> : PropertyClass<TInteger, number>; } & { entity: Extract<JsonFieldOf<Source>, AnyBlueprint>; }>;",
@@ -1992,6 +2038,9 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "(internal) Taken": [
     "Taken: unique symbol",
+  ],
+  "(internal) TakesLang": [
+    "export type TakesLang<Contract extends AnyContract> = "lang" extends keyof Contract["blueprint"]["properties"] ? false : HasLocalized<Contract["response"]>;",
   ],
   "(internal) Team": [
     "export interface Team<Teams extends AnyRepository = AnyRepository, Members extends AnyRepository = AnyRepository, Accounts extends AnyRepository = AnyRepository, Roles extends TeamRoles = TeamRoles, Context extends string = string, Invitations extends AnyRepository | undefined = AnyRepository | undefined, Verified extends string | undefined = string | undefined> extends Readonly<TeamSettings<Teams, Members, Accounts, Roles, Context, Invitations, Verified>> { readonly [Kind]: "team"; }",
@@ -2462,7 +2511,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export interface ClientCallOptions { readonly signal?: AbortSignal; readonly idempotencyKey?: string; }",
   ],
   "ClientOf": [
-    "export type ClientOf<Contracts extends Readonly<Record<string, AnyContract & { readonly route: { readonly path: string; }; }>>> = { readonly [Key in keyof Contracts]: ClientCall<Contracts[Key]> & LiveCallOf<Contracts[Key]>; };",
+    "export type ClientOf<Contracts extends Readonly<Record<string, AnyContract & { readonly route: { readonly path: string; }; }>>> = { readonly [Key in keyof Contracts]: LocalizedCallOf<Contracts[Key]> & ClientCall<Contracts[Key]> & LiveCallOf<Contracts[Key]>; };",
   ],
   "Clock": [
     "export type Clock = () => number;",
@@ -2912,7 +2961,7 @@ exports[`exports of the package and their declarations 1`] = `
     "ImmutableEntityKey: import("../../index.js").DeclaredExceptionClass<{ readonly key: string; }>",
   ],
   "InMemoryProvider": [
-    "export type InMemoryProvider = IRepositoryProvider & { clear(entity?: string | AnyRepositoryEntity): Promise<void>; readonly journal: MigrationJournal; readonly capabilities: { readonly transactions: true; readonly keyset: true; readonly groups: true; readonly versioning: true; readonly atomic: true; readonly expiry: true; readonly generatedIds: true; readonly scopes: true; readonly sequences: true; readonly operators: readonly string[]; }; };",
+    "export type InMemoryProvider = IRepositoryProvider & { clear(entity?: string | AnyRepositoryEntity): Promise<void>; readonly journal: MigrationJournal; readonly capabilities: { readonly transactions: true; readonly keyset: true; readonly groups: true; readonly versioning: true; readonly atomic: true; readonly expiry: true; readonly generatedIds: true; readonly scopes: true; readonly sequences: true; readonly localized: true; readonly operators: readonly string[]; }; };",
   ],
   "IncompatibleRecordPlugin": [
     "IncompatibleRecordPlugin: import("../../index.js").DeclaredExceptionClass<{ readonly reason: string; }>",
@@ -3519,7 +3568,7 @@ exports[`exports of the package and their declarations 1`] = `
     "RepositoryScopeRequired: import("../../index.js").DeclaredExceptionClass<{ readonly key: string; readonly context: string; }>",
   ],
   "RepositorySettings": [
-    "export interface RepositorySettings<Entity extends AnyRepositoryEntity, Actions extends readonly RepositoryAction<Entity>[], Environment extends EnvironmentDependencies | undefined, Capabilities extends ProviderCapabilities = ProviderCapabilities, Scope extends RepositoryScope | undefined = RepositoryScope | undefined> { readonly entity: Entity; readonly actions: Actions; readonly deletion?: "hard" | "soft"; readonly provider?: IRepositoryProvider<MergedEnvironment<Environment>> & { readonly capabilities?: Capabilities; }; readonly environmentDependencies?: Environment; readonly relations?: readonly AnyRepository[]; readonly parents?: Readonly<Partial<Record<EntityKeyOf<Entity>, RepositoryParent>>>; readonly indexes?: Readonly<Record<string, RepositoryIndex<EntityKeyOf<Entity>>>>; readonly text?: readonly EntityKeyOf<Entity>[]; readonly scans?: RepositoryScans; readonly scope?: Scope & { readonly key: EntityKeyOf<Entity>; }; readonly audit?: boolean; }",
+    "export interface RepositorySettings<Entity extends AnyRepositoryEntity, Actions extends readonly RepositoryAction<Entity>[], Environment extends EnvironmentDependencies | undefined, Capabilities extends ProviderCapabilities = ProviderCapabilities, Scope extends RepositoryScope | undefined = RepositoryScope | undefined> { readonly entity: Entity; readonly actions: Actions; readonly deletion?: "hard" | "soft"; readonly provider?: IRepositoryProvider<MergedEnvironment<Environment>> & { readonly capabilities?: Capabilities; }; readonly environmentDependencies?: Environment; readonly relations?: readonly AnyRepository[]; readonly parents?: Readonly<Partial<Record<EntityKeyOf<Entity>, RepositoryParent>>>; readonly indexes?: Readonly<Record<string, RepositoryIndex<EntityKeyOf<Entity> | LocalizedPathOf<Entity>>>>; readonly text?: readonly EntityKeyOf<Entity>[]; readonly scans?: RepositoryScans; readonly scope?: Scope & { readonly key: EntityKeyOf<Entity>; }; readonly audit?: boolean; }",
   ],
   "RepositoryText": [
     "export type RepositoryText = { readonly startsWith: string; readonly exact?: boolean; } | { readonly contains: string; readonly exact?: boolean; };",
@@ -4483,6 +4532,9 @@ exports[`client entry (contract) 1`] = `
   "(internal) DeclaredProperty": [
     "export declare class DeclaredProperty<SchemaType extends TSchema, Value = Static<SchemaType>> extends AbstractProperty<SchemaType, Value> { protected createDefinition(): AbstractDefineProperty<SchemaType, Value>; }",
   ],
+  "(internal) DefaultKeyOf": [
+    "type DefaultKeyOf<Properties> = { [Key in keyof Properties]: Properties[Key] extends LocalizedDefault ? Key : never; }[keyof Properties];",
+  ],
   "(internal) DeletedAt": [
     "export declare class DeletedAt extends DeletedAt_base { }",
   ],
@@ -4542,6 +4594,12 @@ exports[`client entry (contract) 1`] = `
   ],
   "(internal) FileOptions": [
     "export interface FileOptions<Optional extends boolean = false> { readonly types?: readonly string[]; readonly maxBytes?: number; readonly name?: string; readonly optional?: Optional; }",
+  ],
+  "(internal) HasLocalized": [
+    "type HasLocalized<Field> = 0 extends 1 & Field ? false : Field extends { readonly type: object; } ? false : Field extends AnyRecordClass ? HasLocalizedIn<Field["blueprint"]["properties"]> : Field extends OptionalRecord<infer Record> ? HasLocalizedIn<Record["blueprint"]["properties"]> : Field extends { readonly properties: infer Properties; } ? [ DefaultKeyOf<Properties> ] extends [ never ] ? HasLocalizedIn<Properties> : true : Field extends { readonly item: infer Item; } ? HasLocalized<Item> : Field extends { readonly variants: infer Variants; } ? HasLocalizedIn<Variants> : false;",
+  ],
+  "(internal) HasLocalizedIn": [
+    "type HasLocalizedIn<Fields> = true extends { [Key in keyof Fields]: HasLocalized<Fields[Key]>; }[keyof Fields] ? true : false;",
   ],
   "(internal) IBlueprint": [
     "export interface IBlueprint<Properties extends IBlueprintCollection, Optional extends boolean = false> { readonly [Kind]: "blueprint"; readonly plugins: readonly IBlueprintPlugin[]; readonly properties: Properties; readonly schema: ISchema<BlueprintSchema<Properties>, BlueprintData<Properties>>; readonly optional: Optional; safeParse(value: unknown): ParseResult<OptionalValue<BlueprintValue<Properties>, Optional>>; parse(value: unknown): OptionalValue<BlueprintValue<Properties>, Optional>; readonly "~standard": StandardSchemaV1.Props<Optional extends true ? BlueprintInput<Properties> | undefined : BlueprintInput<Properties>, OptionalValue<BlueprintValue<Properties>, Optional>>; join<const Blueprints extends readonly AnyBlueprint[]>(...blueprints: Blueprints): IBlueprint<JoinedProperties<readonly [ { readonly properties: Properties; }, ...Blueprints ]>>; }",
@@ -4633,6 +4691,18 @@ exports[`client entry (contract) 1`] = `
   "(internal) LiveLinkRequest": [
     "export interface LiveLinkRequest { readonly contract: string; readonly input: unknown; readonly transport: Transport; readonly signal: AbortSignal; ready(): void; changed(): void; }",
   ],
+  "(internal) Localized": [
+    "Localized: unique symbol",
+  ],
+  "(internal) LocalizedCallOf": [
+    "export type LocalizedCallOf<Contract extends AnyContract> = TakesLang<Contract> extends true ? (input: ContractInput<Contract>, options: LocalizedCallOptions) => Promise<OneLanguageResult<Contract>> : unknown;",
+  ],
+  "(internal) LocalizedCallOptions": [
+    "interface LocalizedCallOptions extends ClientCallOptions { readonly lang: string; }",
+  ],
+  "(internal) LocalizedDefault": [
+    "export interface LocalizedDefault { readonly [Localized]: true; }",
+  ],
   "(internal) Masked": [
     "export type Masked<Value> = Value extends null | undefined ? Value : Value extends readonly (infer Item)[] ? Masked<Item>[] : Value extends object ? { readonly [Key in keyof Value]: Masked<Value[Key]>; } : string;",
   ],
@@ -4650,6 +4720,18 @@ exports[`client entry (contract) 1`] = `
   ],
   "(internal) NumberConstraints": [
     "export interface NumberConstraints { readonly min?: number; readonly max?: number; readonly exclusiveMin?: number; readonly exclusiveMax?: number; readonly multipleOf?: number; }",
+  ],
+  "(internal) OneLanguageObject": [
+    "type OneLanguageObject<Properties, Value> = Value extends object ? [ DefaultKeyOf<Properties> ] extends [ never ] ? { [Key in keyof Value as Key extends keyof Properties ? Key : never]: OneLanguageValue<Properties[Key & keyof Properties], Value[Key]>; } : Value[DefaultKeyOf<Properties> & keyof Value] : Value;",
+  ],
+  "(internal) OneLanguageResult": [
+    "export type OneLanguageResult<Contract extends AnyContract> = OneLanguageValue<Contract["response"], ResponseOf<Contract["response"]>>;",
+  ],
+  "(internal) OneLanguageValue": [
+    "type OneLanguageValue<Field, Value> = HasLocalized<Field> extends false ? Value : Field extends { readonly item: infer Item; } ? Value extends readonly (infer Each)[] ? readonly OneLanguageValue<Item, Each>[] : Value : Field extends { readonly key: infer Tag extends string; readonly variants: infer Variants; } ? OneLanguageVariant<Tag, Variants, Value> : OneLanguageObject<PropertiesOf<Field>, Value>;",
+  ],
+  "(internal) OneLanguageVariant": [
+    "type OneLanguageVariant<Tag extends PropertyKey, Variants, Value> = Value extends { readonly [Key in Tag]: infer Name extends keyof Variants; } ? { readonly [Key in Tag]: Name; } & OneLanguageObject<PropertiesOf<Variants[Name]>, Value> : Value;",
   ],
   "(internal) OptionalBlueprint": [
     "export type OptionalBlueprint<Blueprint extends AnyBlueprint> = Blueprint extends IBlueprint<infer Properties, boolean> ? IBlueprint<Properties, true> : never;",
@@ -4692,6 +4774,9 @@ exports[`client entry (contract) 1`] = `
   ],
   "(internal) PathSegment": [
     "interface PathSegment { readonly key: PropertyKey; }",
+  ],
+  "(internal) PropertiesOf": [
+    "type PropertiesOf<Field> = Field extends AnyRecordClass ? Field["blueprint"]["properties"] : Field extends OptionalRecord<infer Record> ? Record["blueprint"]["properties"] : Field extends { readonly properties: infer Properties; } ? Properties : never;",
   ],
   "(internal) PropertyClass": [
     "export interface PropertyClass<SchemaType extends TSchema, Value = Static<SchemaType>> { new (value: PropertyValue<SchemaType, Value>): DeclaredProperty<SchemaType, Value>; readonly type: IPropertyType<SchemaType, Value>; safeParse(value: unknown): ParseResult<PropertyValue<SchemaType, Value>>; readonly "~standard": StandardSchemaV1.Props<PropertyValue<SchemaType, Value>, PropertyValue<SchemaType, Value>>; with<Self extends AnyPropertyConstructor>(this: Self, options: PropertyOptions<SchemaType, Value>): Self; demo<Self extends AbstractProperty<any>>(this: new (value: never) => Self): Self; }",
@@ -4822,6 +4907,9 @@ exports[`client entry (contract) 1`] = `
   "(internal) TMoney": [
     "export type TMoney = TObject<{ amount: TInteger; currency: TString | TEnum<string[]>; }>;",
   ],
+  "(internal) TakesLang": [
+    "export type TakesLang<Contract extends AnyContract> = "lang" extends keyof Contract["blueprint"]["properties"] ? false : HasLocalized<Contract["response"]>;",
+  ],
   "(internal) Types": [
     "interface Types<Input = unknown, Output = Input> { readonly input: Input; readonly output: Output; }",
   ],
@@ -4884,7 +4972,7 @@ exports[`client entry (contract) 1`] = `
     "export interface ClientCallOptions { readonly signal?: AbortSignal; readonly idempotencyKey?: string; }",
   ],
   "ClientOf": [
-    "export type ClientOf<Contracts extends Readonly<Record<string, AnyContract & { readonly route: { readonly path: string; }; }>>> = { readonly [Key in keyof Contracts]: ClientCall<Contracts[Key]> & LiveCallOf<Contracts[Key]>; };",
+    "export type ClientOf<Contracts extends Readonly<Record<string, AnyContract & { readonly route: { readonly path: string; }; }>>> = { readonly [Key in keyof Contracts]: LocalizedCallOf<Contracts[Key]> & ClientCall<Contracts[Key]> & LiveCallOf<Contracts[Key]>; };",
   ],
   "ContractCallFailed": [
     "ContractCallFailed: import("../../index.js").DeclaredExceptionClass<{ readonly status?: number; readonly problem?: ContractProblem; }>",
@@ -5466,11 +5554,23 @@ exports[`adapters entry (contract) 1`] = `
   "(internal) JsonVariant": [
     "type JsonVariant<Key extends string, Variants, Data> = Data extends { readonly [Name in Key]: infer Tag extends keyof Variants; } ? Variants[Tag] extends AnyRecordClass ? { readonly [Name in Key]: Tag; } & JsonOfRecord<Variants[Tag], Data> : Variants[Tag] extends { readonly properties: infer Properties extends IBlueprintCollection; } ? JsonKeys<Properties, Data, never> : Data : Data;",
   ],
+  "(internal) LanguagesOf": [
+    "type LanguagesOf<Field> = Field extends IBlueprint<infer Properties, boolean> ? [ Extract<Properties[keyof Properties], LocalizedDefault> ] extends [ never ] ? never : keyof Properties & string : never;",
+  ],
   "(internal) ListShape": [
     "type ListShape<Item, Mode extends FieldMode, Optional extends boolean> = Optional extends true ? FieldValue<Item, Mode>[] | undefined : FieldValue<Item, Mode>[];",
   ],
   "(internal) LiveDeclaration": [
     "export interface LiveDeclaration { readonly topics: readonly string[]; }",
+  ],
+  "(internal) Localized": [
+    "Localized: unique symbol",
+  ],
+  "(internal) LocalizedDefault": [
+    "export interface LocalizedDefault { readonly [Localized]: true; }",
+  ],
+  "(internal) LocalizedPathOf": [
+    "export type LocalizedPathOf<Entity> = Entity extends { readonly blueprint: IBlueprint<infer Properties>; } ? { [Key in keyof Properties & string]: \`\${Key}.\${LanguagesOf<Properties[Key]>}\`; }[keyof Properties & string] : never;",
   ],
   "(internal) LogFields": [
     "export type LogFields = Readonly<Record<string, unknown>>;",
@@ -5590,10 +5690,10 @@ exports[`adapters entry (contract) 1`] = `
     "export interface PublishedEvent { readonly name: string; readonly command: string; readonly operation: string; readonly entity: JsonValue; readonly payload?: EventPayload; }",
   ],
   "(internal) QueryKey": [
-    "type QueryKey<Entity> = unknown extends Entity ? string : EntityKeyOf<Entity>;",
+    "type QueryKey<Entity> = unknown extends Entity ? string : EntityKeyOf<Entity> | LocalizedPathOf<Entity>;",
   ],
   "(internal) QueryValue": [
-    "type QueryValue<Entity, Key extends string> = unknown extends Entity ? unknown : Key extends keyof EntityValueOf<Entity> ? QueryValueOf<EntityValueOf<Entity>[Key]> : unknown;",
+    "type QueryValue<Entity, Key extends string> = unknown extends Entity ? unknown : Key extends keyof EntityValueOf<Entity> ? QueryValueOf<EntityValueOf<Entity>[Key]> : Key extends \`\${infer Base}.\${infer Language}\` ? Base extends keyof EntityValueOf<Entity> ? Language extends keyof NonNullable<EntityValueOf<Entity>[Base]> ? NonNullable<EntityValueOf<Entity>[Base]>[Language] : unknown : unknown : unknown;",
   ],
   "(internal) QueryValueOf": [
     "export type QueryValueOf<Value> = Value extends readonly (infer Item)[] ? Item extends AbstractEntity<any> ? readonly (Item | InstanceIdOf<Item>)[] : Value : Value extends AbstractEntity<any> ? Value | InstanceIdOf<Value> : Value;",
@@ -6043,7 +6143,7 @@ exports[`adapters entry (contract) 1`] = `
     "export interface ExceptionDescription { readonly from: string; readonly layer: ExceptionLayers; readonly message?: string; }",
   ],
   "FieldDescription": [
-    "export type FieldDescription = { readonly kind: "property"; readonly ref: string; readonly optional: boolean; readonly clearable?: true; } | ({ readonly kind: "property"; readonly clearable?: true; } & PropertyDescription) | { readonly kind: "list"; readonly item: FieldDescription; readonly optional: boolean; readonly clearable?: true; readonly minItems?: number; readonly maxItems?: number; } | { readonly kind: "blueprint"; readonly ref: string; readonly optional: boolean; readonly clearable?: true; } | { readonly kind: "blueprint"; readonly optional: boolean; readonly clearable?: true; readonly fields: Readonly<Record<string, FieldDescription>>; } | { readonly kind: "record" | "entity"; readonly ref: string; readonly optional: boolean; readonly clearable?: true; } | { readonly kind: "variant"; readonly key: string; readonly optional: boolean; readonly clearable?: true; readonly variants: Readonly<Record<string, FieldDescription>>; };",
+    "export type FieldDescription = { readonly kind: "property"; readonly ref: string; readonly optional: boolean; readonly clearable?: true; } | ({ readonly kind: "property"; readonly clearable?: true; } & PropertyDescription) | { readonly kind: "list"; readonly item: FieldDescription; readonly optional: boolean; readonly clearable?: true; readonly minItems?: number; readonly maxItems?: number; } | { readonly kind: "blueprint"; readonly ref: string; readonly optional: boolean; readonly clearable?: true; } | { readonly kind: "blueprint"; readonly optional: boolean; readonly clearable?: true; readonly fields: Readonly<Record<string, FieldDescription>>; readonly localized?: { readonly default: string; readonly others: readonly string[]; readonly fallback: Readonly<Record<string, readonly string[]>>; }; } | { readonly kind: "record" | "entity"; readonly ref: string; readonly optional: boolean; readonly clearable?: true; } | { readonly kind: "variant"; readonly key: string; readonly optional: boolean; readonly clearable?: true; readonly variants: Readonly<Record<string, FieldDescription>>; };",
   ],
   "FieldsDescription": [
     "export type FieldsDescription = Readonly<Record<string, FieldDescription>>;",
@@ -6052,10 +6152,10 @@ exports[`adapters entry (contract) 1`] = `
     "export interface FormParts { entries(): Iterable<readonly [ string, unknown ]>; }",
   ],
   "HTTP_OPTION_KEYS": [
-    "HTTP_OPTION_KEYS: readonly [ "basePath", "route", "responses", "requestId", "security", "docs", "contracts", "debug", "maxParts", "context", "auth", "webhooks" ]",
+    "HTTP_OPTION_KEYS: readonly [ "basePath", "route", "responses", "requestId", "security", "docs", "contracts", "debug", "maxParts", "context", "auth", "webhooks", "languages" ]",
   ],
   "HttpOptions": [
-    "export interface HttpOptions extends RouteOptions { readonly docs?: { readonly path: string; readonly info: OpenAPISinkOptions["info"]; readonly servers?: OpenAPISinkOptions["servers"]; }; readonly contracts?: { readonly path?: string; readonly access?: "public" | "all"; readonly include?: readonly string[]; }; readonly debug?: boolean; readonly maxParts?: number; readonly context?: { readonly headers?: { readonly [contextKey: string]: string; }; readonly variables?: { readonly [contextKey: string]: string; }; }; readonly auth?: { readonly jwt?: DescribedJwtOptions & { readonly header?: string; readonly cookie?: string; readonly tenants?: string; }; readonly check?: { readonly repository: string; readonly versionFrom: string; }; readonly apiKey?: { readonly repository: string; readonly header?: string; readonly tenant?: string; }; readonly team?: { readonly repository: string; }; readonly verified?: { readonly repository: string; }; }; readonly webhooks?: { readonly [operationId: string]: WebhookOptions; }; }",
+    "export interface HttpOptions extends RouteOptions { readonly docs?: { readonly path: string; readonly info: OpenAPISinkOptions["info"]; readonly servers?: OpenAPISinkOptions["servers"]; }; readonly contracts?: { readonly path?: string; readonly access?: "public" | "all"; readonly include?: readonly string[]; }; readonly languages?: { readonly negotiate?: boolean; }; readonly debug?: boolean; readonly maxParts?: number; readonly context?: { readonly headers?: { readonly [contextKey: string]: string; }; readonly variables?: { readonly [contextKey: string]: string; }; }; readonly auth?: { readonly jwt?: DescribedJwtOptions & { readonly header?: string; readonly cookie?: string; readonly tenants?: string; }; readonly check?: { readonly repository: string; readonly versionFrom: string; }; readonly apiKey?: { readonly repository: string; readonly header?: string; readonly tenant?: string; }; readonly team?: { readonly repository: string; }; readonly verified?: { readonly repository: string; }; }; readonly webhooks?: { readonly [operationId: string]: WebhookOptions; }; }",
   ],
   "HttpRequest": [
     "export interface HttpRequest { param(name: string): string | undefined; query(): Readonly<Record<string, string | undefined>>; queryAll?(name: string): readonly string[]; readonly method?: string; header(name: string): string | undefined; text(): string | Promise<string>; form?(): Promise<FormParts>; bytes?(): Uint8Array | Promise<Uint8Array>; variable?(name: string): unknown; readonly signal?: AbortSignal | undefined; readonly native?: unknown; }",
@@ -6086,6 +6186,9 @@ exports[`adapters entry (contract) 1`] = `
   ],
   "Kind": [
     "Kind: unique symbol",
+  ],
+  "LocalizedPath": [
+    "export interface LocalizedPath { readonly base: string; readonly language: string; }",
   ],
   "LogDescription": [
     "export interface LogDescription { readonly level: LogLevel; readonly providers: readonly ({ readonly kind: "log-provider"; readonly name: string; } | { readonly kind: "opaque"; })[]; }",
@@ -6139,7 +6242,7 @@ exports[`adapters entry (contract) 1`] = `
     "export interface ProviderAggregation { readonly by: readonly ProviderGroup[]; readonly give: readonly ProviderMeasure[]; readonly limit: number; }",
   ],
   "ProviderCapabilities": [
-    "export interface ProviderCapabilities { readonly operators?: readonly string[]; readonly indexedOperators?: boolean; readonly transactions?: boolean; readonly keyset?: boolean; readonly groups?: boolean; readonly indexes?: boolean; readonly versioning?: boolean; readonly atomic?: boolean; readonly patch?: boolean; readonly aggregates?: boolean; readonly search?: boolean; readonly many?: boolean; readonly expiry?: boolean; readonly generatedIds?: true; readonly scopes?: boolean; readonly sequences?: boolean; readonly locks?: boolean; }",
+    "export interface ProviderCapabilities { readonly operators?: readonly string[]; readonly indexedOperators?: boolean; readonly transactions?: boolean; readonly keyset?: boolean; readonly groups?: boolean; readonly indexes?: boolean; readonly versioning?: boolean; readonly atomic?: boolean; readonly patch?: boolean; readonly aggregates?: boolean; readonly search?: boolean; readonly many?: boolean; readonly expiry?: boolean; readonly generatedIds?: true; readonly scopes?: boolean; readonly sequences?: boolean; readonly locks?: boolean; readonly localized?: boolean; }",
   ],
   "ProviderDescription": [
     "export type ProviderDescription = { readonly kind: "provider"; readonly name: string; readonly options: ProviderOptions; } | { readonly kind: "opaque"; };",
@@ -6339,6 +6442,9 @@ exports[`adapters entry (contract) 1`] = `
   "keyOutsideOf": [
     "export declare function keyOutsideOf(row: Readonly<Record<string, unknown>>, bounds?: Readonly<Record<string, ProviderNumberBounds>>): string | undefined;",
   ],
+  "localizedPathOf": [
+    "export declare function localizedPathOf(entity: AnyRepositoryEntity, key: string): LocalizedPath | undefined;",
+  ],
   "matchesQuery": [
     "export declare function matchesQuery(data: RepositoryData, query: ProviderQuery, expiry?: string, now?: number): boolean;",
   ],
@@ -6428,6 +6534,9 @@ exports[`adapters entry (contract) 1`] = `
   ],
   "statusOf": [
     "export declare function statusOf(error: unknown, operation?: Pick<OperationDescriptor, "errors">, statuses?: OutputStatuses): number;",
+  ],
+  "valueAt": [
+    "export declare function valueAt(row: Readonly<Record<string, unknown>>, key: string): unknown;",
   ],
   "verifyWebhook": [
     "export declare function verifyWebhook(options: WebhookOptions, secrets: readonly string[], request: WebhookRequest): Promise<WebhookFailure | undefined>;",
@@ -6607,6 +6716,9 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "(internal) BooleanProperty": [
     "BooleanProperty: import("../../index.js").PropertyClass<Type.TBoolean, boolean>",
+  ],
+  "(internal) CallableKey": [
+    "export type CallableKey = typeof Callable;",
   ],
   "(internal) CallableProperty": [
     "export type CallableProperty<Property extends { readonly type: IPropertyType<TSchema>; }> = Property & { (options?: OptionsOfProperty<Property>): Property; readonly [Callable]: Property; };",
@@ -7093,8 +7205,17 @@ exports[`experimental entry (not contract) 1`] = `
   "(internal) Language": [
     "Language: import("../../index.js").PropertyClass<Type.TUnsafe<SearchLanguage>, SearchLanguage>",
   ],
+  "(internal) LanguagesOf": [
+    "type LanguagesOf<Field> = Field extends IBlueprint<infer Properties, boolean> ? [ Extract<Properties[keyof Properties], LocalizedDefault> ] extends [ never ] ? never : keyof Properties & string : never;",
+  ],
   "(internal) ListShape": [
     "type ListShape<Item, Mode extends FieldMode, Optional extends boolean> = Optional extends true ? FieldValue<Item, Mode>[] | undefined : FieldValue<Item, Mode>[];",
+  ],
+  "(internal) Localized": [
+    "Localized: unique symbol",
+  ],
+  "(internal) LocalizedDefault": [
+    "export interface LocalizedDefault { readonly [Localized]: true; }",
   ],
   "(internal) LogFields": [
     "export type LogFields = Readonly<Record<string, unknown>>;",
@@ -7158,6 +7279,9 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "(internal) OptionalOption": [
     "type OptionalOption<Options> = { [Name in keyof Options]: Options[Name] extends { readonly optional: true; } ? Name : never; }[keyof Options];",
+  ],
+  "(internal) OptionalProperty": [
+    "export type OptionalProperty<Property extends AnyPropertyConstructor> = Property extends { readonly type: IPropertyType<infer SchemaType, infer Value>; } ? SchemaType extends TOptional<TSchema> ? StoredField<Property> : Omit<Property, "type" | "prototype" | "safeParse" | "~standard" | CallableKey> & { new (value: PropertyValue<TOptional<SchemaType>, Value>): AbstractProperty<TOptional<SchemaType>, Value> & Omit<InstanceType<Property>, keyof AbstractProperty<TSchema>>; readonly type: IPropertyType<TOptional<SchemaType>, Value> & UniqueTypeOf<Property> & SensitiveTypeOf<Property>; safeParse(value: unknown): ParseResult<PropertyValue<TOptional<SchemaType>, Value>>; readonly "~standard": StandardSchemaV1.Props<PropertyValue<TOptional<SchemaType>, Value>, PropertyValue<TOptional<SchemaType>, Value>>; } : never;",
   ],
   "(internal) OptionalRecord": [
     "export interface OptionalRecord<Record extends AnyRecordClass> { readonly [Kind]: "record"; readonly record: Record; readonly optional: true; readonly "~standard": StandardSchemaV1.Props<StandardSchemaV1.InferInput<Record> | undefined, InstanceType<Record> | undefined>; }",
@@ -7261,7 +7385,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export interface ProviderAggregation { readonly by: readonly ProviderGroup[]; readonly give: readonly ProviderMeasure[]; readonly limit: number; }",
   ],
   "(internal) ProviderCapabilities": [
-    "export interface ProviderCapabilities { readonly operators?: readonly string[]; readonly indexedOperators?: boolean; readonly transactions?: boolean; readonly keyset?: boolean; readonly groups?: boolean; readonly indexes?: boolean; readonly versioning?: boolean; readonly atomic?: boolean; readonly patch?: boolean; readonly aggregates?: boolean; readonly search?: boolean; readonly many?: boolean; readonly expiry?: boolean; readonly generatedIds?: true; readonly scopes?: boolean; readonly sequences?: boolean; readonly locks?: boolean; }",
+    "export interface ProviderCapabilities { readonly operators?: readonly string[]; readonly indexedOperators?: boolean; readonly transactions?: boolean; readonly keyset?: boolean; readonly groups?: boolean; readonly indexes?: boolean; readonly versioning?: boolean; readonly atomic?: boolean; readonly patch?: boolean; readonly aggregates?: boolean; readonly search?: boolean; readonly many?: boolean; readonly expiry?: boolean; readonly generatedIds?: true; readonly scopes?: boolean; readonly sequences?: boolean; readonly locks?: boolean; readonly localized?: boolean; }",
   ],
   "(internal) ProviderGroup": [
     "export interface ProviderGroup { readonly key: string; readonly part?: "currency"; readonly every?: AggregatePeriod; readonly offsets?: readonly ZoneOffset[]; }",
@@ -7315,10 +7439,10 @@ exports[`experimental entry (not contract) 1`] = `
     "export interface PublishedEvent { readonly name: string; readonly command: string; readonly operation: string; readonly entity: JsonValue; readonly payload?: EventPayload; }",
   ],
   "(internal) QueryKey": [
-    "type QueryKey<Entity> = unknown extends Entity ? string : EntityKeyOf<Entity>;",
+    "type QueryKey<Entity> = unknown extends Entity ? string : EntityKeyOf<Entity> | LocalizedPathOf<Entity>;",
   ],
   "(internal) QueryValue": [
-    "type QueryValue<Entity, Key extends string> = unknown extends Entity ? unknown : Key extends keyof EntityValueOf<Entity> ? QueryValueOf<EntityValueOf<Entity>[Key]> : unknown;",
+    "type QueryValue<Entity, Key extends string> = unknown extends Entity ? unknown : Key extends keyof EntityValueOf<Entity> ? QueryValueOf<EntityValueOf<Entity>[Key]> : Key extends \`\${infer Base}.\${infer Language}\` ? Base extends keyof EntityValueOf<Entity> ? Language extends keyof NonNullable<EntityValueOf<Entity>[Base]> ? NonNullable<EntityValueOf<Entity>[Base]>[Language] : unknown : unknown : unknown;",
   ],
   "(internal) QueryValueOf": [
     "export type QueryValueOf<Value> = Value extends readonly (infer Item)[] ? Item extends AbstractEntity<any> ? readonly (Item | InstanceIdOf<Item>)[] : Value : Value extends AbstractEntity<any> ? Value | InstanceIdOf<Value> : Value;",
@@ -7578,6 +7702,9 @@ exports[`experimental entry (not contract) 1`] = `
   "(internal) SearchableParts": [
     "export interface SearchableParts { readonly useCases: { readonly search: { readonly plugin: "search"; }; }; }",
   ],
+  "(internal) SensitiveTypeOf": [
+    "export type SensitiveTypeOf<Property> = Property extends { readonly type: { readonly sensitive: true; }; } ? { readonly sensitive: true; } : unknown;",
+  ],
   "(internal) SequenceSettings": [
     "export interface SequenceSettings { readonly per?: string; }",
   ],
@@ -7730,6 +7857,9 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "(internal) UnionToIntersection": [
     "type UnionToIntersection<Union> = (Union extends unknown ? (value: Union) => void : never) extends (value: infer Intersection) => void ? Intersection : never;",
+  ],
+  "(internal) UniqueTypeOf": [
+    "export type UniqueTypeOf<Property> = Property extends { readonly type: { readonly unique: true; }; } ? { readonly unique: true; } : unknown;",
   ],
   "(internal) UnknownKeys": [
     "type UnknownKeys<Include, Repository> = Include extends { readonly where: infer Where; } ? { readonly where: { readonly [Key in Exclude<keyof Where, EntityKeyOf<EntityOfRepository<Repository>> | "or">]: never; }; } : unknown;",
@@ -8221,6 +8351,9 @@ exports[`experimental entry (not contract) 1`] = `
   "InvalidIdempotencyKey": [
     "InvalidIdempotencyKey: import("../../index.js").DeclaredExceptionClass<{ readonly reason: string; }>",
   ],
+  "InvalidLanguages": [
+    "InvalidLanguages: import("../index.js").DeclaredExceptionClass<{ readonly reason: string; }>",
+  ],
   "InvalidTeamDeclaration": [
     "InvalidTeamDeclaration: import("../../index.js").DeclaredExceptionClass<{ readonly reason: string; }>",
   ],
@@ -8265,6 +8398,24 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "LiveLinkRequest": [
     "export interface LiveLinkRequest { readonly contract: string; readonly input: unknown; readonly transport: Transport; readonly signal: AbortSignal; ready(): void; changed(): void; }",
+  ],
+  "LocalizedFactories": [
+    "export type LocalizedFactories<Default extends string, Other extends string> = { readonly localizedOf: LocalizedFactory<Default, Other>; };",
+  ],
+  "LocalizedFactory": [
+    "export type LocalizedFactory<Default extends string, Other extends string> = <Field extends AnyPropertyConstructor>(field: Field) => IBlueprint<LocalizedProperties<StoredField<Field>, Default, Other>>;",
+  ],
+  "LocalizedPathOf": [
+    "export type LocalizedPathOf<Entity> = Entity extends { readonly blueprint: IBlueprint<infer Properties>; } ? { [Key in keyof Properties & string]: \`\${Key}.\${LanguagesOf<Properties[Key]>}\`; }[keyof Properties & string] : never;",
+  ],
+  "LocalizedPlugin": [
+    "export interface LocalizedPlugin<Default extends string, Other extends string> extends IBlueprintPlugin<Record<never, never>, LocalizedFactories<Default, Other>> { readonly factories: LocalizedFactories<Default, Other>; }",
+  ],
+  "LocalizedPluginOptions": [
+    "export interface LocalizedPluginOptions<Default extends string, Other extends string> { readonly default: Default; readonly others: readonly Other[]; readonly fallback?: Readonly<Record<string, readonly string[]>>; }",
+  ],
+  "LocalizedProperties": [
+    "export type LocalizedProperties<Property extends AnyPropertyConstructor, Default extends string, Other extends string> = { [Language in Default | Other]: Language extends Default ? Property & LocalizedDefault : OptionalProperty<Property>; };",
   ],
   "MemoryCounterOptions": [
     "export interface MemoryCounterOptions { readonly maxKeys?: number; }",
@@ -8750,6 +8901,9 @@ exports[`experimental entry (not contract) 1`] = `
   "liveTopicsOf": [
     "export declare function liveTopicsOf(operation: { readonly input: AnyBlueprint; readonly live?: LiveDeclaration; }, input: unknown): readonly string[];",
   ],
+  "localizedPluginOf": [
+    "export declare function localizedPluginOf<const Default extends string, const Other extends string>(options: LocalizedPluginOptions<Default, Other>): LocalizedPlugin<Default, Other>;",
+  ],
   "memoryCounter": [
     "export declare function memoryCounter(options?: MemoryCounterOptions): LimitCounter;",
   ],
@@ -9142,8 +9296,20 @@ exports[`steps entry (not contract) 1`] = `
   "(internal) Kind": [
     "Kind: unique symbol",
   ],
+  "(internal) LanguagesOf": [
+    "type LanguagesOf<Field> = Field extends IBlueprint<infer Properties, boolean> ? [ Extract<Properties[keyof Properties], LocalizedDefault> ] extends [ never ] ? never : keyof Properties & string : never;",
+  ],
   "(internal) ListShape": [
     "type ListShape<Item, Mode extends FieldMode, Optional extends boolean> = Optional extends true ? FieldValue<Item, Mode>[] | undefined : FieldValue<Item, Mode>[];",
+  ],
+  "(internal) Localized": [
+    "Localized: unique symbol",
+  ],
+  "(internal) LocalizedDefault": [
+    "export interface LocalizedDefault { readonly [Localized]: true; }",
+  ],
+  "(internal) LocalizedPathOf": [
+    "export type LocalizedPathOf<Entity> = Entity extends { readonly blueprint: IBlueprint<infer Properties>; } ? { [Key in keyof Properties & string]: \`\${Key}.\${LanguagesOf<Properties[Key]>}\`; }[keyof Properties & string] : never;",
   ],
   "(internal) LogFields": [
     "export type LogFields = Readonly<Record<string, unknown>>;",
@@ -9227,7 +9393,7 @@ exports[`steps entry (not contract) 1`] = `
     "export interface ProviderAggregation { readonly by: readonly ProviderGroup[]; readonly give: readonly ProviderMeasure[]; readonly limit: number; }",
   ],
   "(internal) ProviderCapabilities": [
-    "export interface ProviderCapabilities { readonly operators?: readonly string[]; readonly indexedOperators?: boolean; readonly transactions?: boolean; readonly keyset?: boolean; readonly groups?: boolean; readonly indexes?: boolean; readonly versioning?: boolean; readonly atomic?: boolean; readonly patch?: boolean; readonly aggregates?: boolean; readonly search?: boolean; readonly many?: boolean; readonly expiry?: boolean; readonly generatedIds?: true; readonly scopes?: boolean; readonly sequences?: boolean; readonly locks?: boolean; }",
+    "export interface ProviderCapabilities { readonly operators?: readonly string[]; readonly indexedOperators?: boolean; readonly transactions?: boolean; readonly keyset?: boolean; readonly groups?: boolean; readonly indexes?: boolean; readonly versioning?: boolean; readonly atomic?: boolean; readonly patch?: boolean; readonly aggregates?: boolean; readonly search?: boolean; readonly many?: boolean; readonly expiry?: boolean; readonly generatedIds?: true; readonly scopes?: boolean; readonly sequences?: boolean; readonly locks?: boolean; readonly localized?: boolean; }",
   ],
   "(internal) ProviderGroup": [
     "export interface ProviderGroup { readonly key: string; readonly part?: "currency"; readonly every?: AggregatePeriod; readonly offsets?: readonly ZoneOffset[]; }",
@@ -9266,10 +9432,10 @@ exports[`steps entry (not contract) 1`] = `
     "export interface ProviderUpdateOptions { readonly expectedVersion?: number; }",
   ],
   "(internal) QueryKey": [
-    "type QueryKey<Entity> = unknown extends Entity ? string : EntityKeyOf<Entity>;",
+    "type QueryKey<Entity> = unknown extends Entity ? string : EntityKeyOf<Entity> | LocalizedPathOf<Entity>;",
   ],
   "(internal) QueryValue": [
-    "type QueryValue<Entity, Key extends string> = unknown extends Entity ? unknown : Key extends keyof EntityValueOf<Entity> ? QueryValueOf<EntityValueOf<Entity>[Key]> : unknown;",
+    "type QueryValue<Entity, Key extends string> = unknown extends Entity ? unknown : Key extends keyof EntityValueOf<Entity> ? QueryValueOf<EntityValueOf<Entity>[Key]> : Key extends \`\${infer Base}.\${infer Language}\` ? Base extends keyof EntityValueOf<Entity> ? Language extends keyof NonNullable<EntityValueOf<Entity>[Base]> ? NonNullable<EntityValueOf<Entity>[Base]>[Language] : unknown : unknown : unknown;",
   ],
   "(internal) QueryValueOf": [
     "export type QueryValueOf<Value> = Value extends readonly (infer Item)[] ? Item extends AbstractEntity<any> ? readonly (Item | InstanceIdOf<Item>)[] : Value : Value extends AbstractEntity<any> ? Value | InstanceIdOf<Value> : Value;",
@@ -9922,7 +10088,7 @@ exports[`testing entry (contract) 1`] = `
     "interface FailureResult { readonly issues: ReadonlyArray<Issue>; }",
   ],
   "(internal) FieldDescription": [
-    "export type FieldDescription = { readonly kind: "property"; readonly ref: string; readonly optional: boolean; readonly clearable?: true; } | ({ readonly kind: "property"; readonly clearable?: true; } & PropertyDescription) | { readonly kind: "list"; readonly item: FieldDescription; readonly optional: boolean; readonly clearable?: true; readonly minItems?: number; readonly maxItems?: number; } | { readonly kind: "blueprint"; readonly ref: string; readonly optional: boolean; readonly clearable?: true; } | { readonly kind: "blueprint"; readonly optional: boolean; readonly clearable?: true; readonly fields: Readonly<Record<string, FieldDescription>>; } | { readonly kind: "record" | "entity"; readonly ref: string; readonly optional: boolean; readonly clearable?: true; } | { readonly kind: "variant"; readonly key: string; readonly optional: boolean; readonly clearable?: true; readonly variants: Readonly<Record<string, FieldDescription>>; };",
+    "export type FieldDescription = { readonly kind: "property"; readonly ref: string; readonly optional: boolean; readonly clearable?: true; } | ({ readonly kind: "property"; readonly clearable?: true; } & PropertyDescription) | { readonly kind: "list"; readonly item: FieldDescription; readonly optional: boolean; readonly clearable?: true; readonly minItems?: number; readonly maxItems?: number; } | { readonly kind: "blueprint"; readonly ref: string; readonly optional: boolean; readonly clearable?: true; } | { readonly kind: "blueprint"; readonly optional: boolean; readonly clearable?: true; readonly fields: Readonly<Record<string, FieldDescription>>; readonly localized?: { readonly default: string; readonly others: readonly string[]; readonly fallback: Readonly<Record<string, readonly string[]>>; }; } | { readonly kind: "record" | "entity"; readonly ref: string; readonly optional: boolean; readonly clearable?: true; } | { readonly kind: "variant"; readonly key: string; readonly optional: boolean; readonly clearable?: true; readonly variants: Readonly<Record<string, FieldDescription>>; };",
   ],
   "(internal) FieldMode": [
     "type FieldMode = "data" | "value" | "input";",
@@ -10006,7 +10172,7 @@ exports[`testing entry (contract) 1`] = `
     "export interface FormulaUseCase { readonly plugin: AnyUseCasePlugin | string; readonly options?: Readonly<Record<string, unknown>>; readonly route?: RouteSettings; readonly access?: AccessDeclaration; }",
   ],
   "(internal) HttpOptions": [
-    "export interface HttpOptions extends RouteOptions { readonly docs?: { readonly path: string; readonly info: OpenAPISinkOptions["info"]; readonly servers?: OpenAPISinkOptions["servers"]; }; readonly contracts?: { readonly path?: string; readonly access?: "public" | "all"; readonly include?: readonly string[]; }; readonly debug?: boolean; readonly maxParts?: number; readonly context?: { readonly headers?: { readonly [contextKey: string]: string; }; readonly variables?: { readonly [contextKey: string]: string; }; }; readonly auth?: { readonly jwt?: DescribedJwtOptions & { readonly header?: string; readonly cookie?: string; readonly tenants?: string; }; readonly check?: { readonly repository: string; readonly versionFrom: string; }; readonly apiKey?: { readonly repository: string; readonly header?: string; readonly tenant?: string; }; readonly team?: { readonly repository: string; }; readonly verified?: { readonly repository: string; }; }; readonly webhooks?: { readonly [operationId: string]: WebhookOptions; }; }",
+    "export interface HttpOptions extends RouteOptions { readonly docs?: { readonly path: string; readonly info: OpenAPISinkOptions["info"]; readonly servers?: OpenAPISinkOptions["servers"]; }; readonly contracts?: { readonly path?: string; readonly access?: "public" | "all"; readonly include?: readonly string[]; }; readonly languages?: { readonly negotiate?: boolean; }; readonly debug?: boolean; readonly maxParts?: number; readonly context?: { readonly headers?: { readonly [contextKey: string]: string; }; readonly variables?: { readonly [contextKey: string]: string; }; }; readonly auth?: { readonly jwt?: DescribedJwtOptions & { readonly header?: string; readonly cookie?: string; readonly tenants?: string; }; readonly check?: { readonly repository: string; readonly versionFrom: string; }; readonly apiKey?: { readonly repository: string; readonly header?: string; readonly tenant?: string; }; readonly team?: { readonly repository: string; }; readonly verified?: { readonly repository: string; }; }; readonly webhooks?: { readonly [operationId: string]: WebhookOptions; }; }",
   ],
   "(internal) IApplication": [
     "export interface IApplication<Name extends string, Collections extends ApplicationCollections, Services extends ServiceFactories = ServiceFactories, Jobs = unknown, Schedules = unknown> { readonly [Kind]: "application"; readonly [ApplicationServiceTypes]?: Services; readonly name: Name; readonly extends: readonly AnyApplication[]; readonly provider: IRepositoryProvider | undefined; readonly logger: ILogger; readonly context: ApplicationContext; readonly properties: Collections["properties"]; readonly blueprints: Collections["blueprints"]; readonly records: Collections["records"]; readonly entities: Collections["entities"]; readonly environments: Collections["environments"]; readonly repositories: Collections["repositories"]; readonly useCases: Collections["useCases"]; readonly commands: Collections["commands"]; readonly outputs: Collections["outputs"]; readonly exceptions: Collections["exceptions"]; repository<Repository extends AnyRepository>(repository: Repository): Repository; useCase<UseCase extends AnyUseCaseClass>(useCase: UseCase): UseCase; run<UseCase extends AnyUseCaseClass, const Declarations extends readonly unknown[] = [ ]>(useCase: UseCase, ...args: ApplicationRunArgs<UseCase, Declarations>): Promise<UseCaseResponse<UseCase>>; command<Command extends AnyCommand>(command: Command): Command; output<Output extends AnyOutput>(output: Output): Output; extend<const Others extends readonly AnyApplication[]>(...others: Others): IApplication<Name, MergedCollections<Collections, Others>, Services & InheritedServices<Others>, Jobs & InheritedJobs<Others>, Schedules & InheritedSchedules<Others>>; with(replacements: ApplicationReplacementSettings<Collections>, options?: ApplicationReplacementOptions<Collections>): IApplication<Name, Collections, Services, Jobs, Schedules>; describe(): ApplicationDescription; start(options?: ApplicationStartOptions): Promise<IApplication<Name, Collections, Services, Jobs, Schedules>>; readonly deliveries: DeliveryEngine; readonly queues: QueueConsumer; readonly jobs: Jobs; readonly schedules: Schedules; stop(): Promise<void>; migrate(options: SchemaMigrationOptions): Promise<SchemaMigrationReport>; get<Environment extends AnyEnvironment>(environment: Environment): EnvironmentValue<Environment>; get<Command extends AnyCommand>(command: Command): Command; get<Output extends AnyOutput>(output: Output): Output; get<UseCase extends AnyUseCaseClass>(useCase: UseCase): UseCase; get<Repository extends AnyRepository>(repository: Repository): Repository; get(provider: ProviderSlot): IRepositoryProvider; readonly started: boolean; }",
@@ -10078,7 +10244,7 @@ exports[`testing entry (contract) 1`] = `
     "export interface IdempotencyDescription { readonly from: string; readonly repository: string; readonly retention?: EntityDuration; }",
   ],
   "(internal) InMemoryProvider": [
-    "export type InMemoryProvider = IRepositoryProvider & { clear(entity?: string | AnyRepositoryEntity): Promise<void>; readonly journal: MigrationJournal; readonly capabilities: { readonly transactions: true; readonly keyset: true; readonly groups: true; readonly versioning: true; readonly atomic: true; readonly expiry: true; readonly generatedIds: true; readonly scopes: true; readonly sequences: true; readonly operators: readonly string[]; }; };",
+    "export type InMemoryProvider = IRepositoryProvider & { clear(entity?: string | AnyRepositoryEntity): Promise<void>; readonly journal: MigrationJournal; readonly capabilities: { readonly transactions: true; readonly keyset: true; readonly groups: true; readonly versioning: true; readonly atomic: true; readonly expiry: true; readonly generatedIds: true; readonly scopes: true; readonly sequences: true; readonly localized: true; readonly operators: readonly string[]; }; };",
   ],
   "(internal) IncludingMethod": [
     "type IncludingMethod = \`findBy\${string}\` | \`findManyBy\${string}\` | "findMany" | "findPage" | "findCursor";",
@@ -10151,6 +10317,9 @@ exports[`testing entry (contract) 1`] = `
   "(internal) Kind": [
     "Kind: unique symbol",
   ],
+  "(internal) LanguagesOf": [
+    "type LanguagesOf<Field> = Field extends IBlueprint<infer Properties, boolean> ? [ Extract<Properties[keyof Properties], LocalizedDefault> ] extends [ never ] ? never : keyof Properties & string : never;",
+  ],
   "(internal) LimitCount": [
     "export interface LimitCount { readonly count: number; readonly resetsAt: number; }",
   ],
@@ -10162,6 +10331,15 @@ exports[`testing entry (contract) 1`] = `
   ],
   "(internal) LiveDeclaration": [
     "export interface LiveDeclaration { readonly topics: readonly string[]; }",
+  ],
+  "(internal) Localized": [
+    "Localized: unique symbol",
+  ],
+  "(internal) LocalizedDefault": [
+    "export interface LocalizedDefault { readonly [Localized]: true; }",
+  ],
+  "(internal) LocalizedPathOf": [
+    "export type LocalizedPathOf<Entity> = Entity extends { readonly blueprint: IBlueprint<infer Properties>; } ? { [Key in keyof Properties & string]: \`\${Key}.\${LanguagesOf<Properties[Key]>}\`; }[keyof Properties & string] : never;",
   ],
   "(internal) LogDescription": [
     "export interface LogDescription { readonly level: LogLevel; readonly providers: readonly ({ readonly kind: "log-provider"; readonly name: string; } | { readonly kind: "opaque"; })[]; }",
@@ -10314,7 +10492,7 @@ exports[`testing entry (contract) 1`] = `
     "export interface ProviderAggregation { readonly by: readonly ProviderGroup[]; readonly give: readonly ProviderMeasure[]; readonly limit: number; }",
   ],
   "(internal) ProviderCapabilities": [
-    "export interface ProviderCapabilities { readonly operators?: readonly string[]; readonly indexedOperators?: boolean; readonly transactions?: boolean; readonly keyset?: boolean; readonly groups?: boolean; readonly indexes?: boolean; readonly versioning?: boolean; readonly atomic?: boolean; readonly patch?: boolean; readonly aggregates?: boolean; readonly search?: boolean; readonly many?: boolean; readonly expiry?: boolean; readonly generatedIds?: true; readonly scopes?: boolean; readonly sequences?: boolean; readonly locks?: boolean; }",
+    "export interface ProviderCapabilities { readonly operators?: readonly string[]; readonly indexedOperators?: boolean; readonly transactions?: boolean; readonly keyset?: boolean; readonly groups?: boolean; readonly indexes?: boolean; readonly versioning?: boolean; readonly atomic?: boolean; readonly patch?: boolean; readonly aggregates?: boolean; readonly search?: boolean; readonly many?: boolean; readonly expiry?: boolean; readonly generatedIds?: true; readonly scopes?: boolean; readonly sequences?: boolean; readonly locks?: boolean; readonly localized?: boolean; }",
   ],
   "(internal) ProviderDescription": [
     "export type ProviderDescription = { readonly kind: "provider"; readonly name: string; readonly options: ProviderOptions; } | { readonly kind: "opaque"; };",
@@ -10374,13 +10552,13 @@ exports[`testing entry (contract) 1`] = `
     "export interface PublishedEvent { readonly name: string; readonly command: string; readonly operation: string; readonly entity: JsonValue; readonly payload?: EventPayload; }",
   ],
   "(internal) QueryKey": [
-    "type QueryKey<Entity> = unknown extends Entity ? string : EntityKeyOf<Entity>;",
+    "type QueryKey<Entity> = unknown extends Entity ? string : EntityKeyOf<Entity> | LocalizedPathOf<Entity>;",
   ],
   "(internal) QueryOperator": [
     "export type QueryOperator = "gt" | "gte" | "lt" | "lte" | "not" | "or" | "startsWith" | "contains";",
   ],
   "(internal) QueryValue": [
-    "type QueryValue<Entity, Key extends string> = unknown extends Entity ? unknown : Key extends keyof EntityValueOf<Entity> ? QueryValueOf<EntityValueOf<Entity>[Key]> : unknown;",
+    "type QueryValue<Entity, Key extends string> = unknown extends Entity ? unknown : Key extends keyof EntityValueOf<Entity> ? QueryValueOf<EntityValueOf<Entity>[Key]> : Key extends \`\${infer Base}.\${infer Language}\` ? Base extends keyof EntityValueOf<Entity> ? Language extends keyof NonNullable<EntityValueOf<Entity>[Base]> ? NonNullable<EntityValueOf<Entity>[Base]>[Language] : unknown : unknown : unknown;",
   ],
   "(internal) QueryValueOf": [
     "export type QueryValueOf<Value> = Value extends readonly (infer Item)[] ? Item extends AbstractEntity<any> ? readonly (Item | InstanceIdOf<Item>)[] : Value : Value extends AbstractEntity<any> ? Value | InstanceIdOf<Value> : Value;",
@@ -10962,7 +11140,7 @@ exports[`testing entry (contract) 1`] = `
     "export interface PropertyContractOptions { readonly valid: readonly unknown[]; readonly invalid: readonly unknown[]; readonly stored?: readonly (readonly [ input: unknown, stored: unknown ])[]; readonly converts?: readonly unknown[]; }",
   ],
   "ProviderContractOptions": [
-    "export interface ProviderContractOptions { readonly transactions?: boolean; readonly keyset?: boolean; readonly groups?: boolean; readonly indexes?: boolean; readonly operators?: readonly string[]; readonly versioning?: boolean; readonly atomic?: boolean; readonly patch?: boolean; readonly patchUniqueKeys?: boolean; readonly expiry?: boolean; readonly generatedIds?: boolean; readonly scopes?: boolean; readonly sequences?: boolean; readonly schemaEvolution?: boolean; readonly schemaVersionKey?: boolean; readonly journal?: boolean; readonly encryption?: boolean; }",
+    "export interface ProviderContractOptions { readonly transactions?: boolean; readonly keyset?: boolean; readonly groups?: boolean; readonly indexes?: boolean; readonly operators?: readonly string[]; readonly versioning?: boolean; readonly atomic?: boolean; readonly localized?: boolean; readonly patch?: boolean; readonly patchUniqueKeys?: boolean; readonly expiry?: boolean; readonly generatedIds?: boolean; readonly scopes?: boolean; readonly sequences?: boolean; readonly schemaEvolution?: boolean; readonly schemaVersionKey?: boolean; readonly journal?: boolean; readonly encryption?: boolean; }",
   ],
   "ProviderFault": [
     "export interface ProviderFault { readonly at: "before-commit" | "after-commit" | "mid-batch"; readonly as?: "stop" | "error"; readonly on?: (write: ProviderWrite) => boolean; readonly nth?: number; }",
@@ -11452,6 +11630,13 @@ exports[`afora.json schema 1`] = `
           },
           "required": [
             "sequence",
+          ],
+          "type": "object",
+        },
+        {
+          "description": "One per language: { "localized": "text" }.",
+          "required": [
+            "localized",
           ],
           "type": "object",
         },
@@ -13721,6 +13906,9 @@ exports[`afora.json schema 1`] = `
         },
       },
       "type": "object",
+    },
+    "languages": {
+      "description": "{ "default", "others": [] }",
     },
     "log": {
       "anyOf": [

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `afora_project` names the localized fields of each entity, and the schema of `afora.json` has `languages` and `localized` (#677).
+
 ## 27.2.0-beta.6 — 2026-12-27
 
 - `afora_catalog` has the use cases of a sign-in with an identity provider and the plugin `identity`, and the guarantees of a write count their sessions, second factor and attempts (#340).
