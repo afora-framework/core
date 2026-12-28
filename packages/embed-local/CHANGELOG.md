@@ -1,0 +1,5 @@
+# Changelog
+
+## Unreleased
+
+- The first version, experimental: `localEmbedder`, an `Embedder` of `@afora/rag` that runs `Xenova/multilingual-e5-small` (or a model you pin) with Transformers.js, an optional peer; the model is downloaded only when asked (`download()`, `afora-embed-local download`), its files checked by hash, and an offline run fails with what to do (#398).

@@ -1,6 +1,56 @@
 # @afora/embed-local
 
-Embedders for [`@afora/rag`](https://github.com/afora-framework/core/tree/main/packages/rag#readme) that run on your machine, with no API key. **Experimental.**
+Embedders for [`@afora/rag`](https://github.com/afora-framework/core/tree/main/packages/rag#readme) that run on your machine, with no API key. **Experimental:** the port it implements, `Embedder`, is in `@afora/rag/experimental`, and both may change in any release.
+
+```bash
+bun add @afora/core @afora/rag @afora/embed-local @huggingface/transformers
+# or: npm install @afora/core @afora/rag @afora/embed-local @huggingface/transformers
+```
+
+```bash
+bunx --no-install afora-embed-local download   # about 135 MB, once
+```
+
+```ts
+import { localEmbedder } from "@afora/embed-local";
+
+const embedder = localEmbedder(); // offline: nothing is downloaded here
+const [vector] = await embedder.embed(["como guardar uma senha"]);
+console.log(vector?.length, embedder.dimensions); // 384 384
+```
+
+## The model
+
+| What       | Value                                                                                                                                                            |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Model      | [`Xenova/multilingual-e5-small`](https://huggingface.co/Xenova/multilingual-e5-small), 8-bit weights                                                             |
+| Revision   | `761b726dd34fb83930e26aab4e9ac3899aa1fa78`                                                                                                                       |
+| Dimensions | 384                                                                                                                                                              |
+| Download   | 135 MB: `onnx/model_quantized.onnx` 118 MB, `tokenizer.json` 17 MB, and three small files                                                                        |
+| License    | MIT, as declared by [`intfloat/multilingual-e5-small`](https://huggingface.co/intfloat/multilingual-e5-small). The ONNX copy by Xenova declares none of its own. |
+
+## When it downloads
+
+Only when you ask: `download()`, the command above, or the first `embed` of an embedder made with `offline: false`. The default is `offline: true`, and an `embed` without the files fails with `ModelNotDownloaded`, which says what to run. Once the files are there, nothing is asked of the network.
+
+The files go to `$XDG_CACHE_HOME/afora/models`, or `~/.cache/afora/models`; `cacheDir` and `--cache-dir` choose another folder. Those of the default model are checked against SHA-256 hashes that the package carries, when downloaded and each time the model is loaded: a file that differs is `ModelFileMismatch`.
+
+## Options
+
+`localEmbedder({ model, revision, cacheDir, offline })`. Another model of the Hub needs its `revision`, the 40 digits of a commit, so that what is downloaded does not change under you:
+
+```bash
+bunx --no-install afora-embed-local download --model owner/name --revision <commit>
+```
+
+It must have `onnx/model_quantized.onnx`, `config.json`, `tokenizer.json` and `tokenizer_config.json`. Its files are checked against the hashes the Hub lists for that commit, kept beside them. Its `dimensions` are read from `config.json`, so they are known after the download.
+
+## How it embeds
+
+- The vector of a text is the mean of its tokens, at length 1. A model that wants another pooling is not supported.
+- **An E5 model gets `"query: "` before every text,** those of the index and those asked alike: the port does not say which is which. The model card asks for `"query: "` and `"passage: "` in retrieval, so results may be a little worse than with both.
+- **One text runs at a time.** With 8-bit weights, a text in a batch gets another vector than on its own (a cosine distance of 0.002 to 0.011 in our measure), and this keeps them the same. Measured on an Apple M2 with other work running: about 110 texts per second for texts of 5 to 120 words (batches of 32 gave about 80), and 470 for texts of 10 words (batches gave 830).
+- A text past 512 tokens is cut there.
 
 ## What an install does
 

@@ -158,6 +158,26 @@
         "typebox": "^1",
       },
     },
+    "packages/embed-local": {
+      "name": "@afora/embed-local",
+      "version": "27.2.0-beta.6",
+      "bin": {
+        "afora-embed-local": "dist/bin.js",
+      },
+      "devDependencies": {
+        "@types/bun": "^1.4.4",
+        "typebox": "^1.4.3",
+      },
+      "peerDependencies": {
+        "@afora/core": ">=27.2.0-beta.6",
+        "@afora/rag": ">=27.2.0-beta.6",
+        "@huggingface/transformers": "^4.3.2",
+        "typebox": "^1",
+      },
+      "optionalPeers": [
+        "@huggingface/transformers",
+      ],
+    },
     "packages/express": {
       "name": "@afora/express",
       "version": "27.2.0-beta.6",
@@ -395,6 +415,8 @@
     "@afora/dynamodb": ["@afora/dynamodb@workspace:packages/dynamodb"],
 
     "@afora/elysia": ["@afora/elysia@workspace:packages/elysia"],
+
+    "@afora/embed-local": ["@afora/embed-local@workspace:packages/embed-local"],
 
     "@afora/express": ["@afora/express@workspace:packages/express"],
 

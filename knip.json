@@ -164,6 +164,15 @@
 			],
 			"project": ["src/**/*.ts", "tests/**/*.ts"]
 		},
+		"packages/embed-local": {
+			"entry": [
+				"src/index.ts",
+				"src/bin.ts",
+				"tests/**/*.test.ts",
+				"tests/no-runtime.ts"
+			],
+			"project": ["src/**/*.ts", "tests/**/*.ts"]
+		},
 		"packages/vector-sqlite": {
 			"entry": [
 				"src/index.ts",
