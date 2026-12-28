@@ -110,6 +110,7 @@ afora remove <formula> --from <Entity> [afora.json | <file.ts>#App] [--drop-keys
 afora explain <Entity> [afora.json | <file.ts>#App] [--format text|json] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover] [--import key=./file.ts#name]...
 afora diagram [afora.json | <file.ts>#App] [--view entities|operations|events] [--format mermaid|plantuml] [--out file] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover] [--import key=./file.ts#name]...
 afora init [--agent claude|agents|cursor|codex] [--app <file.ts>#App] [--dry-run] [--force] [--no-install]
+afora rag index [afora.json | <file.ts>#App] [--embedder module] [--vector-store module] [--dry-run] [--watch] [--force]
 afora new package <name> --kind provider|sink|service|property|formula [--dir path] [--license]
 afora mcp [--project dir] [--app <file.ts>#App] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover]
 afora --version
@@ -439,6 +440,26 @@ Prints a diagram of the application as text, Mermaid or PlantUML, from the spec 
 bunx afora diagram --view operations > docs/operations.mmd
 bunx afora diagram src/domain/application.ts#App --format plantuml --out entities.puml
 ```
+
+### afora rag index
+
+Keeps `.afora/rag/index.json`, an index of the [chunks of the project](rag.md#chunks-of-a-project), in step with it, embedding only what is new or changed. It needs `@afora/rag`, an optional peer, and is experimental, like that package. The format of the file, and what a change re-embeds, are in [The index](rag.md#the-index).
+
+- **Argument.** The spec file, `afora.json` by default, or `<file.ts>#ExportName` to read a built application, which is imported and described in a process of its own. A spec that does not validate changes nothing. The index is written beside the spec, or in the current directory for an application.
+- **`--embedder module`.** A module whose default export, or `embedder`, is an `Embedder`, or a function that gives one. Without it the index has no vectors, which is enough to search by words. An index that has vectors is not replaced by one without them unless you pass `--force`.
+- **`--vector-store module`.** A module whose default export, or `vectorStore`, is a `VectorStore` of your own, or a function that gives one; it needs `--embedder`. The vectors go there and the file keeps the hashes. The store is this index's: a rebuild clears it, and it is filled again when it is empty or was built by another embedder.
+- **`--dry-run`.** Says how many chunks would be embedded, removed and kept. It embeds nothing and writes nothing: the number to know before you spend on a paid model.
+- **`--watch`.** Runs again after each change of a source file under the directory of the project, until you stop it. A run that fails says why and the watch goes on.
+- **`--force`.** Embeds everything again, without reading the index there is: for one that is broken or of another format.
+- **Output.** One line: what was embedded, removed and kept, after a line that says why when everything was embedded again. With `--json`, one document with `embed`, `remove`, `keep`, `reason`, `vectors`, `dryRun` and `index`. The catalogs of the packages of the project are found, as in [Catalogs](#catalogs); the catalog flags are not taken. Exit `0`, `1` on a failure and `2` on a misuse.
+
+```bash
+bunx afora rag index --embedder ./embedder.ts --dry-run
+bunx afora rag index --embedder ./embedder.ts --watch
+bunx afora rag index src/domain/application.ts#App
+```
+
+Add `.afora/` to your `.gitignore`.
 
 ### afora init
 

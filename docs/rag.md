@@ -81,6 +81,41 @@ const chunks = chunksOfSpec(await Bun.file("afora.json").json());
 
 **What goes in as written:** the names of declarations, fields, indexes, events, queues and services of the catalog; descriptions; messages of exceptions; tags; paths of routes; roles, scopes and the names of context keys; limits, schedules and timezones; and the limits and enum members of what is not sensitive. Keep secrets out of all of them, a token in a route path included.
 
+## The index
+
+An index keeps the chunks of a project with the vector of each, so that a change costs only what changed. [`afora rag index`](cli.md#afora-rag-index) does it from the command line; the same steps are `planIndex`, `applyIndex` and `indexFileOf`, for a program of your own.
+
+```ts
+import {
+	applyIndex,
+	type Chunk,
+	type ChunkIndex,
+	planIndex,
+} from "@afora/rag/experimental";
+import { fakeEmbedder } from "@afora/rag/testing";
+
+const chunks: Chunk[] = [
+	{ id: "a", kind: "entity", name: "User", text: "A person.", refs: [] },
+];
+const embedder = fakeEmbedder(); // your model's in an application
+let index: ChunkIndex | undefined;
+
+const plan = await planIndex({ chunks, index, embedder });
+console.log(plan.embed.length, plan.reason); // 1 new
+index = await applyIndex(plan, {
+	embedder,
+	save: async (next) => {
+		index = next;
+	},
+});
+console.log((await planIndex({ chunks, index, embedder })).embed.length); // 0
+```
+
+- **What is embedded.** A chunk whose hash is new: SHA-256 over its text, the name of the embedder, its dimensions and the format of the index. Another embedder or number of dimensions embeds everything, and the plan says so in `reason`. Change the embedder's `name` when its model changes.
+- **Batches of 64,** and the index is saved after each, so a batch that fails keeps what was done.
+- **The file** is `.afora/rag/index.json`: `format`, `embedder`, `dimensions` and `chunks`, each with `id`, `hash`, `chunk` and its `vector` as base64 of 32-bit floats. It is written to a temporary file and renamed, by one writer at a time (a lock file, taken over when its process is gone or after 10 minutes without progress). A format this version does not know, or a file that is not whole, is an error that says to run `afora rag index --force`; no part of it is read.
+- **With a vector store** the vectors are in the store and the file keeps the hashes. A chunk whose metadata changed is embedded again, so that the store gets it.
+
 ## The ports
 
 | Port          | Methods                                                       |
