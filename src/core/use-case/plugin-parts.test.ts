@@ -101,7 +101,6 @@ describe("a use case plugin that compiles to a generator", () => {
 	});
 
 	test("refuses both steps and stream, neither, and a stream that is not an async generator (#676)", () => {
-		// biome-ignore lint/correctness/useYield: it is refused before it runs
 		const stream = async function* () {};
 
 		const steps = [{ return: { total: 1 } }];
