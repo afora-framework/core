@@ -906,7 +906,7 @@ describe("the plan of the scripted evaluation", () => {
 		expect(planOf([], { AFORA_EVAL_MODEL: "claude-x" }).models).toEqual([
 			"claude-x",
 		]);
-		expect(() => planOf(["--briefs", "4"], {})).toThrow("--briefs");
+		expect(() => planOf(["--briefs", "5"], {})).toThrow("--briefs");
 		expect(() => planOf(["--db", "postgres"], {})).toThrow("--db");
 		expect(() => planOf(["--runs", "0"], {})).toThrow("--runs");
 		expect(() => planOf(["--sides", "zod"], {})).toThrow("--sides");

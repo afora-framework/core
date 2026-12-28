@@ -5,6 +5,7 @@
  * is kept), its probes (`eval/brief-4.ts`, a `Scenario`) and its entry here.
  * The scripts, the checks and the workflow read the versions from this list.
  */
+import { jarsScenario } from "./brief-4.ts";
 import type { Check, ChecksVersion, Handler, Invariant } from "./invariants.ts";
 
 /** The probes of a brief with a contract of its own: every check it makes on a running API. */
@@ -26,6 +27,8 @@ export const BRIEFS = {
 	1: { file: "BRIEF.v1.md", without: ["ownership"] },
 	2: { file: "BRIEF.md" },
 	3: { file: "BRIEF.v3.md" },
+	// A held-out brief of another domain (savings jars), with its own probes.
+	4: { file: "BRIEF.held-out.md", scenario: jarsScenario },
 } as const satisfies Readonly<Record<number, Brief>>;
 
 export type BriefVersion = keyof typeof BRIEFS;
@@ -37,7 +40,7 @@ export const BRIEF_VERSIONS = Object.keys(BRIEFS).map(
 /** The entry of a version of the brief. */
 export const briefEntry = (version: BriefVersion): Brief => BRIEFS[version];
 
-/** The versions, as a message names them: `1, 2 or 3`. */
+/** The versions, as a message names them: `1, 2, 3 or 4`. */
 export const BRIEFS_TEXT = new Intl.ListFormat("en-GB", {
 	type: "disjunction",
 }).format(BRIEF_VERSIONS.map(String));
