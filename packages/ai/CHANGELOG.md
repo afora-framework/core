@@ -7,3 +7,4 @@
 - Limits of a call: `limits.turns` bounds the requests of a tool loop, and `ModelTurnsReached`, `ModelAnswerCut` and `ModelOutputInvalid` carry the `usage` spent (#370).
 - `stream` takes `tools`, with the loop and limits of `generate`; its parts also name each tool that starts. `ModelOutputInvalid` is a masked 500 over HTTP (#370).
 - Limits per caller: `limits` of `modelOf` counts requests and tokens by the subject or a key of the context, in a `ModelBudget` (`memoryModelBudget` by default); past one, `ModelLimitReached`, a 429 with `Retry-After` (#370).
+- A model given the `scope` of its service has one span per call, `ai.generate` or `ai.stream`, with counts and never a text (#370).

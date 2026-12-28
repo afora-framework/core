@@ -199,8 +199,11 @@ export interface ModelCallerLimits {
 	readonly tokens?: ModelCallerLimit;
 }
 
-/** Who calls, as the scope of a service says it. */
-export type ModelCaller = Pick<ServiceScope, "principal" | "context">;
+/** Who calls and what traces, as the scope of a service says them. */
+export type ModelCaller = Pick<
+	ServiceScope,
+	"principal" | "context" | "startSpan"
+>;
 
 /** Where the counts of the limits per caller live. The keys are digests. */
 export interface ModelBudget {

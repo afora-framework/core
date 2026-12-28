@@ -103,13 +103,13 @@ const model = (scope: ServiceScope) =>
 
 ## Traces and errors
 
-In a traced application a call shows as the span of the service, `service model.generate`, with no attributes of the model. No span, log or error holds a prompt, an answer, the arguments or result of a tool, or a key.
+In a traced application, a model given the `scope` of its service has one span per call, `ai.generate` or `ai.stream`, with `afora.model.provider`, `.alias`, `.id`, `.input_tokens`, `.output_tokens`, `.cost` when the provider gives it, `.end` and `.turns`. A call that fails ends its span with the name of the error beside provider and alias. It is a child of the span of the use case that asked for the service first. Without `scope` there is none. No span, log or error holds a prompt, an answer, the arguments or result of a tool, or a key.
 
 The errors, of layer `Service`: `InvalidModelDeclaration`, `UnknownModel`, `InvalidModelSchema`, `ModelOutputInvalid`, `ModelRefused`, `ModelAnswerCut`, `ModelTurnsReached`, `ModelLimitReached`, `ModelTransportFailed` (a status and a code, never a body) and `ModelAborted`.
 
 ## In afora.json
 
-A model is a service written by hand, `"services": { "model": { "import": "./model.ts#model" } }`, which a `service` step calls. `modelTools` is a stage of an output, `{ "sink": "modelTools", "options": { "include": ["Orders.find"] } }`, found in the `"afora"` field of the package. A step cannot name a blueprint of the spec as the `output` of a call.
+A model is a service written by hand, `"services": { "model": { "import": "./model.ts#model" } }`, which a `service` step calls. A step cannot give a call an `output` blueprint: write that use case by hand, with the blueprint in its code, as in [the example](../packages/ai/README.md). `modelTools` is a stage of an output, `{ "sink": "modelTools", "options": { "include": ["Orders.find"] } }`, found in the `"afora"` field of the package.
 
 ## Testing
 

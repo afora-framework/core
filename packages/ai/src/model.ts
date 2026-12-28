@@ -44,7 +44,7 @@ export interface ModelDeclaration<Alias extends string, Entry> {
 	readonly limits?: ModelCallerLimits;
 	/** Where their counts live. {@link memoryModelBudget} of the process by default. */
 	readonly budget?: ModelBudget;
-	/** The scope of the service: who `limits` count. */
+	/** The scope of the service: who `limits` count, and what traces the calls. */
 	readonly scope?: ModelCaller;
 }
 
@@ -336,6 +336,10 @@ const asText = (text: string) => ({ value: text });
  * the last turn, as in `generate`: what the model wrote before a call of a
  * tool is in the parts and in `answer.messages`, not in `answer.text`.
  *
+ * In a traced application, a `scope` gives each call one span, `ai.generate`
+ * or `ai.stream`, with the provider, the alias, and what the answer tells of
+ * model, tokens and turns: counts and names, never a text.
+ *
  * With `limits`, each request to the provider is counted for the caller the
  * `scope` says: one call, and the tokens of the request (its input estimated
  * as a third of its characters, plus `maxTokens`), settled with the usage of
@@ -383,6 +387,41 @@ export function modelOf<Alias extends string, Entry = unknown>(
 		declaration.budget,
 		declaration.scope,
 	);
+
+	/**
+	 * `call` in the span of one call, when the scope traces: what was asked for
+	 * at its start, what the answer tells at its end, or the name of its error.
+	 */
+	async function spanned<Value>(
+		operation: "generate" | "stream",
+		alias: unknown,
+		call: () => Promise<ModelAnswer<Value>>,
+	): Promise<ModelAnswer<Value>> {
+		const span = declaration.scope?.startSpan?.(`ai.${operation}`, {
+			"afora.model.provider": name,
+			// An alias that is not declared is text of the caller: left out.
+			...(entries.has(alias as string)
+				? { "afora.model.alias": alias as string }
+				: {}),
+		});
+		try {
+			const answer = await call();
+			const { usage } = answer;
+			span?.end({
+				"afora.model.id": answer.model,
+				"afora.model.input_tokens": usage.inputTokens,
+				"afora.model.output_tokens": usage.outputTokens,
+				...(usage.cost === undefined ? {} : { "afora.model.cost": usage.cost }),
+				// Any other end is an error.
+				"afora.model.end": "stop",
+				"afora.model.turns": answer.turns,
+			});
+			return answer;
+		} catch (error) {
+			span?.fail(error);
+			throw error;
+		}
+	}
 
 	/** The request of a call, once everything it asks but `output` was accepted. */
 	function requestOf(
@@ -460,29 +499,31 @@ export function modelOf<Alias extends string, Entry = unknown>(
 	return Object.freeze({
 		provider: name,
 		models: aliases,
-		async generate<Output extends AnyBlueprint | undefined>(
+		generate<Output extends AnyBlueprint | undefined>(
 			options: GenerateOptions<Output, Alias>,
 		): Promise<ModelAnswer<ModelOutput<Output>>> {
-			const offered = offeredOf(options.tools);
-			let request = requestOf(options, offered);
-			const { output, limits } = options;
-			const shape = output === undefined ? undefined : outputShapeOf(output);
-			if (output !== undefined) {
-				if (shape === undefined) {
-					throw invalid("Expected `output` to be a blueprint.");
+			return spanned("generate", options?.model, async () => {
+				const offered = offeredOf(options.tools);
+				let request = requestOf(options, offered);
+				const { output, limits } = options;
+				const shape = output === undefined ? undefined : outputShapeOf(output);
+				if (output !== undefined) {
+					if (shape === undefined) {
+						throw invalid("Expected `output` to be a blueprint.");
+					}
+					backend.check?.(shape.schema, request.entry);
+					request = { ...request, schema: shape.schema };
 				}
-				backend.check?.(shape.schema, request.entry);
-				request = { ...request, schema: shape.schema };
-			}
-			return loopOf<Entry, ModelOutput<Output>>({
-				request,
-				offered,
-				retries: limits?.retries ?? RETRIES,
-				turns: limits?.turns ?? TURNS,
-				meter: await meter(),
-				ask: async (asked) =>
-					checked(await guarded(asked.signal, () => backend.request(asked))),
-				read: shape ? shape.read : asText,
+				return loopOf<Entry, ModelOutput<Output>>({
+					request,
+					offered,
+					retries: limits?.retries ?? RETRIES,
+					turns: limits?.turns ?? TURNS,
+					meter: await meter(),
+					ask: async (asked) =>
+						checked(await guarded(asked.signal, () => backend.request(asked))),
+					read: shape ? shape.read : asText,
+				});
 			});
 		},
 		stream(options: StreamOptions<Alias>): ModelStream {
@@ -495,7 +536,7 @@ export function modelOf<Alias extends string, Entry = unknown>(
 			const wake = () => {
 				for (const resume of waiting.splice(0)) resume();
 			};
-			const answer = (async () => {
+			const answer = spanned("stream", options?.model, async () => {
 				try {
 					const offered = offeredOf(options.tools);
 					const request = requestOf(options, offered);
@@ -524,7 +565,7 @@ export function modelOf<Alias extends string, Entry = unknown>(
 					done = true;
 					wake();
 				}
-			})();
+			});
 			// A caller that only iterates gets the error from the iteration.
 			answer.catch(() => {});
 			// Not a generator: its `return` would wait for the part being awaited.

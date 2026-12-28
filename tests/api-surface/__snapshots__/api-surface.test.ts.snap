@@ -1792,6 +1792,9 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) ServiceOptions": [
     "export type ServiceOptions = { readonly [key: string]: JsonValue; };",
   ],
+  "(internal) ServiceSpan": [
+    "export interface ServiceSpan { end(attributes?: TraceAttributes): void; fail(error: unknown): void; }",
+  ],
   "(internal) ServiceStep": [
     "type ServiceStep<Step, Method, Scope> = number extends CountOfArgs<Step> ? CallStep<Step, Method, Exactly<Scope>> : [ CountOfArgs<Step> ] extends [ ParametersOf<Method>["length"] ] ? CallStep<Step, Method, Exactly<Scope>> : [ Omit<Step, "args"> & { readonly args: ParametersOf<Method>; }, ResultOf<Method> ];",
   ],
@@ -3664,7 +3667,7 @@ exports[`exports of the package and their declarations 1`] = `
     "ServiceOutsideExecution: import("../../index.js").DeclaredExceptionClass<{ readonly service: string; }>",
   ],
   "ServiceScope": [
-    "export interface ServiceScope { readonly name: string; readonly context: unknown; readonly principal: Principal | null | undefined; readonly logger: ILogger; readonly native: unknown; readonly requestId?: string; environment<Environment extends AnyEnvironment>(environment: Environment): EnvironmentValue<Environment>; }",
+    "export interface ServiceScope { readonly name: string; readonly context: unknown; readonly principal: Principal | null | undefined; readonly logger: ILogger; readonly native: unknown; readonly requestId?: string; startSpan?(name: string, attributes?: TraceAttributes): ServiceSpan; environment<Environment extends AnyEnvironment>(environment: Environment): EnvironmentValue<Environment>; }",
   ],
   "ServiceValueOf": [
     "export type ServiceValueOf<Service> = Service extends ServiceDeclaration<infer Value> ? Value : never;",
@@ -5800,7 +5803,10 @@ exports[`adapters entry (contract) 1`] = `
     "export type ServiceFactory<Value = unknown> = (scope: ServiceScope) => Value | Promise<Value>;",
   ],
   "(internal) ServiceScope": [
-    "export interface ServiceScope { readonly name: string; readonly context: unknown; readonly principal: Principal | null | undefined; readonly logger: ILogger; readonly native: unknown; readonly requestId?: string; environment<Environment extends AnyEnvironment>(environment: Environment): EnvironmentValue<Environment>; }",
+    "export interface ServiceScope { readonly name: string; readonly context: unknown; readonly principal: Principal | null | undefined; readonly logger: ILogger; readonly native: unknown; readonly requestId?: string; startSpan?(name: string, attributes?: TraceAttributes): ServiceSpan; environment<Environment extends AnyEnvironment>(environment: Environment): EnvironmentValue<Environment>; }",
+  ],
+  "(internal) ServiceSpan": [
+    "export interface ServiceSpan { end(attributes?: TraceAttributes): void; fail(error: unknown): void; }",
   ],
   "(internal) ServiceValue": [
     "ServiceValue: unique symbol",
@@ -5918,6 +5924,9 @@ exports[`adapters entry (contract) 1`] = `
   ],
   "(internal) TeamRoles": [
     "export type TeamRoles = Readonly<Record<string, readonly string[]>>;",
+  ],
+  "(internal) TraceAttributes": [
+    "export type TraceAttributes = Readonly<Record<string, string | number | boolean>>;",
   ],
   "(internal) TransformFactory": [
     "export type TransformFactory<Options extends object = StageOptions, Hooks = never> = (options?: Options, hooks?: Hooks) => TransformStage<Options>;",
@@ -10683,7 +10692,10 @@ exports[`testing entry (contract) 1`] = `
     "export type ServiceOptions = { readonly [key: string]: JsonValue; };",
   ],
   "(internal) ServiceScope": [
-    "export interface ServiceScope { readonly name: string; readonly context: unknown; readonly principal: Principal | null | undefined; readonly logger: ILogger; readonly native: unknown; readonly requestId?: string; environment<Environment extends AnyEnvironment>(environment: Environment): EnvironmentValue<Environment>; }",
+    "export interface ServiceScope { readonly name: string; readonly context: unknown; readonly principal: Principal | null | undefined; readonly logger: ILogger; readonly native: unknown; readonly requestId?: string; startSpan?(name: string, attributes?: TraceAttributes): ServiceSpan; environment<Environment extends AnyEnvironment>(environment: Environment): EnvironmentValue<Environment>; }",
+  ],
+  "(internal) ServiceSpan": [
+    "export interface ServiceSpan { end(attributes?: TraceAttributes): void; fail(error: unknown): void; }",
   ],
   "(internal) ServiceValue": [
     "ServiceValue: unique symbol",
@@ -10804,6 +10816,9 @@ exports[`testing entry (contract) 1`] = `
   ],
   "(internal) TeamRoles": [
     "export type TeamRoles = Readonly<Record<string, readonly string[]>>;",
+  ],
+  "(internal) TraceAttributes": [
+    "export type TraceAttributes = Readonly<Record<string, string | number | boolean>>;",
   ],
   "(internal) TransformStage": [
     "export interface TransformStage<Options extends object = StageOptions> { readonly kind: "transform"; readonly name?: string; readonly options?: Options; apply(operation: OperationDescriptor, context: StageContext): OperationDescriptor | null; stream?(context: StageContext): StageStream; }",
