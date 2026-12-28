@@ -24,6 +24,7 @@ describe("the imports of @afora/storage", () => {
 					![
 						"@afora/core",
 						"@afora/core/adapters",
+						"@afora/core/experimental",
 						"@afora/core/testing",
 						// A peer of the package, which runs anywhere.
 						"typebox",

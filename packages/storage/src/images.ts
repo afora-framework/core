@@ -4,6 +4,8 @@
  * `ImageProcessor` is the port that makes them, and `imageInfoOf` reads the
  * type and the size of an image from its bytes. Experimental.
  */
+
+export { InvalidImage } from "./images/exceptions";
 export {
 	type ImageFieldClass,
 	type ImageFit,
@@ -14,6 +16,7 @@ export {
 	imageOf,
 	type StoredVariant,
 } from "./images/field";
+export { ImageFormulas, illustrated } from "./images/formula";
 export { type ImageInfo, imageInfoOf } from "./images/info";
 export { imagePlugin } from "./images/plugin";
 export type {
