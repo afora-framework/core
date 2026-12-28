@@ -6,7 +6,8 @@ import type {
 	RouteOptions,
 } from "../openapi-sink";
 import type { WebhookOptions } from "../webhook";
-import type { OperationDescriptor } from "./output.interface";
+import type { OperationDescriptor, SinkStage } from "./output.interface";
+import type { SiteDocument } from "./site.interface";
 
 /**
  * The options every sink that serves HTTP takes. JSON, so the stage can live
@@ -165,6 +166,16 @@ export interface HttpOptions extends RouteOptions {
 	 * on a sink whose requests have no `bytes`. See {@link WebhookOptions}.
 	 */
 	readonly webhooks?: { readonly [operationId: string]: WebhookOptions };
+	/**
+	 * The sitemap of the site, served with the routes: the stage `sitemap({ … })`
+	 * of `@afora/core/experimental`. Experimental.
+	 */
+	readonly sitemap?: SinkStage<SiteDocument>;
+	/**
+	 * A feed, or several, served with the routes: stages `feed({ … })` of
+	 * `@afora/core/experimental`. Experimental.
+	 */
+	readonly feed?: SinkStage<SiteDocument> | readonly SinkStage<SiteDocument>[];
 }
 
 /**
@@ -303,6 +314,14 @@ export interface RouteTable {
 	readonly streams?: readonly {
 		readonly path: string;
 		/** Never rejects: an error is a problem result. */
+		handle(request: HttpRequest): Promise<HttpResult>;
+	}[];
+	/**
+	 * The documents of `sitemap` and `feed`, one entry for each path, routed
+	 * as a `get`. Absent without them. Experimental.
+	 */
+	readonly documents?: readonly {
+		readonly path: string;
 		handle(request: HttpRequest): Promise<HttpResult>;
 	}[];
 	/** The 404 problem for a request no route serves. */

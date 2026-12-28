@@ -68,6 +68,7 @@ import {
 } from "./openapi-sink";
 import { tracerOfOperation, uncountedCallOf } from "./output";
 import { outputValueOf, PROBLEM_MEDIA_TYPE, problemOf } from "./problem";
+import { stageDescriptionOf } from "./stage";
 import { statusOf } from "./status";
 import {
 	acceptsEventStream,
@@ -92,8 +93,11 @@ import type {
 import type {
 	OperationCallOptions,
 	OperationDescriptor,
+	SinkStage,
+	Stage,
 	StageContext,
 } from "./types/output.interface";
+import type { SiteDocument } from "./types/site.interface";
 import {
 	asksVerifiedEmail,
 	verifiedAuthOf,
@@ -132,6 +136,8 @@ export const HTTP_OPTION_KEYS = [
 	"auth",
 	"webhooks",
 	"languages",
+	"sitemap",
+	"feed",
 ] as const;
 
 /** The options of `auth` that say who calls, at least one of which is there. */
@@ -162,6 +168,8 @@ export function httpOptionsIssue(
 		return `Expected ${where}.maxParts to be a whole number, 1 or more.`;
 	}
 	const { docs, contracts, context, auth, webhooks, languages } = given;
+	const documents = documentsIssue(options, where);
+	if (documents) return documents;
 	if (languages !== undefined) {
 		const bad = languagesOptionIssue(languages, where);
 		if (bad) return bad;
@@ -326,6 +334,26 @@ export function httpOptionsIssue(
 		}
 	}
 	return undefined;
+}
+
+/** Whether `value` is the stage `name`, as its factory makes it. */
+function isDocumentStage(value: unknown, name: string): boolean {
+	const description = stageDescriptionOf(value as Stage);
+	return description.kind === "sink" && description.name === name;
+}
+
+/** Why `sitemap` and `feed` are not the stages they take. */
+function documentsIssue(
+	{ sitemap, feed }: HttpOptions,
+	where: string,
+): string | undefined {
+	if (sitemap !== undefined && !isDocumentStage(sitemap, "sitemap")) {
+		return `Expected ${where}.sitemap to be sitemap({ … }), the stage of @afora/core/experimental.`;
+	}
+	return feed === undefined ||
+		[feed].flat().every((one) => isDocumentStage(one, "feed"))
+		? undefined
+		: `Expected ${where}.feed to be feed({ … }) of @afora/core/experimental, or a list of them.`;
 }
 
 /** Whether `path` can be the path of a document a sink serves: no parameter, query or pattern. */
@@ -609,6 +637,10 @@ export function compileRoutes(
 				? undefined
 				: `${source}.webhooks["${id}"] needs the body as it was received, and the requests of ${source} have no bytes(): a body re-encoded from parsed text is not what was signed.`);
 		if (reason) throw new InvalidOutputStage({ source, details: { reason } });
+	}
+	const wrong = documentsIssue(options, source);
+	if (wrong) {
+		throw new InvalidOutputStage({ source, details: { reason: wrong } });
 	}
 	const decoder = new TextDecoder();
 
@@ -1359,6 +1391,55 @@ export function compileRoutes(
 		});
 	}
 
+	const documents: NonNullable<RouteTable["documents"]>[number][] = [];
+	const served = new Set<string>();
+	for (const stage of [options.sitemap, options.feed].flat()) {
+		if (stage === undefined) continue;
+		const document = (stage as SinkStage<SiteDocument>).build(
+			operations,
+			context,
+		);
+		for (const path of document.paths) {
+			const route = compiled.find(
+				(route) => route.method === "get" && patternMatches(route.path, path),
+			);
+			const at = trimmed(path);
+			const other = route
+				? `the GET operation route "${route.path}"`
+				: docs && trimmed(docs.path) === at
+					? "docs.path"
+					: contracts && trimmed(contracts.path) === at
+						? "contracts.path"
+						: flags?.path === at
+							? "the path of the flags"
+							: served.has(at)
+								? "the path of another document"
+								: undefined;
+			if (other) {
+				throw new InvalidOutputStage({
+					source,
+					details: {
+						reason: `${source}.${stage.name} path "${path}" collides with ${other}.`,
+					},
+				});
+			}
+			served.add(at);
+			documents.push(
+				Object.freeze({
+					path,
+					handle: async (request: HttpRequest): Promise<HttpResult> => {
+						const result = await document.handle(request, path);
+						return {
+							...result,
+							headers: headersOf(result.headers, request),
+							cookies: NO_COOKIES,
+						};
+					},
+				}),
+			);
+		}
+	}
+
 	const streams = compileStreams(added, {
 		source,
 		callerOf: async (request, operation) => {
@@ -1384,6 +1465,7 @@ export function compileRoutes(
 			if (route) return `the GET operation route "${route.path}"`;
 			if (docs && trimmed(docs.path) === path) return "docs.path";
 			if (flags?.path === path) return "the path of the flags";
+			if (served.has(path)) return "the path of a document";
 			return contracts && trimmed(contracts.path) === path
 				? "contracts.path"
 				: undefined;
@@ -1396,6 +1478,7 @@ export function compileRoutes(
 		...(docs ? { docs } : {}),
 		...(contracts ? { contracts } : {}),
 		...(flags ? { flags } : {}),
+		...(documents.length > 0 ? { documents: Object.freeze(documents) } : {}),
 		notFound: (request?: Pick<HttpRequest, "header">) =>
 			problem(
 				{

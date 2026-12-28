@@ -49,6 +49,54 @@ function optionsOf<Options extends object>(
 	return options as Options;
 }
 
+/** The options of a sink that serves HTTP whose values are stages: documents of a site. */
+const HELD = ["sitemap", "feed"];
+
+const madeSink = (value: unknown): value is Stage =>
+	descriptions.get(value as object)?.kind === "sink";
+
+/**
+ * `given` with the stages of its {@link HELD} options told as their JSON
+ * options, which is how the stage is described; the stages, and whether one
+ * of them was given what JSON cannot hold.
+ */
+function heldOf(name: string, given: unknown) {
+	const held: Record<string, Stage | readonly Stage[]> = {};
+	const stages: Stage[] = [];
+	let plain = given;
+	let hooked = false;
+	for (const key of HELD) {
+		const value = (given as Record<string, unknown> | null | undefined)?.[key];
+		const list: readonly unknown[] = Array.isArray(value) ? value : [value];
+		if (list.every(madeSink)) {
+			if (list.length === 0) continue;
+		} else if (
+			// A stage among what is not one, or a factory that was not called.
+			list.some((one) => madeSink(one) || typeof one === "function")
+		) {
+			invalid(
+				name,
+				`Expected ${name}.${key} to hold only stages, as ${key}({ … }) gives.`,
+			);
+		} else continue;
+		held[key] = value as Stage | readonly Stage[];
+		stages.push(...list);
+		const told = list.map((stage) => {
+			const description = descriptions.get(stage) as StageDescription & {
+				readonly options: StageOptions;
+				readonly hooks?: true;
+			};
+			hooked ||= description.hooks === true;
+			return description.options;
+		});
+		plain = {
+			...(plain as object),
+			[key]: Array.isArray(value) ? told : told[0],
+		};
+	}
+	return { plain, held, stages, hooked };
+}
+
 function checkName(source: string, name: unknown): void {
 	if (typeof name !== "string" || !name.trim()) {
 		invalid(source, "Expected the stage name to be a non-empty string.");
@@ -141,8 +189,12 @@ export function sinkOf<
 		given?: Options,
 		hooks?: Hooks,
 	): SinkStage<Result, Options> => {
-		const options = optionsOf(name, given, validate);
-		const hooked = givesHooks(name, hooks);
+		const { plain, held, stages, hooked: holds } = heldOf(name, given);
+		const options = optionsOf<Options>(name, plain, undefined);
+		const full = { ...options, ...held } as Options;
+		const reason = validate?.(full);
+		if (reason !== undefined) invalid(name, reason);
+		const hooked = givesHooks(name, hooks) || holds;
 		const stage: SinkStage<Result, Options> = Object.freeze({
 			kind: "sink" as const,
 			name,
@@ -150,8 +202,13 @@ export function sinkOf<
 			build: (
 				operations: readonly OperationDescriptor[],
 				context: StageContext,
-			) => build(operations, options, context, hooks),
+			) => build(operations, full, context, hooks),
 		});
+		if (stages.length > 0) {
+			declarationChecks.set(stage, (operations) => {
+				for (const one of stages) declarationChecks.get(one)?.(operations);
+			});
+		}
 		descriptions.set(
 			stage,
 			Object.freeze({
