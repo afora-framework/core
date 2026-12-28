@@ -175,20 +175,40 @@ export function entryOf(target: Target, actions: readonly string[]) {
 		({ identity, plugin, key }) =>
 			!identity && plugin === undefined && key !== entry.scope?.key,
 	);
-	const read = storedReader(entry, declared);
+	// A key a formula keeps out of `update` is written by that formula alone: no
+	// revision holds it, so none publishes it or brings it back.
+	const { omit = [] } = standardOptionsOf(entry, "update");
+	const revised = declared.filter(({ key }) => !omit.includes(key));
+	const kept = declared.filter(({ key }) => omit.includes(key));
+	const read = storedReader(entry, revised);
+	const readKept = storedReader(entry, kept);
+	/** The values of those keys as `item` has them now. */
+	const current = (item: Entry) => readKept(valuesOf(kept, item));
 	const view = (revision: Revision) => viewOf(revision, read);
 	// Said in describe(): a revision has the keys the entry declares itself.
 	const added = entry.fields
 		.filter(({ identity, plugin }) => !identity && plugin !== undefined)
 		.map(({ key }) => `"${key}"`)
 		.join(", ");
+	const written = kept.map(({ key }) => `"${key}"`).join(", ");
+	const notes = [
+		added &&
+			`Keys that formulas add to ${entry.entityName} are not in a revision: ${added}.`,
+		written &&
+			`Keys that a formula alone writes are not in a revision either, and are those of the entry: ${written}.`,
+	].filter(Boolean);
 	const described = (text: string) =>
-		added === ""
-			? {}
-			: {
-					description: `${text} Keys that formulas add to ${entry.entityName} are not in a revision: ${added}.`,
-				};
-	return { entries, entry, declared, read, view, described };
+		notes.length === 0 ? {} : { description: [text, ...notes].join(" ") };
+	return {
+		entries,
+		entry,
+		declared,
+		revised,
+		current,
+		read,
+		view,
+		described,
+	};
 }
 
 export type Declared = ReturnType<typeof entryOf>["declared"];
@@ -266,7 +286,7 @@ export const revise = useCasePluginOf("revise", {
 		plugins: ["revisioned"],
 	},
 	compile: (target, options) => {
-		const { entries, entry, declared, view, described } = entryOf(target, [
+		const { entries, entry, revised, view, described } = entryOf(target, [
 			"findById",
 			"update",
 		]);
@@ -288,7 +308,7 @@ export const revise = useCasePluginOf("revise", {
 				{ ...values, id: entryId },
 				{ context },
 			).execute({ repository: run.dependencies.entries });
-			return view(await record(declared, saved, userIdOf(context), run));
+			return view(await record(revised, saved, userIdOf(context), run));
 		};
 		return {
 			...meta,

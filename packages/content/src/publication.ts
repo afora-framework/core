@@ -45,11 +45,12 @@ const PublishedView = fields(() => ({
 
 const publicOf = (
 	revision: Revision,
-	read: Read,
+	{ read, current }: ReturnType<typeof entryOf>,
 	languages?: Languages,
 	lang?: string,
 ) => {
-	const values = read(revision.values);
+	// What no revision holds is read from the entry, as it is now.
+	const values = { ...read(revision.values), ...current(revision.entry) };
 	const open = languages && openLanguages(languages, revision.publishedIn);
 	return {
 		entryId: revision.entry.id,
@@ -164,11 +165,11 @@ export const revert = useCasePluginOf("revert", {
 		plugins: ["revisioned"],
 	},
 	compile: (target, options) => {
-		const { entries, entry, declared, read, view } = entryOf(target, [
+		const { entries, entry, revised, read, view } = entryOf(target, [
 			"findById",
 			"update",
 		]);
-		const keys = changedBy(entry, declared);
+		const keys = changedBy(entry, revised);
 		const back = async (
 			item: Changing,
 			input: { entryId: string; number: number },
@@ -179,9 +180,9 @@ export const revert = useCasePluginOf("revert", {
 			const values = read(from.values);
 			restore(keys, item, from.number, values, entry.entityName);
 			// It compares what restore left alone.
-			whole(declared, keys, item, from, values);
+			whole(revised, keys, item, from, values);
 			const saved = await (run.dependencies.entries as Entries).update(item);
-			return view(await record(declared, saved, userIdOf(context), run));
+			return view(await record(revised, saved, userIdOf(context), run));
 		};
 		return {
 			...metaOf(target, options, "Revert"),
@@ -343,13 +344,13 @@ export const published = useCasePluginOf("published", {
 	requires: { actions: ["findByLiveOf"], plugins: ["revisioned"] },
 	compile: (target, options) => {
 		const found = entryOf(target, []);
-		const { entries, read, described } = found;
+		const { entries, described } = found;
 		const languages = translationOf(target, found);
 		const get = async (
 			input: { entryId: string; lang?: string },
 			run: RunOptions,
 		) =>
-			publicOf(await liveOf(input.entryId, run), read, languages, input.lang);
+			publicOf(await liveOf(input.entryId, run), found, languages, input.lang);
 		return {
 			...metaOf(target, options, "Published"),
 			...described("The published revision of an entry: what readers read."),
@@ -373,9 +374,8 @@ export const publishedList = useCasePluginOf("publishedList", {
 	description: "The published revisions, the last published first, by page.",
 	requires: { actions: ["findPage"], plugins: ["revisioned"] },
 	compile: (target, options) => {
-		const found = entryOf(target, []);
-		const { read } = found;
-		const languages = translationOf(target, found);
+		const readers = entryOf(target, []);
+		const languages = translationOf(target, readers);
 		const page = async (
 			input: { limit?: number; offset?: number; lang?: string },
 			run: RunOptions,
@@ -390,7 +390,7 @@ export const publishedList = useCasePluginOf("publishedList", {
 			return {
 				...found,
 				items: found.items.map((one) =>
-					publicOf(one, read, languages, input.lang),
+					publicOf(one, readers, languages, input.lang),
 				),
 			};
 		};
