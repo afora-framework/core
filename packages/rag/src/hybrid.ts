@@ -93,7 +93,7 @@ export function hybridRetriever({
 				details: { index, given },
 			});
 		}
-		const [vector] = await embedder.embed([query]);
+		const [vector] = await embedder.embed([query], { as: "query" });
 		if (!vector) {
 			throw new InvalidVector({
 				source: SOURCE,

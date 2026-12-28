@@ -1,4 +1,7 @@
-import type { BlueprintField } from "../../blueprint/types/blueprint.interface";
+import type {
+	AnyBlueprint,
+	BlueprintField,
+} from "../../blueprint/types/blueprint.interface";
 import type { FormulaOrigin } from "../../formula/types/formula.interface";
 import type {
 	AnyRepository,
@@ -7,7 +10,11 @@ import type {
 	RepositoryScope,
 } from "../../repository/types/repository.interface";
 import type { Kind } from "../../symbols/kind";
-import type { AnyUseCaseClass, UseCaseStepsSettings } from "../use-case";
+import type {
+	AnyUseCaseClass,
+	UseCaseSettings,
+	UseCaseStepsSettings,
+} from "../use-case";
 
 /** What a use case plugin needs of the repository it is made for. */
 export interface UseCasePluginRequirements {
@@ -153,6 +160,41 @@ export interface UseCaseCompilation
 }
 
 /**
+ * The declaration of a plugin that answers in parts: what `useCaseOf` takes,
+ * with `parts`, and the `stream` that is its `execute` in place of `steps`.
+ *
+ * @experimental
+ */
+export interface UseCasePartsCompilation
+	extends Omit<
+		// biome-ignore lint/suspicious/noExplicitAny: the blueprints and dependencies of any use case
+		UseCaseSettings<any, any, any, any, any>,
+		"parts"
+	> {
+	/** What each part `stream` yields must be. */
+	readonly parts: AnyBlueprint;
+	/** Yields the parts and returns the response. */
+	stream(
+		// biome-ignore lint/suspicious/noExplicitAny: the input of any use case
+		input: any,
+		call: {
+			// biome-ignore lint/suspicious/noExplicitAny: the dependencies of any use case
+			readonly dependencies: any;
+			// biome-ignore lint/suspicious/noExplicitAny: the context of any use case
+			readonly context: any;
+			readonly signal: AbortSignal;
+		},
+	): AsyncGenerator<unknown, unknown, unknown>;
+	readonly steps?: never;
+	/** As in {@link UseCaseCompilation}. */
+	readonly index?: string;
+	/** As in {@link UseCaseCompilation}. */
+	readonly versioned?: boolean;
+	/** As in {@link UseCaseCompilation}. */
+	readonly postOnly?: boolean;
+}
+
+/**
  * The call signature of a plugin without one of its own: any repository,
  * any options.
  */
@@ -172,13 +214,14 @@ export interface UseCasePluginSettings {
 	readonly requires?: UseCasePluginRequirements;
 	/**
 	 * The use case for `target` and `options`, as the settings of
-	 * `useCaseOf` with `steps`. The options are the plain object the caller
-	 * gave, `{}` when none.
+	 * `useCaseOf` with `steps`, or, for one that answers in parts, with `parts`
+	 * and `stream`. The options are the plain object the caller gave, `{}`
+	 * when none.
 	 */
 	compile(
 		target: UseCaseTargetInfo,
 		options: Readonly<Record<string, unknown>>,
-	): UseCaseCompilation;
+	): UseCaseCompilation | UseCasePartsCompilation;
 }
 
 /** The plain, JSON form of a use case plugin, as `plugin.toJSON()` gives it. */
@@ -192,7 +235,7 @@ export interface UseCasePluginDescriptor {
 
 /**
  * A use case that is made for a repository: its blueprints, dependencies and
- * steps follow the entity, the actions and the plugins. Made by
+ * what it runs follow the entity, the actions and the plugins. Made by
  * `useCasePluginOf`.
  */
 export interface IUseCasePlugin<

@@ -5,6 +5,7 @@
 ### What behaves differently from beta 6
 
 - **`signal` is a new member of a use case,** so a property or method of that name in a subclass of yours now clashes with it: rename it (#675).
+- **`flags` is a new member of a use case that declares flags,** and a refusal of `access` may have `details.reason: "flag"` for the server: a `switch` over the reasons has one more case (#373).
 
 ### Language models
 
@@ -18,9 +19,11 @@
 
 ### Retrieval
 
-- **`@afora/rag`,** a new package, experimental: the ports `Embedder`, `VectorStore`, `Reranker` and `Retriever`, `inMemoryVectorStore`, `lexicalRanker` (BM25), `hybridRetriever`, which fuses a ranking by words with one by vectors, and `fakeEmbedder` for tests. A store opened with another embedder is an error that says to rebuild the index. See [Retrieval](docs/rag.md) (#395).
+- **`@afora/rag`,** a new package, experimental: the ports `Embedder`, `VectorStore`, `Reranker` and `Retriever`, `inMemoryVectorStore`, `lexicalRanker` (BM25), `hybridRetriever`, which fuses a ranking by words with one by vectors, and `fakeEmbedder` for tests. `embed` is told what its texts are, `{ as: "query" }` for what is asked and a document when left out, for a model that tells them apart. A store opened with another embedder is an error that says to rebuild the index. See [Retrieval](docs/rag.md) (#395).
 - **Contract kits for a vector store and an embedder,** experimental: `vectorStoreContract` and `embedderContract` in `@afora/rag/testing` check a store or an embedder of your own against the port. See [the kits](docs/rag.md#checking-your-own-store-or-embedder) (#397).
 - **The declarations of a project as chunks,** experimental: `chunksOf` in `@afora/rag/experimental` reads `app.describe()`, and `chunksOfSpec` in the new entry `@afora/codegen/chunks` reads an `afora.json`. No default, example, environment value or content of a sensitive key is in them. See [Chunks of a project](docs/rag.md#chunks-of-a-project) (#396).
+- **`@afora/embed-local`,** a new package, experimental: `localEmbedder` runs a small multilingual model on the machine with Transformers.js (an optional peer), downloaded only when you ask and checked by hash, and `ollamaEmbedder` (`./ollama`) uses a server of Ollama. An `afora.json` names both, from the catalog of `./std`. See [the package](packages/embed-local/README.md) (#398).
+- **`@afora/vector-sqlite`,** a new package, experimental: `sqliteVectorStore` keeps vectors in a SQLite file with `sqlite-vec` (an optional peer), on Bun and Node, with an exact search inside the filter. See [the package](packages/vector-sqlite/README.md) (#398).
 - **`afora rag index`,** experimental: keeps an index of the chunks of a project, embedding only what changed, with `--dry-run`, `--watch` and `--force`. A change of embedder rebuilds it and says so. See [The index](docs/rag.md#the-index) and [the command](docs/cli.md#afora-rag-index) (#400).
 - `@afora/rag/domain` (experimental): the formula `retrievable` indexes the rows of an entity by events, and `retrieverOf` finds them for a query, limited to what the caller may read, by owner and tenant. Both can be named in an `afora.json`. See [Retrieval over entities](docs/rag.md#retrieval-over-entities) (#402, #403).
 - A subscription of a formula may say `tenant: true`: it runs in the tenant the event holds (#402).
@@ -29,6 +32,12 @@
 
 - **A use case can answer in parts,** experimental: with `parts`, `execute` may be `async *execute()`. Each part is checked and masked, `command.run` takes `onPart` and `signal`, and an aborted call is a `CallAborted`; the events of what it wrote are delivered once its generator settles. See [Answers in parts](docs/parts.md) (#675).
 - The HTTP sinks send them as server-sent events to a request that asks for `text/event-stream`, and `@afora/ws` under the id of the call. `clientOf` has `api.Name.parts`, the OpenAPI document and the served contracts describe them, and `afora.json` declares them with `useCases.<Name>.parts` (#675).
+- **A use case plugin may answer in parts,** experimental: `compile` gives `parts` and `stream`, an async generator, in place of `steps` (#676).
+- **Threads and messages are formulas,** experimental: `conversation` and `message`, in `@afora/ai/chat`, keep a thread per owner and tenant and answer a message with the model, in parts, with a bounded history; a second message while one is answered is a `ThreadBusy`, a 409. See [Threads and messages](docs/chat.md) (#676).
+- The standard `update` takes `omit`, as `create` does, for change keys its input does not take (#676).
+- A sensitive option of a formula may be `{ env: "NAME" }`, and in `afora.json` it is given no other way; extraction refuses one given as a literal (#676).
+- [`examples/chat`](examples/chat/README.md) is a chat in `afora.json` with two operations as tools (#676).
+- A `value` option of a formula whose field is sensitive reaches its use cases as a function that gives the value, so that `describe()` does not show it (#676).
 
 ### Languages
 
@@ -40,6 +49,13 @@
 
 - **`@afora/content`, a new package, gives content as formulas,** experimental (#657): `revisioned` keeps the published version apart from the one being edited, `scheduled` publishes at a time, `translated` publishes languages one by one, `previewable` shows a draft by a signed link that ends, and `tree` keeps pages with a parent, an order and a path. All are declared in `afora.json` too. See [Content](docs/content.md).
 - **A route takes `cache: "no-store"`,** experimental, sent with every answer of it, refusals included (#657).
+
+### Feature flags
+
+- **`flagOf` declares a value read per call from rules,** experimental (#373): `flags` and `flagProvider` of an application, `this.flags` and `$flags`, rules by subject, scope, tenant, claim and percent, `inMemoryFlags`, `repositoryFlags` and `flagProviderContract`. See [Feature flags](docs/flags.md).
+- **`access: { flag }` opens an operation only while the flag is on,** with the same 403 as any other refusal, and a 503 (`FlagUnavailable`) when the flag or its saved rules cannot be read. `accessChangesOf` counts losing it as weaker.
+- **An HTTP output serves the values of the visible flags at `<contracts path>/flags`,** per caller and never cached; a flag that is not visible appears in nothing a client reads.
+- **`flags` is in `afora.json`,** in `describe()` and in `afora_project`.
 
 ## 27.2.0-beta.6 — 2026-12-27
 

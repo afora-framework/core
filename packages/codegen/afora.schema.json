@@ -563,6 +563,27 @@
 			"additionalProperties": false,
 			"description": "When jobs are enqueued by themselves: every or cron."
 		},
+		"flags": {
+			"type": "object",
+			"patternProperties": {
+				"^[A-Za-z_$][A-Za-z0-9_$]*$": {
+					"type": "object",
+					"required": ["field"],
+					"properties": {
+						"field": {
+							"$ref": "#/$defs/Field"
+						},
+						"default": {},
+						"visible": {
+							"type": "boolean",
+							"default": false
+						}
+					},
+					"additionalProperties": false
+				}
+			},
+			"description": "Flags by name: { \"newCheckout\": { \"field\": \"boolean\", \"default\": false, \"visible\": true } }. A visible flag is told to clients. Experimental."
+		},
 		"teams": {
 			"type": "object",
 			"patternProperties": {
@@ -2414,6 +2435,10 @@
 												"public": {
 													"type": "boolean",
 													"const": true
+												},
+												"flag": {
+													"type": "string",
+													"description": "A boolean flag of flags that must be on for the caller: off is a 403. Experimental."
 												}
 											},
 											"additionalProperties": false,
@@ -2425,6 +2450,10 @@
 												"public": {
 													"type": "boolean",
 													"const": false
+												},
+												"flag": {
+													"type": "string",
+													"description": "A boolean flag of flags that must be on for the caller: off is a 403. Experimental."
 												},
 												"scopes": {
 													"type": "array",
@@ -2547,6 +2576,13 @@
 								},
 								"presentation": {
 									"$ref": "#/$defs/Presentation"
+								},
+								"flags": {
+									"type": "array",
+									"items": {
+										"type": "string"
+									},
+									"description": "The flags it reads, in this.flags or $flags.<name>. Experimental."
 								},
 								"versioned": {
 									"type": "boolean",
@@ -2949,6 +2985,10 @@
 												"public": {
 													"type": "boolean",
 													"const": true
+												},
+												"flag": {
+													"type": "string",
+													"description": "A boolean flag of flags that must be on for the caller: off is a 403. Experimental."
 												}
 											},
 											"additionalProperties": false,
@@ -2960,6 +3000,10 @@
 												"public": {
 													"type": "boolean",
 													"const": false
+												},
+												"flag": {
+													"type": "string",
+													"description": "A boolean flag of flags that must be on for the caller: off is a 403. Experimental."
 												},
 												"scopes": {
 													"type": "array",

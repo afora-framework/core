@@ -235,6 +235,10 @@ Its options are `models`, `dataCollection`, `zdr`, `only`, `ignore`, `limits` an
 
 Another model is a service written by hand, `"services": { "model": { "import": "./model.ts#model" } }`. A step cannot give a call an `output` blueprint: write that use case by hand, with the blueprint in its code, as in [the example](../packages/ai/README.md). `modelTools` is a stage of an output, `{ "sink": "modelTools", "options": { "include": ["Orders.find"] } }`, found in the `"afora"` field of the package.
 
+## Threads and messages
+
+`@afora/ai/chat` makes threads and messages of your entities, with a model that reads the history: see [Threads and messages](chat.md).
+
 ## Testing
 
 `fakeModel(script)`, from `@afora/ai/testing`, answers each request from a script and records them in `requests`. It is a backend of `modelOf`, so the loop and the limits are the real ones. `modelContract` runs the shared cases against an adapter.

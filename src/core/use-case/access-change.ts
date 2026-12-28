@@ -60,7 +60,7 @@ function requirement(
 }
 
 /** The keys of an access that `rank` compares; any other is told as unknown. */
-const KNOWN = ["scopes", "owner", "context", "tenant", "verified"];
+const KNOWN = ["scopes", "owner", "context", "tenant", "verified", "flag"];
 
 function rank(old: Data, next: Data, say: Say): void {
 	const scopes = list(old.scopes);
@@ -135,9 +135,10 @@ export function accessChangesOf(
 	const say: Say = (effect, detail) => changes.push({ effect, detail });
 	const [from, to] = [kindOf(before), kindOf(after)];
 	const whole = `access: ${summaryOf(before)} -> ${summaryOf(after)}`;
+	requirement("the flag requirement", data(before).flag, data(after).flag, say);
 	if (from === "restricted" && to === "restricted") {
 		rank(data(before), data(after), say);
-	} else {
+	} else if (from !== to) {
 		say(
 			from === "restricted"
 				? "weaker"

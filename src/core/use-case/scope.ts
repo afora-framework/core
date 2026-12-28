@@ -1,6 +1,7 @@
 import type { AuditedCall } from "../audit/types/audit.interface";
 import type { CurrentDeliveryInfo } from "../delivery/current";
 import type { EntityEvent } from "../entity/event";
+import type { FlagsHeld } from "../flags/key";
 import type { ILogger } from "../logger/logger";
 import type { IRepositoryProvider } from "../repository/types/repository.interface";
 import type { ITracer, ITraceSpan } from "../tracing/tracing";
@@ -50,6 +51,8 @@ export interface ExecutionScope {
 	 * shared by every use case the call runs.
 	 */
 	readonly services?: Map<string, Promise<unknown>>;
+	/** The flags of the call, shared by every use case it runs. */
+	readonly flags?: FlagsHeld;
 	/** The context of the call (that of the command), for the factories of services. */
 	readonly context?: unknown;
 	/** The `signal` the caller of the command gave, read by every use case and service. */
@@ -113,6 +116,13 @@ export const TenantScopesKey: unique symbol = Symbol(
  * of its use case. A symbol: nothing a client sends can be one.
  */
 export const UncountedKey: unique symbol = Symbol("afora.call.uncounted");
+
+/**
+ * Key of the options of `command.run` that carries the flags an `access.flag`
+ * already read for the call, so that its use cases see the same values. Not
+ * exported by the package.
+ */
+export const FlagsKey: unique symbol = Symbol("afora.call.flags");
 
 /**
  * Key of the options of `command.run` that carries the delivery the call

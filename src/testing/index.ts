@@ -19,6 +19,7 @@ export {
 	MissingSample,
 	UnexpectedEvents,
 } from "./exceptions";
+export { flagProviderContract } from "./flag-provider-contract";
 export type {
 	FormulaContractCase,
 	FormulaContractOptions,

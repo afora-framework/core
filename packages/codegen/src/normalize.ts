@@ -6,6 +6,7 @@ import { canonicalEncrypted, encryptedKeysOf } from "./encrypted";
 import { eventListsOf } from "./entity-events";
 import { canonicalExpires } from "./entity-expires";
 import { canonicalEntitySchema } from "./entity-schema";
+import { canonicalFlags } from "./flags";
 import {
 	canonicalFormulas,
 	canonicalResources,
@@ -474,10 +475,12 @@ function canonicalRouting(value: Json): Json {
 		};
 	} else if (route !== undefined) out.route = route;
 	if (isObject(access)) {
+		const flag = access.flag === undefined ? {} : { flag: access.flag };
 		out.access =
 			access.public === true
-				? { public: true }
+				? { public: true, ...flag }
 				: {
+						...flag,
 						...(access.scopes === undefined ? {} : { scopes: access.scopes }),
 						...(access.owner === undefined ? {} : { owner: access.owner }),
 						...(access.context === undefined
@@ -545,6 +548,7 @@ function canonicalUseCase(value: Json): Json {
 			? {}
 			: { parts: canonicalBlueprintRef(value.parts) }),
 		...dependencies,
+		...(Array.isArray(value.flags) ? { flags: [...value.flags] } : {}),
 		...(errors ? { errors } : {}),
 		implementation,
 	};
@@ -703,6 +707,7 @@ export function normalizeComplete(
 		out,
 		canonicalJobs(spec),
 		canonicalSchedules(spec),
+		canonicalFlags(spec),
 		canonicalTeams(spec),
 	);
 	const subscriptions = canonicalSubscriptions(spec.subscriptions);

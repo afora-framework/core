@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 681 exports.
+Tier: stable. 682 exports.
 
 ### AbstractPartsUseCase
 
@@ -1391,7 +1391,7 @@ from, as `(ctx) => ({ create: ctx.create(Posts) })`. Made by
 *interface* · tier: stable · `import type { IUseCasePlugin } from "@afora/core"`
 
 A use case that is made for a repository: its blueprints, dependencies and
-steps follow the entity, the actions and the plugins. Made by
+what it runs follow the entity, the actions and the plugins. Made by
 `useCasePluginOf`.
 
 ### Id
@@ -3940,6 +3940,13 @@ required when the use case declares a context, not accepted otherwise.
 What the `response` of a use case says it gives: the fields of an object
 blueprint, or a list made by `listOf` (e.g. `listOf(Article)`).
 
+### UseCasePartsCompilation
+
+*interface* · tier: stable · `import type { UseCasePartsCompilation } from "@afora/core"`
+
+The declaration of a plugin that answers in parts: what `useCaseOf` takes,
+with `parts`, and the `stream` that is its `execute` in place of `steps`.
+
 ### UseCasePluginDescriptor
 
 *interface* · tier: stable · `import type { UseCasePluginDescriptor } from "@afora/core"`
@@ -5563,7 +5570,8 @@ const { message } = await new Greet({ name: "Ana" }).execute();
 
 A use case that is made for a repository. `settings.compile` gets what is
 known of the repository and its entity (`UseCaseTargetInfo`) and the
-options of the call, and gives the settings of `useCaseOf` with `steps`;
+options of the call, and gives the settings of `useCaseOf` with `steps`,
+or with `parts` and a `stream` that yields them (experimental);
 `settings.requires` lists the actions and record plugins it cannot do
 without. The plugin's `make(repository, options)` gives the class, the
 same for the same repository and equal options.
@@ -5573,7 +5581,8 @@ same for the same repository and equal options.
 repository is accepted and the class is `AnyUseCaseClass`.
 
 Throws `InvalidUseCasePlugin` for a name that is not an identifier, a
-version that is not semantic or a `compile` that is not a function.
+version that is not semantic or a `compile` that is not a function, and
+`make` for a compilation with both `steps` and `stream`, or neither.
 
 ### variantOf
 
@@ -7457,7 +7466,7 @@ name; 400 for invalid input or context (and any exception whose
 a unique violation, a concurrency conflict, an entity that already exists
 a delete its children restrict or an idempotency key in use; 401 for
 `UseCaseInvalidCredentials` and `Unauthenticated`; 403 for `Forbidden` and `EmailNotVerified`; 429 for `UseCaseLimitReached` and the
-`ModelLimitReached` of `@afora/ai`; 502 for `IdentityProviderFailed`; 422 for `IdempotencyKeyReused` and a class in `operation.errors`; 499 for `CallAborted`; 500 for the
+`ModelLimitReached` of `@afora/ai`; 502 for `IdentityProviderFailed`; 503 for `FlagUnavailable`; 422 for `IdempotencyKeyReused` and a class in `operation.errors`; 499 for `CallAborted`; 500 for the
 rest, errors that are not exceptions included. Exceptions match by name,
 or by class for `operation.errors`.
 
@@ -7498,7 +7507,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 341 exports.
+Tier: experimental (may change in any release). 361 exports.
 
 ### AbstractProperty
 
@@ -7564,6 +7573,12 @@ of a key every entity holds, only without `by`, where there may be no entity.
 What `aggregate` gives of each group: how many entities it has (`"count"`),
 or the sum, the average, the smallest, the largest or the number of
 distinct values of a key.
+
+### AnyFlag
+
+*interface* · tier: experimental · `import type { AnyFlag } from "@afora/core/experimental"`
+
+Any flag made by `flagOf`, its value untyped.
 
 ### AnyFormula
 
@@ -7890,6 +7905,91 @@ One event of a `text/event-stream`.
 *interface* · tier: experimental · `import type { FieldPresentation } from "@afora/core/experimental"`
 
 How one key is shown.
+
+### Flag
+
+*interface* · tier: experimental · `import type { Flag } from "@afora/core/experimental"`
+
+A flag, made by `flagOf`: a name, what its value must be and the value it
+has when no rule gives one.
+
+### FlagClaimValue
+
+*type* · tier: experimental · `import type { FlagClaimValue } from "@afora/core/experimental"`
+
+A value a claim is compared with.
+
+### FlagCondition
+
+*interface* · tier: experimental · `import type { FlagCondition } from "@afora/core/experimental"`
+
+Who a rule is for. Every condition given must hold; within one, any of its
+values is enough.
+
+### FlagDescription
+
+*interface* · tier: experimental · `import type { FlagDescription } from "@afora/core/experimental"`
+
+A flag of an application, as `describe()` gives it.
+
+### FlagInputOf
+
+*type* · tier: experimental · `import type { FlagInputOf } from "@afora/core/experimental"`
+
+What the default of a flag of `Field` is written as.
+
+### FlagProvider
+
+*interface* · tier: experimental · `import type { FlagProvider } from "@afora/core/experimental"`
+
+Where the rules of the flags are read from.
+
+### FlagRule
+
+*interface* · tier: experimental · `import type { FlagRule } from "@afora/core/experimental"`
+
+One rule: who it is for, and the value they get.
+
+### FlagRuleSet
+
+*interface* · tier: experimental · `import type { FlagRuleSet } from "@afora/core/experimental"`
+
+The rules of a flag, as data: the first that matches gives the value,
+else the default of the flag.
+
+### FlagRulesRepository
+
+*interface* · tier: experimental · `import type { FlagRulesRepository } from "@afora/core/experimental"`
+
+What `repositoryFlags` asks of a repository: `findMany`, `create` and
+`update` of an entity with a unique text `key` and a JSON `rules`, which it
+can change.
+
+### FlagStore
+
+*interface* · tier: experimental · `import type { FlagStore } from "@afora/core/experimental"`
+
+A provider that also keeps the rules: it refuses a bad rule.
+
+### FlagUnavailable
+
+*const* · tier: experimental · `import { FlagUnavailable } from "@afora/core/experimental"`
+
+The flag that the `access` of an operation asks for could not be read, so
+the call is refused. A 503: it can be sent again later. The message never
+says which flag.
+
+### FlagValueOf
+
+*type* · tier: experimental · `import type { FlagValueOf } from "@afora/core/experimental"`
+
+The value a flag of `Field` gives.
+
+### FlagValues
+
+*type* · tier: experimental · `import type { FlagValues } from "@afora/core/experimental"`
+
+What `this.flags` gives for the flags a use case declares.
 
 ### FormulaCatalogEntry
 
@@ -8249,6 +8349,18 @@ entity). `source` is the entity name.
 *const* · tier: experimental · `import { InvalidEncryptionKeys } from "@afora/core/experimental"`
 
 The encryption keys, or the cipher, are not usable. The reason never holds a key.
+
+### InvalidFlagDeclaration
+
+*const* · tier: experimental · `import { InvalidFlagDeclaration } from "@afora/core/experimental"`
+
+A flag that cannot be declared: its name, field or default.
+
+### InvalidFlagRules
+
+*const* · tier: experimental · `import { InvalidFlagRules } from "@afora/core/experimental"`
+
+Rules that do not pass their flag, refused when they are saved. A 400.
 
 ### InvalidFormula
 
@@ -9501,6 +9613,15 @@ of its lines in a field of its own (`\r` and `\r\n` arrive as `\n`), so no
 value can end the event and start another; `id` and `event` lose their line
 breaks. For anything that writes such a stream.
 
+### flagOf
+
+*function* · tier: experimental · `import { flagOf } from "@afora/core/experimental"`
+
+Declares a flag: a value of any field or blueprint, so a setting per
+tenant is a flag too.
+
+**Throws** {
+
 ### formulaCatalogOf
 
 *function* · tier: experimental · `import { formulaCatalogOf } from "@afora/core/experimental"`
@@ -9682,6 +9803,13 @@ the default. A tag is matched by the lookup of RFC 4647; of a list of them,
 the preferred first, the first that matches counts. `used` lists the
 languages that were read, those of a masked field left out. A record is read
 by its `toJSON`, and `value` is not changed.
+
+### inMemoryFlags
+
+*function* · tier: experimental · `import { inMemoryFlags } from "@afora/core/experimental"`
+
+The rules of the flags kept in memory: for tests, and for a single process
+whose rules it sets itself.
 
 ### jobOf
 
@@ -9967,6 +10095,27 @@ const tracer = recentTracer({ onRequest: (request) => console.error(`${request}`
 const App = applicationOf({ name: "blog", trace: tracer });
 ```
 
+### repositoryFlags
+
+*function* · tier: experimental · `import { repositoryFlags } from "@afora/core/experimental"`
+
+The rules of the flags kept in a repository of yours, whose entity has a
+unique text `key` and a JSON `rules`. What is read is kept for `cacheFor`
+(30 seconds by default), so a change made by another instance takes that
+long to hold here. An application that registers the repository reads it
+bound to its own provider, through a provider of its own: save its rules
+with `repositoryFlags(app.repositories.<Name>)`.
+
+**Throws** {
+
+### ruleSetOf
+
+*function* · tier: experimental · `import { ruleSetOf } from "@afora/core/experimental"`
+
+The parser of the rule sets of `flag`: `safeParse` checks each rule and each
+value by the field of the flag, and never throws. A provider calls it when
+rules are saved.
+
 ### scheduleProblemOf
 
 *function* · tier: experimental · `import { scheduleProblemOf } from "@afora/core/experimental"`
@@ -10149,7 +10298,7 @@ const { name } = await Greet.run({ name: "Ana" });
 
 ## @afora/core/testing
 
-Tier: testing. 57 exports.
+Tier: testing. 58 exports.
 
 ### ClockSpan
 
@@ -10519,6 +10668,17 @@ void notesOver(provider).create({ title: "a" }); // never answers
 await happened;
 await notesOver(store).count(); // 1
 ```
+
+### flagProviderContract
+
+*function* · tier: testing · `import { flagProviderContract } from "@afora/core/testing"`
+
+Registers the behavior of a `FlagProvider`: what it gives for a flag with
+no rules, that it gives the rules as they were saved, and whose rules a
+tenant gets. Pass the `describe`, `it` and `expect` of your runner and a
+factory of providers, which may share a store: every case uses flags of its
+own. For a service whose rules are kept elsewhere, give a `save` that puts
+them there.
 
 ### formulaContract
 

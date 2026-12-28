@@ -103,6 +103,30 @@ export function embedderContract(
 			}
 		});
 
+		it("gives vectors of its dimensions for a query and for a document", async () => {
+			const embedder = await makeEmbedder();
+			for (const as of ["query", "document"] as const) {
+				const vectors = await embedder.embed([...TEXTS], { as });
+				ensure(
+					vectors.length === TEXTS.length,
+					`\`embed\` as a ${as} gave ${vectors.length} vectors for ${TEXTS.length} texts.`,
+				);
+				for (const vector of vectors) checkShape(embedder, vector);
+			}
+		});
+
+		it("embeds a document when `as` is left out", async () => {
+			const embedder = await makeEmbedder();
+			const left = await embed(embedder, TEXTS);
+			const given = await embedder.embed([...TEXTS], { as: "document" });
+			left.forEach((vector, at) => {
+				ensure(
+					distance(vector, given[at] ?? []) <= tolerance,
+					`The text at ${at} has another vector with \`as: "document"\` than without \`as\`.`,
+				);
+			});
+		});
+
 		it("gives [] for []", async () => {
 			const embedder = await makeEmbedder();
 			expect(await embedder.embed([])).toEqual([]);

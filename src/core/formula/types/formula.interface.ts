@@ -34,7 +34,9 @@ export type FormulaChange =
 	| "untag"
 	| "register"
 	| "apiKeyCreate"
-	| "apiKeyRevoke";
+	| "apiKeyRevoke"
+	/** Reads rather than changes: the search of `searchable`. */
+	| "search";
 
 /** A use case a formula gives: a use case plugin, made for the repository of the entity. @experimental */
 export interface FormulaUseCase {
@@ -189,7 +191,10 @@ type OptionValue<Spec> = Spec extends {
 	? BlueprintInput<{ readonly value: Field }> extends {
 			readonly value: infer Value;
 		}
-		? Value
+		? // A sensitive one may be read from a variable of the environment.
+			Field extends { readonly type: { readonly sensitive: true } }
+			? Value | { readonly env: string }
+			: Value
 		: never
 	: Spec extends { readonly type: "keys" }
 		? readonly string[]

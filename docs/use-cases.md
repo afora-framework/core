@@ -1248,7 +1248,7 @@ const GetPost = get.make(Posts); // a class, as useCaseOf({ steps }) gives
 const Generics = useCaseCatalogOf(get); // for commandBuilderOf, see Commands
 ```
 
-`compile` gives the settings of `useCaseOf` with `steps`, so what a plugin makes is an ordinary steps use case: validated at declaration, described by `describe()`, with scope, events and overrides as any other. Its two arguments are the target and the options of the call (a plain object, `{}` when none):
+`compile` gives the settings of `useCaseOf` with `steps`, so what a plugin makes is an ordinary steps use case: validated at declaration, described by `describe()`, with scope, events and overrides as any other. A use case that [answers in parts](parts.md) has no steps: in their place, `compile` gives `parts` and `stream`, an async generator that yields them and returns the response, as `async *stream(input, { dependencies, context, signal })` (experimental). It gives exactly one of the two, else `make` throws `InvalidUseCasePlugin`. `describe()` shows such a use case with its plugin and `implementation: { kind: "opaque" }`, and a [formula](formulas.md) that has one refuses `before` and `after` for it. Its two arguments are the target and the options of the call (a plain object, `{}` when none):
 
 | `target`                                          | Is                                                                                                                                                                                              |
 | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -98,8 +98,9 @@ const BUDGET = {
 		// Raised with the five use cases of files: export, import and their jobs (#665).
 		// Raised from 26_498 with `parts` of a use case (#675), and with
 		// `languages` and the localized field (#677).
-		// Raised from 26_680 with `route.cache` (#657).
-		"afora://spec/schema": 26_700,
+		// Raised from 26_680 with `flags` and `access.flag` (#373).
+		// Raised from 26_930 with `route.cache` (#657).
+		"afora://spec/schema": 26_950,
 		// Raised from 6_100 with the kind `holds` (#363).
 		// Raised from 6_110 with the kind `sequence` (#353).
 		// Raised from 6_180 with the plugin and the three use cases of the email link (#560).
@@ -121,7 +122,8 @@ const BUDGET = {
 		// Raised with the sink `messages` (#489).
 		// Raised with the five use cases of files: export, import and their jobs (#665).
 		// Raised from 10_677 with the core exception `CallAborted` (#675).
-		"afora://catalog": 10_684,
+		// Raised from 10_684 with the option `omit` of the standard update (#676).
+		"afora://catalog": 10_686,
 		// Raised from 1_650 on purpose: one sentence tells an agent on a project
 		// written in code (`--app`) to write TypeScript and not an afora.json,
 		// which beta 6 had left out and beta 5 said. The guide is the same for
@@ -191,7 +193,8 @@ const BUDGET = {
 	// Raised with the four use cases of a sign-in with a provider and their plugin (#340).
 	// Raised with the five use cases of files: export, import and their jobs (#665).
 	// Raised from 15_903 with the core exception `CallAborted` (#675).
-	firstCall: 15_910,
+	// Raised from 15_910 with `omit` of the standard update (#676).
+	firstCall: 15_912,
 	/** The tools, the instructions and the guide: the catalog read by section. */
 	// Raised from 4_420 with the guide, for the same sentence.
 	// Raised from 4_450 with afora_docs (#465).
@@ -383,7 +386,8 @@ const SAMPLE_BUDGET = {
 		// Raised with full-text search: its action, use case and formula (#662).
 		// Raised with the four use cases of a sign-in with a provider and their plugin (#340).
 		// Raised with the five use cases of files: export, import and their jobs (#665).
-		afora_catalog: 1_679,
+		// Raised from 1_679 and 11_560 with `omit` of the update (#676).
+		afora_catalog: 1_680,
 		// Raised from 6_600 with the kind `sequence` (#353).
 		// Raised from 6_670 with the email link (#560).
 		// Raised from 7_130 with the action `patch` (#608).
@@ -404,7 +408,7 @@ const SAMPLE_BUDGET = {
 		// Raised with the four use cases of a sign-in with a provider and their plugin (#340).
 		// Raised with the five use cases of files: export, import and their jobs (#665).
 		// Raised from 11_553 with the core exception `CallAborted` (#675).
-		'afora_catalog {"section":"all"}': 11_560,
+		'afora_catalog {"section":"all"}': 11_562,
 		'afora_catalog {"section":"index"}': 270,
 		'afora_catalog {"section":"providers"}': 65,
 		'afora_catalog {"section":"services"}': 390,
@@ -427,7 +431,9 @@ const SAMPLE_BUDGET = {
 		// Raised from 2_595 with `presentation` (#368).
 		// Raised from 2_670 with `parts` (#675) and the localized field (#677)
 		// together.
-		'afora_schema {"kind":"useCase"}': 2_680,
+		// Raised from 2_680 with `flags` and `access.flag` (#373).
+		// Raised from 2_720 with `route.cache` (#657).
+		'afora_schema {"kind":"useCase"}': 2_730,
 		'afora_docs {"search":"owner"}': 685,
 	} as Record<string, number>,
 	/** The lean call, then what afora_catalog answers with no arguments. */
@@ -461,7 +467,8 @@ const SAMPLE_BUDGET = {
 	// Raised with the sink `messages` (#489).
 	// Raised with `relations` of the standard update (27.1.0-rc.4).
 	// Raised with the five use cases of files: export, import and their jobs (#665).
-	leanCallWithCatalog: 6_904,
+	// Raised from 6_904 with `omit` of the standard update (#676).
+	leanCallWithCatalog: 6_906,
 };
 
 describe("the context the server costs an agent on a project that is not empty", async () => {

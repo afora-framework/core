@@ -171,6 +171,7 @@ export async function applyIndex(
 			const vectors = checked(
 				await (embedder as Embedder).embed(
 					batch.map((entry) => entry.chunk.text),
+					{ as: "document" },
 				),
 				batch.length,
 				identity.dimensions,

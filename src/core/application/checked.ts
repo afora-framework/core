@@ -105,7 +105,9 @@ function routeTextOf(route: RouteDeclaration | undefined): string {
 function accessTextOf(access: AccessDeclaration | undefined): string {
 	if (!isObject(access)) return textOf(access);
 	const declared = access as AccessDeclaration;
-	if (declared.public === true) return textOf({ public: true });
+	if (declared.public === true) {
+		return textOf({ public: true, flag: declared.flag });
+	}
 	return textOf({
 		...declared,
 		public: undefined,
@@ -456,6 +458,7 @@ export const NOT_COMPARED: readonly string[] = [
 	"deprecated",
 	"presentation",
 	"dependencies",
+	"flags",
 	"steps",
 	"strictSteps",
 ];

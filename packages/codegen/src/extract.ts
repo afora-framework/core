@@ -24,7 +24,12 @@ import { describedEncryption } from "./encrypted";
 import { describedPayload } from "./event-payload";
 import { codeAroundOf } from "./formula-around";
 import { installFormulas } from "./formula-packages";
-import { accessInSpec, describedFormulas, ownFormulaOf } from "./formulas";
+import {
+	accessInSpec,
+	describedFormulas,
+	ownFormulaOf,
+	secretOptionOf,
+} from "./formulas";
 import { idempotencySpecOf, ownIdempotencyOf } from "./idempotency";
 import { describedJobs, jobDependencyOf } from "./jobs";
 import type { Field, VariantTarget } from "./model";
@@ -684,6 +689,29 @@ function describedOperations(
 	};
 }
 
+/** The flags the application declares itself, as the spec writes them. */
+function describedFlags(extraction: Extraction): { flags?: Json } {
+	const { description } = extraction;
+	const own = Object.entries(description.flags ?? {}).filter(
+		([, flag]) => flag.from === description.name,
+	);
+	if (own.length === 0) return {};
+	return {
+		flags: Object.fromEntries(
+			own.map(([name, flag]) => [
+				name,
+				{
+					field: canonicalField(extraction.field(flag.field)),
+					...(flag.default === undefined
+						? {}
+						: { default: structuredClone(flag.default) }),
+					...(flag.visible ? { visible: true } : {}),
+				},
+			]),
+		),
+	};
+}
+
 /**
  * The `afora.json` of an application: the inverse of `generate`. Only the
  * declarations the application registered itself are included; those it
@@ -856,6 +884,13 @@ export function extractSpec(
 		);
 	}
 	for (const [name] of own(description.entities)) {
+		const secret = secretOptionOf(app.entities[name]);
+		if (secret === undefined) continue;
+		throw new ExtractionError(
+			`"${name}" gives "${secret.option}" of the formula "${secret.formula}" in code, and it is sensitive: a spec never holds its value. Give it as { env: "NAME" }, the variable of the environment that does.`,
+		);
+	}
+	for (const [name] of own(description.entities)) {
 		const code = codeAroundOf(app.entities[name]);
 		if (code === undefined) continue;
 		throw new ExtractionError(
@@ -1017,6 +1052,7 @@ export function extractSpec(
 	const routing = (value: {
 		readonly route?: unknown;
 		readonly access?: unknown;
+		readonly flags?: readonly string[];
 		readonly idempotent?: true;
 		readonly limits?: unknown;
 		readonly live?: {
@@ -1030,6 +1066,7 @@ export function extractSpec(
 		...(value.access === undefined
 			? {}
 			: { access: structuredClone(value.access) }),
+		...(value.flags === undefined ? {} : { flags: [...value.flags] }),
 		...(value.idempotent ? { idempotent: true } : {}),
 		...(value.limits === undefined
 			? {}
@@ -1390,6 +1427,7 @@ export function extractSpec(
 			),
 		),
 		...describedSchedules(description),
+		...describedFlags(extraction),
 		...describedTeams(description),
 		...(subscriptions.length > 0
 			? { subscriptions: Object.fromEntries(subscriptions) }

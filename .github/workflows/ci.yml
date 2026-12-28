@@ -50,6 +50,8 @@ jobs:
       - run: bun run --cwd packages/cache typecheck
       - run: bun run --cwd packages/ai typecheck
       - run: bun run --cwd packages/rag typecheck
+      - run: bun run --cwd packages/embed-local typecheck
+      - run: bun run --cwd packages/vector-sqlite typecheck
       - run: bun run --cwd packages/lambda typecheck
       - run: bun run --cwd packages/create-afora typecheck
 
@@ -99,6 +101,7 @@ jobs:
       - run: bun run test:rental
       - run: bun run test:team
       - run: bun run test:store-example
+      - run: bun run test:chat-example
       - run: bun run test:articles
       - run: bun run test:agent-built
       - run: bun run docs:links
@@ -223,6 +226,9 @@ jobs:
       - run: bun run test:cache
       - run: bun run test:ai
       - run: bun run test:rag
+      - run: bun run test:embed-local
+      # sqliteVectorStore on Bun and, from a bundle, on Node 22
+      - run: bun run test:vector-sqlite
       - run: bun run test:lambda
       # before codegen, whose `./chunks` entry is typed against it
       - run: bun run --cwd packages/rag build
@@ -247,6 +253,8 @@ jobs:
       - run: bun run --cwd packages/cache build
       - run: bun run --cwd packages/ai build
       - run: bun run --cwd packages/lambda build
+      - run: bun run --cwd packages/embed-local build
+      - run: bun run --cwd packages/vector-sqlite build
       - run: bun run --cwd packages/create-afora build
       # afora dev on Node 22: the built binary, a temporary project, Ctrl-C
       - run: bun run --cwd packages/cli test:dev:node
@@ -298,6 +306,51 @@ jobs:
       - run: bun run smoke
       - run: bun run test:types
         if: matrix.node == 24
+
+  embed-model:
+    # embedderContract against localEmbedder with its real model, about 135 MB
+    # kept in the cache of Actions under its revision. Every other job runs
+    # without the model and without Transformers.js. A download that fails, or
+    # a file of the wrong hash, fails the job and caches nothing. Not run when
+    # release.yml calls this workflow.
+    name: Local embedder, real model
+    if: github.workflow == 'CI'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      # Transformers.js has a lockfile of its own, so that no other job installs
+      # it. Its install scripts are not run.
+      - run: bun install --frozen-lockfile
+        working-directory: packages/embed-local/model
+      - run: |
+          mkdir -p node_modules/@huggingface
+          ln -s "$PWD/model/node_modules/@huggingface/transformers" node_modules/@huggingface/transformers
+        working-directory: packages/embed-local
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cache
+        with:
+          path: ~/.cache/afora/models
+          key: embed-model-761b726dd34fb83930e26aab4e9ac3899aa1fa78
+      # checks the hashes; nothing is asked of the network when the cache holds
+      # the files
+      - name: Download the model
+        working-directory: packages/embed-local
+        run: bun src/bin.ts download
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: ~/.cache/afora/models
+          key: embed-model-761b726dd34fb83930e26aab4e9ac3899aa1fa78
+      - name: embedderContract against localEmbedder and the real model
+        working-directory: packages/embed-local
+        run: AFORA_EMBED_MODEL_DIR="$HOME/.cache/afora/models" bun test tests/model.test.ts
 
   integration:
     # Informative: outside the required checks of dev, main and release/**, and
