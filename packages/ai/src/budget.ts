@@ -190,17 +190,30 @@ const inputOf = <Entry>({
 
 /**
  * Sends one request under the limits of a caller: it reserves before `send`
- * and settles with the usage of the reply after it.
+ * and settles with the usage of the reply after it. `admitted` runs once the
+ * limits let the request through, before `send`: one that fails sends nothing
+ * and reserves nothing.
  */
 export type Meter = <Entry>(
 	request: ModelRequest<Entry>,
 	send: () => Promise<ModelReply>,
+	admitted?: () => Promise<void>,
 ) => Promise<ModelReply>;
+
+/**
+ * An option of `stream` for the formulas of this package, outside of its
+ * type: the `admitted` of each request. A `ModelService` written by hand does
+ * not read it.
+ */
+export const Admitted = Symbol("afora.ai.admitted");
 
 /** The meter of the calls of one call of a model: its keys are made once. */
 export type MeterOf = () => Promise<Meter>;
 
-const unmetered: Meter = (_, send) => send();
+const unmetered: Meter = async (_, send, admitted) => {
+	await admitted?.();
+	return send();
+};
 
 /**
  * The meter of a declaration.
@@ -258,7 +271,7 @@ export function meterOf(
 				),
 			})),
 		);
-		return async (request, send) => {
+		return async (request, send, admitted) => {
 			const taken: {
 				kind: Limit["kind"];
 				key: string;
@@ -288,6 +301,7 @@ export function meterOf(
 					}
 					taken.push({ kind, key, resetsAt: given.resetsAt, amount });
 				}
+				await admitted?.();
 				if (request.signal?.aborted) {
 					throw new ModelAborted({ source: SOURCE });
 				}

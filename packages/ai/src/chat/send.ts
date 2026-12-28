@@ -11,6 +11,8 @@ import {
 	UseCaseEntityNotFound,
 	useCasePluginOf,
 } from "@afora/core";
+import { Admitted } from "../budget";
+import { ModelLimitReached } from "../exceptions";
 import { Model } from "../index";
 import type { ModelService } from "../types";
 import { ownThreadOf } from "./access";
@@ -199,8 +201,15 @@ export const messageSend = useCasePluginOf("messageSend", {
 						text,
 						status: "complete",
 					} as const;
-					await store(asked);
-					const call = service.stream({
+					// Stored once the limits of the model let the request through: one
+					// they refuse leaves nothing.
+					let kept: Promise<unknown> | undefined;
+					const keepAsked = async () => {
+						kept ??= store(asked);
+						await kept;
+					};
+					const options = {
+						[Admitted]: keepAsked,
 						model: alias as string,
 						messages: historyOf(
 							[asked, ...(before as unknown as Said[])],
@@ -213,7 +222,8 @@ export const messageSend = useCasePluginOf("messageSend", {
 						...(offered.length === 0 ? {} : { tools: offered }),
 						limits: { maxTokens, turns: maxTurns },
 						signal,
-					});
+					};
+					const call = service.stream(options);
 					const reply = (complete: boolean) => {
 						// By characters, as the blueprint counts: never half of one.
 						const characters = [...said];
@@ -229,15 +239,27 @@ export const messageSend = useCasePluginOf("messageSend", {
 						// A tool that ran may have changed something: its name is kept.
 						if (said !== "" || used.length > 0) await store(reply(false));
 					};
-					for await (const part of call) {
-						if (part.type === "tool") {
-							yield { tool: part.name };
-						} else {
-							said += part.text;
-							yield { text: part.text };
+					try {
+						for await (const part of call) {
+							// A service of your own does not say when it admits a request.
+							await keepAsked();
+							if (part.type === "tool") {
+								yield { tool: part.name };
+							} else {
+								said += part.text;
+								yield { text: part.text };
+							}
 						}
+					} catch (error) {
+						// A failure of another kind keeps what was asked, as an answer
+						// that never came.
+						if (!(error instanceof ModelLimitReached)) {
+							await keepAsked().catch(() => {});
+						}
+						throw error;
 					}
 					const { usage } = await call.answer;
+					await keepAsked();
 					// From here the answer is stored whole, or not at all.
 					keep = undefined;
 					const answer = await store({
