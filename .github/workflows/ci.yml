@@ -221,6 +221,8 @@ jobs:
       - run: bun run test:ai
       - run: bun run test:rag
       - run: bun run test:lambda
+      # before codegen, whose `./chunks` entry is typed against it
+      - run: bun run --cwd packages/rag build
       - run: bun run --cwd packages/codegen build
       - run: bun run --cwd packages/mcp build
       - run: bun run --cwd packages/hono build
@@ -240,7 +242,6 @@ jobs:
       - run: bun run --cwd packages/sqs build
       - run: bun run --cwd packages/cache build
       - run: bun run --cwd packages/ai build
-      - run: bun run --cwd packages/rag build
       - run: bun run --cwd packages/lambda build
       - run: bun run --cwd packages/create-afora build
       # afora dev on Node 22: the built binary, a temporary project, Ctrl-C

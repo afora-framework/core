@@ -44,7 +44,10 @@ export interface VectorStore {
 	upsert(
 		items: readonly { id: string; vector: number[]; metadata: Metadata }[],
 	): Promise<void>;
-	/** The nearest items that pass the filter, best first. */
+	/**
+	 * The nearest items that pass the filter, best first; items of equal score
+	 * in the order of their ids.
+	 */
 	search(
 		vector: number[],
 		options: { limit: number; filter?: Filter },
@@ -56,13 +59,19 @@ export interface VectorStore {
 
 /** A piece of text that can be retrieved. */
 export interface Chunk {
+	/** Stable: `<kind>:<name>`, and `#<section>` for a part of a long one. */
 	id: string;
+	/** What was declared: `entity`, `useCase` and the like. */
 	kind: string;
+	/** The name of the declaration. */
 	name: string;
+	/** What a reader needs, in lines of `key: value`. */
 	text: string;
 	/** The ids of the chunks this one refers to. */
 	refs: readonly string[];
+	/** Where it was declared, when that is known. */
 	source?: { file: string; line?: number };
+	/** What a filter is matched against, besides `kind` and `name`. */
 	metadata?: Metadata;
 }
 

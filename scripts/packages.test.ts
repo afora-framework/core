@@ -12,6 +12,7 @@ const ENTRIES: Record<string, string> = {
 	"@afora/core/experimental": "src/experimental.ts",
 	"@afora/core/steps": "src/steps.ts",
 	"@afora/core/testing": "src/testing/index.ts",
+	"@afora/rag/testing": "packages/rag/src/testing.ts",
 };
 const KINDS = [
 	"afora-provider",
@@ -136,10 +137,14 @@ test("every builder and kit of docs/writing-a-package.md is exported from the en
 				`${kind}: ${name} is not exported from ${where.join(" or ")}`,
 			).toBe(true);
 		}
+		// the kit of the core, unless the row names the testing entry of a package
+		const testing =
+			entries.find((entry) => entry.endsWith("/testing")) ??
+			"@afora/core/testing";
 		for (const name of ticks(kit)) {
 			expect(
-				exports.get("@afora/core/testing")?.has(name),
-				`${kind}: ${name} is not exported from @afora/core/testing`,
+				exports.get(testing)?.has(name),
+				`${kind}: ${name} is not exported from ${testing}`,
 			).toBe(true);
 		}
 	}

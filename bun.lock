@@ -88,6 +88,7 @@
         "afora-codegen": "dist/cli.js",
       },
       "devDependencies": {
+        "@afora/rag": "workspace:*",
         "@types/bun": "^1.4.4",
         "happy-dom": "^21.0.4",
         "mermaid": "^12.4.1",
@@ -95,8 +96,12 @@
       },
       "peerDependencies": {
         "@afora/core": ">=27.2.0-beta.6",
+        "@afora/rag": ">=27.2.0-beta.6",
         "typebox": "^1",
       },
+      "optionalPeers": [
+        "@afora/rag",
+      ],
     },
     "packages/create-afora": {
       "name": "create-afora",
