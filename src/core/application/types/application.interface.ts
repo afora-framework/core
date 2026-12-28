@@ -1098,6 +1098,12 @@ export interface UseCaseDescription {
 		/** The declared index of the repository that serves what it reads, when it says one does. */
 		readonly index?: string;
 	};
+	/** What a package declared it as, with `declareAs`: data a tool reads back. @experimental */
+	readonly declared?: {
+		readonly kind: string;
+		readonly name: string;
+		readonly value: unknown;
+	};
 	/** For a probe of `healthCheckOf` or `readinessCheckOf`: which one, and the time limit of readiness. */
 	readonly probe?: {
 		readonly kind: "health" | "ready";

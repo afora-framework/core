@@ -54,6 +54,7 @@
 
 ### Notifications
 
+- **`describe()` tells what a package declared a use case as** (`UseCaseDescription.declared`: a kind, a name and data), set with `declareAs` of `@afora/core/experimental` (#372).
 - **`@afora/notifications`, a new package (experimental).** One notice declared with `notificationOf` and sent over mail (`@afora/mail`), a box in the application with live queries, web push (Web Crypto, VAPID) and SMS as an interface: no template reads a sensitive key, receivers choose what they get, and the outbox sends after the commit, retrying each channel on its own. [docs/notifications.md](docs/notifications.md) (#372).
 
 ## 27.2.0-beta.6 — 2026-12-27
