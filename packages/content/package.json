@@ -560,6 +560,64 @@
 				}
 			},
 			{
+				"name": "previewable",
+				"module": "@afora/content",
+				"export": "ContentFormulas",
+				"version": "1.0.0",
+				"description": "A signed link that shows the draft of an entry to whoever has it, until it ends.",
+				"requires": {
+					"plugins": [
+						"revisioned"
+					]
+				},
+				"useCasePlugins": [
+					{
+						"name": "previewLink",
+						"version": "1.0.0",
+						"description": "A token that shows the draft of an entry to whoever has it, until it ends: from a minute to 30 days, a day by default. It cannot be taken back.",
+						"plugins": [
+							"revisioned"
+						]
+					},
+					{
+						"name": "preview",
+						"version": "1.0.0",
+						"description": "The draft of an entry, for a token of previewLink: a 403 for one that ended, was changed or is of another entry or tenant.",
+						"plugins": [
+							"revisioned"
+						]
+					}
+				],
+				"gives": {
+					"useCases": {
+						"previewLink": {
+							"plugin": "previewLink",
+							"route": {
+								"method": "post",
+								"path": "/{entryId}/preview-link",
+								"cache": "no-store"
+							},
+							"access": {
+								"scopes": [
+									"content:write"
+								]
+							}
+						},
+						"preview": {
+							"plugin": "preview",
+							"route": {
+								"method": "get",
+								"path": "/{entryId}/preview",
+								"cache": "no-store"
+							},
+							"access": {
+								"public": true
+							}
+						}
+					}
+				}
+			},
+			{
 				"name": "tree",
 				"module": "@afora/content",
 				"export": "ContentFormulas",
@@ -783,7 +841,9 @@
 	"devDependencies": {
 		"@types/bun": "^1.4.4",
 		"@afora/drizzle": "workspace:*",
-		"drizzle-orm": "0.45.4"
+		"@afora/hono": "workspace:*",
+		"drizzle-orm": "0.45.4",
+		"hono": "^5.0.3"
 	},
 	"peerDependencies": {
 		"@afora/core": ">=27.2.0-beta.6",

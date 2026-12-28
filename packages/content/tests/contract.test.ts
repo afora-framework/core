@@ -107,6 +107,27 @@ formulaContract({ describe, it, expect }, ContentFormulas, {
 					] as never,
 				}),
 		},
+		previewable: {
+			entity: (formulas: never) =>
+				entityOf(
+					blueprintOf(() => ({ entry: optionalOf(Post) })),
+					{ name: "DraftRevision", plugins: [Revisioned], formulas },
+				),
+			repository: (entity: never) =>
+				repositoryOf({
+					entity,
+					provider,
+					relations: [Posts],
+					actions: [
+						"findByNumberKey",
+						"findByLiveOf",
+						"findMany",
+						"findPage",
+						"create",
+						"update",
+					] as never,
+				}),
+		},
 		tree: {
 			entity: (formulas: never) =>
 				entityOf(
@@ -130,6 +151,7 @@ test("no module imports a runtime: it loads in a browser and on Workers (#657)",
 	});
 	expect([...new Set(imports)].sort()).toEqual([
 		"@afora/core",
+		"@afora/core/adapters",
 		"@afora/core/experimental",
 	]);
 });

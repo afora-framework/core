@@ -29,12 +29,20 @@ import {
 export { TREE_KEYS, Tree, TreeRecord } from "./tree-records";
 
 import { move, reorder } from "./move";
+import {
+	InvalidPreviewSecret,
+	PreviewSigner,
+	preview,
+	previewLink,
+	previewSigner,
+} from "./preview";
 import { revise, revision, revisions } from "./revisions";
 import { schedule, scheduledPublish, scheduledUnpublish } from "./schedule";
 import { missing, publishLanguage, unpublishLanguage } from "./translated";
 import { byPath, children, removePage } from "./tree";
 import { TREE_KEYS, Tree } from "./tree-records";
 
+export type { PreviewSigning } from "./preview";
 export {
 	REVISION_KEYS,
 	Revisioned,
@@ -49,8 +57,13 @@ export {
 export {
 	byPath,
 	children,
+	InvalidPreviewSecret,
 	missing,
 	move,
+	PreviewSigner,
+	preview,
+	previewLink,
+	previewSigner,
 	published,
 	publishedList,
 	publishLanguage,
@@ -199,6 +212,31 @@ export const translated = formulaOf("translated", {
 	operations: { create: { omit: TRANSLATION_KEYS } },
 } as const);
 
+/** A signed link that shows a draft, for a time. */
+export const previewable = formulaOf("previewable", {
+	version: "1.0.0",
+	description:
+		"A signed link that shows the draft of an entry to whoever has it, until it ends.",
+	requires: { plugins: ["revisioned"] },
+	useCases: {
+		previewLink: {
+			plugin: previewLink,
+			route: {
+				method: "post",
+				path: "/{entryId}/preview-link",
+				cache: "no-store",
+			},
+			access: SCOPES,
+		},
+		// The token is what guards it.
+		preview: {
+			plugin: preview,
+			route: { method: "get", path: "/{entryId}/preview", cache: "no-store" },
+			access: { public: true },
+		},
+	},
+} as const);
+
 /** A tree of pages: a parent, an order and a path of each. */
 export const tree = formulaOf("tree", {
 	version: "1.0.0",
@@ -262,6 +300,7 @@ export const ContentFormulas = formulaCatalogOf(
 	revisioned,
 	scheduled,
 	translated,
+	previewable,
 	tree,
 );
 

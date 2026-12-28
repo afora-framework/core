@@ -3,7 +3,6 @@
  * one, and what each entry has not translated.
  */
 import {
-	blueprintOf,
 	enumOf,
 	JsonProperty,
 	listOf,
