@@ -15,7 +15,14 @@ import {
 	useCaseTargetOf,
 } from "@afora/core/experimental";
 import { REVISION_KEYS } from "./records";
-import { fields, inputs, metaOf, type RunOptions, type Target } from "./shared";
+import {
+	fields,
+	inputs,
+	metaOf,
+	type RunOptions,
+	standardOptionsOf,
+	type Target,
+} from "./shared";
 import { type Read, storedReader } from "./stored";
 
 export interface Entry {
@@ -259,13 +266,15 @@ export const revise = useCasePluginOf("revise", {
 		plugins: ["revisioned"],
 	},
 	compile: (target, options) => {
-		const { entries, declared, view, described } = entryOf(target, [
+		const { entries, entry, declared, view, described } = entryOf(target, [
 			"findById",
 			"update",
 		]);
 		const meta = metaOf(target, options, "Revise");
-		// The update of the entry itself: its input, its conversions, its rules.
+		// The update of the entry itself: its input, its conversions, its rules,
+		// and what its formulas keep out of it.
 		const Update = StdUseCases.context.update(entries as never, {
+			...standardOptionsOf(entry, "update"),
 			name: `${meta.name}Entry`,
 		}) as unknown as UpdateClass;
 		const { id, ...given } = Update.blueprint.properties;

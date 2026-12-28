@@ -6,7 +6,13 @@ import {
 	UseCaseEntityNotFound,
 	useCasePluginOf,
 } from "@afora/core";
-import { fields, inputs, metaOf, type RunOptions } from "./shared";
+import {
+	fields,
+	inputs,
+	metaOf,
+	type RunOptions,
+	standardOptionsOf,
+} from "./shared";
 import { checkTree, type Page } from "./tree";
 import {
 	fitsPath,
@@ -36,15 +42,24 @@ export const addPage = useCasePluginOf("addPage", {
 	compile: (target, options) => {
 		checkTree(target);
 		const meta = metaOf(target, options, "AddPage");
-		// The create of the entity itself: its input, its conversions, its rules.
-		const Create = StdUseCases.context.create(target.repository as never, {
-			name: `${meta.name}Page`,
-		}) as unknown as CreateClass;
+		const formulas = standardOptionsOf(target, "create");
+		const isPlace = (key: string) =>
+			(TREE_KEYS as readonly string[]).includes(key);
+		/** The create of the entity itself: its input, its conversions, its rules. */
+		const createOf = (omit: readonly string[] = []) =>
+			StdUseCases.context.create(target.repository as never, {
+				...formulas,
+				omit: omit as never,
+				name: `${meta.name}Page`,
+			}) as unknown as CreateClass;
+		// What an input gives is what the standard create takes; the place of the
+		// page, which its formulas keep from it, is written here.
 		const given = Object.fromEntries(
-			Object.entries(Create.blueprint.properties).filter(
-				([key]) => !(TREE_KEYS as readonly string[]).includes(key),
+			Object.entries(createOf(formulas.omit).blueprint.properties).filter(
+				([key]) => !isPlace(key),
 			),
 		);
+		const Create = createOf(formulas.omit?.filter((key) => !isPlace(key)));
 		const add = async (
 			input: Readonly<Record<string, unknown>>,
 			parent: Page | null,
