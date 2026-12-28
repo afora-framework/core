@@ -18,6 +18,7 @@ import {
 } from "./messages-view";
 import { payloadsViewOf } from "./payloads-view";
 import { sequencesViewOf } from "./sequence-view";
+import { type SiteView, siteViewOf } from "./site-view";
 import {
 	type LiveView,
 	liveViewOf,
@@ -245,6 +246,10 @@ export interface ProjectView {
 		readonly authentication: string;
 		/** The queue it reads and what each message runs; only with the `messages` sink, which has no routes. */
 		readonly messages?: MessagesView;
+		/** What a `sitemap` or `feed` sink serves and the listings it reads; it has no routes. */
+		readonly site?: SiteView;
+		/** The sitemap and the feeds an HTTP sink serves by the options `sitemap` and `feed`. */
+		readonly documents?: readonly SiteView[];
 		readonly streams?: readonly StreamView[];
 		/** The sink was given hooks in code (an authenticator, middlewares): read from an application only. */
 		readonly hooks?: true;
@@ -615,6 +620,27 @@ function viewOf(facts: ProjectFacts): ProjectView {
 				);
 			}
 		}
+		const siteOf = (kind: "sitemap" | "feed", given: Json): SiteView => {
+			const site = siteViewOf(kind, given);
+			for (const from of site.from) {
+				if (routes.some((r) => r.operation === from && r.access === "open")) {
+					notes.push(
+						`Output "${name}": ${from} declares no access, so the ${kind} shows it to anyone; say { "public": true } where that is meant.`,
+					);
+				}
+			}
+			return site;
+		};
+		if (sink?.name === "sitemap" || sink?.name === "feed") {
+			const site = siteOf(sink.name, options);
+			return {
+				name,
+				sink: sink.name,
+				authentication: "none: it reads as a caller with no principal",
+				site,
+				routes: [],
+			};
+		}
 		if (sink?.name === "messages") {
 			return {
 				name,
@@ -624,9 +650,18 @@ function viewOf(facts: ProjectFacts): ProjectView {
 				routes: [],
 			};
 		}
+		const documents = http
+			? (["sitemap", "feed"] as const).flatMap((kind) =>
+					[options[kind]]
+						.flat()
+						.filter(isObject)
+						.map((given) => siteOf(kind, given as Json)),
+				)
+			: [];
 		return {
 			name,
 			...(sink?.name ? { sink: sink.name } : {}),
+			...(documents.length > 0 ? { documents } : {}),
 			...(basePath ? { basePath } : {}),
 			...(isObject(options.docs) && typeof options.docs.path === "string"
 				? { docs: options.docs.path }

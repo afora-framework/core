@@ -80,6 +80,8 @@ See [Localized fields](localized.md).
 - **A filter is equality only.** See [Filters](rag.md#filters).
 - **A store is asked for 1,000 hits at most,** so past a `limit` of 200 the vector ranking is shorter than the lexical one. Only the 1,000 nearest rows count: rows with no chunk, old metadata or a filter on a key the store lacks can leave a chunk out. See [The hybrid retriever](rag.md#the-hybrid-retriever).
 - **Words are matched whole,** with no stemming and no typos, and a language written without spaces is not split into words. See [The hybrid retriever](rag.md#the-hybrid-retriever).
+- **Ranking by meaning was not shown to help.** Over 40 questions about the documentation, `afora_search` with the local model found the answering page among the first five for 29, against 33 by words alone, so by words is the default. Vectors alone found 23. A small set, in English, over the docs only, with one small local model, and waiting for the maintainer's review. See [Search from an agent](rag.md#search-from-an-agent).
+- **The `search` of `afora_docs` looks for its term as written,** so give it a word: it matches a whole question as literal text, so none of those 40, sent whole, found a page, which says little of a search by a word. See [`afora_search`](../packages/mcp/README.md#search-by-meaning).
 - **The index of `retrievable` follows the events of the entity** (`create`, `update`, `patch`, `increment`, `delete`). `restore` raises none, so a restored row comes back at the next `rebuild` ([#913](https://github.com/afora-framework/core/issues/913)); `patchMany`, `incrementMany` and `deleteMany` are refused for such an entity; a row written outside the repositories is not seen. See [Retrieval](rag.md).
 - **The retriever looks at the 1,000 best hits of the store:** when rows of many chunks, or hits dropped on reading, fill them, it gives fewer than `limit` even if more rows could be read. See [Retrieval](rag.md).
 - **Of a row, 64 chunks of 2,000 characters** are indexed. With a store that has no `ids`, `rebuild` finds the chunks of rows that are gone among 1,000 only. See [Retrieval](rag.md).
@@ -145,6 +147,25 @@ See [Localized fields](localized.md).
 
 - **A property with code of its own has no client validator.** With a `preHandle`, `afterHandle` or `parse` written by hand, the server alone validates it. A client validator does not check `unique` either. See [Validators for a client](client-validators.md).
 - **`afora diff` does not follow code.** What a hand-written `execute` or stage does, enqueues or writes, and what a delete cascades to, are not compared: review those yourself. See [afora diff](cli.md#afora-diff).
+- **`afora_search` builds its index inside the searches,** about 30 seconds in each, so the first ones rank by words; `afora rag index` builds the index of the project beforehand, not that of the docs. A batch of 64 texts is not stopped halfway. See [Search by meaning](../packages/mcp/README.md#search-by-meaning).
+- **It reads the whole index on each call** and ranks it in memory, and with a local model the server takes about 1 GB. See [Search by meaning](../packages/mcp/README.md#search-by-meaning).
+- **The docs indexes of older versions stay** in `.afora/rag` until you delete them. See [Search by meaning](../packages/mcp/README.md#search-by-meaning).
+- **The hits of the project name the file, not the line,** and a section of the docs longer than the model reads is matched by meaning from its start only. See [Search by meaning](../packages/mcp/README.md#search-by-meaning).
+
+
+## Sitemap and feed
+
+Experimental. See [Sitemap and feed](feeds.md).
+
+- **A stage catalog does not build them from JSON** in the options of an HTTP sink: `afora.json` generates the calls. See [Serve them](feeds.md#serve-them).
+- **A sitemap is held in memory while it is built and kept,** about 1 kB of the process for each address, so about 200 MB for 200,000. See [Caching](feeds.md#caching).
+- **A build ends at 60 seconds or 50,000 calls,** so a listing too slow or too small in its pages cannot be read whole. See [Caching](feeds.md#caching).
+- **A listing is read with no context,** so one that needs a context, a tenant included, cannot be built: the answer is a `500`. See [What is shown](feeds.md#what-is-shown).
+- **A document is kept in the memory of each process** for `maxAge`, so a row removed or made private may stay in it that long, and each instance builds its own. See [Caching](feeds.md#caching).
+- **`Last-Modified` is the newest date of the rows listed,** which a removed row does not move forward. The `ETag` does change. See [Caching](feeds.md#caching).
+- **A feed has no languages,** and its `content` is plain text, not HTML. A localized value is read by a function of your own. See [Feed](feeds.md#feed).
+- **A feed reads at most 1,000 rows** to find the ones it can show. See [Feed](feeds.md#feed).
+- **A function is not looked into:** one that reads a sensitive key shows its mask, not its value. See [What is shown](feeds.md#what-is-shown).
 
 ## Formulas
 

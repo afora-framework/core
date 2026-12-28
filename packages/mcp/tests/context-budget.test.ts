@@ -54,6 +54,9 @@ const BUDGET = {
 		// Raised from 165 on purpose: `need` (#465) answers with a card of about
 		// 300 tokens where an agent read a page of thousands.
 		afora_docs: 195,
+		// New with search over the project and the docs (#399): query, scope,
+		// kinds, limit and expand. Its output schema goes to no model request.
+		afora_search: 212,
 	} as Record<string, number>,
 	// Raised from 110 on purpose (#463): the lines are those of CLAUDE.md,
 	// AGENTS.md and the Cursor rule, and say which call to make for a new
@@ -99,8 +102,9 @@ const BUDGET = {
 		// Raised from 26_498 with `parts` of a use case (#675), and with
 		// `languages` and the localized field (#677).
 		// Raised from 26_680 with `flags` and `access.flag` (#373).
-		// Raised from 26_930 with `route.cache` (#657).
-		"afora://spec/schema": 26_950,
+// Raised from 26_930 with `route.cache` (#657).
+		// Raised with the sinks `sitemap` and `feed` (#679).
+		"afora://spec/schema": 27_437,
 		// Raised from 6_100 with the kind `holds` (#363).
 		// Raised from 6_110 with the kind `sequence` (#353).
 		// Raised from 6_180 with the plugin and the three use cases of the email link (#560).
@@ -123,7 +127,8 @@ const BUDGET = {
 		// Raised with the five use cases of files: export, import and their jobs (#665).
 		// Raised from 10_677 with the core exception `CallAborted` (#675).
 		// Raised from 10_684 with the option `omit` of the standard update (#676).
-		"afora://catalog": 10_686,
+		// Raised with the sinks `sitemap` and `feed` (#679).
+		"afora://catalog": 10_709,
 		// Raised from 1_650 on purpose: one sentence tells an agent on a project
 		// written in code (`--app`) to write TypeScript and not an afora.json,
 		// which beta 6 had left out and beta 5 said. The guide is the same for
@@ -156,7 +161,8 @@ const BUDGET = {
 	// Raised from 2_945 with the kind `view` in the tools that take one (#354).
 	// Raised with afora_diff (#273).
 	// Raised with `dry` of afora_spec_upsert: a change is seen before it is written (#687).
-	totalTools: 3_082,
+	// Raised by the 212 tokens of afora_search (#399).
+	totalTools: 3_294,
 	/** The tools, the instructions, the guide and the catalog. */
 	// Lowered from 13_300 with the catalog (#464).
 	// Raised from 10_565 with the list of cards in the guide (#465).
@@ -194,7 +200,9 @@ const BUDGET = {
 	// Raised with the five use cases of files: export, import and their jobs (#665).
 	// Raised from 15_903 with the core exception `CallAborted` (#675).
 	// Raised from 15_910 with `omit` of the standard update (#676).
-	firstCall: 15_912,
+	// Raised by the 212 tokens of afora_search (#399).
+	// Raised with the sinks `sitemap` and `feed` (#679).
+	firstCall: 16_147,
 	/** The tools, the instructions and the guide: the catalog read by section. */
 	// Raised from 4_420 with the guide, for the same sentence.
 	// Raised from 4_450 with afora_docs (#465).
@@ -217,7 +225,8 @@ const BUDGET = {
 	// Raised with afora_diff (#273).
 	// Raised with `dry` of afora_spec_upsert: a change is seen before it is written (#687).
 	// Raised with the card of `searchable` (#662).
-	leanCall: 5_227,
+	// Raised by the 212 tokens of afora_search (#399).
+	leanCall: 5_438,
 	/** The lean call of a server started with `--app`. */
 	// Raised from 4_500 with afora_docs (#465).
 	// Raised from 4_530 with the list of cards in the guide (#465).
@@ -237,7 +246,8 @@ const BUDGET = {
 	// Raised with afora_diff (#273).
 	// Raised with `dry` of afora_spec_upsert: a change is seen before it is written (#687).
 	// Raised with the card of `searchable` (#662).
-	leanCallWithApp: 5_255,
+	// Raised by the 212 tokens of afora_search (#399).
+	leanCallWithApp: 5_466,
 };
 
 const limitOf = (item: ContextItem): number | undefined =>
@@ -387,7 +397,8 @@ const SAMPLE_BUDGET = {
 		// Raised with the four use cases of a sign-in with a provider and their plugin (#340).
 		// Raised with the five use cases of files: export, import and their jobs (#665).
 		// Raised from 1_679 and 11_560 with `omit` of the update (#676).
-		afora_catalog: 1_680,
+		// Raised with the sinks `sitemap` and `feed` (#679).
+		afora_catalog: 1_684,
 		// Raised from 6_600 with the kind `sequence` (#353).
 		// Raised from 6_670 with the email link (#560).
 		// Raised from 7_130 with the action `patch` (#608).
@@ -408,7 +419,8 @@ const SAMPLE_BUDGET = {
 		// Raised with the four use cases of a sign-in with a provider and their plugin (#340).
 		// Raised with the five use cases of files: export, import and their jobs (#665).
 		// Raised from 11_553 with the core exception `CallAborted` (#675).
-		'afora_catalog {"section":"all"}': 11_562,
+		// Raised with the sinks `sitemap` and `feed` (#679).
+		'afora_catalog {"section":"all"}': 11_585,
 		'afora_catalog {"section":"index"}': 270,
 		'afora_catalog {"section":"providers"}': 65,
 		'afora_catalog {"section":"services"}': 390,
@@ -468,7 +480,9 @@ const SAMPLE_BUDGET = {
 	// Raised with `relations` of the standard update (27.1.0-rc.4).
 	// Raised with the five use cases of files: export, import and their jobs (#665).
 	// Raised from 6_904 with `omit` of the standard update (#676).
-	leanCallWithCatalog: 6_906,
+	// Raised by the 212 tokens of afora_search (#399).
+	// Raised with the sinks `sitemap` and `feed` (#679).
+	leanCallWithCatalog: 7_141,
 };
 
 describe("the context the server costs an agent on a project that is not empty", async () => {

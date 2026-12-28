@@ -53,6 +53,7 @@ const CALLS: readonly (readonly [string, Record<string, unknown>])[] = [
 	// New in 27.2, so 27.1 recorded no answer of it (#467).
 	["afora_from_contract", { contract: "GET /a -> 200 { a }" }],
 	["afora_diff", { before: "afora.json" }],
+	["afora_search", { query: "order", limit: 3 }],
 ];
 
 /** One answer of the server: the text as it was sent. */

@@ -236,7 +236,14 @@ export const COMMANDS: readonly Command[] = [
 	{
 		name: "mcp",
 		owner: "mcp",
-		flags: { ...CATALOG, project: string, app: string, probe: boolean },
+		flags: {
+			...CATALOG,
+			project: string,
+			app: string,
+			probe: boolean,
+			embedder: string,
+			"vector-store": string,
+		},
 		args: [0, 0],
 	},
 ];
