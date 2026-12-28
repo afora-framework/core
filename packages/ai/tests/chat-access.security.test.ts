@@ -334,6 +334,8 @@ test("the standard operations over a thread are for its owner only (#676)", asyn
 	const mine = await run("get", { id }, "ana");
 	expect(JSON.stringify(mine)).toContain(String(id));
 	expect(JSON.stringify(mine)).not.toContain('"ana"');
+	// The mark of a call is not told: masked, as the owner.
+	expect(JSON.stringify(mine)).not.toContain("1970-01-01");
 });
 
 test("no input of the standard create and update takes a key the formulas keep (#676)", () => {

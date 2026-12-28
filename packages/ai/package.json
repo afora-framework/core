@@ -420,6 +420,7 @@
 				"description": "A thread of a chat, which belongs to one caller: the standard use cases give and change it for its owner only.",
 				"sensitive": {
 					"owner": "It is what every read and write of a thread is matched by.",
+					"busyUntil": "The mark of the call that holds the thread; no answer has it.",
 					"summary": "A summary of what was said, which the application writes; no answer of the chat has it."
 				},
 				"recordPlugins": [
@@ -453,7 +454,8 @@
 						},
 						"sensitive": [
 							"owner",
-							"summary"
+							"summary",
+							"busyUntil"
 						],
 						"change": [
 							"title",

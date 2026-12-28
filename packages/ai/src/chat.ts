@@ -67,6 +67,7 @@ export const conversation = formulaOf("conversation", {
 	plugins: [Conversation],
 	sensitive: {
 		owner: "It is what every read and write of a thread is matched by.",
+		busyUntil: "The mark of the call that holds the thread; no answer has it.",
 		summary:
 			"A summary of what was said, which the application writes; no answer of the chat has it.",
 	},

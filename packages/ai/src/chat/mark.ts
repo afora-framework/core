@@ -40,12 +40,13 @@ export async function hold(
 				limit: 1,
 			})
 		).count === 1;
+	// Compared and set: the mark is sensitive, so it is matched whole, never by
+	// a range. Of two calls that read it free, one write reaches the thread.
+	const { busyUntil } = await ownThreadOf(threads, threadId, owner);
 	let mark = until();
 	if (
-		!(await set(
-			{ busyUntil: { lte: new Date().toISOString() } },
-			{ busyUntil: mark, ...stamp() },
-		))
+		(busyUntil as string) > new Date().toISOString() ||
+		!(await set({ busyUntil }, { busyUntil: mark, ...stamp() }))
 	) {
 		await ownThreadOf(threads, threadId, owner);
 		throw new ThreadBusy({ source: "thread" });

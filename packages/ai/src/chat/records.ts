@@ -24,7 +24,7 @@ export class ConversationRecord extends recordOf(
 		busyUntil: ctx.dateTime,
 	})),
 	{
-		sensitive: ["owner", "summary"],
+		sensitive: ["owner", "summary", "busyUntil"],
 		change: ["title", "summary", "lastMessageAt", "busyUntil"],
 	},
 ) {}
