@@ -126,7 +126,7 @@ export async function indexRow(
 				embedder: embedder.name,
 				dimensions: embedder.dimensions,
 			});
-			const vectors = await embedder.embed(texts);
+			const vectors = await embedder.embed(texts, { as: "document" });
 			if (
 				vectors.length !== texts.length ||
 				vectors.some((vector) => vector.length !== embedder.dimensions)

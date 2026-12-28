@@ -67,6 +67,8 @@ See [Localized fields](localized.md).
 
 ## `@afora/rag`
 
+- **The local adapters are two:** `localEmbedder` takes mean pooling only, runs one text at a time and cuts a text past 512 tokens. `ollamaEmbedder` was tested against a fake server, not against Ollama, and with `HTTP_PROXY` set Bun sends it, texts included, through the proxy even to `127.0.0.1`: set `NO_PROXY`. See [`@afora/embed-local`](../packages/embed-local/README.md).
+- **`sqliteVectorStore` searches every row that passes the filter,** with no approximate index: 40 to 60 ms at 50,000 rows of 384 numbers, and about a tenth of a second at 100,000. Its calls hold the thread, the file must be on a local disk, and Bun on macOS needs a SQLite that loads extensions. Windows was not run. See [`@afora/vector-sqlite`](../packages/vector-sqlite/README.md).
 - **The contract kits check the port, not the service:** nothing of speed, of what is kept after a restart, of calls at once or of the meaning a model finds. See [Checking your own store or embedder](rag.md#checking-your-own-store-or-embedder).
 - **No model ships with it.** Give your own `Embedder`; `fakeEmbedder` is for tests and knows nothing of meaning. See [Retrieval](rag.md).
 - **The retriever does not read the index.** `afora rag index` writes it; give its chunks and vectors to a store and a retriever yourself, and make a new retriever for new chunks. See [The index](rag.md#the-index).

@@ -1,0 +1,7 @@
+{
+	"name": "afora-embed-local-model",
+	"private": true,
+	"dependencies": {
+		"@huggingface/transformers": "4.3.2"
+	}
+}

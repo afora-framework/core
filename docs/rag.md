@@ -120,7 +120,7 @@ console.log((await planIndex({ chunks, index, embedder })).embed.length); // 0
 
 | Port          | Methods                                                       |
 | ------------- | ------------------------------------------------------------- |
-| `Embedder`    | `name`, `dimensions`, `embed(texts)`: one vector per text, in order. |
+| `Embedder`    | `name`, `dimensions`, `embed(texts, { as })`: one vector per text, in order. `as` is `"query"` for what is asked and `"document"`, the default, for what is indexed; an embedder may ignore it. |
 | `VectorStore` | `identity`, `claim`, `upsert`, `search`, `remove`, `clear`.   |
 | `Reranker`    | `rerank(query, hits)`.                                        |
 | `Retriever`   | `retrieve(query, { limit?, filter? })`.                       |
@@ -143,6 +143,41 @@ console.log((await planIndex({ chunks, index, embedder })).embed.length); // 0
 - **`reranker`** is given the fused hits before the cut to `limit`, and may only reorder or drop them. A chunk it drops does not come back through `expand`.
 - **`expand: 1`** adds the chunks that the hits refer to, one level, after them: `via: "ref"`, score 0, at most `limit` more.
 
+## Adapters that run on your machine
+
+Two packages implement the ports with no API key, both experimental.
+
+| Package                                                        | What it gives                                                                                                                          |
+| -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| [`@afora/embed-local`](../packages/embed-local/README.md)      | `localEmbedder`, a small multilingual model (384 dimensions, 135 MB, downloaded when you ask), and `ollamaEmbedder` at `./ollama`.    |
+| [`@afora/vector-sqlite`](../packages/vector-sqlite/README.md)  | `sqliteVectorStore`, a vector store in a SQLite file with `sqlite-vec`, on Bun and Node, with an exact search inside the filter.       |
+
+```ts
+import { hybridRetriever } from "@afora/rag/experimental";
+import { localEmbedder } from "@afora/embed-local";
+import { sqliteVectorStore } from "@afora/vector-sqlite";
+
+const embedder = localEmbedder(); // download the model first
+const store = sqliteVectorStore({ path: "vectors.db" });
+const retriever = hybridRetriever({ embedder, store, chunks: [] });
+```
+
+[`afora rag index`](#the-index) takes them from a module of your own, one for each, given to `--embedder` and `--vector-store`:
+
+```ts
+// embedder.ts
+import { localEmbedder } from "@afora/embed-local";
+
+export default localEmbedder();
+```
+
+In an `afora.json` they are services of their catalogs, `--services @afora/embed-local/std` and `--services @afora/vector-sqlite/std`, named `localEmbedder`, `ollamaEmbedder` and `sqliteVectorStore`, with JSON options.
+
+```json afora:services
+"embedder": { "use": "localEmbedder" },
+"vectors": { "use": "sqliteVectorStore", "options": { "path": "vectors.db" } }
+```
+
 ## Checking your own store or embedder
 
 `@afora/rag/testing` has two contract kits, which take the functions of your test runner (`{ describe, it, expect }`, so `bun:test`, vitest and jest fit), then what is under test, then options. They are experimental like the rest of the package; a case added later is listed in the CHANGELOG, since it can fail a store or an embedder that passed before.
@@ -163,7 +198,7 @@ embedderContract({ describe, it, expect }, () => fakeEmbedder());
 
 **`vectorStoreContract(runner, makeStore, { name? })`.** `makeStore` gives a new, empty store that takes vectors of 3 dimensions and shares nothing with the ones it gave before; over a database, give each a table or namespace of its own. It checks identity, `claim` and `clear`, replacement on `upsert`, order by similarity and then by id, scores that are higher for what is closer, `limit`, the filter and that it comes before the limit, `remove`, the refusal of a wrong length or a number that is not finite, and the metadata as written. The vectors have length 1, so cosine, dot product and distance agree on the order. It compares scores with one another, never with a number.
 
-**`embedderContract(runner, makeEmbedder, { name?, tolerance? })`.** It checks `name` and `dimensions`, that the same text gives the same vector, the order of a batch, that a batch gives what one text at a time gives, that a batch of 40, with a repeated text and long ones, keeps one vector per text in its place, `[]` for `[]`, a finite vector for the empty string and that the texts given are left as they were. `tolerance` is the cosine distance two vectors of one text may be apart, 0.001 by default. With a real model, each run calls it.
+**`embedderContract(runner, makeEmbedder, { name?, tolerance? })`.** It checks `name` and `dimensions`, that the same text gives the same vector, the number of dimensions of a query and of a document, that leaving `as` out gives what `as: "document"` gives, the order of a batch, that a batch gives what one text at a time gives, that a batch of 40, with a repeated text and long ones, keeps one vector per text in its place, `[]` for `[]`, a finite vector for the empty string and that the texts given are left as they were. `tolerance` is the cosine distance two vectors of one text may be apart, 0.001 by default. With a real model, each run calls it.
 
 ## Filters
 
