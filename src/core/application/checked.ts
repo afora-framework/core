@@ -395,6 +395,7 @@ type Declared = Pick<
 	| "context"
 	| "errors"
 	| "idempotent"
+	| "parts"
 >;
 
 /**
@@ -427,6 +428,7 @@ export const COMPARED: readonly (readonly [
 				a.errors.every((error) => b.errors.includes(error))),
 	],
 	["idempotent", "idempotent", (a, b) => a.idempotent === b.idempotent],
+	["parts", "parts", (a, b) => sameField(a.parts, b.parts)],
 	[
 		"limits",
 		"limits",
@@ -476,7 +478,7 @@ export const sameAccess = (
 /**
  * `UseCase`, a class written by hand, once it is known to declare what
  * `declaration` does: the same `route`, `access`, `input`, `response`,
- * `context`, `errors`, `idempotent`, `limits` and `live`. The application `@afora/codegen` generates calls it
+ * `context`, `errors`, `idempotent`, `parts`, `limits` and `live`. The application `@afora/codegen` generates calls it
  * for each use case whose `implementation` is an `import`, with the
  * `<Name>Base` of the spec.
  *

@@ -15,7 +15,15 @@ export type WsRequest =
 			readonly input?: unknown;
 			/** The key of the call, for an `idempotent` operation: a repeat with it gets the first answer. */
 			readonly idempotencyKey?: string;
+			/**
+			 * Sends each part of an operation that answers in parts, before its
+			 * value. It takes an `id`, which no other call may be using.
+			 * Experimental.
+			 */
+			readonly parts?: boolean;
 	  }
+	/** Aborts the running call with `parts` of this id. Experimental. */
+	| { readonly id?: undefined; readonly cancel: WsRequestId }
 	| { readonly id?: WsRequestId; readonly subscribe: string }
 	| { readonly id?: WsRequestId; readonly unsubscribe: string }
 	/** Follows a live query: an operation id, or the name of its use case. */
@@ -74,6 +82,12 @@ export type WsReply =
 			readonly count: number;
 	  };
 
+/** One part of the answer of a call with `parts: true`; the value or the problem follows. Experimental. */
+export interface WsPart {
+	readonly id: WsRequestId;
+	readonly part: unknown;
+}
+
 /** What the server sends when the session is no longer in a room it did not leave. */
 export interface WsRoomEnd {
 	readonly room: string;
@@ -114,6 +128,8 @@ const KEYS = [
 	"presence",
 	"count",
 	"state",
+	"parts",
+	"cancel",
 ];
 const VERBS = [
 	"op",
@@ -127,6 +143,7 @@ const VERBS = [
 	"stay",
 	"presence",
 	"count",
+	"cancel",
 ] as const;
 const CALLS: readonly string[] = ["op", "live"];
 const WITH_STATE: readonly string[] = ["join", "update"];
@@ -148,7 +165,7 @@ function isId(value: unknown): value is WsRequestId {
 
 /**
  * `data` read as a request: text (or UTF-8 bytes) of a JSON object with an
- * optional `id`, an optional `idempotencyKey` beside `op`, and exactly one of `op`, `live`, `unfollow`, `subscribe`, `unsubscribe` and the verbs of a room (a
+ * optional `id`, an optional `idempotencyKey` and `parts` beside `op`, and exactly one of `op`, `cancel`, `live`, `unfollow`, `subscribe`, `unsubscribe` and the verbs of a room (a
  * topic, or a room, of at most 512 UTF-8 bytes), or already such an object. Never throws.
  */
 export function parseWsMessage(
@@ -198,15 +215,30 @@ export function parseWsMessage(
 	const verbs = VERBS.filter((verb) => Object.hasOwn(given, verb));
 	if (verbs.length !== 1) {
 		return fail(
-			'The message must have exactly one of "op", "subscribe", "unsubscribe", "live", "unfollow", "join", "update", "leave", "stay", "presence" and "count".',
+			'The message must have exactly one of "op", "subscribe", "unsubscribe", "live", "unfollow", "join", "update", "leave", "stay", "presence", "count" and "cancel".',
 			id,
 		);
 	}
 	const [verb] = verbs as [(typeof VERBS)[number]];
-	if (typeof given[verb] !== "string" || given[verb] === "") {
+	if (given.parts !== undefined) {
+		if (verb !== "op") return fail(`"parts" only goes with "op".`, id);
+		if (typeof given.parts !== "boolean") {
+			return fail(`"parts" must be true or false.`, id);
+		}
+		if (given.parts && id === null) {
+			return fail(`"id" is required with "parts".`);
+		}
+	}
+	if (verb === "cancel") {
+		if (!isId(given.cancel)) {
+			return fail(`"cancel" must be a non-empty string or a number.`, id);
+		}
+		if (id !== null) return fail(`"cancel" takes no "id".`, id);
+	} else if (typeof given[verb] !== "string" || given[verb] === "") {
 		return fail(`"${verb}" must be a non-empty string.`, id);
 	}
-	if (!CALLS.includes(verb) && isLongTopic(given[verb] as string)) {
+	const names = verb !== "cancel" && !CALLS.includes(verb);
+	if (names && isLongTopic(given[verb] as string)) {
 		return fail(
 			`"${verb}" must be a topic of at most ${MAX_TOPIC_BYTES} bytes.`,
 			id,

@@ -25,6 +25,13 @@ export interface HttpProviderContractSettings<Server> {
 	fetch(server: Server, request: Request): Response | Promise<Response>;
 	/** Releases the server (a listening socket), after each case. */
 	close?(server: Server): void | Promise<void>;
+	/**
+	 * The sink sends the answer of an operation with `parts` as it comes, so
+	 * the cases for it run. `fetch` must then give a response whose body is
+	 * read while it is written, and pass `request.signal` on: a server that
+	 * listens, or one that takes the `Request` itself. Experimental.
+	 */
+	readonly streams?: boolean;
 }
 
 const Note = recordOf(
@@ -239,6 +246,84 @@ function operations() {
 	});
 }
 
+/**
+ * An operation that yields one part, then waits for `release` to make the
+ * second; `seen` is what it did.
+ */
+function partsOperations() {
+	let release = () => {};
+	const seen = {
+		made: 0,
+		signal: undefined as AbortSignal | undefined,
+		gate: new Promise<void>((resolve) => {
+			release = resolve;
+		}),
+	};
+	class Tell extends useCaseOf({
+		name: "ContractTell",
+		blueprint: blueprintOf(() => ({})),
+		response: blueprintOf((ctx) => ({ total: ctx.integer })),
+		parts: blueprintOf((ctx) => ({ n: ctx.integer })),
+		route: { method: "post", path: "/tell" },
+	}) {
+		override async *execute() {
+			seen.signal = this.signal;
+			seen.made = 1;
+			yield { n: 1 };
+			await seen.gate;
+			seen.made = 2;
+			yield { n: 2 };
+			return { total: 2 };
+		}
+	}
+	return {
+		seen,
+		release: () => release(),
+		command: commandOf({ name: "ContractParts", useCases: { tell: Tell } }),
+	};
+}
+
+/** `work`, or a rejection that says what did not happen in time. */
+async function within<Value>(
+	work: Promise<Value>,
+	what: string,
+): Promise<Value> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	try {
+		return await Promise.race([
+			work,
+			new Promise<never>((_, reject) => {
+				timer = setTimeout(() => reject(new Error(what)), 2000);
+			}),
+		]);
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
+/** The events of a stream, one at a time; `undefined` once it ends. */
+function eventsOf(body: ReadableStream<Uint8Array>) {
+	const reader = body.getReader();
+	const decoder = new TextDecoder();
+	let buffer = "";
+	return {
+		leave: () => reader.cancel(),
+		async next(): Promise<string | undefined> {
+			for (;;) {
+				const end = buffer.indexOf("\n\n");
+				if (end >= 0) {
+					const frame = buffer.slice(0, end);
+					buffer = buffer.slice(end + 2);
+					return frame;
+				}
+				const { done, value } = await reader.read();
+				if (done) return undefined;
+				buffer += decoder.decode(value, { stream: true });
+			}
+		},
+	};
+}
+
 /** The variable that holds the secret of the webhook cases, and one never set. */
 const WEBHOOK_SECRET_ENV = "AFORA_CONTRACT_WEBHOOK_SECRET";
 const WEBHOOK_UNSET_ENV = "AFORA_CONTRACT_WEBHOOK_UNSET";
@@ -348,7 +433,10 @@ const hiddenOperations = () => {
  * routes use cases declare, where each input key is read from, the context,
  * access, statuses, problems, cookies, the request id and the document. A
  * sink built on `compileRoutes` passes when it routes each method and path
- * to `handle` and sends the result as is.
+ * to `handle` and sends the result as is. With `streams`, it also has to send
+ * the parts of an answer as they are made and tell when the client leaves:
+ * a request that sets `takesStream` and gives a `signal`, and a `stream` sent
+ * without being held back and cancelled with the connection.
  *
  * ```ts
  * import { describe, expect, it } from "bun:test";
@@ -1100,6 +1188,98 @@ export function httpProviderContract<Server>(
 					'reads the input keys "tenant" from the path',
 				),
 			).toBe(true);
+		});
+	});
+
+	if (!settings.streams) return;
+	describe(`${name}: HTTP provider contract, answers in parts`, () => {
+		/** Asks `/tell` for a stream of a server of its own, and runs `body`. */
+		const withParts = async (
+			body: (given: {
+				readonly parts: ReturnType<typeof partsOperations>;
+				readonly response: Response;
+				readonly leave: () => void;
+			}) => Promise<void>,
+			accept = "text/event-stream",
+		) => {
+			const parts = partsOperations();
+			const server = outputOf({
+				name: "Contract",
+				commands: [parts.command],
+				pipe: [settings.sink({}, {})],
+			}).build();
+			const client = new AbortController();
+			try {
+				const response = await within(
+					Promise.resolve(
+						settings.fetch(
+							server,
+							new Request(`${origin}/tell`, {
+								method: "POST",
+								headers: { accept, "content-type": "application/json" },
+								body: "{}",
+								signal: client.signal,
+							}),
+						),
+					),
+					"The response did not start before the second part was made.",
+				);
+				await body({ parts, response, leave: () => client.abort() });
+			} finally {
+				parts.release();
+				client.abort();
+				await settings.close?.(server);
+			}
+		};
+
+		it("sends each part as it is made (#675)", async () => {
+			await withParts(async ({ parts, response }) => {
+				expect(response.status).toBe(200);
+				expect((response.headers.get("content-type") ?? "").split(";")[0]).toBe(
+					"text/event-stream",
+				);
+				expect(response.headers.get("vary")?.includes("Accept")).toBe(true);
+				const events = eventsOf(response.body as ReadableStream<Uint8Array>);
+				const next = () =>
+					within(events.next(), "An event did not arrive: it is held back.");
+				expect(await next()).toBe('event: part\ndata: {"n":1}');
+				expect(parts.seen.made).toBe(1);
+				parts.release();
+				expect(await next()).toBe('event: part\ndata: {"n":2}');
+				expect(await next()).toBe('event: result\ndata: {"total":2}');
+				expect(await next()).toBe(undefined);
+			});
+		});
+
+		it("aborts the call when the client leaves (#675)", async () => {
+			await withParts(async ({ parts, response, leave }) => {
+				const events = eventsOf(response.body as ReadableStream<Uint8Array>);
+				await within(events.next(), "The first part did not arrive.");
+				const signal = parts.seen.signal as AbortSignal;
+				const aborted = new Promise<void>((resolve) => {
+					if (signal.aborted) resolve();
+					else signal.addEventListener("abort", () => resolve());
+				});
+				await events.leave().catch(() => {});
+				leave();
+				await within(aborted, "The signal of the call was not aborted.");
+				expect(parts.seen.made).toBe(1);
+			});
+		});
+
+		it("answers a request that does not accept a stream with the value (#675)", async () => {
+			const parts = partsOperations();
+			parts.release();
+			await withServer(
+				{},
+				async (send) => {
+					const answered = await send("POST", "/tell", { body: {} });
+					expect(answered.type).toBe("application/json");
+					expect(answered.json).toEqual({ total: 2 });
+				},
+				{},
+				[parts.command as unknown as ReturnType<typeof operations>],
+			);
 		});
 	});
 }

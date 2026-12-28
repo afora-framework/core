@@ -131,11 +131,12 @@ export function checkTry(step: Json, report: TryReport): boolean | undefined {
 }
 
 /** The names of what the calls of a use case throw that is neither declared nor exported by the core. */
-const OTHER_ERRORS = [
+export const OTHER_ERRORS = [
 	"UnexpectedError",
 	"InvalidUseCaseInput",
 	"InvalidUseCaseContext",
 	"InvalidUseCaseResponse",
+	"InvalidUseCasePart",
 	"Error",
 	"AggregateError",
 	"EvalError",

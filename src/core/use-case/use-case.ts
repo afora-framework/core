@@ -131,6 +131,14 @@ import { limitsDeclarationOf, setUseCaseLimits } from "./limits";
 import { setUseCaseLive } from "./live";
 import { liveInputOf } from "./live-input";
 import {
+	callAborted,
+	generatorIssue,
+	type PartsHost,
+	partsAnswerOf,
+	refuseGenerator,
+} from "./parts";
+import { partsDeclarationOf } from "./parts-declaration";
+import {
 	type AnyUseCaseResponse,
 	isUseCaseResponse,
 	parseResponse,
@@ -143,7 +151,9 @@ import {
 import { routeDeclarationOf } from "./route";
 import {
 	applicationReplacementsOf,
+	CallerKey,
 	type ExecutionScope,
+	PartsKey,
 	ScopeKey,
 	withApplicationReplacements,
 } from "./scope";
@@ -174,6 +184,7 @@ import { missingScopeContext, tenantAccessIssue } from "./tenant";
 import type { AccessDeclaration } from "./types/access.interface";
 import type { UseCaseLimit } from "./types/limits.interface";
 import type { LiveDeclaration } from "./types/live.interface";
+import type { PartsCall } from "./types/parts.interface";
 import type { RouteDeclaration, RouteSettings } from "./types/route.interface";
 
 /** A concrete UseCase declaration, usable as a dependency. */
@@ -194,13 +205,15 @@ export interface AnyUseCaseClass {
 	readonly access: AccessDeclaration | undefined;
 	/** Whether a call repeated with the same key is answered once. */
 	readonly idempotent: boolean;
+	/** What each part it yields must be, if it answers in parts. @experimental */
+	readonly parts: AnyBlueprint | undefined;
 	new (
 		// biome-ignore lint/suspicious/noExplicitAny: heterogeneous concrete UseCase constructors
 		input: any,
 		// biome-ignore lint/suspicious/noExplicitAny: with or without a context
 		...options: any[]
 	): {
-		execute(): Promise<unknown>;
+		execute(): Promise<unknown> | AsyncGenerator<unknown, unknown, unknown>;
 		pullEvents(): EntityEvent[];
 	};
 }
@@ -402,13 +415,15 @@ export type UseCaseRunArgs<
  * What {@link useCaseOf} takes: the `name`, the `blueprint` of the input, the
  * `response` blueprint, the `dependencies` and the `context`, with the
  * documentation of the operation (`description`, `tags`, `deprecated`,
- * `errors`) and where it is served and who may call it (`route`, `access`).
+ * `errors`) and where it is served and who may call it (`route`, `access`),
+ * and what it answers in while it runs (`parts`).
  */
 export interface UseCaseSettings<
 	Input extends IBlueprintCollection,
 	Output extends UseCaseOutput,
 	Dependencies extends UseCaseCollection,
 	Context extends IBlueprintCollection | undefined = undefined,
+	Parts extends IBlueprintCollection | undefined = undefined,
 > {
 	readonly name: string;
 	readonly blueprint: IBlueprint<Input>;
@@ -476,6 +491,15 @@ export interface UseCaseSettings<
 	 * @experimental
 	 */
 	readonly live?: LiveDeclaration;
+	/**
+	 * What each part of an answer given in parts must be: with it, `execute`
+	 * may be `async *execute()`, which yields the parts and returns the
+	 * response. Not with `steps`, `idempotent`, `live` or a route that sets
+	 * cookies, and not in a command with `transaction: true`.
+	 *
+	 * @experimental
+	 */
+	readonly parts?: IBlueprint<Exclude<Parts, undefined>>;
 }
 
 /** `UseCaseSettings` with the `steps` that are its `execute`. */
@@ -505,7 +529,8 @@ export interface UseCaseDeclaration<
 	Context extends IBlueprintCollection | undefined = undefined,
 	Steps extends readonly UseCaseStep<Dependencies>[] | undefined = undefined,
 	Strict extends boolean = false,
-> extends UseCaseSettings<Input, Output, Dependencies, Context> {
+	Parts extends IBlueprintCollection | undefined = undefined,
+> extends UseCaseSettings<Input, Output, Dependencies, Context, Parts> {
 	/**
 	 * What the use case does, as data (see `UseCaseStep`), which makes the
 	 * class concrete: validated here, interpreted by its `execute`, and
@@ -580,6 +605,7 @@ const CONTRACT_SETTINGS = [
 	"route",
 	"idempotent",
 	"live",
+	"parts",
 	"versioned",
 	"description",
 	"tags",
@@ -606,11 +632,18 @@ export const InvalidUseCaseDependencies = exceptionOf({
 });
 
 interface RuntimeDeclaration extends Declaration {
+	readonly parts?: AnyBlueprint | undefined;
 	readonly useCaseName: string;
 	readonly context: AnyBlueprint | undefined;
 	readonly steps?: unknown;
 }
 interface ExecutionState {
+	/** The execution that called this one as a dependency. */
+	caller?: ExecutionState;
+	/** The signal of the outermost execution, when the call gave none. */
+	idle?: AbortSignal;
+	/** A generator of parts left running by an abort, resolved once closed. */
+	closing?: Promise<void>;
 	readonly context: object | undefined;
 	/** Given by the caller; `execute` adds the services of the call, if it needs them. */
 	scope: ExecutionScope | undefined;
@@ -795,7 +828,7 @@ export function issuesSummaryOf(issues: readonly Issue[]): string {
 	return `: ${path === "" ? "" : `"${path}" `}${first.message}${more}.`;
 }
 
-/** Throws what an invalid input, context or response of `source` is. @internal */
+/** Throws what an invalid input, context, part or response of `source` is. @internal */
 export function invalidUseCaseValue(
 	issues: readonly Issue[],
 	source: string,
@@ -808,7 +841,9 @@ export function invalidUseCaseValue(
 				? "InvalidUseCaseInput"
 				: phase === "context"
 					? "InvalidUseCaseContext"
-					: "InvalidUseCaseResponse",
+					: phase === "part"
+						? "InvalidUseCasePart"
+						: "InvalidUseCaseResponse",
 		source,
 		message: `Invalid UseCase ${phase}${issuesSummaryOf(issues)}`,
 		details: { issues },
@@ -910,6 +945,44 @@ function takeEvents(
 		});
 	}
 	state.events.push(...pulled);
+}
+
+/**
+ * The signal of the execution `state`: that of its call, else one of the
+ * outermost use case of it, made when first read.
+ */
+function signalOf(state: ExecutionState): AbortSignal {
+	if (state.scope?.signal !== undefined) return state.scope.signal;
+	if (state.caller !== undefined) return signalOf(state.caller);
+	state.idle ??= new AbortController().signal;
+	return state.idle;
+}
+
+/**
+ * Resolves once the generator an abort left running in `useCase` has closed,
+ * after which `pullEvents` gives all it raised. @internal
+ */
+export const closingOf = (useCase: object): Promise<void> | undefined =>
+	states.get(useCase)?.closing;
+
+/** The `PartsHost` of an execution of the use case `source`, whose events go to `state`. */
+function partsHostOf(
+	source: string,
+	parts: AnyBlueprint,
+	state: ExecutionState,
+	call: PartsCall | undefined,
+): PartsHost {
+	return {
+		source,
+		onPart: call?.onPart,
+		signal: call?.signal,
+		abandon: (closing) => {
+			state.closing = closing;
+			call?.onAbandoned?.(closing);
+		},
+		collect: (part) => collectEvents(parts, part, state),
+		invalid: (issues) => invalidUseCaseValue(issues, source, "part"),
+	};
 }
 
 /** Drains entities by their declared shape. */
@@ -1361,6 +1434,10 @@ function serviceOfCall(
 			principal: scope.origin?.principal,
 			native: scope.origin?.native,
 			logger: loggerOfCall(state) ?? silentLogger,
+			// Made only if it is read.
+			get signal() {
+				return signalOf(state);
+			},
 			environment: (environment) =>
 				(scope.environments?.get(environment) ?? environment.load()) as never,
 		};
@@ -1594,7 +1671,12 @@ export abstract class AbstractUseCase<
 		if (parsed.issues) invalidUseCaseValue(parsed.issues, source, "input");
 		this.input = parsed.value as BlueprintValue<Input>;
 		const options = args[0] as
-			| { context?: unknown; [ScopeKey]?: ExecutionScope }
+			| {
+					context?: unknown;
+					[ScopeKey]?: ExecutionScope;
+					[PartsKey]?: PartsCall;
+					[CallerKey]?: ExecutionState;
+			  }
 			| undefined;
 		// Bound by an application made by `app.with`: its replacements reach
 		// every use case of the call, under those of the call itself.
@@ -1635,6 +1717,13 @@ export abstract class AbstractUseCase<
 				details: { reason: "Implement execute as a prototype method." },
 			});
 		}
+		const generator = generatorIssue(implementation, declaration.parts);
+		if (generator !== undefined) {
+			throw new InvalidUseCaseDeclaration({
+				source,
+				details: { reason: generator },
+			});
+		}
 		rememberCaller(this, scope?.origin?.principal);
 		const state: ExecutionState = {
 			context,
@@ -1644,6 +1733,9 @@ export abstract class AbstractUseCase<
 			events: [],
 			dependencies: Object.create(null),
 			owner: this.constructor,
+			...(options?.[CallerKey] === undefined
+				? {}
+				: { caller: options[CallerKey] }),
 		};
 		states.set(this, state);
 		for (const [key, dependency] of Object.entries(declaration.dependencies)) {
@@ -1714,6 +1806,7 @@ export abstract class AbstractUseCase<
 				const child = new Child(value, {
 					context: narrowedContext(Child, state.context),
 					[ScopeKey]: state.childScope ?? state.scope,
+					[CallerKey]: state,
 				});
 				try {
 					return await child.execute();
@@ -1758,6 +1851,11 @@ export abstract class AbstractUseCase<
 			let substituted: Map<string, unknown> | undefined;
 			const services: [string, Promise<unknown>][] = [];
 			try {
+				// Before anything of a use case that answers in parts is made.
+				const signal = options?.[PartsKey]?.signal;
+				if (declaration.parts !== undefined && signal?.aborted) {
+					throw callAborted(source, signal);
+				}
 				if (
 					typeof overrides !== "object" ||
 					overrides === null ||
@@ -1854,7 +1952,18 @@ export abstract class AbstractUseCase<
 							invalidUseCaseValue(input.issues, childSource, "input");
 						const given = await guard(
 							{ layer: ExceptionLayers.UseCase, source: childSource },
-							() => (substitute as (input: unknown) => unknown)(input.value),
+							() => {
+								const answer = (substitute as (input: unknown) => unknown)(
+									input.value,
+								);
+								return Child.parts === undefined
+									? answer
+									: partsAnswerOf(
+											answer,
+											Child.parts,
+											partsHostOf(childSource, Child.parts, state, undefined),
+										);
+							},
 						);
 						// A child gives its body only, whatever status it chose.
 						const output = parseResponse(
@@ -1920,10 +2029,22 @@ export abstract class AbstractUseCase<
 								: (...step) => tracedStep(state, ...step),
 					});
 				}
-				return implementation.call(
+				const returned = implementation.call(
 					this,
 					state.resolved as DependencyOverrides<Dependencies>,
 				);
+				return declaration.parts === undefined
+					? returned
+					: partsAnswerOf(
+							returned,
+							declaration.parts,
+							partsHostOf(
+								source,
+								declaration.parts,
+								state,
+								options?.[PartsKey],
+							),
+						);
 			};
 			try {
 				const returned = await guard(
@@ -1936,6 +2057,9 @@ export abstract class AbstractUseCase<
 					keepConflictFrame(error);
 					throw error;
 				});
+				if (declaration.parts === undefined) {
+					refuseGenerator(returned, source);
+				}
 				// The view `withStatus` made carries the status of this call.
 				const { status, body } = takeStatus(returned);
 				const parsed = parseResponse(declaration.response, body);
@@ -1964,9 +2088,14 @@ export abstract class AbstractUseCase<
 				failSpan(span, error, ExceptionLayers.UseCase);
 				throw error;
 			} finally {
-				state.active = false;
-				state.resolved = undefined;
-				if (tracer !== undefined) untrace(state);
+				const release = () => {
+					state.active = false;
+					state.resolved = undefined;
+					if (tracer !== undefined) untrace(state);
+				};
+				// A generator an abort left running cleans up with what it had.
+				if (state.closing === undefined) release();
+				else state.closing.then(release);
 			}
 		};
 		// Bound by an application with a `runtime`: the call runs with its services.
@@ -2000,6 +2129,19 @@ export abstract class AbstractUseCase<
 	}
 
 	/**
+	 * The `signal` of the call, that of its caller and of its services: the
+	 * one given to `command.run`, else one that never aborts. It asks, and
+	 * does not undo: give it to what can stop (a request to a model), and what
+	 * was already done stays done. A use case without `parts`, and a
+	 * dependency with them, is not interrupted by it: read it to stop.
+	 *
+	 * @experimental
+	 */
+	get signal(): AbortSignal {
+		return signalOf(states.get(this) as ExecutionState);
+	}
+
+	/**
 	 * Runs the operation and gives its response. `dependencies` replace the
 	 * declared ones for this call: a function for a use case, some methods of a
 	 * repository, the variables of an environment. An implementation may
@@ -2019,12 +2161,39 @@ export abstract class AbstractUseCase<
 	}
 }
 
+/**
+ * An instance of a use case that declares `parts`: as any other, and its
+ * `execute` may be `async *execute()`, yielding parts and returning the
+ * response. A type only: no class of this name exists at run time.
+ *
+ * @experimental
+ */
+export declare abstract class AbstractPartsUseCase<
+	Input extends IBlueprintCollection,
+	Output extends UseCaseOutput,
+	Dependencies extends UseCaseCollection,
+	Parts extends IBlueprintCollection,
+> {
+	readonly input: Readonly<BlueprintValue<Input>>;
+	get dependencies(): DependencyFunctions<Dependencies>;
+	/** The `signal` of the call, else one that never aborts. */
+	get signal(): AbortSignal;
+	/** Immediately drains collected events; never executes their handlers. */
+	pullEvents(): EntityEvent[];
+	abstract execute(
+		dependencies?: DependencyOverrides<Dependencies>,
+	):
+		| Promise<ResponseValue<Output>>
+		| AsyncGenerator<BlueprintInput<Parts>, ResponseValue<Output>, unknown>;
+}
+
 /** What every use case class carries, abstract or not. */
 type UseCaseStatics<
 	Input extends IBlueprintCollection,
 	Output extends UseCaseOutput,
 	Dependencies extends UseCaseCollection,
 	Context extends IBlueprintCollection | undefined,
+	Parts extends IBlueprintCollection | undefined = undefined,
 > = {
 	readonly [Kind]: "use-case";
 	readonly useCaseName: string;
@@ -2046,6 +2215,10 @@ type UseCaseStatics<
 	readonly access: AccessDeclaration | undefined;
 	/** Whether a call repeated with the same key is answered once, from the `idempotent` setting. */
 	readonly idempotent: boolean;
+	/** What each part of its answer must be, from the `parts` setting. @experimental */
+	readonly parts: Parts extends IBlueprintCollection
+		? IBlueprint<Parts>
+		: undefined;
 	/**
 	 * Runs a new instance and gives its response:
 	 * `new UseCase(input, { context }).execute(dependencies)`, with every
@@ -2089,6 +2262,25 @@ export type UseCaseConstructor<
 ) => AbstractUseCase<Input, Output, Dependencies> &
 	UseCaseInstanceContext<Context>) &
 	UseCaseStatics<Input, Output, Dependencies, Context>;
+
+/**
+ * What `useCaseOf` gives with `parts`: an abstract class to extend,
+ * implementing `execute` as an `async *` generator or as an async method.
+ *
+ * @experimental
+ */
+export type PartsUseCaseConstructor<
+	Input extends IBlueprintCollection,
+	Output extends UseCaseOutput,
+	Dependencies extends UseCaseCollection,
+	Context extends IBlueprintCollection | undefined,
+	Parts extends IBlueprintCollection,
+> = (abstract new (
+	input: BlueprintInput<Input>,
+	...options: OptionsArgs<Context>
+) => AbstractPartsUseCase<Input, Output, Dependencies, Parts> &
+	UseCaseInstanceContext<Context>) &
+	UseCaseStatics<Input, Output, Dependencies, Context, Parts>;
 
 /**
  * What `useCaseOf` gives with `steps`: concrete, its `execute` interprets the
@@ -2143,6 +2335,7 @@ export function useCaseOf<
 		| readonly UseCaseStep<NoInfer<Dependencies>>[]
 		| undefined = undefined,
 	Strict extends boolean = false,
+	Parts extends IBlueprintCollection | undefined = undefined,
 >(
 	settings: UseCaseDeclaration<
 		Input,
@@ -2150,10 +2343,13 @@ export function useCaseOf<
 		Dependencies,
 		Context,
 		Steps,
-		Strict
+		Strict,
+		Parts
 	>,
 ): [Steps] extends [undefined]
-	? UseCaseConstructor<Input, Output, Dependencies, Context>
+	? [Parts] extends [IBlueprintCollection]
+		? PartsUseCaseConstructor<Input, Output, Dependencies, Context, Parts>
+		: UseCaseConstructor<Input, Output, Dependencies, Context>
 	: StepsUseCaseConstructor<Input, Output, Dependencies, Context>;
 export function useCaseOf(
 	settings: Parameters<typeof declareUseCase>[0],
@@ -2189,6 +2385,20 @@ export function useCaseOf(
  * }
  * ```
  */
+export function implementationOf<
+	Input extends IBlueprintCollection,
+	Output extends UseCaseOutput,
+	Parts extends IBlueprintCollection,
+	const Dependencies extends UseCaseCollection = Record<never, never>,
+	Context extends IBlueprintCollection | undefined = undefined,
+>(
+	contract: UseCaseContract<Input, Output, RouteDeclaration | undefined> & {
+		readonly parts: IBlueprint<Parts>;
+	},
+	settings?: UseCaseImplementation<Input, Output, Dependencies, Context> & {
+		readonly steps?: undefined;
+	},
+): PartsUseCaseConstructor<Input, Output, Dependencies, Context, Parts>;
 export function implementationOf<
 	Input extends IBlueprintCollection,
 	Output extends UseCaseOutput,
@@ -2264,6 +2474,7 @@ function settingsOfContract(
 	}
 	const { name, blueprint, response, route } = contract;
 	const { description, tags, deprecated, errors, idempotent, live } = contract;
+	const { parts } = contract as { readonly parts?: AnyBlueprint };
 	const presentation = declaredPresentationOf(contract);
 	return {
 		...(presentation === undefined ? {} : { presentation }),
@@ -2278,6 +2489,7 @@ function settingsOfContract(
 		errors,
 		idempotent,
 		...(live === undefined ? {} : { live }),
+		...(parts === undefined ? {} : { parts }),
 	};
 }
 
@@ -2287,6 +2499,7 @@ function declareUseCase(
 		IBlueprintCollection,
 		UseCaseOutput,
 		UseCaseCollection,
+		IBlueprintCollection | undefined,
 		IBlueprintCollection | undefined
 	> & { readonly steps?: unknown; readonly strictSteps?: unknown },
 ): unknown {
@@ -2394,6 +2607,16 @@ function declareUseCase(
 		});
 		live = typeof declared === "string" ? invalidSetting(declared) : declared;
 	}
+	const declaredParts = partsDeclarationOf(settings.parts, {
+		steps: settings.steps,
+		idempotent,
+		live,
+		route,
+	});
+	const parts =
+		typeof declaredParts === "string"
+			? invalidSetting(declaredParts)
+			: declaredParts;
 	if (settings.steps !== undefined) {
 		validateSteps(
 			{ name, blueprint, context, dependencies, errors, access },
@@ -2424,6 +2647,7 @@ function declareUseCase(
 		static readonly route = route;
 		static readonly access = access;
 		static readonly idempotent = idempotent;
+		static readonly parts = parts;
 		static run(input: unknown = {}, options?: unknown): Promise<unknown> {
 			// biome-ignore lint/complexity/noThisInStatic: the class it is called on, a subclass
 			return runUseCase(this as unknown as AnyUseCaseClass, input, options);

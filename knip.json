@@ -151,8 +151,15 @@
 			"project": ["src/**/*.ts", "tests/**/*.ts"]
 		},
 		"packages/ai": {
-			"entry": ["src/index.ts", "src/testing.ts", "tests/**/*.test.ts"],
-			"project": ["src/**/*.ts", "tests/**/*.ts"]
+			"entry": [
+				"src/index.ts",
+				"src/testing.ts",
+				"src/anthropic.ts",
+				"scripts/*.ts",
+				"tests/**/*.test.ts",
+				"tests/workerd/worker.ts"
+			],
+			"project": ["src/**/*.ts", "scripts/*.ts", "tests/**/*.ts"]
 		},
 		"packages/cache": {
 			"entry": [
