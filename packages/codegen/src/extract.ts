@@ -1085,7 +1085,8 @@ export function extractSpec(
 		) {
 			const {
 				name: _name,
-				description: _description,
+				// the one given: a plugin may describe itself when none is
+				description,
 				tags: _tags,
 				deprecated: _deprecated,
 				route: _route,
@@ -1112,9 +1113,7 @@ export function extractSpec(
 				generic: value.generic.name,
 				repository: value.generic.repository,
 				...(Object.keys(generic).length > 0 ? { options: generic } : {}),
-				...(value.description === undefined
-					? {}
-					: { description: value.description }),
+				...(description === undefined ? {} : { description }),
 				...(value.tags.length > 0 ? { tags: [...value.tags] } : {}),
 				...(value.deprecated ? { deprecated: true } : {}),
 				// The class of an email link, or of a provider, has the cookie of the browser in its route
