@@ -149,6 +149,10 @@
 			],
 			"project": ["src/**/*.ts", "tests/**/*.ts"]
 		},
+		"packages/ai": {
+			"entry": ["src/index.ts", "src/testing.ts", "tests/**/*.test.ts"],
+			"project": ["src/**/*.ts", "tests/**/*.ts"]
+		},
 		"packages/cache": {
 			"entry": [
 				"src/index.ts",

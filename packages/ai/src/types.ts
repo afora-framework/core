@@ -1,0 +1,168 @@
+import type { AnyBlueprint } from "@afora/core";
+
+/** One message of a conversation with a model. */
+export type ModelMessage =
+	| { readonly role: "user"; readonly content: string }
+	| {
+			readonly role: "assistant";
+			readonly content: string;
+			readonly toolCalls?: readonly ModelToolCall[];
+	  }
+	| {
+			readonly role: "tool";
+			readonly toolCallId: string;
+			readonly content: string;
+			readonly isError?: true;
+	  };
+
+/** A tool the model asked for. */
+export interface ModelToolCall {
+	readonly id: string;
+	readonly name: string;
+	readonly input: unknown;
+}
+
+/** A tool a model can call. */
+export interface ModelTool {
+	readonly name: string;
+	readonly description: string;
+	readonly inputSchema: object;
+	run(
+		input: unknown,
+		call: { readonly signal?: AbortSignal },
+	): Promise<ModelToolResult>;
+}
+
+/** What a tool gives back to the model. */
+export interface ModelToolResult {
+	readonly content: string;
+	readonly isError?: true;
+}
+
+/** The tokens spent. `cost` is there only when the provider gives it. */
+export interface ModelUsage {
+	readonly inputTokens: number;
+	readonly outputTokens: number;
+	readonly cost?: number;
+}
+
+/** The limits of one call. */
+export interface ModelLimits {
+	/** Output tokens of one request. 1024 by default. */
+	readonly maxTokens?: number;
+	/** Retries of an invalid output, 0 to 5. 1 by default. */
+	readonly retries?: number;
+	/** Requests of a tool loop, 1 to 50. 5 by default. */
+	readonly turns?: number;
+}
+
+/** What `generate` takes. */
+export interface GenerateOptions<
+	Output extends AnyBlueprint | undefined = undefined,
+	Alias extends string = string,
+> {
+	/** An alias the application declared, not the id of the provider. */
+	readonly model: Alias;
+	readonly messages: readonly ModelMessage[];
+	readonly system?: string;
+	readonly tools?: readonly ModelTool[];
+	/** The shape the answer must pass. */
+	readonly output?: Output;
+	readonly limits?: ModelLimits;
+	readonly signal?: AbortSignal;
+}
+
+/** What `stream` takes: as `generate`, without `output`. */
+export type StreamOptions<Alias extends string = string> = Omit<
+	GenerateOptions<undefined, Alias>,
+	"output"
+> & { readonly output?: never };
+
+/** What `output` of an answer is: the value of the blueprint, else the text. */
+export type ModelOutput<Output> = Output extends {
+	parse(value: unknown): infer Value;
+}
+	? Value
+	: string;
+
+/** What a call gives. */
+export interface ModelAnswer<Value = string> {
+	/** The text, or the value of the `output` blueprint. */
+	readonly output: Value;
+	readonly text: string;
+	/** The id of the model that answered. */
+	readonly model: string;
+	/** The sum of all requests of the call. */
+	readonly usage: ModelUsage;
+	/** The requests made. */
+	readonly turns: number;
+	/** The messages the call added. */
+	readonly messages: readonly ModelMessage[];
+}
+
+/** A part of the answer, as it arrives. */
+export interface ModelStreamPart {
+	readonly type: "text";
+	readonly text: string;
+}
+
+/**
+ * The answer as it arrives. Iterating throws what `answer` rejects with, and
+ * a caller that only iterates leaves no unhandled rejection.
+ */
+export interface ModelStream extends AsyncIterable<ModelStreamPart> {
+	readonly answer: Promise<ModelAnswer<string>>;
+}
+
+/** A language model, called by the aliases the application declared. */
+export interface ModelService<Alias extends string = string> {
+	readonly provider: string;
+	/** The aliases declared. */
+	readonly models: readonly Alias[];
+	generate<Output extends AnyBlueprint | undefined = undefined>(
+		options: GenerateOptions<Output, Alias>,
+	): Promise<ModelAnswer<ModelOutput<Output>>>;
+	stream(options: StreamOptions<Alias>): ModelStream;
+}
+
+/** One request to a provider. */
+export interface ModelRequest<Entry> {
+	/** What the alias stands for, as the adapter declared it. */
+	readonly entry: Entry;
+	readonly system?: string;
+	readonly messages: readonly ModelMessage[];
+	readonly tools: readonly ModelTool[];
+	/** The JSON Schema of the output. */
+	readonly schema?: object;
+	readonly maxTokens: number;
+	readonly signal?: AbortSignal;
+}
+
+/** What a provider answered to one request. */
+export interface ModelReply {
+	readonly text: string;
+	readonly toolCalls: readonly ModelToolCall[];
+	/** The id of the model that answered. */
+	readonly model: string;
+	readonly usage: ModelUsage;
+	/** Why it ended; `schema` when the provider could not hold the answer to the schema. */
+	readonly end: "stop" | "tools" | "length" | "refusal" | "schema";
+}
+
+/** What an adapter is: one request, and its stream. */
+export interface ModelBackend<Entry> {
+	request(request: ModelRequest<Entry>): Promise<ModelReply>;
+	/** The parts of text, then the reply as the last item. */
+	stream(
+		request: ModelRequest<Entry>,
+	): AsyncIterable<{ readonly text: string } | { readonly reply: ModelReply }>;
+	/** Throws `InvalidModelSchema` for a schema the provider cannot take, before any call. */
+	check?(schema: object, entry: Entry): void;
+}
+
+/** Why an answer is not valid: where and why, never the value. */
+export interface ModelIssue {
+	readonly path: readonly (string | number)[];
+	readonly code: string;
+	readonly message: string;
+}

@@ -30,6 +30,18 @@
         "typescript",
       ],
     },
+    "packages/ai": {
+      "name": "@afora/ai",
+      "version": "27.2.0-beta.6",
+      "devDependencies": {
+        "@types/bun": "^1.4.4",
+        "typebox": "^1.4.3",
+      },
+      "peerDependencies": {
+        "@afora/core": ">=27.2.0-beta.6",
+        "typebox": "^1",
+      },
+    },
     "packages/cache": {
       "name": "@afora/cache",
       "version": "27.2.0-beta.6",
@@ -333,6 +345,8 @@
     "@afora/core": "link:.",
   },
   "packages": {
+    "@afora/ai": ["@afora/ai@workspace:packages/ai"],
+
     "@afora/cache": ["@afora/cache@workspace:packages/cache"],
 
     "@afora/cli": ["@afora/cli@workspace:packages/cli"],

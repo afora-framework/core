@@ -47,6 +47,7 @@ jobs:
       - run: bun run --cwd packages/storage typecheck
       - run: bun run --cwd packages/sqs typecheck
       - run: bun run --cwd packages/cache typecheck
+      - run: bun run --cwd packages/ai typecheck
       - run: bun run --cwd packages/lambda typecheck
       - run: bun run --cwd packages/create-afora typecheck
 
@@ -216,6 +217,7 @@ jobs:
       - run: bun run test:storage
       - run: bun run test:sqs
       - run: bun run test:cache
+      - run: bun run test:ai
       - run: bun run test:lambda
       - run: bun run --cwd packages/codegen build
       - run: bun run --cwd packages/mcp build
@@ -235,6 +237,7 @@ jobs:
       - run: bun run --cwd packages/storage build
       - run: bun run --cwd packages/sqs build
       - run: bun run --cwd packages/cache build
+      - run: bun run --cwd packages/ai build
       - run: bun run --cwd packages/lambda build
       - run: bun run --cwd packages/create-afora build
       # afora dev on Node 22: the built binary, a temporary project, Ctrl-C

@@ -1,0 +1,316 @@
+import {
+	InvalidModelDeclaration,
+	ModelAborted,
+	ModelAnswerCut,
+	ModelOutputInvalid,
+	ModelRefused,
+	ModelTransportFailed,
+	UnknownModel,
+} from "./exceptions";
+import type {
+	ModelAnswer,
+	ModelBackend,
+	ModelLimits,
+	ModelOutput,
+	ModelReply,
+	ModelRequest,
+	ModelService,
+	ModelStream,
+	ModelStreamPart,
+	StreamOptions,
+} from "./types";
+
+/** What `modelOf` takes. */
+export interface ModelDeclaration<Alias extends string, Entry> {
+	/** The name of the provider. */
+	readonly name: string;
+	/** What each alias of the application stands for, as the backend reads it. */
+	readonly models: Readonly<Record<Alias, Entry>>;
+	readonly backend: ModelBackend<Entry>;
+}
+
+const SOURCE = "modelOf";
+const MAX_TOKENS = 1024;
+const RANGES = {
+	maxTokens: [1, Number.MAX_SAFE_INTEGER],
+	retries: [0, 5],
+	turns: [1, 50],
+} as const;
+const ENDS: readonly unknown[] = [
+	"stop",
+	"tools",
+	"length",
+	"refusal",
+	"schema",
+];
+
+const invalid = (reason: string) =>
+	new InvalidModelDeclaration({ source: SOURCE, details: { reason } });
+
+const transportFailed = (code: string, status?: number) =>
+	new ModelTransportFailed({
+		source: SOURCE,
+		details: status === undefined ? { code } : { status, code },
+	});
+
+/**
+ * What a backend threw, as a `ModelTransportFailed` with its status and code
+ * only: its message, cause and fields can hold the prompt, the answer or the
+ * key. A code is kept only when it is made of letters and `_`.
+ */
+function failureOf(error: unknown) {
+	const thrown = (error ?? {}) as {
+		readonly status?: unknown;
+		readonly code?: unknown;
+		readonly details?: { readonly status?: unknown; readonly code?: unknown };
+	};
+	const from =
+		error instanceof ModelTransportFailed ? (thrown.details ?? {}) : thrown;
+	const code =
+		typeof from.code === "string" && /^[A-Za-z_]{1,64}$/.test(from.code)
+			? from.code
+			: "request_failed";
+	const status =
+		Number.isInteger(from.status) &&
+		(from.status as number) >= 100 &&
+		(from.status as number) <= 599
+			? (from.status as number)
+			: undefined;
+	return transportFailed(code, status);
+}
+
+/**
+ * `work`, or `ModelAborted` as soon as `signal` aborts, whether the backend
+ * listens to it or not. What the backend throws comes out as
+ * `ModelTransportFailed`.
+ */
+function guarded<Value>(
+	signal: AbortSignal | undefined,
+	work: () => PromiseLike<Value>,
+): Promise<Value> {
+	return new Promise((resolve, reject) => {
+		const aborted = () => new ModelAborted({ source: SOURCE });
+		if (signal?.aborted) return reject(aborted());
+		const onAbort = () => reject(aborted());
+		signal?.addEventListener("abort", onAbort, { once: true });
+		new Promise<Value>((done) => done(work())).then(
+			(value) => {
+				signal?.removeEventListener("abort", onAbort);
+				resolve(value);
+			},
+			(error) => {
+				signal?.removeEventListener("abort", onAbort);
+				reject(signal?.aborted ? aborted() : failureOf(error));
+			},
+		);
+	});
+}
+
+const isCount = (value: unknown) =>
+	Number.isFinite(value) && Number(value) >= 0;
+
+/** `reply` when it has the shape of one. */
+function checked(reply: ModelReply): ModelReply {
+	if (
+		typeof reply?.text !== "string" ||
+		typeof reply.model !== "string" ||
+		!Array.isArray(reply.toolCalls) ||
+		!ENDS.includes(reply.end) ||
+		!isCount(reply.usage?.inputTokens) ||
+		!isCount(reply.usage.outputTokens) ||
+		(reply.usage.cost !== undefined && !isCount(reply.usage.cost))
+	) {
+		throw transportFailed("invalid_reply");
+	}
+	return reply;
+}
+
+/** The answer of a text call, or the error its end stands for. */
+function textAnswerOf(reply: ModelReply): ModelAnswer<string> {
+	const { end, text, model } = reply;
+	if (end === "refusal") throw new ModelRefused({ source: SOURCE });
+	if (end === "length") throw new ModelAnswerCut({ source: SOURCE });
+	if (end === "schema") {
+		throw new ModelOutputInvalid({
+			source: SOURCE,
+			details: {
+				issues: [
+					{
+						path: [],
+						code: "schema_enforcement_failed",
+						message: "The provider could not hold the answer to the schema.",
+					},
+				],
+			},
+		});
+	}
+	// No tool was offered, so none can be run.
+	if (end === "tools" || reply.toolCalls.length > 0) {
+		throw transportFailed("unexpected_tool_calls");
+	}
+	const { inputTokens, outputTokens, cost } = reply.usage;
+	return {
+		output: text,
+		text,
+		model,
+		usage: {
+			inputTokens,
+			outputTokens,
+			...(cost === undefined ? {} : { cost }),
+		},
+		turns: 1,
+		messages: [{ role: "assistant", content: text }],
+	};
+}
+
+/**
+ * A `ModelService` over `backend`, which only makes one request: what a call
+ * may ask, its aliases and its errors are here. An adapter for a provider is
+ * a backend. Tools and `output` are not built yet, and are refused.
+ *
+ * @throws {@link InvalidModelDeclaration} without a name, an alias or a backend.
+ *
+ * @experimental
+ */
+export function modelOf<Alias extends string, Entry = unknown>(
+	declaration: ModelDeclaration<Alias, Entry>,
+): ModelService<Alias> {
+	const { name, models, backend } = declaration ?? {};
+	if (typeof name !== "string" || name === "") {
+		throw invalid("Expected the name of the provider.");
+	}
+	if (typeof models !== "object" || models === null || Array.isArray(models)) {
+		throw invalid("Expected `models` to be an object of aliases.");
+	}
+	const entries = new Map(Object.entries(models) as [string, Entry][]);
+	if (entries.size === 0) throw invalid("Expected at least one alias.");
+	for (const [alias, entry] of entries) {
+		if (alias === "" || entry === undefined || entry === null) {
+			throw invalid("Expected every alias to have a name and a model.");
+		}
+	}
+	if (
+		typeof backend?.request !== "function" ||
+		typeof backend.stream !== "function"
+	) {
+		throw invalid("Expected a backend with `request` and `stream`.");
+	}
+	const aliases = Object.freeze([...entries.keys()] as Alias[]);
+
+	/** The request of a call, once everything it asks was accepted. */
+	function requestOf(
+		options: Omit<StreamOptions, "output"> & { readonly output?: unknown },
+	): ModelRequest<Entry> {
+		const entry = entries.get(options.model);
+		if (entry === undefined) {
+			throw new UnknownModel({
+				source: SOURCE,
+				details: { alias: String(options.model).slice(0, 64) },
+			});
+		}
+		for (const key of Object.keys(RANGES) as (keyof ModelLimits)[]) {
+			const value = options.limits?.[key];
+			const [min, max] = RANGES[key];
+			if (
+				value !== undefined &&
+				!(Number.isInteger(value) && value >= min && value <= max)
+			) {
+				throw invalid(
+					`Expected \`limits.${key}\` to be an integer from ${min} to ${max}.`,
+				);
+			}
+		}
+		if (options.output !== undefined) {
+			throw invalid("`output` is not supported by this call.");
+		}
+		if (options.tools !== undefined && options.tools.length > 0) {
+			throw invalid("`tools` are not supported yet.");
+		}
+		const { system, messages, signal } = options;
+		return {
+			entry,
+			...(system === undefined ? {} : { system }),
+			messages,
+			tools: [],
+			maxTokens: options.limits?.maxTokens ?? MAX_TOKENS,
+			...(signal === undefined ? {} : { signal }),
+		};
+	}
+
+	/** The reply of a stream, giving each part of its text to `onText`. */
+	async function streamed(
+		request: ModelRequest<Entry>,
+		onText: (text: string) => void,
+	): Promise<ModelReply> {
+		const { signal } = request;
+		let parts: ReturnType<typeof iteratorOf> | undefined;
+		const iteratorOf = () => backend.stream(request)[Symbol.asyncIterator]();
+		try {
+			for (;;) {
+				const step = await guarded(signal, () => {
+					parts ??= iteratorOf();
+					return parts.next();
+				});
+				if (step.done) throw transportFailed("no_reply");
+				const part = step.value;
+				if (part && "reply" in part) return checked(part.reply);
+				if (typeof part?.text !== "string") {
+					throw transportFailed("invalid_reply");
+				}
+				onText(part.text);
+			}
+		} finally {
+			// Not awaited: a backend that ignores the abort would never end it.
+			parts?.return?.().then(undefined, () => {});
+		}
+	}
+
+	return Object.freeze({
+		provider: name,
+		models: aliases,
+		async generate<Output>(options: Parameters<typeof requestOf>[0]) {
+			const request = requestOf(options);
+			const reply = await guarded(request.signal, () =>
+				backend.request(request),
+			);
+			return textAnswerOf(checked(reply)) as ModelAnswer<ModelOutput<Output>>;
+		},
+		stream(options: StreamOptions<Alias>): ModelStream {
+			// The answer is read as it comes, whether or not anybody iterates.
+			const received: ModelStreamPart[] = [];
+			const waiting: (() => void)[] = [];
+			let done = false;
+			const wake = () => {
+				for (const resume of waiting.splice(0)) resume();
+			};
+			const answer = (async () => {
+				try {
+					const reply = await streamed(requestOf(options), (text) => {
+						received.push({ type: "text", text });
+						wake();
+					});
+					return textAnswerOf(reply);
+				} finally {
+					done = true;
+					wake();
+				}
+			})();
+			// A caller that only iterates gets the error from the iteration.
+			answer.catch(() => {});
+			return {
+				answer,
+				async *[Symbol.asyncIterator]() {
+					let next = 0;
+					for (;;) {
+						while (next < received.length) {
+							yield received[next++] as ModelStreamPart;
+						}
+						if (done) break;
+						await new Promise<void>((resume) => waiting.push(resume));
+					}
+					await answer;
+				},
+			};
+		},
+	}) as ModelService<Alias>;
+}
