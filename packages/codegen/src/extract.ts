@@ -24,7 +24,12 @@ import { describedEncryption } from "./encrypted";
 import { describedPayload } from "./event-payload";
 import { codeAroundOf } from "./formula-around";
 import { installFormulas } from "./formula-packages";
-import { accessInSpec, describedFormulas, ownFormulaOf } from "./formulas";
+import {
+	accessInSpec,
+	describedFormulas,
+	ownFormulaOf,
+	secretOptionOf,
+} from "./formulas";
 import { idempotencySpecOf, ownIdempotencyOf } from "./idempotency";
 import { describedJobs, jobDependencyOf } from "./jobs";
 import type { Field, VariantTarget } from "./model";
@@ -808,6 +813,13 @@ export function extractSpec(
 		if (other === undefined) continue;
 		throw new ExtractionError(
 			`"${name}" has the formula "${other.name}", which is not ${other.namedAsStd ? "the one of that name in" : "one of"} @afora/core${other.namedAsStd ? "" : ", nor what a package of the project tells of the one it has of that name"}: a spec cannot name it, so it is not portable. Declare what it gives by hand, or keep this entity in TypeScript.`,
+		);
+	}
+	for (const [name] of own(description.entities)) {
+		const secret = secretOptionOf(app.entities[name]);
+		if (secret === undefined) continue;
+		throw new ExtractionError(
+			`"${name}" gives "${secret.option}" of the formula "${secret.formula}" in code, and it is sensitive: a spec never holds its value. Give it as { env: "NAME" }, the variable of the environment that does.`,
 		);
 	}
 	for (const [name] of own(description.entities)) {

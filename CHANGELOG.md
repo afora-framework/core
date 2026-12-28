@@ -28,6 +28,8 @@
 - **A use case plugin may answer in parts,** experimental: `compile` gives `parts` and `stream`, an async generator, in place of `steps` (#676).
 - **Threads and messages are formulas,** experimental: `conversation` and `message`, in `@afora/ai/chat`, keep a thread per owner and tenant and answer a message with the model, in parts, with a bounded history; a second message while one is answered is a `ThreadBusy`, a 409. See [Threads and messages](docs/ai.md#threads-and-messages) (#676).
 - The standard `update` takes `omit`, as `create` does, for change keys its input does not take (#676).
+- A sensitive option of a formula may be `{ env: "NAME" }`, and in `afora.json` it is given no other way; extraction refuses one given as a literal (#676).
+- [`examples/chat`](examples/chat/README.md) is a chat in `afora.json` with two operations as tools (#676).
 - A `value` option of a formula whose field is sensitive reaches its use cases as a function that gives the value, so that `describe()` does not show it (#676).
 
 ## 27.2.0-beta.6 — 2026-12-27

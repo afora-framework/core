@@ -24,7 +24,7 @@ export const ChatTools = serviceOf<readonly ModelTool[]>("chatTools");
  * const App = applicationOf({
  * 	// commands, repositories and the output Assistant, with modelTools
  * 	services: {
- * 		model: anthropicModel({ models }),
+ * 		model: anthropicModelService({ models }),
  * 		chatTools: chatToolsOf(() => App.outputs.Assistant.build()),
  * 	},
  * });

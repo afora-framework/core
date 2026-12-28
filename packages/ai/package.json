@@ -691,7 +691,7 @@
 								"maxTurns": {
 									"$option": "maxTurns"
 								},
-								"limits": {
+								"messages": {
 									"$option": "limits"
 								}
 							},

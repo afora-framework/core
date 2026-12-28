@@ -163,7 +163,7 @@ export const message = formulaOf("message", {
 				tools: formulaOption("tools"),
 				maxTokens: formulaOption("maxTokens"),
 				maxTurns: formulaOption("maxTurns"),
-				limits: formulaOption("limits"),
+				messages: formulaOption("limits"),
 			},
 			route: route("post", "/{threadId}/messages"),
 			access: CALLER,

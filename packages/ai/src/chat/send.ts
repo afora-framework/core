@@ -34,7 +34,7 @@ interface Options {
 	readonly tools?: readonly string[];
 	readonly maxTokens?: number;
 	readonly maxTurns?: number;
-	readonly limits?: readonly Limit[];
+	readonly messages?: readonly Limit[];
 }
 
 /** One limit of messages of the option `limits`. */
@@ -63,7 +63,9 @@ export const messageSend = useCasePluginOf("messageSend", {
 			tools = [],
 			maxTokens = 1024,
 			maxTurns = 5,
-			limits,
+			// The option `limits` of the formula: not the `limits` of a use case,
+			// which it makes here, counted per caller.
+			messages: limits,
 			// The rest are settings of the use case.
 			...settings
 		} = given as Options & Record<string, unknown>;

@@ -118,7 +118,7 @@ const model = (scope: ServiceScope) =>
 `anthropicModel`, from `@afora/ai/anthropic`, is a model over the [Messages API](https://platform.claude.com/docs/en/api/messages), with `fetch` and no SDK. It was tested against exchanges written from the documentation of the API, not against the service itself.
 
 <!-- docs:code context
-import { anthropicModel } from "@afora/ai/anthropic";
+import { anthropicModelService } from "@afora/ai/anthropic";
 -->
 ```ts
 const model = anthropicModel({
@@ -223,7 +223,7 @@ When the model fails, the call is aborted, the client leaves or `onPart` throws,
 
 <!-- docs:code context
 import { modelTools } from "@afora/ai";
-import { anthropicModel } from "@afora/ai/anthropic";
+import { anthropicModelService } from "@afora/ai/anthropic";
 import { applicationOf, commandOf, outputOf } from "@afora/core";
 declare const Orders: ReturnType<typeof commandOf>;
 declare const Chat: ReturnType<typeof commandOf>;
@@ -243,7 +243,7 @@ const App = applicationOf({
 		}),
 	},
 	services: {
-		model: anthropicModel({ models }),
+		model: anthropicModelService({ models }),
 		chatTools: chatToolsOf(() => App.outputs.Assistant.build()),
 	},
 });

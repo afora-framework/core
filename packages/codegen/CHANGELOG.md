@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A sensitive option of a formula is `{ "env": "NAME" }` in a spec: a literal is refused, `afora env` lists the variable, and extraction refuses a value given in code (#676).
 - `useCases.<Name>.parts`, experimental: validated, generated, extracted back and written to the client (#675).
 
 ## 27.2.0-beta.6 — 2026-12-27
