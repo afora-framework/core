@@ -196,8 +196,16 @@ export interface HttpRequest {
 	/** A value a middleware of the server set for this request, by name. */
 	variable?(name: string): unknown;
 	/**
+	 * Whether the sink sends the `stream` of a result of an ordinary route, as
+	 * it comes, and cancels it when the client goes away: an operation with
+	 * `parts` then answers a request that accepts `text/event-stream` with
+	 * one. Without it, the answer is the final value. Experimental.
+	 */
+	readonly takesStream?: true;
+	/**
 	 * Aborted when the client goes away, for a stream that is not open yet: a
-	 * sink without it opens the stream, and then finds nobody to read it.
+	 * sink without it opens the stream, and then finds nobody to read it. It
+	 * aborts a call that answers in parts.
 	 */
 	readonly signal?: AbortSignal | undefined;
 	/** The request of the server itself, for an authenticator that needs it. */
@@ -214,8 +222,9 @@ export interface HttpResult {
 	/** The body, already serialized (sensitive values masked), or `null` for none. */
 	readonly body: string | null;
 	/**
-	 * The body of a route of `RouteTable.streams`, in place of `body`: sent as
-	 * it comes, and cancelled when the client goes away. Experimental.
+	 * The body of a route of `RouteTable.streams`, or of an operation that
+	 * answers in parts to a request that `takesStream`, in place of `body`:
+	 * sent as it comes, and cancelled when the client goes away. Experimental.
 	 */
 	readonly stream?: ReadableStream<Uint8Array>;
 }

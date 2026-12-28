@@ -123,7 +123,7 @@ export function useCaseNamesOf(decl: Decl): string[] {
 		}
 	}
 	names.push(...stringsOf(options?.throws));
-	for (const key of ["input", "response", "context"]) {
+	for (const key of ["input", "response", "context", "parts"]) {
 		const ref = spec[key];
 		if (key === "response" && isListResponseSpec(ref)) {
 			const field = parseField(ref, [], []);

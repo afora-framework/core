@@ -528,6 +528,9 @@ function canonicalUseCase(value: Json): Json {
 		...(value.context === undefined
 			? {}
 			: { context: canonicalBlueprintRef(value.context) }),
+		...(value.parts === undefined
+			? {}
+			: { parts: canonicalBlueprintRef(value.parts) }),
 		...dependencies,
 		...(errors ? { errors } : {}),
 		implementation,
@@ -905,7 +908,7 @@ export function compactSpec(normalized: Spec): Spec {
 	if (isObject(spec.useCases)) {
 		for (const value of Object.values(spec.useCases)) {
 			if (!isObject(value)) continue;
-			for (const key of ["input", "response", "context"]) {
+			for (const key of ["input", "response", "context", "parts"]) {
 				const ref = value[key];
 				if (key === "response" && isListResponseSpec(ref)) {
 					value[key] = compactField(ref as Json) as unknown as Json;

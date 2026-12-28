@@ -6,7 +6,15 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 677 exports.
+Tier: stable. 681 exports.
+
+### AbstractPartsUseCase
+
+*class* · tier: stable · `import { AbstractPartsUseCase } from "@afora/core"`
+
+An instance of a use case that declares `parts`: as any other, and its
+`execute` may be `async *execute()`, yielding parts and returning the
+response. A type only: no class of this name exists at run time.
 
 ### Access
 
@@ -396,6 +404,14 @@ The variants of a variant field, by the value its key has for each: blueprints, 
 
 A boolean.
 
+### CallAborted
+
+*const* · tier: stable · `import { CallAborted } from "@afora/core"`
+
+The `signal` of a call was aborted before a use case that answers in parts
+started, or while it was yielding them; `cause` is the reason of the
+signal. It asks: what the use case already did is not undone.
+
 ### CallableProperty
 
 *type* · tier: stable · `import type { CallableProperty } from "@afora/core"`
@@ -518,6 +534,13 @@ The names of the operations of a command.
 The options of a call: `{ context }` of the command when it declares one,
 otherwise those of the use case; the `env` of the call, and `replace`
 (see `UseCaseReplacements`).
+
+### CommandPartsOption
+
+*interface* · tier: stable · `import type { CommandPartsOption } from "@afora/core"`
+
+What `command.run` takes besides: the parts of a use case that answers in
+parts, and the signal of the call.
 
 ### CommandReplaceOption
 
@@ -2079,7 +2102,8 @@ declares, and `principal` is who calls, as the sink authenticated it
 checks the principal before it runs. `native` is the native request of the
 sink (e.g. the Hono context), given to the factories of services.
 `idempotencyKey` is the key the caller sent, which only an `idempotent`
-operation reads.
+operation reads. `onPart` takes the parts of an operation with `parts`, and
+`signal` asks the call to stop (see `command.run`).
 
 ### OperationPatch
 
@@ -2170,6 +2194,13 @@ positive integer.
 
 The result of a parse, in the shape of a Standard Schema result: the value,
 handled by its fields, or every issue found, never both.
+
+### PartsUseCaseConstructor
+
+*type* · tier: stable · `import type { PartsUseCaseConstructor } from "@afora/core"`
+
+What `useCaseOf` gives with `parts`: an abstract class to extend,
+implementing `execute` as an `async *` generator or as an async method.
 
 ### Password
 
@@ -3972,7 +4003,8 @@ events with the response.
 What {@link useCaseOf} takes: the `name`, the `blueprint` of the input, the
 `response` blueprint, the `dependencies` and the `context`, with the
 documentation of the operation (`description`, `tags`, `deprecated`,
-`errors`) and where it is served and who may call it (`route`, `access`).
+`errors`) and where it is served and who may call it (`route`, `access`),
+and what it answers in while it runs (`parts`).
 
 ### UseCaseStep
 
@@ -4244,6 +4276,12 @@ blueprint (or list). Nothing unchecked is returned.
   raised as that class, with the `detail` of the problem as its message
   and its `issues` in `details.issues`; any other answer, and a transport
   that fails, is a `ContractCallFailed` with the `status` and the `problem`.
+- The function of a contract with `parts` also has `parts(input, { signal })`:
+  an async iterable of the parts, each checked by the `parts` blueprint,
+  and `result`, the response. An error the server tells midway is raised as
+  above; a stream that ends before the result is a `ContractCallFailed`.
+  Leaving the loop aborts the call, and nothing reconnects. A server that
+  does not stream gives the result and no part. Experimental.
 
 It imports no module only a server runs: a client bundle that calls the
 API takes the contracts and this function.
@@ -6004,6 +6042,12 @@ blueprint (or list). Nothing unchecked is returned.
   raised as that class, with the `detail` of the problem as its message
   and its `issues` in `details.issues`; any other answer, and a transport
   that fails, is a `ContractCallFailed` with the `status` and the `problem`.
+- The function of a contract with `parts` also has `parts(input, { signal })`:
+  an async iterable of the parts, each checked by the `parts` blueprint,
+  and `result`, the response. An error the server tells midway is raised as
+  above; a stream that ends before the result is a `ContractCallFailed`.
+  Leaving the loop aborts the call, and nothing reconnects. A server that
+  does not stream gives the result and no part. Experimental.
 
 It imports no module only a server runs: a client bundle that calls the
 API takes the contracts and this function.
@@ -6980,6 +7024,14 @@ only reads, coerces and runs:
   (the output `statuses` first), and `Retry-After` when a limit was
   reached. `requestId` puts the request id on every
   result, `notFound` and `failure` included.
+- An operation with `parts` answers a request that `takesStream` and whose
+  `Accept` names `text/event-stream`, with no lower q than it gives
+  `application/json`, with a stream: a `part` event for
+  each part, masked as a response, then one `result` or `problem` event.
+  What fails before the first part is answered as for any request; after
+  it, the status is 200 and a status of `withStatus` is checked and not
+  sent. Any other request gets the final value. Both have `Vary: Accept`.
+  A client that leaves aborts the call. Experimental.
 - `docs.path` serves the `openapi` document of the same operations, and
   `contracts.path` their contracts (`contractsDocumentOf`).
 
@@ -7388,12 +7440,12 @@ sinks, without calling it; `undefined` for any other function.
 The HTTP-style status of an error, in this order: `statuses` by exception
 name; 400 for invalid input or context (and any exception whose
 `details.issues` is a list, except the internal ones, such as
-`InvalidUseCaseResponse`, `InvalidUseCaseStep` and
+`InvalidUseCaseResponse`, `InvalidUseCasePart`, `InvalidUseCaseStep` and
 `InvalidCommandEnvironment`, a 500); 404 for a missing entity or operation; 409 for
 a unique violation, a concurrency conflict, an entity that already exists
 a delete its children restrict or an idempotency key in use; 401 for
 `UseCaseInvalidCredentials` and `Unauthenticated`; 403 for `Forbidden` and `EmailNotVerified`; 429 for `UseCaseLimitReached` and the
-`ModelLimitReached` of `@afora/ai`; 502 for `IdentityProviderFailed`; 422 for `IdempotencyKeyReused` and a class in `operation.errors`; 500 for the
+`ModelLimitReached` of `@afora/ai`; 502 for `IdentityProviderFailed`; 422 for `IdempotencyKeyReused` and a class in `operation.errors`; 499 for `CallAborted`; 500 for the
 rest, errors that are not exceptions included. Exceptions match by name,
 or by class for `operation.errors`.
 
@@ -9305,7 +9357,7 @@ Refuses the repository `source` of an entity whose formulas, those of
 
 `UseCase`, a class written by hand, once it is known to declare what
 `declaration` does: the same `route`, `access`, `input`, `response`,
-`context`, `errors`, `idempotent`, `limits` and `live`. The application `@afora/codegen` generates calls it
+`context`, `errors`, `idempotent`, `parts`, `limits` and `live`. The application `@afora/codegen` generates calls it
 for each use case whose `implementation` is an `import`, with the
 `<Name>Base` of the spec.
 
@@ -10442,7 +10494,10 @@ The cases every sink that serves HTTP must pass, whatever its server: the
 routes use cases declare, where each input key is read from, the context,
 access, statuses, problems, cookies, the request id and the document. A
 sink built on `compileRoutes` passes when it routes each method and path
-to `handle` and sends the result as is.
+to `handle` and sends the result as is. With `streams`, it also has to send
+the parts of an answer as they are made and tell when the client leaves:
+a request that sets `takesStream` and gives a `signal`, and a `stream` sent
+without being held back and cancelled with the connection.
 
 ```ts
 import { describe, expect, it } from "bun:test";

@@ -12,6 +12,7 @@ import type {
 } from "../../use-case/types/access.interface";
 import type { UseCaseLimit } from "../../use-case/types/limits.interface";
 import type { LiveDeclaration } from "../../use-case/types/live.interface";
+import type { OnPart } from "../../use-case/types/parts.interface";
 import type { RouteDeclaration } from "../../use-case/types/route.interface";
 import type { AnyExceptionClass } from "../../use-case/use-case";
 import type { StageStream } from "./stream.interface";
@@ -29,13 +30,20 @@ export type OutputStatuses = Readonly<Record<string, number>>;
  * checks the principal before it runs. `native` is the native request of the
  * sink (e.g. the Hono context), given to the factories of services.
  * `idempotencyKey` is the key the caller sent, which only an `idempotent`
- * operation reads.
+ * operation reads. `onPart` takes the parts of an operation with `parts`, and
+ * `signal` asks the call to stop (see `command.run`).
  */
 export interface OperationCallOptions {
 	readonly context?: unknown;
 	readonly principal?: Principal | null;
 	readonly native?: unknown;
 	readonly idempotencyKey?: string;
+	/** Takes each part, checked and not masked, of an operation that answers in parts. @experimental */
+	readonly onPart?: OnPart;
+	/** Read as `this.signal`; aborted while parts are yielded, the call rejects with `CallAborted`. It asks, and does not undo. @experimental */
+	readonly signal?: AbortSignal;
+	/** Told of a generator of parts that an abort left running; `closing` resolves once it closed. @experimental */
+	readonly onAbandoned?: (closing: Promise<void>) => void;
 }
 
 /**
@@ -77,6 +85,8 @@ export interface OperationDescriptor {
 	readonly presentation?: UseCasePresentation;
 	/** Present when a call repeated with the same `idempotencyKey` is answered once. */
 	readonly idempotent?: true;
+	/** What each part of its answer must be, when the use case declares `parts`. @experimental */
+	readonly parts?: AnyBlueprint;
 	/** Present when its optional input `version` is the one the stored entity must have: `If-Match` over HTTP. */
 	readonly versioned?: true;
 	/** Present when a sink that serves HTTP may route it only as a `post`, with its input in the body. */

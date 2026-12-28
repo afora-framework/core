@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### What behaves differently from beta 6
+
+- **`signal` is a new member of a use case,** so a property or method of that name in a subclass of yours now clashes with it: rename it (#675).
+
 ### Language models
 
 - **`@afora/ai`, a new package, calls a language model from a use case,** experimental (#370): models by an alias of your own, output checked against a blueprint, `stream`, the operations of an application as tools (`modelTools`, with their `access` and masking), limits per call and per caller, and `fakeModel` and `modelContract` to test. 
@@ -17,6 +21,11 @@
 - **The declarations of a project as chunks,** experimental: `chunksOf` in `@afora/rag/experimental` reads `app.describe()`, and `chunksOfSpec` in the new entry `@afora/codegen/chunks` reads an `afora.json`. No default, example, environment value or content of a sensitive key is in them. See [Chunks of a project](docs/rag.md#chunks-of-a-project) (#396).
 - **`@afora/embed-local`,** a new package, experimental: `localEmbedder` runs a small multilingual model on the machine with Transformers.js (an optional peer), downloaded only when you ask and checked by hash, and `ollamaEmbedder` (`./ollama`) uses a server of Ollama. An `afora.json` names both, from the catalog of `./std`. See [the package](packages/embed-local/README.md) (#398).
 - **`@afora/vector-sqlite`,** a new package, experimental: `sqliteVectorStore` keeps vectors in a SQLite file with `sqlite-vec` (an optional peer), on Bun and Node, with an exact search inside the filter. See [the package](packages/vector-sqlite/README.md) (#398).
+
+### Answers in parts
+
+- **A use case can answer in parts,** experimental: with `parts`, `execute` may be `async *execute()`. Each part is checked and masked, `command.run` takes `onPart` and `signal`, and an aborted call is a `CallAborted`; the events of what it wrote are delivered once its generator settles. See [Answers in parts](docs/parts.md) (#675).
+- The HTTP sinks send them as server-sent events to a request that asks for `text/event-stream`, and `@afora/ws` under the id of the call. `clientOf` has `api.Name.parts`, the OpenAPI document and the served contracts describe them, and `afora.json` declares them with `useCases.<Name>.parts` (#675).
 
 ## 27.2.0-beta.6 — 2026-12-27
 

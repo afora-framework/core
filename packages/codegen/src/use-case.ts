@@ -33,6 +33,7 @@ import { checkManyStep } from "./many-step";
 import type { Field } from "./model";
 import { isStepOf } from "./nested-steps";
 import { checkOAuth } from "./oauth";
+import { checkParts } from "./parts";
 import { checkPasswordReset } from "./password-reset";
 import { checkPatchStep, PATCH_SHAPE } from "./patch-step";
 import { checkProbe, isProbeKind } from "./probes";
@@ -1336,6 +1337,7 @@ export function checkUseCase(
 		"limits",
 		"live",
 		"versioned",
+		"parts",
 		"input",
 		"response",
 		"context",
@@ -1357,9 +1359,9 @@ export function checkUseCase(
 	}
 	checkMetadata(spec, path, issues);
 
-	const blueprint = (key: "input" | "response" | "context") => {
+	const blueprint = (key: "input" | "response" | "context" | "parts") => {
 		if (spec[key] === undefined) {
-			if (key !== "context") {
+			if (key === "input" || key === "response") {
 				issues.push(
 					issue(
 						[...path, key],
@@ -1380,6 +1382,8 @@ export function checkUseCase(
 	}
 	const response = listResponse ? undefined : blueprint("response");
 	const context = blueprint("context");
+	blueprint("parts");
+	checkParts(spec, path, issues);
 	const fieldsOf = (
 		ref: BlueprintRef | undefined,
 	): Readonly<Record<string, Field>> | undefined => {

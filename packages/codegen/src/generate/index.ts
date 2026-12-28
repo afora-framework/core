@@ -1570,6 +1570,9 @@ function useCaseDoc(
 	if (spec.context !== undefined) {
 		props.push(["context", blueprintRefDoc(spec.context, e)]);
 	}
+	if (spec.parts !== undefined) {
+		props.push(["parts", blueprintRefDoc(spec.parts, e)]);
+	}
 	const dependencies = Object.entries(
 		(spec.dependencies as Record<string, string> | undefined) ?? {},
 	);
@@ -1642,6 +1645,9 @@ function contractDoc(decl: Decl, e: Emitter, scope: Scope): Doc {
 		["blueprint", blueprintRefDoc(spec.input, e)],
 		["response", responseDoc(spec.response, e)],
 	];
+	if (spec.parts !== undefined) {
+		props.push(["parts", blueprintRefDoc(spec.parts, e)]);
+	}
 	const errors = ((spec.errors as string[] | undefined) ?? []).map((name) =>
 		scope.decls.get(name)?.kind === "exception" ? e.ref(name) : e.use(name),
 	);
