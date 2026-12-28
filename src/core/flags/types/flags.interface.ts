@@ -73,6 +73,11 @@ export interface FlagCondition {
 /** One rule: who it is for, and the value they get. @experimental */
 export interface FlagRule<Value = unknown> {
 	readonly when?: FlagCondition;
+	/**
+	 * Only this share of the subjects, 0 to 100 with at most two decimals, by
+	 * a stable hash: a call with no subject never matches.
+	 */
+	readonly percent?: number;
 	readonly value: Value;
 }
 
@@ -83,5 +88,7 @@ export interface FlagRule<Value = unknown> {
  * @experimental
  */
 export interface FlagRuleSet<Value = unknown> {
+	/** Changes which subjects a `percent` takes. `""` without one. */
+	readonly salt?: string;
 	readonly rules: readonly FlagRule<Value>[];
 }

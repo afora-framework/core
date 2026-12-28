@@ -25,6 +25,12 @@ const isScalar = (value: unknown) =>
 	typeof value === "boolean" ||
 	Number.isFinite(value);
 
+const isPercent = (value: unknown): value is number =>
+	typeof value === "number" &&
+	value >= 0 &&
+	value <= 100 &&
+	Math.abs(value * 100 - Math.round(value * 100)) < 1e-9;
+
 /** What each condition of `when` takes as an entry of its list. */
 const CONDITION_LISTS: Readonly<Record<string, (value: unknown) => boolean>> = {
 	subjects: isText,
@@ -106,14 +112,26 @@ function parseRuleSet<Value>(
 		refuse([], "invalid_type", "Expected { rules: [...] }.");
 		return { issues };
 	}
-	knownKeys(input, ["rules"], [], refuse);
+	knownKeys(input, ["salt", "rules"], [], refuse);
+	const { salt } = input;
+	if (salt !== undefined && typeof salt !== "string") {
+		refuse(["salt"], "invalid_type", "Expected a text.");
+	}
 	input.rules.forEach((rule: unknown, index: number) => {
 		const path = ["rules", index];
 		if (!isObject(rule)) {
 			refuse(path, "invalid_type", "Expected a rule.");
 			return;
 		}
-		knownKeys(rule, ["when", "value"], path, refuse);
+		knownKeys(rule, ["when", "percent", "value"], path, refuse);
+		const { percent } = rule;
+		if (percent !== undefined && !isPercent(percent)) {
+			refuse(
+				[...path, "percent"],
+				"invalid_value",
+				"Expected a number from 0 to 100, with at most two decimals.",
+			);
+		}
 		if (rule.when !== undefined) {
 			checkCondition(rule.when, [...path, "when"], refuse);
 		}
@@ -128,11 +146,15 @@ function parseRuleSet<Value>(
 		else {
 			rules.push({
 				...(rule.when === undefined ? {} : { when: rule.when }),
+				...(percent === undefined ? {} : { percent }),
 				value: parsed.value as Value,
 			} as FlagRule<Value>);
 		}
 	});
-	return issues.length > 0 ? { issues } : { value: { rules } };
+	if (issues.length > 0) return { issues };
+	return {
+		value: { ...(salt === undefined ? {} : { salt: salt as string }), rules },
+	};
 }
 
 /**

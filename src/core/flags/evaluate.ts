@@ -1,6 +1,7 @@
 import { holdsScope } from "../use-case/access";
 import type { Principal } from "../use-case/types/access.interface";
 import { ruleSetOf } from "./rules";
+import { flagBucket } from "./sha256";
 import type { AnyFlag, FlagCondition } from "./types/flags.interface";
 
 /** Who a flag is evaluated for. */
@@ -57,8 +58,14 @@ export function evaluateFlag(
 	if (stored === undefined) return { value: flag.default };
 	const parsed = ruleSetOf(flag).safeParse(stored);
 	if (parsed.issues) return { value: flag.default, stale: true };
-	const rule = parsed.value.rules.find(
-		({ when }) => when === undefined || matches(when, caller),
+	const { rules, salt = "" } = parsed.value;
+	const subject = caller.principal?.subject;
+	const rule = rules.find(
+		({ when, percent }) =>
+			(when === undefined || matches(when, caller)) &&
+			(percent === undefined ||
+				(subject !== undefined &&
+					flagBucket(flag.name, salt, subject) < Math.round(percent * 100))),
 	);
 	return { value: rule === undefined ? flag.default : rule.value };
 }

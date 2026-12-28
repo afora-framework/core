@@ -140,3 +140,57 @@ test("the value of a flag is typed by its field (#373)", () => {
 	const wrong: string = NewCheckout.default;
 	expect([flag, color, wrong]).toEqual([false, "blue", false as never]);
 });
+
+describe("percent", () => {
+	const subjects = Array.from({ length: 2000 }, (_, index) => `user-${index}`);
+	const on = (percent: number, salt?: string) =>
+		new Set(
+			subjects.filter(
+				(subject) =>
+					evaluateFlag(
+						NewCheckout,
+						{
+							...(salt === undefined ? {} : { salt }),
+							rules: [{ percent, value: true }],
+						},
+						{ principal: { subject, scopes: [] } },
+					).value === true,
+			),
+		);
+
+	test("takes a stable share, which a higher percent keeps (#373)", () => {
+		const [ten, half] = [on(10), on(50)];
+		expect(ten.size).toBeGreaterThan(150);
+		expect(ten.size).toBeLessThan(250);
+		expect([...ten].every((subject) => half.has(subject))).toBe(true);
+		expect(on(50)).toEqual(half);
+		expect(on(50, "again")).not.toEqual(half);
+		expect(on(0).size).toBe(0);
+		expect(on(100).size).toBe(subjects.length);
+	});
+
+	test("never matches a call with no subject (#373)", () => {
+		expect(
+			evaluateFlag(NewCheckout, { rules: [{ percent: 100, value: true }] }, {})
+				.value,
+		).toBe(false);
+	});
+
+	test("takes two decimals at most, and a text as salt (#373)", () => {
+		const { issues } = ruleSetOf(NewCheckout).safeParse({
+			salt: 1,
+			rules: [
+				{ percent: 0.01, value: true },
+				{ percent: 0.001, value: true },
+				{ percent: 101, value: true },
+				{ percent: "5", value: true },
+			],
+		});
+		expect(issues?.map(({ path }) => path.join("."))).toEqual([
+			"salt",
+			"rules.1.percent",
+			"rules.2.percent",
+			"rules.3.percent",
+		]);
+	});
+});
