@@ -1,0 +1,162 @@
+import {
+	BooleanProperty,
+	blueprintBuilderOf,
+	blueprintOf,
+	UseCaseEntityConflict,
+	useCasePluginOf,
+} from "@afora/core";
+import { checkFormulas } from "./guard";
+import { pushHostsOf } from "./push-endpoint";
+import {
+	endpointOf,
+	MAX_SUBSCRIPTIONS,
+	P256dh,
+	PushEndpoint,
+	PushSecret,
+} from "./push-subscription";
+
+const fields = blueprintBuilderOf();
+const Caller = blueprintOf((ctx) => ({ userId: ctx.string({ min: 1 }) }));
+/** Nothing of a device is answered back. */
+const Done = fields(() => ({ ok: BooleanProperty }));
+
+interface Row {
+	readonly owner: string;
+	readonly endpoint: string;
+	readonly p256dh: string;
+	readonly auth: string;
+	readonly createdAt: string;
+}
+
+interface Devices {
+	findByEndpoint(endpoint: string): Promise<Row | undefined>;
+	findMany(query: object): Promise<readonly Row[]>;
+	create(row: object): Promise<unknown>;
+	delete(row: Row): Promise<unknown>;
+}
+
+interface Run {
+	readonly dependencies: Readonly<Record<string, unknown>>;
+}
+
+const devicesOf = ({ dependencies }: Run) => dependencies.repository as Devices;
+
+interface Given {
+	readonly endpoint: string;
+	readonly p256dh: string;
+	readonly auth: string;
+}
+
+/** Keeps a device of the caller, to send them push messages. */
+export const pushSubscribe = useCasePluginOf("pushSubscribe", {
+	description:
+		"Keeps a device of the caller that takes push messages, at most 20 of them.",
+	requires: {
+		actions: ["findByEndpoint", "findMany", "create", "delete"],
+		plugins: ["pushSubscription"],
+	},
+	compile: (target, { name, hosts, ...settings }) => {
+		checkFormulas(target, "pushSubscriptions");
+		const allowed = pushHostsOf(hosts as readonly string[] | undefined);
+		// The channel reads the devices of a receiver from a job, by the owner
+		// alone: a repository scoped by tenant would have nothing to scope by.
+		if (target.scope !== undefined) {
+			target.unavailable(
+				`${target.entityName} is scoped by "${target.scope.key}", and a device is its owner's in every tenant: give its repository no scope`,
+			);
+		}
+		const keep = async (given: Given, owner: string, run: Run) => {
+			const devices = devicesOf(run);
+			const known = await devices.findByEndpoint(given.endpoint);
+			if (known) {
+				const same = known.p256dh === given.p256dh && known.auth === given.auth;
+				if (same && known.owner === owner) return { ok: true };
+				// A browser another signs in on keeps its keys: who has only the
+				// endpoint does not take the device from its owner.
+				if (!same && known.owner !== owner) {
+					throw new UseCaseEntityConflict({ source: "pushSubscribe" });
+				}
+				await devices.delete(known);
+			}
+			const held = await devices.findMany({
+				where: { owner },
+				limit: MAX_SUBSCRIPTIONS * 2,
+			});
+			const oldest = [...held].sort((a, b) =>
+				a.createdAt.localeCompare(b.createdAt),
+			);
+			const over = Math.max(0, held.length - MAX_SUBSCRIPTIONS + 1);
+			for (const row of oldest.slice(0, over)) {
+				await devices.delete(row);
+			}
+			const Entity = target.entity as unknown as new (value: object) => object;
+			await devices.create(new Entity({ ...given, owner }));
+			return { ok: true };
+		};
+		return {
+			...settings,
+			name: (name as string | undefined) ?? `PushSubscribe${target.entityName}`,
+			context: Caller,
+			blueprint: fields(() => ({
+				endpoint: endpointOf(allowed),
+				p256dh: P256dh,
+				auth: PushSecret,
+			})),
+			response: Done,
+			dependencies: { repository: target.repository },
+			steps: [
+				{
+					run: "keep",
+					fn: keep,
+					args: [
+						{
+							endpoint: "$input.endpoint",
+							p256dh: "$input.p256dh",
+							auth: "$input.auth",
+						},
+						"$context.userId",
+					],
+					as: "done",
+				},
+				{ return: "$done" },
+			],
+		} as never;
+	},
+});
+
+/** Forgets a device of the caller. */
+export const pushUnsubscribe = useCasePluginOf("pushUnsubscribe", {
+	description: "Forgets a device of the caller that took push messages.",
+	requires: {
+		actions: ["findByEndpoint", "delete"],
+		plugins: ["pushSubscription"],
+	},
+	compile: (target, { name, ...settings }) => {
+		checkFormulas(target, "pushSubscriptions");
+		const forget = async (endpoint: string, owner: string, run: Run) => {
+			const devices = devicesOf(run);
+			const known = await devices.findByEndpoint(endpoint);
+			// The same answer whether it was theirs or not there.
+			if (known?.owner === owner) await devices.delete(known);
+			return { ok: true };
+		};
+		return {
+			...settings,
+			name:
+				(name as string | undefined) ?? `PushUnsubscribe${target.entityName}`,
+			context: Caller,
+			blueprint: fields(() => ({ endpoint: PushEndpoint })),
+			response: Done,
+			dependencies: { repository: target.repository },
+			steps: [
+				{
+					run: "forget",
+					fn: forget,
+					args: ["$input.endpoint", "$context.userId"],
+					as: "done",
+				},
+				{ return: "$done" },
+			],
+		} as never;
+	},
+});

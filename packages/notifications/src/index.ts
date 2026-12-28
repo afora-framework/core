@@ -10,12 +10,17 @@ export {
 	type ChannelName,
 	type NotificationChannel,
 } from "./channels";
-export { InvalidNotification, InvalidNotificationData } from "./exceptions";
+export {
+	InvalidNotification,
+	InvalidNotificationData,
+	PushDeliveryFailed,
+} from "./exceptions";
 export {
 	formulas,
 	inbox,
 	NotificationFormulas,
 	notificationPreferences,
+	pushSubscriptions,
 } from "./formulas";
 export { InboxItem, InboxItemRecord } from "./inbox";
 export {
@@ -44,6 +49,13 @@ export {
 	NotificationPreferenceRecord,
 } from "./preference";
 export { preferenceList, preferenceSet } from "./preference-use-cases";
+export { PUSH_HOSTS } from "./push-endpoint";
+export {
+	MAX_SUBSCRIPTIONS,
+	PushSubscription,
+	PushSubscriptionRecord,
+} from "./push-subscription";
+export { pushSubscribe, pushUnsubscribe } from "./push-use-cases";
 export {
 	type Channels,
 	NotificationChannels,

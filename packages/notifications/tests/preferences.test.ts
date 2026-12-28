@@ -125,6 +125,13 @@ formulaContract({ describe, it, expect }, NotificationFormulas, {
 				),
 			options: { notifications: ["mention"] },
 		},
+		pushSubscriptions: {
+			entity: (formulas) =>
+				entityOf(
+					blueprintOf(() => ({})),
+					{ name: "Device", formulas },
+				),
+		},
 		inbox: {
 			entity: (formulas) =>
 				entityOf(

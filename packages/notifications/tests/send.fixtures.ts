@@ -9,6 +9,7 @@ import type { IRepositoryProvider } from "@afora/core/adapters";
 import { Delivery, deliveriesOf, recentTracer } from "@afora/core/experimental";
 import { manualClock } from "@afora/core/testing";
 import {
+	type NotificationChannel,
 	NotificationChannels,
 	notificationOf,
 	notifierOf,
@@ -31,10 +32,12 @@ export function shopOf({
 	notification = Shipped,
 	provider = inMemoryProvider() as IRepositoryProvider,
 	logger,
+	push,
 }: {
 	notification?: typeof Shipped;
 	provider?: IRepositoryProvider;
 	logger?: { write(entry: unknown): void };
+	push?: NotificationChannel<"push">;
 } = {}) {
 	const memory = memoryNotifications();
 	/** The channels that fail now, and the subjects with no address. */
@@ -116,7 +119,7 @@ export function shopOf({
 			[NotificationChannels.name]: () => ({
 				mail: channel("mail"),
 				sms: channel("sms"),
-				push: channel("push"),
+				push: push ?? channel("push"),
 			}),
 			[Recipients.name]: () => ({
 				addressOf: async (subject: string, name: string) =>

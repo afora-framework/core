@@ -39,6 +39,11 @@
 			"import": "./dist/mail.js",
 			"default": "./dist/mail.js"
 		},
+		"./web-push": {
+			"types": "./dist/web-push.d.ts",
+			"import": "./dist/web-push.js",
+			"default": "./dist/web-push.js"
+		},
 		"./package.json": "./package.json"
 	},
 	"files": [
@@ -778,6 +783,337 @@
 						]
 					}
 				}
+			},
+			{
+				"name": "pushSubscriptions",
+				"module": "@afora/notifications",
+				"export": "NotificationFormulas",
+				"version": "1.0.0",
+				"description": "The devices of each owner that take push messages, subscribed and left by them alone.",
+				"options": {
+					"hosts": {
+						"type": "value",
+						"field": {
+							"type": "string",
+							"list": true
+						},
+						"optional": true
+					}
+				},
+				"sensitive": {
+					"endpoint": "the device is found by it, and the message is sent to it",
+					"p256dh": "the message is encrypted to it",
+					"auth": "the message is encrypted with it"
+				},
+				"keeps": {
+					"create": "it is what keeps a row its owner's",
+					"get": "it is what keeps a row its owner's",
+					"list": "it is what keeps a row its owner's",
+					"update": "it is what keeps a row its owner's",
+					"delete": "it is what keeps a row its owner's",
+					"restore": "it is what keeps a row its owner's",
+					"publish": "it is what keeps a row its owner's",
+					"unpublish": "it is what keeps a row its owner's",
+					"archive": "it is what keeps a row its owner's",
+					"unarchive": "it is what keeps a row its owner's",
+					"tag": "it is what keeps a row its owner's",
+					"untag": "it is what keeps a row its owner's",
+					"register": "it is what keeps a row its owner's",
+					"apiKeyCreate": "it is what keeps a row its owner's",
+					"apiKeyRevoke": "it is what keeps a row its owner's",
+					"search": "it is what keeps a row its owner's"
+				},
+				"recordPlugins": [
+					{
+						"name": "pushSubscription",
+						"version": "1.0.0",
+						"description": "A device of its owner that takes push messages.",
+						"fields": {
+							"owner": "string",
+							"endpoint": {
+								"name": "pushEndpoint",
+								"schema": {
+									"type": "string",
+									"minLength": 1,
+									"maxLength": 2048
+								},
+								"sensitive": true
+							},
+							"p256dh": {
+								"name": "pushKey",
+								"schema": {
+									"type": "string",
+									"pattern": "^B[A-Za-z0-9_-]{86}=?$"
+								},
+								"sensitive": true
+							},
+							"auth": {
+								"name": "pushSecret",
+								"schema": {
+									"type": "string",
+									"pattern": "^[A-Za-z0-9_-]{22}(==)?$"
+								},
+								"sensitive": true
+							}
+						},
+						"sensitive": [
+							"endpoint",
+							"p256dh",
+							"auth"
+						],
+						"unique": [
+							"endpoint"
+						]
+					}
+				],
+				"useCasePlugins": [
+					{
+						"name": "pushSubscribe",
+						"version": "1.0.0",
+						"description": "Keeps a device of the caller that takes push messages, at most 20 of them.",
+						"actions": [
+							"findByEndpoint",
+							"findMany",
+							"create",
+							"delete"
+						],
+						"plugins": [
+							"pushSubscription"
+						]
+					},
+					{
+						"name": "pushUnsubscribe",
+						"version": "1.0.0",
+						"description": "Forgets a device of the caller that took push messages.",
+						"actions": [
+							"findByEndpoint",
+							"delete"
+						],
+						"plugins": [
+							"pushSubscription"
+						]
+					}
+				],
+				"gives": {
+					"useCases": {
+						"pushSubscribe": {
+							"plugin": "pushSubscribe",
+							"options": {
+								"hosts": {
+									"$option": "hosts"
+								}
+							},
+							"route": {
+								"method": "put",
+								"path": ""
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"pushUnsubscribe": {
+							"plugin": "pushUnsubscribe",
+							"route": {
+								"method": "post",
+								"path": "/unsubscribe"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						}
+					},
+					"operations": {
+						"create": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							},
+							"refused": "pushSubscribe keeps the devices, on the hosts of push services: leave \"create\" out of the actions"
+						},
+						"get": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"list": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"update": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							},
+							"refused": "pushSubscribe changes the devices: leave \"update\" out of the actions"
+						},
+						"delete": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"restore": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"publish": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"unpublish": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"archive": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"unarchive": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"tag": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"untag": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"register": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"apiKeyCreate": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"apiKeyRevoke": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"search": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						}
+					},
+					"indexes": {
+						"byOwner": {
+							"where": [
+								"owner"
+							]
+						}
+					}
+				}
 			}
 		]
 	},
@@ -792,7 +1128,7 @@
 	},
 	"scripts": {
 		"typecheck": "bun check",
-		"build": "rm -rf dist && bun build ./src/index.ts ./src/testing.ts ./src/mail.ts --outdir ./dist --target node --format esm --splitting --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
+		"build": "rm -rf dist && bun build ./src/index.ts ./src/testing.ts ./src/mail.ts ./src/web-push.ts --outdir ./dist --target node --format esm --splitting --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
 		"test": "bun test",
 		"catalog": "bun ../../scripts/afora-fields.ts"
 	},

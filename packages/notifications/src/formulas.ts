@@ -16,6 +16,8 @@ import {
 } from "./inbox-use-cases";
 import { NotificationPreference } from "./preference";
 import { preferenceList, preferenceSet } from "./preference-use-cases";
+import { PushSubscription } from "./push-subscription";
+import { pushSubscribe, pushUnsubscribe } from "./push-use-cases";
 
 const CALLER = OWNED.access;
 const options = { notifications: formulaOption("notifications") };
@@ -138,6 +140,56 @@ export const inbox = formulaOf("inbox", {
 	keeps: KEPT,
 } as const);
 
+const hostsOption = { hosts: formulaOption("hosts") };
+
+/** The devices of each owner that take push messages, for `webPushChannel`. */
+export const pushSubscriptions = formulaOf("pushSubscriptions", {
+	version: "1.0.0",
+	description:
+		"The devices of each owner that take push messages, subscribed and left by them alone.",
+	options: {
+		/** Hosts of push services besides the known ones. */
+		hosts: { type: "value", field: listOf(StringProperty), optional: true },
+	},
+	plugins: [PushSubscription],
+	indexes: { byOwner: { where: ["owner"] } },
+	sensitive: {
+		endpoint: "the device is found by it, and the message is sent to it",
+		p256dh: "the message is encrypted to it",
+		auth: "the message is encrypted with it",
+	},
+	useCases: {
+		pushSubscribe: {
+			plugin: pushSubscribe,
+			options: hostsOption,
+			route: { method: "put", path: "" },
+			access: CALLER,
+		},
+		pushUnsubscribe: {
+			plugin: pushUnsubscribe,
+			route: { method: "post", path: "/unsubscribe" },
+			access: CALLER,
+		},
+	},
+	operations: {
+		create: {
+			...OWNED,
+			refused:
+				'pushSubscribe keeps the devices, on the hosts of push services: leave "create" out of the actions',
+		},
+		get: OWNED,
+		list: OWNED,
+		update: {
+			...OWNED,
+			refused:
+				'pushSubscribe changes the devices: leave "update" out of the actions',
+		},
+		delete: OWNED,
+		...OTHERS,
+	},
+	keeps: KEPT,
+} as const);
+
 /**
  * The formulas of notifications, the export the package.json names. After a
  * change, run `bun run catalog`, which writes it there as data.
@@ -145,6 +197,7 @@ export const inbox = formulaOf("inbox", {
 export const NotificationFormulas = formulaCatalogOf(
 	notificationPreferences,
 	inbox,
+	pushSubscriptions,
 );
 
 /**

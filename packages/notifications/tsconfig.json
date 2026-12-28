@@ -11,7 +11,8 @@
 			"@afora/mail/testing": ["../mail/src/testing.ts"],
 			"@afora/notifications": ["./src/index.ts"],
 			"@afora/notifications/mail": ["./src/mail.ts"],
-			"@afora/notifications/testing": ["./src/testing.ts"]
+			"@afora/notifications/testing": ["./src/testing.ts"],
+			"@afora/notifications/web-push": ["./src/web-push.ts"]
 		}
 	},
 	"include": ["src", "tests"],
