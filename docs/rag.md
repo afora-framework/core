@@ -178,6 +178,10 @@ In an `afora.json` they are services of their catalogs, `--services @afora/embed
 "vectors": { "use": "sqliteVectorStore", "options": { "path": "vectors.db" } }
 ```
 
+## Search from an agent
+
+The MCP server of the project has `afora_search`, which searches the chunks of the project and the documentation of the installed version. Started with `--embedder`, and with `--vector-store` if you like, it takes the same modules as [`afora rag index`](#the-index), reads and keeps the same `.afora/rag/index.json`, and ranks with the [hybrid retriever](#the-hybrid-retriever); without them, or when they cannot be used, by words only. See [search by meaning](../packages/mcp/README.md#search-by-meaning).
+
 ## Checking your own store or embedder
 
 `@afora/rag/testing` has two contract kits, which take the functions of your test runner (`{ describe, it, expect }`, so `bun:test`, vitest and jest fit), then what is under test, then options. They are experimental like the rest of the package; a case added later is listed in the CHANGELOG, since it can fail a store or an embedder that passed before.

@@ -55,9 +55,13 @@ function decodeVector(encoded: string, dimensions: number): number[] {
 	const view = new DataView(
 		Uint8Array.from(binary, (char) => char.charCodeAt(0)).buffer,
 	);
-	return Array.from({ length: dimensions }, (_, at) =>
-		view.getFloat32(at * 4, true),
-	);
+	return Array.from({ length: dimensions }, (_, at) => {
+		const value = view.getFloat32(at * 4, true);
+		if (!Number.isFinite(value)) {
+			throw new Error("a vector with a number that is not finite");
+		}
+		return value;
+	});
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>

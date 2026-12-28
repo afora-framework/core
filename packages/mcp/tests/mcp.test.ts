@@ -93,6 +93,7 @@ describe("the server", () => {
 			"afora_generate",
 			"afora_project",
 			"afora_schema",
+			"afora_search",
 			"afora_spec_read",
 			"afora_spec_remove",
 			"afora_spec_upsert",

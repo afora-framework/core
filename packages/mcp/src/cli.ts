@@ -15,7 +15,7 @@ import { createServer, type ServerOptions } from "./server";
 export const USAGE = `afora-mcp: an MCP server (stdio) to build a domain from an afora.json
 (the same server is \`afora mcp\` with @afora/cli)
 
-Usage: afora-mcp [--project <dir>] [--app <file.ts#Export>] [--providers <module>] [--stages <module>] [--policies <module>] [--services <module>] [--formulas <module>] [--no-discover] [--probe]
+Usage: afora-mcp [--project <dir>] [--app <file.ts#Export>] [--providers <module>] [--stages <module>] [--policies <module>] [--services <module>] [--formulas <module>] [--no-discover] [--probe] [--embedder <module>] [--vector-store <module>]
 
   --project  the project directory; all writes stay inside it (default: the current directory)
   --app      an application to extract the spec from when the project has no afora.json, e.g. src/app.ts#App
@@ -33,6 +33,10 @@ Usage: afora-mcp [--project <dir>] [--app <file.ts#Export>] [--providers <module
   --no-discover read the catalogs only from the flags: by default, the "afora" field of the package.json of
               each package the project lists in dependencies or devDependencies (and of its own) is read
               again on each call, and the flags add to it, an entry given by flag replacing a discovered one
+  --embedder a module (path from the project) that gives an embedder of @afora/rag, by default or as
+              \`embedder\`, an object or a function: afora_search then ranks by words and meaning, and keeps
+              its index in .afora/rag (as \`afora rag index\`); without it, by words only
+  --vector-store the same for the vector store of the index of the project (\`vectorStore\`); needs --embedder
   --probe    adds the tool afora_probe, which runs the application of afora.json in memory (in a Bun subprocess)
               and calls it, to say what does not hold; off by default`;
 
@@ -45,6 +49,8 @@ interface Flags {
 	readonly policies?: string;
 	readonly services?: string;
 	readonly formulas?: string;
+	readonly embedder?: string;
+	readonly "vector-store"?: string;
 	readonly "no-discover"?: boolean;
 	readonly probe?: boolean;
 }
@@ -85,6 +91,9 @@ export async function serverOptionsOf(flags: Flags): Promise<ServerOptions> {
 		...(formulas ? { formulas } : {}),
 		...(flags["no-discover"] ? { discover: false } : {}),
 		...(flags.probe ? { probe: true } : {}),
+		// loaded by the first search, so that one that fails does not stop the server
+		...(flags.embedder ? { embedder: flags.embedder } : {}),
+		...(flags["vector-store"] ? { vectorStore: flags["vector-store"] } : {}),
 		...(flags.project ? { project: flags.project } : {}),
 		...(flags.app ? { app: flags.app } : {}),
 	};
@@ -100,6 +109,8 @@ export async function main(argv: string[]): Promise<number> {
 		policies?: string;
 		services?: string;
 		formulas?: string;
+		embedder?: string;
+		"vector-store"?: string;
 		"no-discover"?: boolean;
 		probe?: boolean;
 		help?: boolean;
@@ -115,6 +126,8 @@ export async function main(argv: string[]): Promise<number> {
 				policies: { type: "string" },
 				services: { type: "string" },
 				formulas: { type: "string" },
+				embedder: { type: "string" },
+				"vector-store": { type: "string" },
 				"no-discover": { type: "boolean" },
 				probe: { type: "boolean" },
 				help: { type: "boolean", short: "h" },
@@ -128,6 +141,10 @@ export async function main(argv: string[]): Promise<number> {
 	if (values.help) {
 		console.error(USAGE);
 		return 0;
+	}
+	if (values["vector-store"] && !values.embedder) {
+		console.error("--vector-store keeps vectors: give --embedder too.");
+		return 2;
 	}
 	try {
 		const server = await createServer(await serverOptionsOf(values));

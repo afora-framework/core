@@ -113,7 +113,7 @@ afora init [--agent claude|agents|cursor|codex] [--app <file.ts>#App] [--dry-run
 afora models check [afora.json]
 afora rag index [afora.json | <file.ts>#App] [--embedder module] [--vector-store module] [--dry-run] [--watch] [--force]
 afora new package <name> --kind provider|sink|service|property|formula [--dir path] [--license]
-afora mcp [--project dir] [--app <file.ts>#App] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover]
+afora mcp [--project dir] [--app <file.ts>#App] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover] [--probe] [--embedder module] [--vector-store module]
 afora --version
 afora --help
 ```
@@ -552,6 +552,8 @@ An [MCP](https://modelcontextprotocol.io) server on standard input and output, r
 | `--services`    | The same for the service builders of the top-level `services`: `{ name, module, export, description?, options?, methods? }[]`; none is built in. `methods` gives how many arguments each method takes (`{ "send": 1, "put": [2, 3] }`), which the `service` steps are checked against. `afora_catalog` lists them.         | None                  |
 | `--formulas`    | The same for the formulas of packages an entity may list: what `formulaEntriesOf` gives, each with its `module`; the standard ones are built in. | None                  |
 | `--no-discover` | Reads the catalogs only from the flags.                                                                                                                                    | Found and flags       |
+| `--embedder`    | Experimental. The module `afora rag index --embedder` takes: `afora_search` then ranks by meaning too ([search by meaning](../packages/mcp/README.md#search-by-meaning)). | By words only |
+| `--vector-store` | The same for the vector store of the index of the project; needs `--embedder`. | The index file |
 | `--probe`       | Adds the tool `afora_probe`, which runs the application of `afora.json` in memory. Needs Bun on the `PATH`.                                                                | Off                   |
 | `-h`, `--help`  | Prints the usage and exits `0`.                                                                                                                                            |                       |
 
