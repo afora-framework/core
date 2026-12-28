@@ -76,7 +76,7 @@ describe("retrievable", () => {
 					...resourceOf(
 						repositoryOf({
 							entity: Note,
-							scope: { key: "shop" },
+							scope: { key: "shop", context: "shopId" },
 							actions: ["findById", "findCursor"],
 						}),
 						{
