@@ -39,7 +39,9 @@ const spec = (
 	entities: {
 		Post: { fields: { title: "string", slug: "slug" } },
 	},
-	repositories: { Posts: { entity: "Post", actions: ["findPage"] } },
+	repositories: {
+		Posts: { entity: "Post", actions: ["findPage", "findById"] },
+	},
 	useCases: {
 		ListPosts: { generic: "list", repository: "Posts", ...useCase },
 	},
@@ -100,6 +102,58 @@ describe("sitemap and feed in afora.json", () => {
 		expect(found.map(({ path }) => path.join("."))).toEqual([
 			"outputs.News.pipe.0.options.from",
 			"outputs.Seo.pipe.0.options.entries.0.from",
+		]);
+	});
+
+	test("refuse a listing that answers one item (#679)", () => {
+		const oneItem = [
+			"invalid_stage_options@outputs.News.pipe.0.options.from",
+			"invalid_stage_options@outputs.Seo.pipe.0.options.entries.0.from",
+		];
+		expect(issuesOf(spec(undefined, undefined, { generic: "get" }))).toEqual(
+			oneItem,
+		);
+		const written = (response: unknown) => ({
+			...spec(),
+			useCases: {
+				ListPosts: {
+					access: { public: true },
+					input: { fields: {} },
+					response,
+					implementation: { import: "./list.ts#list" },
+				},
+			},
+		});
+		expect(issuesOf(written({ fields: { title: "string" } }))).toEqual(oneItem);
+		expect(issuesOf(written({ fields: { items: "Post[]" } }))).toEqual([]);
+		expect(issuesOf(written("Post[]"))).toEqual([]);
+	});
+
+	test("refuse a sensitive key that is mapped, and name it (#679)", () => {
+		const secret = {
+			...spec(
+				{
+					...sitemapOptions,
+					entries: [
+						{ from: "Site.pages", page: "/posts/{note}", lastmod: "note" },
+					],
+				},
+				{ ...feedOptions, map: { ...feedOptions.map, summary: "note" } },
+			),
+			entities: {
+				Post: {
+					fields: { title: "string", slug: "slug", note: "string" },
+					sensitive: ["note"],
+				},
+			},
+		};
+		const found = validateSpec(secret as never).filter(({ message }) =>
+			message.includes('"note" is sensitive'),
+		);
+		expect(found.map(({ path }) => path.join("."))).toEqual([
+			"outputs.News.pipe.0.options.map.summary",
+			"outputs.Seo.pipe.0.options.entries.0.lastmod",
+			"outputs.Seo.pipe.0.options.entries.0.page",
 		]);
 	});
 

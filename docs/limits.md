@@ -156,7 +156,7 @@ Experimental. See [Sitemap and feed](feeds.md).
 - **`Last-Modified` is the newest date of the rows listed,** which a removed row does not move forward. The `ETag` does change. See [Caching](feeds.md#caching).
 - **A feed has no languages,** and its `content` is plain text, not HTML. A localized value is read by a function of your own. See [Feed](feeds.md#feed).
 - **A feed reads at most 1,000 rows** to find the ones it can show. See [Feed](feeds.md#feed).
-- **A sensitive key that is mapped shows its mask,** not its value. See [What is shown](feeds.md#what-is-shown).
+- **A function is not looked into:** one that reads a sensitive key shows its mask, not its value. See [What is shown](feeds.md#what-is-shown).
 
 ## Formulas
 
