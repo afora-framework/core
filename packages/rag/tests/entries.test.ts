@@ -17,6 +17,7 @@ describe("the entries of @afora/rag", () => {
 				"InvalidRetrieval",
 				"InvalidVector",
 				"UnknownIndexFormat",
+				"VectorStoreRequired",
 				"applyIndex",
 				"chunksOf",
 				"hybridRetriever",

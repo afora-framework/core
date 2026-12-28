@@ -75,6 +75,9 @@ function checked(
  * only for the rest. With a `store`, the vectors go there and not in the
  * index; it is cleared only by a forced plan, and otherwise refused when it
  * may be another's. `embedder` is the one the plan was made with.
+ *
+ * Before the store is touched, the index is saved with no hash for what is
+ * about to change, so that a run killed at any point is made good by the next.
  */
 export async function applyIndex(
 	plan: IndexPlan,
@@ -92,14 +95,27 @@ export async function applyIndex(
 	const done = new Map<string, IndexEntry>(
 		plan.keep.map((entry) => [entry.id, entry]),
 	);
-	// what the index had of a chunk stays until the new one is embedded
 	const pending = new Map(plan.embed.map((entry) => [entry.id, entry]));
+	const removing = new Map<string, IndexEntry>();
+	/** The ids the store may hold anything of. */
+	const unsure = new Set<string>();
+	// what has no hash is embedded again, and its id stays known until then
+	const unhashed = ({ id, chunk }: IndexEntry): IndexEntry => ({
+		id,
+		hash: "",
+		chunk,
+	});
 	const current = (): ChunkIndex => ({
 		format: 1,
 		...identity,
+		...(store ? { store: true as const } : {}),
 		chunks: [
 			...done.values(),
-			...[...pending.values()].flatMap(({ previous }) => previous ?? []),
+			// what the index had of a chunk stays until the new one is embedded
+			...[...pending.values()].flatMap((entry) =>
+				unsure.has(entry.id) ? unhashed(entry) : (entry.previous ?? []),
+			),
+			...[...removing.values()].map(unhashed),
 		].sort((a, b) => (a.id < b.id ? -1 : 1)),
 	});
 	const add = (
@@ -111,22 +127,47 @@ export async function applyIndex(
 	};
 
 	if (store && identity) {
+		const gone = new Set(plan.remove);
+		for (const entry of plan.known) {
+			if (gone.has(entry.id)) removing.set(entry.id, entry);
+		}
 		if (reason === "forced") {
-			// before the store is emptied: the index must not count on it
-			await save({ format: 1, ...identity, chunks: [] });
+			// the ids of the old index and of this one, none of them to count on
+			const all = new Map(
+				[...plan.known, ...plan.embed].map((entry) => [entry.id, entry]),
+			);
+			await save({ ...current(), chunks: [...all.values()].map(unhashed) });
 			await store.clear();
-		} else await refuseAnother(store, identity, plan.known);
+			removing.clear();
+		} else {
+			await refuseAnother(
+				store,
+				identity,
+				plan.known.map((entry) => entry.id),
+			);
+		}
+		if (!(await store.identity())) {
+			// an empty store holds nothing the index may count on
+			for (const entry of done.values()) pending.set(entry.id, entry);
+			done.clear();
+			removing.clear();
+			await save({ ...current(), chunks: [] });
+		}
 		await store.claim(identity);
-		if (reason !== "forced" && plan.remove.length > 0) {
-			await store.remove(plan.remove);
+		if (removing.size > 0) {
+			await save(current());
+			await store.remove([...removing.keys()]);
+			removing.clear();
+			await save(current());
 		}
 	}
 
 	if (!identity) {
 		for (const entry of plan.embed) add(entry, undefined);
 	} else {
-		for (let at = 0; at < plan.embed.length; at += BATCH) {
-			const batch = plan.embed.slice(at, at + BATCH);
+		const queue = [...pending.values()];
+		for (let at = 0; at < queue.length; at += BATCH) {
+			const batch = queue.slice(at, at + BATCH);
 			const vectors = checked(
 				await (embedder as Embedder).embed(
 					batch.map((entry) => entry.chunk.text),
@@ -135,13 +176,8 @@ export async function applyIndex(
 				identity.dimensions,
 			);
 			if (store) {
-				// the file knows an id before the store has it
-				const news = batch.filter((entry) => !entry.previous);
-				const written = current();
-				written.chunks.push(
-					...news.map(({ id, chunk }) => ({ id, hash: "", chunk })),
-				);
-				await save(written);
+				for (const { id } of batch) unsure.add(id);
+				await save(current());
 				await store.upsert(
 					batch.map(({ id, chunk }, index) => ({
 						id,

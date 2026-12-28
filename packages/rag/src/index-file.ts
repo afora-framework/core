@@ -11,9 +11,12 @@ export interface IndexFiles {
 	read(path: string): Promise<string | undefined>;
 	/** Writes the file, and the directories it is in. */
 	write(path: string, text: string): Promise<void>;
-	/** Replaces `to` by `from` in one step. */
+	/** Replaces `to` by `from` in one step; rejects when `from` is not there. */
 	rename(from: string, to: string): Promise<void>;
-	/** Writes a file that does not exist; `false` when it does. */
+	/**
+	 * Writes a file that does not exist, whole from the moment it is there;
+	 * `false` when it exists.
+	 */
 	create(path: string, text: string): Promise<boolean>;
 	remove(path: string): Promise<void>;
 	/** Whether the process of this id is running. */
@@ -21,7 +24,10 @@ export interface IndexFiles {
 }
 
 export interface IndexLock {
-	/** Says that the writer is still at work. */
+	/**
+	 * Says that the writer is still at work; `IndexLocked` when the lock was
+	 * taken over, and the writer must stop.
+	 */
 	refresh(): Promise<void>;
 	release(): Promise<void>;
 }
@@ -90,14 +96,18 @@ function parseIndex(text: string): ChunkIndex {
 			details: { reason: "it is not JSON" },
 		});
 	}
-	if (isObject(value) && "format" in value && value.format !== 1) {
+	if (isObject(value) && value.format !== undefined && value.format !== 1) {
 		throw new UnknownIndexFormat({
 			source: "indexFile",
 			details: { format: value.format },
 		});
 	}
 	try {
-		if (!isObject(value) || !Array.isArray(value.chunks)) {
+		if (
+			!isObject(value) ||
+			value.format !== 1 ||
+			!Array.isArray(value.chunks)
+		) {
 			throw new Error("it has no chunks");
 		}
 		return {
@@ -147,11 +157,34 @@ export function indexFileOf(
 	},
 ) {
 	const lockPath = `${path}.lock`;
+	let writes = 0;
 	const held = () => JSON.stringify({ pid, at: now() });
-	const mine = async (): Promise<boolean> =>
-		holderOf((await files.read(lockPath)) ?? "")?.pid === pid;
-	const locked = (holder: { pid: number } | undefined) =>
-		new IndexLocked({ source: "indexFile", details: { pid: holder?.pid } });
+	const holder = async () =>
+		holderOf((await files.read(lockPath)) ?? "") ?? undefined;
+	const locked = (by: { pid: number } | undefined) =>
+		new IndexLocked({ source: "indexFile", details: { pid: by?.pid } });
+
+	/**
+	 * Removes a lock left behind. It is renamed away, which only one can do,
+	 * and put back when it turns out to be one taken meanwhile.
+	 */
+	async function takeOver(): Promise<void> {
+		const text = await files.read(lockPath);
+		if (text === undefined) return;
+		const by = holderOf(text);
+		const stale = !by || !files.alive(by.pid) || now() - by.at > STALE_AFTER;
+		if (!stale) throw locked(by);
+		const aside = `${lockPath}.${pid}.stale`;
+		try {
+			await files.rename(lockPath, aside);
+		} catch {
+			throw locked(undefined);
+		}
+		const moved = (await files.read(aside)) ?? "";
+		if (moved !== text) await files.create(lockPath, moved);
+		await files.remove(aside);
+		if (moved !== text) throw locked(holderOf(moved));
+	}
 
 	return {
 		/** The index, `undefined` when there is no file. */
@@ -168,21 +201,23 @@ export function indexFileOf(
 		/** Takes the lock, over one left behind; `IndexLocked` when it is held. */
 		async lock(): Promise<IndexLock> {
 			if (!(await files.create(lockPath, held()))) {
-				const holder = holderOf((await files.read(lockPath)) ?? "");
-				const stale =
-					!holder ||
-					!files.alive(holder.pid) ||
-					now() - holder.at > STALE_AFTER;
-				if (!stale) throw locked(holder);
-				await files.remove(lockPath);
-				if (!(await files.create(lockPath, held()))) throw locked(undefined);
+				await takeOver();
+				if (!(await files.create(lockPath, held()))) {
+					throw locked(await holder());
+				}
 			}
+			const own = await holder();
+			if (own?.pid !== pid) throw locked(own);
 			return {
 				async refresh() {
-					if (await mine()) await files.write(lockPath, held());
+					const by = await holder();
+					if (by?.pid !== pid) throw locked(by);
+					const temporary = `${lockPath}.${pid}.${++writes}.tmp`;
+					await files.write(temporary, held());
+					await files.rename(temporary, lockPath);
 				},
 				async release() {
-					if (await mine()) await files.remove(lockPath);
+					if ((await holder())?.pid === pid) await files.remove(lockPath);
 				},
 			};
 		},

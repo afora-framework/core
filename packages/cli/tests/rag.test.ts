@@ -1,17 +1,21 @@
 /** `afora rag index` on a temporary project. */
 import { afterEach, describe, expect, test } from "bun:test";
+import { EventEmitter } from "node:events";
 import {
 	mkdir,
 	mkdtemp,
+	readdir,
 	readFile,
 	rm,
 	stat,
+	symlink,
 	writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { indexFileOf } from "@afora/rag/experimental";
 import type { Io } from "../src/io";
-import { ragIndex } from "../src/rag";
+import { nodeFiles, ragIndex } from "../src/rag";
 import { run } from "../src/run";
 import { sessionOf } from "../src/ui/session";
 
@@ -278,4 +282,239 @@ export default () => ({
 		stop.abort();
 		expect(await done).toBe(0);
 	}, 30_000);
+
+	test("locks for one of two writers, on a real file system (#400)", async () => {
+		const dir = await project();
+		const winners = async (path: string) => {
+			const taken = await Promise.allSettled(
+				[process.pid, process.ppid].map((pid) =>
+					indexFileOf(nodeFiles, { path, pid }).lock(),
+				),
+			);
+			return taken.filter(({ status }) => status === "fulfilled").length;
+		};
+		const wrong: string[] = [];
+		for (let at = 0; at < 200; at++) {
+			const free = await winners(join(dir, `n${at}`, "index.json"));
+			// and one left behind by a process that is gone
+			const stale = join(dir, `s${at}`, "index.json");
+			await nodeFiles.create(`${stale}.lock`, '{"pid":999999999,"at":0}');
+			const taken = await winners(stale);
+			if (free !== 1 || taken !== 1) wrong.push(`${at}: ${free} ${taken}`);
+		}
+		expect(wrong).toEqual([]);
+	}, 60_000);
+
+	test("renews the lock while a batch is long (#400)", async () => {
+		const dir = await project({
+			"slow.mjs": `
+import { readFileSync, writeFileSync } from "node:fs";
+const at = () => JSON.parse(readFileSync(new URL(".afora/rag/index.json.lock", import.meta.url))).at;
+export default {
+	name: "slow",
+	dimensions: 3,
+	embed: async (texts) => {
+		const before = at();
+		await new Promise((done) => setTimeout(done, 300));
+		writeFileSync(new URL("ages.txt", import.meta.url), String(at() - before));
+		return texts.map(() => [1, 0, 0]);
+	},
+};
+`,
+		});
+		const io = memoryIo(dir);
+		const code = await ragIndex(
+			sessionOf(io, { plain: true, json: false, motion: false }),
+			["rag", "index", "--embedder", "slow.mjs"],
+			{ heartbeatMs: 20 },
+		);
+		expect(code).toBe(0);
+		const renewed = Number(await readFile(join(dir, "ages.txt"), "utf8"));
+		expect(renewed).toBeGreaterThan(100);
+	});
+
+	test("refuses a run without the store of its index, unless forced (#400)", async () => {
+		const dir = await project({
+			"store.mjs": `
+let identity;
+export default {
+	identity: async () => identity,
+	claim: async (given) => { identity = given; },
+	upsert: async () => {},
+	search: async () => [],
+	remove: async () => {},
+	clear: async () => { identity = undefined; },
+};
+`,
+		});
+		await afora(dir, ...EMBED, "--vector-store", "store.mjs");
+		const read = () => readFile(join(dir, ".afora/rag/index.json"), "utf8");
+		const before = await read();
+		const without = await afora(dir, ...EMBED);
+		expect(without.code).toBe(1);
+		expect(without.err).toContain("vector store");
+		expect(without.err).toContain("--force");
+		expect(await read()).toBe(before);
+		expect((await afora(dir, ...EMBED, "--force")).code).toBe(0);
+		expect((await indexOf(dir)).store).toBeUndefined();
+	});
+
+	test("removes the temporary files a killed run left (#400)", async () => {
+		const dir = await project();
+		await mkdir(join(dir, ".afora/rag"), { recursive: true });
+		for (const name of [
+			"index.json.999999999.tmp",
+			"index.json.lock.999999999.x.tmp",
+			"index.json.lock.999999999.stale",
+		]) {
+			await writeFile(join(dir, ".afora/rag", name), "");
+		}
+		await afora(dir);
+		expect(await readdir(join(dir, ".afora/rag"))).toEqual(["index.json"]);
+	});
+
+	test("refuses a link that leads out of the project (#400)", async () => {
+		for (const linked of [".afora", ".afora/rag", ".afora/rag/index.json"]) {
+			const dir = await project();
+			const out = await project();
+			await mkdir(join(dir, linked, ".."), { recursive: true });
+			await symlink(
+				linked.endsWith(".json") ? join(out, "afora.json") : out,
+				join(dir, linked),
+			);
+			const before = await readdir(out);
+			const result = await afora(dir);
+			expect(result.code).toBe(1);
+			expect(result.err).toContain("outside the project");
+			expect(await readdir(out)).toEqual(before);
+		}
+	});
+
+	const fakeWatcher = () =>
+		Object.assign(new EventEmitter(), { close: () => {} });
+	const watched = (
+		dir: string,
+		flags: string[],
+		options: Parameters<typeof ragIndex>[2],
+	) => {
+		const io = memoryIo(dir);
+		const done = ragIndex(
+			sessionOf(io, { plain: true, json: false, motion: false }),
+			["rag", "index", ...flags, "--watch"],
+			{ handleSignals: false, ...options },
+		);
+		const ready = async () => {
+			while (!io.stdout.includes("watching")) await Bun.sleep(10);
+		};
+		return { io, done, ready };
+	};
+
+	test("says why and ends when it can watch no more (#400)", async () => {
+		const watcher = fakeWatcher();
+		const run = watched(await project(), [], { watch: () => watcher });
+		await run.ready();
+		watcher.emit("error", new Error("too many open files"));
+		expect(await run.done).toBe(1);
+		expect(run.io.stderr).toContain("too many open files");
+	});
+
+	test("ends after the run in progress when stopped (#400)", async () => {
+		const dir = await project({
+			"slow.mjs": `export default { name: "s", dimensions: 3, embed: async (texts) => {
+	await new Promise((done) => setTimeout(done, 200));
+	return texts.map(() => [1, 0, 0]);
+} };`,
+		});
+		let changed = () => {};
+		const stop = new AbortController();
+		const run = watched(dir, ["--embedder", "slow.mjs"], {
+			signal: stop.signal,
+			debounceMs: 1,
+			watch: (_root, listener) => {
+				changed = () => listener("change", "afora.json");
+				return fakeWatcher();
+			},
+		});
+		await run.ready();
+		await writeFile(join(dir, "afora.json"), spec({ title: "text" }));
+		changed();
+		await Bun.sleep(100);
+		stop.abort();
+		await run.done;
+		expect(run.io.stdout).toContain("embedded 1 chunk, removed 1");
+	});
+
+	test("does not run again for what a run of its own wrote (#400)", async () => {
+		const dir = await project({
+			// writes a file of its own in the project on every claim
+			"store.mjs": `
+import { appendFileSync } from "node:fs";
+export default {
+	identity: async () => undefined,
+	claim: async () => appendFileSync(new URL("store.json", import.meta.url), "x"),
+	upsert: async () => {},
+	search: async () => [],
+	remove: async () => {},
+	clear: async () => {},
+};
+`,
+		});
+		const stop = new AbortController();
+		const run = watched(dir, [...EMBED, "--vector-store", "store.mjs"], {
+			signal: stop.signal,
+			debounceMs: 20,
+		});
+		await run.ready();
+		await Bun.sleep(800);
+		stop.abort();
+		await run.done;
+		expect(await readFile(join(dir, "store.json"), "utf8")).toBe("x");
+	});
+
+	test("does not try again a failed run until the declarations change (#400)", async () => {
+		const dir = await project({
+			"store.mjs": `
+import { appendFileSync } from "node:fs";
+export default {
+	identity: async () => undefined,
+	claim: async () => appendFileSync(new URL("store.json", import.meta.url), "x"),
+	upsert: async () => { throw new Error("store is down"); },
+	search: async () => [],
+	remove: async () => {},
+	clear: async () => {},
+};
+`,
+		});
+		const stop = new AbortController();
+		const run = watched(dir, [...EMBED, "--vector-store", "store.mjs"], {
+			signal: stop.signal,
+			debounceMs: 20,
+		});
+		await run.ready();
+		await Bun.sleep(800);
+		stop.abort();
+		await run.done;
+		expect(await readFile(join(dir, "store.json"), "utf8")).toBe("x");
+	});
+
+	test("forces only the first run of a watch (#400)", async () => {
+		const dir = await project();
+		let changed = () => {};
+		const stop = new AbortController();
+		const run = watched(dir, [...EMBED, "--force"], {
+			signal: stop.signal,
+			debounceMs: 1,
+			watch: (_root, listener) => {
+				changed = () => listener("change", "afora.json");
+				return fakeWatcher();
+			},
+		});
+		await run.ready();
+		await writeFile(join(dir, "afora.json"), spec({ title: "text" }));
+		changed();
+		while (!run.io.stdout.includes("removed 1")) await Bun.sleep(10);
+		stop.abort();
+		await run.done;
+		expect(run.io.stdout).toContain("embedded 1 chunk, removed 1");
+	}, 5000);
 });

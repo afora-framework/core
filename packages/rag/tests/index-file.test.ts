@@ -69,6 +69,7 @@ describe("the index file", () => {
 		for (const text of [
 			'{"format":1,"chunks":[{"id"',
 			'{"format":1}',
+			'{"chunks":[]}',
 			'{"format":1,"chunks":[{"id":"a"}]}',
 			'{"format":1,"embedder":"m","dimensions":3,"chunks":[{"id":"a","hash":"h","chunk":{"id":"a","kind":"k","name":"n","text":"t","refs":[]},"vector":"AACAPw=="}]}',
 			"null",
@@ -117,5 +118,39 @@ describe("the index file", () => {
 		await lock.refresh();
 		time += 9 * 60_000;
 		await expect(writer(2).lock()).rejects.toThrow(IndexLocked);
+	});
+
+	test("lets one of two writers take over a lock left behind (#400)", async () => {
+		const files = memoryFiles({}, (pid) => pid !== 9);
+		const writer = (pid: number, over = files) =>
+			indexFileOf(over, { path: PATH, pid });
+		await writer(9).lock();
+		// the second takes it over between the read and the take of the first
+		let first = true;
+		const slow = writer(1, {
+			...files,
+			read: async (path) => {
+				const text = await files.read(path);
+				if (first) {
+					first = false;
+					await writer(2).lock();
+				}
+				return text;
+			},
+		});
+		await expect(slow.lock()).rejects.toThrow(IndexLocked);
+		expect(JSON.parse(files.all.get(`${PATH}.lock`) as string).pid).toBe(2);
+		expect([...files.all.keys()]).toEqual([`${PATH}.lock`]);
+	});
+
+	test("says to stop to a writer whose lock was taken (#400)", async () => {
+		let time = 0;
+		const files = memoryFiles({}, () => true);
+		const writer = (pid: number) =>
+			indexFileOf(files, { path: PATH, pid, now: () => time });
+		const lock = await writer(1).lock();
+		time += 11 * 60_000;
+		await writer(2).lock();
+		await expect(lock.refresh()).rejects.toThrow(IndexLocked);
 	});
 });

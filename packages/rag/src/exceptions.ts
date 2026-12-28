@@ -76,3 +76,14 @@ export const ForeignVectorStore = exceptionOf({
 	message: ({ ids }: { readonly ids: readonly string[] }) =>
 		`The vector store holds ids this index did not write (${ids.join(", ")}): it may be another's. Give the index a store of its own, or clear this one with \`afora rag index --force\`.`,
 });
+
+/**
+ * An index whose vectors are in a store, run without it: the store would be
+ * left behind.
+ */
+export const VectorStoreRequired = exceptionOf({
+	layer: ExceptionLayers.Service,
+	name: "VectorStoreRequired",
+	message: ({ index }: { readonly index: IndexIdentity }) =>
+		`The vectors of this index are in a vector store, of the embedder ${described(index)}: give it, or replace the index with \`afora rag index --force\`.`,
+});

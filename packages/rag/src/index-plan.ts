@@ -1,4 +1,5 @@
 /** What an index has, and what has to be done to it for a list of chunks. */
+import { VectorStoreRequired } from "./exceptions";
 import { filterableOf } from "./filter";
 import type { Chunk, Embedder, IndexIdentity } from "./types";
 
@@ -17,6 +18,8 @@ export interface ChunkIndex {
 	/** Left out in an index built without an embedder. */
 	embedder?: string;
 	dimensions?: number;
+	/** Set when a vector store holds the vectors, and not the index. */
+	store?: true;
 	chunks: IndexEntry[];
 }
 
@@ -27,8 +30,8 @@ export interface IndexPlan {
 	/** The ids of the index that are no chunk anymore. */
 	remove: string[];
 	keep: IndexEntry[];
-	/** The ids the index had: what it wrote to a vector store. */
-	known: string[];
+	/** What the index had: its ids are those it wrote to a vector store. */
+	known: IndexEntry[];
 	/** Why everything is embedded. */
 	reason?: "new" | "embedder" | "forced";
 }
@@ -53,6 +56,8 @@ const filterKeys = (chunk: Chunk): string =>
  * is embedded again when its text, the embedder's name or its dimensions
  * changed. With `external`, the vectors are in a store of their own, and a
  * chunk whose metadata changed is embedded again, so that the store gets it.
+ * An index backed by a store is not planned without it, unless forced:
+ * `VectorStoreRequired`.
  */
 export async function planIndex({
 	chunks,
@@ -67,6 +72,17 @@ export async function planIndex({
 	readonly force?: boolean;
 	readonly external?: boolean;
 }): Promise<IndexPlan> {
+	if (index?.store && !external && !force) {
+		throw new VectorStoreRequired({
+			source: "planIndex",
+			details: {
+				index: {
+					embedder: index.embedder as string,
+					dimensions: index.dimensions as number,
+				},
+			},
+		});
+	}
 	const identity = embedder && {
 		embedder: embedder.name,
 		dimensions: embedder.dimensions,
@@ -86,7 +102,7 @@ export async function planIndex({
 		embed: [],
 		remove: [...before.keys()].filter((id) => !byId.has(id)),
 		keep: [],
-		known: index?.chunks.map((entry) => entry.id) ?? [],
+		known: index?.chunks ?? [],
 		...(reason ? { reason } : {}),
 	};
 	for (const [id, chunk] of byId) {
@@ -96,14 +112,19 @@ export async function planIndex({
 			String(identity?.dimensions ?? 0),
 			chunk.text,
 		]);
-		const previous = reason ? undefined : before.get(id);
+		let previous = reason ? undefined : before.get(id);
+		// the index held the vectors itself: the store has none of them
+		if (previous && external && !index?.store) {
+			previous = { id, hash: "", chunk: previous.chunk };
+		}
 		const held =
 			previous?.hash === hash &&
 			(!identity ||
-				previous.vector !== undefined ||
-				(external && filterKeys(previous.chunk) === filterKeys(chunk)));
+				(external
+					? filterKeys(previous.chunk) === filterKeys(chunk)
+					: previous.vector !== undefined));
 		if (held) {
-			const { vector } = previous;
+			const vector = external ? undefined : previous?.vector;
 			plan.keep.push({ id, hash, chunk, ...(vector ? { vector } : {}) });
 		} else {
 			plan.embed.push({

@@ -3,6 +3,7 @@ import {
 	type Chunk,
 	type ChunkIndex,
 	planIndex,
+	VectorStoreRequired,
 } from "@afora/rag/experimental";
 
 const chunk = (id: string, text = id): Chunk => ({
@@ -105,6 +106,7 @@ describe("planIndex", () => {
 		const inFile = await planIndex({ chunks, embedder, index });
 		expect(inFile.embed).toHaveLength(3);
 		// a store of its own holds them
+		index.store = true;
 		const inStore = await planIndex({
 			chunks,
 			embedder,
@@ -139,5 +141,14 @@ describe("planIndex", () => {
 			chunks: [chunk("a", "1"), chunk("a", "2")],
 		});
 		expect(plan.embed.map((entry) => entry.chunk.text)).toEqual(["2"]);
+	});
+
+	test("refuses to plan an index backed by a store without it, unless forced (#400)", async () => {
+		const index = { ...(await indexOf()), store: true as const };
+		await expect(planIndex({ chunks, embedder, index })).rejects.toThrow(
+			VectorStoreRequired,
+		);
+		const forced = await planIndex({ chunks, embedder, index, force: true });
+		expect(forced.reason).toBe("forced");
 	});
 });

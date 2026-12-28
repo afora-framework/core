@@ -12,6 +12,7 @@ export function memoryFiles(
 		read: async (path) => all.get(path),
 		write: async (path, text) => void all.set(path, text),
 		rename: async (from, to) => {
+			if (!all.has(from)) throw new Error("no such file");
 			all.set(to, all.get(from) as string);
 			all.delete(from);
 		},

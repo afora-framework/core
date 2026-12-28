@@ -18,6 +18,7 @@ export {
 	InvalidRetrieval,
 	InvalidVector,
 	UnknownIndexFormat,
+	VectorStoreRequired,
 } from "./exceptions";
 // promote when: with `Retriever`, below.
 export { hybridRetriever } from "./hybrid";

@@ -8,15 +8,19 @@
 import { spawn } from "node:child_process";
 import { watch } from "node:fs";
 import {
+	link,
+	lstat,
 	mkdir,
 	mkdtemp,
+	readdir,
 	readFile,
+	realpath,
 	rename,
 	rm,
 	writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import {
@@ -42,6 +46,16 @@ export interface RagOptions {
 	readonly handleSignals?: boolean;
 	/** How long a burst of changes is gathered into one, in ms; 100 by default. */
 	readonly debounceMs?: number;
+	/** How often the lock of a run is renewed, in ms; 60000 by default. */
+	readonly heartbeatMs?: number;
+	/** `watch` of `node:fs`, in place of it. */
+	readonly watch?: (
+		root: string,
+		listener: (event: string, name: string | null) => void,
+	) => {
+		on(event: "error", listener: (error: Error) => void): unknown;
+		close(): void;
+	};
 }
 
 // held in variables, so that the build of this package does not need them
@@ -52,7 +66,8 @@ type Rag = typeof import("@afora/rag/experimental");
 
 const INDEX = join(".afora", "rag", "index.json");
 
-const files: IndexFiles = {
+/** The files of an index, on disk. */
+export const nodeFiles: IndexFiles = {
 	read: async (path) => {
 		try {
 			return await readFile(path, "utf8");
@@ -68,12 +83,17 @@ const files: IndexFiles = {
 	rename: (from, to) => rename(from, to),
 	create: async (path, text) => {
 		await mkdir(dirname(path), { recursive: true });
+		// filled apart and then linked: it is never there empty
+		const filled = `${path}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
+		await writeFile(filled, text);
 		try {
-			await writeFile(path, text, { flag: "wx" });
+			await link(filled, path);
 			return true;
 		} catch (error) {
 			if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
 			throw error;
+		} finally {
+			await rm(filled, { force: true });
 		}
 	},
 	remove: (path) => rm(path, { force: true }),
@@ -86,6 +106,38 @@ const files: IndexFiles = {
 		}
 	},
 };
+
+/** Throws when `.afora` or a file of the index is a link out of the project. */
+async function insideProject(root: string): Promise<void> {
+	const real = await realpath(root);
+	for (const part of [".afora", join(".afora", "rag"), INDEX]) {
+		const path = join(root, part);
+		const linked = await lstat(path).then(
+			(found) => found.isSymbolicLink(),
+			() => false,
+		);
+		if (!linked) continue;
+		// a link to nothing cannot be shown to stay inside
+		const target = await realpath(path).catch(() => "");
+		if (!target.startsWith(`${real}${sep}`)) {
+			throw new Error(
+				`${part} is a link to a place outside the project: afora rag index does not follow it.`,
+			);
+		}
+	}
+}
+
+/** Removes what a killed run left beside the index. Called under the lock. */
+async function removeLeftovers(dir: string): Promise<void> {
+	for (const name of await readdir(dir).catch(() => [])) {
+		const written = /^index\.json\.\d+\.tmp$/.test(name);
+		const lock = /^index\.json\.lock\.(\d+)\./.exec(name);
+		// only the holder writes the index; another's lock file may be in use
+		if (written || (lock && !nodeFiles.alive(Number(lock[1])))) {
+			await rm(join(dir, name), { force: true });
+		}
+	}
+}
 
 /** Prints what an application describes of itself, to the file it is told. */
 const DESCRIBE = `(async () => {
@@ -214,17 +266,30 @@ async function indexOnce(
 	s: Session,
 	rag: Rag,
 	{ source, embedder, store, dryRun, force }: Settings,
+	last: { chunks?: string },
+	heartbeatMs: number,
 ): Promise<void> {
 	const { cwd } = s.io;
 	const chunks = await chunksOfProject(cwd, source, rag);
+	// a watch wakes for files that say nothing new, such as those a store writes
+	const seen = JSON.stringify(chunks);
+	if (last.chunks === seen) return;
 	const root = source.includes("#") ? cwd : dirname(resolve(cwd, source));
 	const path = join(root, INDEX);
-	const file = rag.indexFileOf(files, { path, pid: process.pid });
+	await insideProject(root);
+	const file = rag.indexFileOf(nodeFiles, { path, pid: process.pid });
 	const lock = dryRun ? undefined : await file.lock();
+	// renewed while a batch is long; a lock taken over is told at the next save
+	const beat =
+		lock && setInterval(() => lock.refresh().catch(() => {}), heartbeatMs);
 	try {
-		// --force reads nothing, so that a broken index can be rebuilt
-		let index = force ? undefined : await file.read();
-		if (!embedder && index?.embedder) {
+		if (lock) await removeLeftovers(dirname(path));
+		// forced, a broken index is rebuilt, and a whole one still says which
+		// ids in a store are its own
+		let index = force
+			? await file.read().catch(() => undefined)
+			: await file.read();
+		if (!embedder && index?.embedder && !force) {
 			throw new Error(
 				`The index has vectors of the embedder "${index.embedder}": give --embedder to keep it, or --force to replace it by one without vectors.`,
 			);
@@ -238,13 +303,16 @@ async function indexOnce(
 			force,
 			external: store !== undefined,
 		});
+		// from here on the model and the store may be called: a watch does not try
+		// the same chunks again, whatever comes of it
+		last.chunks = seen;
 		if (!dryRun) {
 			await rag.applyIndex(plan, {
 				embedder,
 				store,
 				save: async (next) => {
-					await file.write(next);
 					await lock?.refresh();
+					await file.write(next);
 				},
 			});
 		}
@@ -268,6 +336,7 @@ async function indexOnce(
 		const lexical = `${dryRun ? "would index" : "indexed"} ${count(counts.embed + counts.keep)} without vectors (no --embedder), ${dryRun ? "remove" : "removed"} ${counts.remove}`;
 		s.io.out(`${safeText(shown)}: ${embedder ? done : lexical}\n`);
 	} finally {
+		clearInterval(beat);
 		await lock?.release();
 	}
 }
@@ -276,47 +345,66 @@ async function indexOnce(
 const IGNORED = /(^|[\\/])(node_modules|\.afora|\.git|dist)([\\/]|$)/;
 const SOURCES = /\.(json|[cm]?[jt]sx?)$/;
 
-/** Runs again after each burst of changes under `root`, until told to stop. */
+/**
+ * Runs again after each burst of changes under `root`, until told to stop;
+ * the run in progress is waited for. Gives the error that ended the watch.
+ */
 async function watching(
 	s: Session,
 	root: string,
 	once: () => Promise<void>,
-	{ signal, handleSignals = true, debounceMs = 100 }: RagOptions,
-): Promise<void> {
+	{
+		signal,
+		handleSignals = true,
+		debounceMs = 100,
+		watch: watched = (dir, listener) =>
+			watch(dir, { recursive: true }, listener),
+	}: RagOptions,
+): Promise<Error | undefined> {
 	let timer: ReturnType<typeof setTimeout> | undefined;
-	let running = false;
+	let busy: Promise<void> | undefined;
 	let again = false;
-	const go = async () => {
-		if (running) {
+	const go = () => {
+		if (busy) {
 			again = true;
-			return;
+			return busy;
 		}
-		running = true;
-		do {
-			again = false;
-			await once();
-		} while (again);
-		running = false;
+		busy = (async () => {
+			do {
+				again = false;
+				await once();
+			} while (again);
+			busy = undefined;
+		})();
+		return busy;
 	};
-	const watcher = watch(root, { recursive: true }, (_event, name) => {
+	const watcher = watched(root, (_event, name) => {
 		if (name && (IGNORED.test(name) || !SOURCES.test(name))) return;
 		clearTimeout(timer);
 		timer = setTimeout(go, debounceMs);
 	});
+	let end: (error?: Error) => void = () => {};
+	const ended = new Promise<Error | undefined>((stop) => {
+		end = stop;
+	});
+	watcher.on("error", (error) => end(error));
+	const stop = () => end();
+	if (signal?.aborted) stop();
+	signal?.addEventListener("abort", stop, { once: true });
+	if (handleSignals) {
+		process.once("SIGINT", stop);
+		process.once("SIGTERM", stop);
+	}
 	await go();
 	if (s.display.mode !== "json") {
 		s.io.out(`watching ${safeText(relative(s.io.cwd, root) || ".")}\n`);
 	}
-	await new Promise<void>((stop) => {
-		if (signal?.aborted) stop();
-		signal?.addEventListener("abort", () => stop(), { once: true });
-		if (handleSignals) {
-			process.once("SIGINT", () => stop());
-			process.once("SIGTERM", () => stop());
-		}
-	});
+	const error = await ended;
 	clearTimeout(timer);
 	watcher.close();
+	again = false;
+	await busy;
+	return error;
 }
 
 export async function ragIndex(
@@ -391,9 +479,11 @@ export async function ragIndex(
 	} catch (error) {
 		return fail(message(error));
 	}
+	/** The chunks of the last run that ended well, which a watch does not repeat. */
+	const last: { chunks?: string } = {};
 	const once = async (): Promise<number> => {
 		try {
-			await indexOnce(s, rag, settings);
+			await indexOnce(s, rag, settings, last, options.heartbeatMs ?? 60_000);
 			return 0;
 		} catch (error) {
 			const another =
@@ -412,14 +502,13 @@ export async function ragIndex(
 		0,
 		source.includes("#") ? source.lastIndexOf("#") : source.length,
 	);
-	await watching(
+	const broken = await watching(
 		s,
 		source.includes("#") ? cwd : dirname(resolve(cwd, file)),
 		async () => {
-			await once();
-			settings = { ...first, force: false };
+			if ((await once()) === 0) settings = { ...first, force: false };
 		},
 		options,
 	);
-	return 0;
+	return broken ? fail(`Cannot watch anymore: ${message(broken)}`) : 0;
 }
