@@ -1,6 +1,6 @@
 /** The `sitemap` sink: the public rows of listings, as the pages of a site. */
 import {
-	dateOf,
+	dateKeyOf,
 	isObject,
 	type Listing,
 	linkOf,
@@ -159,7 +159,8 @@ async function addressesOf(
 			found.push([language ?? "", url.href]);
 		}
 		if (found.length === 0) skipped++;
-		const modified = lastmod === undefined ? undefined : dateOf(row[lastmod]);
+		const modified =
+			lastmod === undefined ? undefined : dateKeyOf(row, lastmod);
 		for (const [, loc] of found) {
 			into.push(addressOf(loc, modified, languages ? found : []));
 		}

@@ -1,5 +1,6 @@
 /** The `feed` sink: the public rows of a listing, as Atom or JSON Feed. */
 import {
+	dateKeyOf,
 	dateOf,
 	isObject,
 	linkOf,
@@ -135,7 +136,10 @@ function itemOf(row: SiteRow, { map, origin }: Settings): Item | undefined {
 	};
 	const url = linkOf(read("link"), origin)?.href;
 	const title = text(read("title"));
-	const updated = dateOf(read("updated"));
+	const updated =
+		typeof map.updated === "string"
+			? dateKeyOf(row, map.updated)
+			: dateOf(read("updated"));
 	if (url === undefined || title === undefined || updated === undefined) {
 		return undefined;
 	}

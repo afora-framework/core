@@ -115,6 +115,13 @@ export function dateOf(value: unknown): string | undefined {
 	return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
 }
 
+/** The date of `row` in `key`: an entity never changed has no `updatedAt`, so its `createdAt` says it. */
+export const dateKeyOf = (row: SiteRow, key: string): string | undefined =>
+	dateOf(
+		(Object.hasOwn(row, key) ? row[key] : undefined) ??
+			(key === "updatedAt" ? row.createdAt : undefined),
+	);
+
 /** A half of a surrogate pair with no other half. */
 const LONE = /\p{Surrogate}/gu;
 /** The characters XML 1.0 has no way to hold. */
