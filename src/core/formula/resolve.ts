@@ -1,5 +1,6 @@
 import type { BlueprintField } from "../blueprint/types/blueprint.interface";
 import { parseField } from "../parse/parse";
+import { isMarked } from "../record/marks";
 import type { AnyRecordPlugin } from "../record/types/plugin.interface";
 import { isPlain } from "../use-case/steps/references";
 import {
@@ -128,7 +129,14 @@ function optionsOf(
 				option,
 				`its value is not valid (${at === "" ? "" : `${at}: `}${issue?.code})`,
 			);
-		} else options[option] = parsed.value;
+		} else {
+			const { value } = parsed;
+			// A sensitive one is held by a function, which `describe()` and JSON
+			// show nothing of; the use case that reads it calls it.
+			options[option] = isMarked(spec.field, "sensitive")
+				? Object.freeze(() => value)
+				: value;
+		}
 	}
 	return Object.freeze(options);
 }
@@ -185,11 +193,16 @@ export function appliedFormulasOf(
 			invalid(`the formula "${formula.name}" is listed twice`);
 		}
 		seen.add(formula.name);
+		const options = optionsOf(source, formula, given);
+		// A held one is what `describe()` sees of it too.
+		const held = Object.entries(options).filter(
+			([name]) => typeof options[name] === "function",
+		);
 		return Object.freeze({
 			entry: entry as FormulaEntry,
 			formula,
-			given: Object.freeze({ ...given }),
-			options: optionsOf(source, formula, given),
+			given: Object.freeze({ ...given, ...Object.fromEntries(held) }),
+			options,
 			without: Object.freeze([...new Set(without as readonly string[])]),
 			around: aroundOf(formula.name, cut ?? {}, invalid),
 		});

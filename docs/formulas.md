@@ -879,7 +879,7 @@ class Song extends entityOf(
 ) {}
 ```
 
-An option missing, unknown or refused by its field throws `InvalidFormulaOption`. `entityBuilderOf` takes a catalog as `formulas`, as it takes `plugins`, for an `entityOf` that picks from yours.
+An option missing, unknown or refused by its field throws `InvalidFormulaOption`. One whose field is sensitive reaches the use cases and parts as a function that gives its value, so that `describe()` does not show it. `entityBuilderOf` takes a catalog as `formulas`, as it takes `plugins`, for an `entityOf` that picks from yours.
 
 ### What it requires
 
