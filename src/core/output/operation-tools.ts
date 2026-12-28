@@ -62,7 +62,10 @@ export interface OperationToolCall {
 	readonly context?: unknown;
 	/** What the services of the call get as `native`. */
 	readonly native?: unknown;
-	/** An aborted signal runs nothing. A use case that started is not stopped. */
+	/**
+	 * An aborted signal runs nothing. One aborted during the call is the
+	 * `this.signal` of the use case: it asks it to stop, and undoes nothing.
+	 */
 	readonly signal?: AbortSignal;
 }
 
@@ -297,6 +300,7 @@ export function operationToolsOf(
 				...(context === undefined ? {} : { context }),
 				...(principal === undefined ? {} : { principal }),
 				...(native === undefined ? {} : { native }),
+				...(signal === undefined ? {} : { signal }),
 			};
 			try {
 				signal?.throwIfAborted();

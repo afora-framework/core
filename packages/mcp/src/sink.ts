@@ -86,6 +86,8 @@ export interface McpCallExtra {
 	 * authenticator. `null` is an anonymous caller.
 	 */
 	readonly principal?: Principal | null;
+	/** Aborted when the client leaves: the `this.signal` of the use case. */
+	readonly signal?: AbortSignal;
 }
 
 /** The result of a tool call, as MCP expects it. */
@@ -272,7 +274,8 @@ function serveOf(
 	call: McpTools["call"],
 ): Pick<McpTools, "register" | "server" | "fetch"> {
 	const include = options.include;
-	const register = (server: Server) => {
+	// `left` is the request over HTTP: a client that goes sends no cancellation
+	const register = (server: Server, left?: AbortSignal) => {
 		server.setRequestHandler(ListToolsRequestSchema, async () => ({
 			tools: tools.map(
 				({ name, description, inputSchema, outputSchema, annotations }) => ({
@@ -297,6 +300,7 @@ function serveOf(
 			}
 			const result = await call(request.params.name, request.params.arguments, {
 				values,
+				signal: left ? AbortSignal.any([extra.signal, left]) : extra.signal,
 			});
 			return { ...result, content: [...result.content] };
 		});
@@ -361,7 +365,7 @@ function serveOf(
 				);
 			}
 		}
-		const server = buildServer();
+		const server = buildServer(request.signal);
 		const transport = new WebStandardStreamableHTTPServerTransport({
 			enableJsonResponse: true,
 		});
@@ -372,15 +376,20 @@ function serveOf(
 			void server.close();
 		}
 	};
-	const buildServer = () =>
+	const buildServer = (left?: AbortSignal) =>
 		register(
 			new Server(
 				{ name: options.name, version: options.version },
 				{ capabilities: { tools: {} } },
 			),
+			left,
 		);
 
-	return { register, fetch, server: buildServer };
+	return {
+		register: (server) => register(server),
+		fetch,
+		server: () => buildServer(),
+	};
 }
 
 /**
@@ -578,6 +587,7 @@ export const mcpTools = sinkOf<McpTools, McpToolsOptions, McpToolsHooks>({
 			const result = await operationTools.call(name, args, {
 				principal,
 				context: given,
+				...(extra?.signal === undefined ? {} : { signal: extra.signal }),
 			});
 			if ("problem" in result) return text(result.problem, true);
 			const structuredContent = structuredOf(result.value);
