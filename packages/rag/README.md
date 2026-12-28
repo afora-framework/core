@@ -49,6 +49,10 @@ No model is in the package: `fakeEmbedder` shares words, not meaning, and is for
 
 `chunksOf(app.describe())` gives a chunk per declaration, with the chunks it refers to and none of the values of the project; `chunksOfSpec(spec)` of `@afora/codegen/chunks` does the same from an `afora.json`. See [Chunks of a project](../../docs/rag.md#chunks-of-a-project).
 
+## The index
+
+`planIndex` says what changed since the last run and `applyIndex` embeds only that; [`afora rag index`](../../docs/cli.md#afora-rag-index) does both from the command line. See [The index](../../docs/rag.md#the-index).
+
 ## The ports
 
 A store or an embedder of your own is checked with `vectorStoreContract` and `embedderContract`, from `@afora/rag/testing` (see [the kits](../../docs/rag.md#checking-your-own-store-or-embedder)).
