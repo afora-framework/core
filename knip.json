@@ -145,6 +145,7 @@
 				"src/index.ts",
 				"src/testing.ts",
 				"src/std.ts",
+				"src/images.ts",
 				"tests/**/*.test.ts",
 				"tests/fixtures/**/*.ts"
 			],

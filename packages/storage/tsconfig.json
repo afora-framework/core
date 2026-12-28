@@ -10,7 +10,8 @@
 			"@afora/hono": ["../hono/src/index.ts"],
 			"@afora/storage": ["./src/index.ts"],
 			"@afora/storage/testing": ["./src/testing.ts"],
-			"@afora/storage/std": ["./src/std.ts"]
+			"@afora/storage/std": ["./src/std.ts"],
+			"@afora/storage/images": ["./src/images.ts"]
 		}
 	},
 	"include": ["src", "tests"],

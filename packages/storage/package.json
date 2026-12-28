@@ -41,6 +41,11 @@
 			"import": "./dist/std.js",
 			"default": "./dist/std.js"
 		},
+		"./images": {
+			"types": "./dist/images.d.ts",
+			"import": "./dist/images.js",
+			"default": "./dist/images.js"
+		},
 		"./package.json": "./package.json"
 	},
 	"files": [
@@ -141,7 +146,7 @@
 	},
 	"scripts": {
 		"typecheck": "bun check",
-		"build": "rm -rf dist && bun build ./src/index.ts ./src/testing.ts ./src/std.ts --outdir ./dist --target node --format esm --splitting --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
+		"build": "rm -rf dist && bun build ./src/index.ts ./src/testing.ts ./src/std.ts ./src/images.ts --outdir ./dist --target node --format esm --splitting --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
 		"test": "bun test"
 	},
 	"devDependencies": {
