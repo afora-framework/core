@@ -5,6 +5,7 @@ import type { BlueprintField } from "../blueprint/types/blueprint.interface";
 import { isBlueprintVariant } from "../blueprint/variant";
 import { parseField } from "../parse/parse";
 import { isProperty } from "../property/is-property";
+import { sensitivePathOf } from "../record/sensitive";
 import { Kind } from "../symbols/kind";
 import { flagEngine } from "./call";
 import { InvalidFlagDeclaration } from "./exceptions";
@@ -61,6 +62,10 @@ export function flagOf<const Name extends string, Field extends BlueprintField>(
 	}
 	const parsed = parseField(field, settings.default, ["default"], name, true);
 	if (parsed.issues) fail("The default does not pass the field of the flag.");
+	// A client is given the values of a visible flag as they are.
+	if (visible && sensitivePathOf(field as never) !== undefined) {
+		fail("A visible flag cannot hold a sensitive value: a client reads it.");
+	}
 	return Object.freeze({
 		[Kind]: "flag" as const,
 		name,

@@ -44,6 +44,7 @@ import {
 	handedContext,
 } from "./access";
 import { DuplicateOperation, InvalidOutputStage } from "./exceptions";
+import { OperationUseCaseKey } from "./flag-client";
 import { idempotentRunOf, type KeyedRunOptions } from "./idempotency";
 import { limitGuardOf } from "./limits";
 import { replacedInvoke } from "./problem";
@@ -412,6 +413,7 @@ function operationsOfCommand(
 			...(isVersionedUseCase(UseCase) ? { versioned: true } : {}),
 			...(useCaseOriginOf(UseCase)?.postOnly ? { postOnly: true } : {}),
 			meta: Object.freeze({}),
+			[OperationUseCaseKey]: UseCase,
 			invoke: tracedInvoke(
 				output,
 				id,

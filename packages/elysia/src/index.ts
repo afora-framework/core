@@ -275,6 +275,12 @@ export const elysia = sinkOf<AnyElysia, ElysiaOptions, ElysiaHooks>({
 				send(served.handle(requestOf(call))),
 			);
 		}
+		const { flags } = table;
+		if (flags) {
+			app = app.route("GET", flags.path, TEXT_BODY, (call) =>
+				flags.handle(requestOf(call)).then(send),
+			);
+		}
 		// The streams of the stages before this one, such as `sse`.
 		for (const stream of table.streams ?? []) {
 			app = app.route("GET", stream.path, TEXT_BODY, (call) =>

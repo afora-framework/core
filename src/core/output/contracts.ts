@@ -30,6 +30,7 @@ import { recordNameOf } from "../record/name";
 import { rawTypeOf } from "../schema/schema";
 import type { ISchema } from "../schema/types/schema.interface";
 import { InvalidOutputStage } from "./exceptions";
+import { visibleFlagsOf } from "./flag-client";
 import { type OperationRoute, operationRoutes } from "./openapi-sink";
 import type { HttpOptions } from "./types/http.interface";
 import type { OperationDescriptor } from "./types/output.interface";
@@ -65,6 +66,9 @@ const STANDARD = new Set([
 	"json",
 	"file",
 ]);
+
+/** The use case of the document that reads the visible flags. */
+const FLAGS_USE_CASE = "Flags";
 
 /** The id strategies a spec can name, by the name of the property of the strategy. */
 const ID_SPECS: Readonly<Record<string, string>> = {
@@ -682,6 +686,28 @@ export function contractsDocumentFrom(
 						),
 					},
 			...(errors.length > 0 ? { errors } : {}),
+		};
+	}
+	// The visible flags, as the operation that reads them: the name of any other
+	// is told nowhere.
+	const flags = visibleFlagsOf(operations).flatMap((among) => among.flags);
+	if (flags.length > 0) {
+		writer.open = true;
+		writer.claim(FLAGS_USE_CASE, "use case", FLAGS_USE_CASE);
+		useCases[FLAGS_USE_CASE] = {
+			route: {
+				method: "get",
+				path: `${(contracts.path ?? DEFAULT_CONTRACTS_PATH).replace(/\/$/, "")}/flags`,
+			},
+			input: { fields: {} },
+			response: {
+				fields: Object.fromEntries(
+					flags.map(({ name, field }) => {
+						writer.key(name);
+						return [name, writer.field(field)];
+					}),
+				),
+			},
 		};
 	}
 	for (const [name, Entity] of writer.shown) {
