@@ -167,8 +167,8 @@
 		"packages/embed-local": {
 			"entry": [
 				"src/index.ts",
-				"src/bin.ts",
 				"src/ollama.ts",
+				"src/std.ts",
 				"tests/**/*.test.ts",
 				"tests/no-runtime.ts"
 			],
@@ -177,6 +177,7 @@
 		"packages/vector-sqlite": {
 			"entry": [
 				"src/index.ts",
+				"src/std.ts",
 				"tests/**/*.test.ts",
 				"tests/node-contract.ts",
 				"tests/writer.ts",

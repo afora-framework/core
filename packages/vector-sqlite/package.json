@@ -29,6 +29,11 @@
 			"import": "./dist/index.js",
 			"default": "./dist/index.js"
 		},
+		"./std": {
+			"types": "./dist/std.d.ts",
+			"import": "./dist/std.js",
+			"default": "./dist/std.js"
+		},
 		"./package.json": "./package.json"
 	},
 	"files": [
@@ -39,13 +44,48 @@
 		"bun": ">=1.4.4",
 		"node": ">=22.13"
 	},
+	"afora": {
+		"services": [
+			{
+				"name": "sqliteVectorStore",
+				"module": "@afora/vector-sqlite/std",
+				"export": "sqliteVectorStoreService",
+				"methods": {
+					"identity": 0,
+					"claim": 1,
+					"upsert": 1,
+					"search": 2,
+					"remove": 1,
+					"clear": 0
+				},
+				"description": "A vector store in a SQLite file with sqlite-vec (experimental): exact search inside the filter.",
+				"options": {
+					"type": "object",
+					"additionalProperties": false,
+					"required": [
+						"path"
+					],
+					"properties": {
+						"path": {
+							"type": "string",
+							"minLength": 1
+						},
+						"table": {
+							"type": "string",
+							"pattern": "^[A-Za-z_][A-Za-z0-9_]{0,62}$"
+						}
+					}
+				}
+			}
+		]
+	},
 	"publishConfig": {
 		"access": "public",
 		"provenance": true
 	},
 	"scripts": {
 		"typecheck": "bun check",
-		"build": "rm -rf dist && bun build ./src/index.ts --outdir ./dist --target node --format esm --splitting --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
+		"build": "rm -rf dist && bun build ./src/index.ts ./src/std.ts --outdir ./dist --target node --format esm --splitting --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
 		"test": "bun test"
 	},
 	"devDependencies": {

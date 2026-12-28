@@ -9,7 +9,8 @@
 			"@afora/core/testing": ["../../src/testing/index.ts"],
 			"@afora/rag/experimental": ["../rag/src/experimental.ts"],
 			"@afora/rag/testing": ["../rag/src/testing.ts"],
-			"@afora/vector-sqlite": ["./src/index.ts"]
+			"@afora/vector-sqlite": ["./src/index.ts"],
+			"@afora/vector-sqlite/std": ["./src/std.ts"]
 		}
 	},
 	"include": ["src", "tests"],

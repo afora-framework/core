@@ -10,6 +10,7 @@
 			"@afora/rag/experimental": ["../rag/src/experimental.ts"],
 			"@afora/rag/testing": ["../rag/src/testing.ts"],
 			"@afora/embed-local": ["./src/index.ts"],
+			"@afora/embed-local/std": ["./src/std.ts"],
 			"@afora/embed-local/ollama": ["./src/ollama.ts"]
 		}
 	},
