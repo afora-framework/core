@@ -115,11 +115,12 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 
 ## Threads and messages
 
-- **An answer cut by a failure keeps no `usage`,** and one whose process died is not stored at all. See [Threads and messages](ai.md#threads-and-messages).
-- **The history sent to the model has no tool call of earlier answers,** only their text. See [Threads and messages](ai.md#threads-and-messages).
-- **A thread written to while `threadList` is paged** moves to the front, and a later page does not have it. See [Threads and messages](ai.md#threads-and-messages).
-- **The standard `delete` of a thread** removes it without the mark, and leaves its messages: use `threadDelete`. See [Threads and messages](ai.md#threads-and-messages).
-- **The standard operations of the entity of the messages go around the owner:** serve its repository with `actions: []`. See [Threads and messages](ai.md#threads-and-messages).
+- **The tools act on the application `chatToolsOf` names,** not on the copy `testApplicationOf` makes of it. See [Threads and messages](chat.md#tools).
+- **An answer cut by a failure keeps no `usage`,** and one whose process died is not stored at all. See [Threads and messages](chat.md).
+- **The history sent to the model has no tool call of earlier answers,** only their text. See [Threads and messages](chat.md).
+- **A thread written to while `threadList` is paged** moves to the front, and a later page does not have it. See [Threads and messages](chat.md).
+- **The standard `delete` of a thread** removes it without the mark, and leaves its messages: use `threadDelete`. See [Threads and messages](chat.md).
+- **The standard operations of the entity of the messages go around the owner:** serve its repository with `actions: []`. See [Threads and messages](chat.md).
 
 ## Outputs, clients and tools
 

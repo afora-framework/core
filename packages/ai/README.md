@@ -53,6 +53,8 @@ What it does:
 
 The [guide to language models](../../docs/ai.md) says how each behaves.
 
+`@afora/ai/chat` makes [threads and messages](https://github.com/afora-framework/core/blob/main/docs/chat.md) of your entities (experimental).
+
 ## License
 
 MIT

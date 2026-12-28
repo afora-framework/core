@@ -118,7 +118,7 @@ const model = (scope: ServiceScope) =>
 `anthropicModel`, from `@afora/ai/anthropic`, is a model over the [Messages API](https://platform.claude.com/docs/en/api/messages), with `fetch` and no SDK. It was tested against exchanges written from the documentation of the API, not against the service itself.
 
 <!-- docs:code context
-import { anthropicModelService } from "@afora/ai/anthropic";
+import { anthropicModel } from "@afora/ai/anthropic";
 -->
 ```ts
 const model = anthropicModel({
@@ -174,82 +174,7 @@ Its options are `models`, `limits` and `timeoutMs`. Another model is a service w
 
 ## Threads and messages
 
-Experimental. `ChatFormulas`, from `@afora/ai/chat`, has two formulas: `conversation`, on the entity of your threads, and `message`, on an entity with the key `thread` of that one.
-
-```ts
-import { ChatFormulas } from "@afora/ai/chat";
-import { blueprintOf, entityOf } from "@afora/core";
-
-const { conversation, message } = ChatFormulas.context;
-
-class Thread extends entityOf(
-	blueprintOf(() => ({})),
-	{ name: "Thread", formulas: [conversation] },
-) {}
-
-class Message extends entityOf(
-	blueprintOf(() => ({ thread: Thread })),
-	{ name: "Message", formulas: [message({ model: "fast" })] },
-) {}
-```
-
-The repository of the messages takes `relations: [Threads]`. Serve it with `resourceOf(Messages, { path: "/threads", actions: [] })`: the use cases are `threadCreate`, `threadList`, `threadGet`, `threadRename`, `threadDelete`, `threadMessages` and `messageSend` (`POST /threads/{threadId}/messages`).
-
-A thread is its owner's: every use case reads and writes it by its id, the `userId` of the context and, with `scope`, the tenant. The thread of another user, of another tenant and one that does not exist are the same 404.
-
-`threadList` and `threadMessages` answer `{ items, limit, next }`, the newest first: `limit` is from 1 to 100, 20 by default, and `after` takes the `next` of the page before. The repositories declare `findCursor`. `threadDelete` removes the messages and then the thread; while a message is answered it is a 409, and one that fails can be repeated.
-
-**The standard operations.** The entity of the threads has them for its owner only, and their `create` and `update` take none of `owner`, `summary`, `lastMessageAt` and `busyUntil`; a thread made by `create` sorts as the oldest until a message is sent. Those of the entity of the messages know nothing of the owner: serving them goes around it, and reaches the messages of every caller of the tenant. Serve its repository with `actions: []`. Their `update` leaves out the keys of the chat, and `create` cannot be served, since no input gives the place of a message.
-
-`messageSend` takes `{ threadId, text }`, stores the message, asks the model and answers in [parts](parts.md) `{ text }`, then with the stored answer. It is not in a transaction, so a command with `transaction: true` refuses it. A thread answers one message at a time: another one is a `ThreadBusy`, a 409. The mark that holds a thread expires after two minutes unless renewed, so a process that dies frees it.
-
-When the model fails, the call is aborted, the client leaves or `onPart` throws, the text that arrived is stored as an `incomplete` message, which the history of the next call marks as cut. Nothing is stored when nothing arrived and no tool ran; when tools ran and no text arrived, the message has an empty text and their names.
-
-| Option | What it is |
-| --- | --- |
-| `model` | Required: an alias of the service `model`. |
-| `system` | The instructions of the model. No answer, error, log, trace or `describe()` has them. |
-| `history.last` | How many messages are sent, the new one counted: 20, from 1 to 200. |
-| `history.maxCharacters` | How many characters they may have: 60,000. The oldest are dropped first, and the new message is always sent. |
-| `history.summary` | Sends the `summary` of the thread first. Your own use case writes it: the formula only reads it. |
-| `tools` | The ids of the operations the model may call, as `"Orders.find"`. |
-| `maxTokens` | The output of one request: 1024. |
-| `maxTurns` | The requests of a loop of tools: 5, from 1 to 50. |
-| `limits` | `[{ max: 20, window: { hours: 1 } }]`: the messages a caller may send in a window, then a 429. Counted through an output only, as [the limits of a use case](use-cases.md). |
-
-**Only through an output.** The limits are counted and the principal is known only for a call that comes through an output, such as HTTP: `command.run` in process is not limited, and its tools act for an anonymous caller.
-
-**Tools.** The model calls them as the caller of `messageSend`: with their principal and the context of the call, so that `access`, validation and masking are those of any call. An output with [`modelTools`](#operations-as-tools) says which operations there are, and the service `chatTools` gives them to the chat:
-
-<!-- docs:code context
-import { modelTools } from "@afora/ai";
-import { anthropicModelService } from "@afora/ai/anthropic";
-import { applicationOf, commandOf, outputOf } from "@afora/core";
-declare const Orders: ReturnType<typeof commandOf>;
-declare const Chat: ReturnType<typeof commandOf>;
-const models = { fast: { id: "claude-haiku-5-5" } };
--->
-```ts
-import { chatToolsOf } from "@afora/ai/chat";
-
-const App = applicationOf({
-	name: "shop",
-	commands: { Chat, Orders },
-	outputs: {
-		Assistant: outputOf({
-			name: "Assistant",
-			commands: [Orders],
-			pipe: [modelTools({ include: ["Orders.find"] })],
-		}),
-	},
-	services: {
-		model: anthropicModelService({ models }),
-		chatTools: chatToolsOf(() => App.outputs.Assistant.build()),
-	},
-});
-```
-
-A tool the option does not list is not given to the model, whatever the output has; one it lists and the output lacks fails the call before anything is stored. A part `{ tool }` says which tool starts, and the answer keeps the names in `tools`, never the arguments or the results.
+`@afora/ai/chat` makes threads and messages of your entities, with a model that reads the history: see [Threads and messages](chat.md).
 
 ## Testing
 

@@ -19,13 +19,14 @@ export const ChatTools = serviceOf<readonly ModelTool[]>("chatTools");
  *
  * @example
  * ```ts
+ * import type { ModelTools } from "@afora/ai";
  * import { chatToolsOf } from "@afora/ai/chat";
  *
  * const App = applicationOf({
  * 	// commands, repositories and the output Assistant, with modelTools
  * 	services: {
  * 		model: anthropicModelService({ models }),
- * 		chatTools: chatToolsOf(() => App.outputs.Assistant.build()),
+ * 		chatTools: chatToolsOf((): ModelTools => App.outputs.Assistant.build()),
  * 	},
  * });
  * ```
