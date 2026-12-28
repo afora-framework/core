@@ -94,7 +94,7 @@ export function boxOf({
 			// biome-ignore lint/suspicious/noExplicitAny: the operations of a formula, by name
 			const all = (resource as any)(ctx);
 			return {
-				mention: notifier.useCases.BoxMention as never,
+				mention: notifier.useCases.BoxMention,
 				read: all.inboxRead,
 				readAll: all.inboxReadAll,
 				archive: all.inboxArchive,

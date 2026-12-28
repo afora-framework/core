@@ -96,11 +96,19 @@ export interface NotifierOptions {
 }
 
 /** What sends one notification; see {@link notifierOf}. */
-export interface Notifier<Blueprint extends AnyBlueprint = AnyBlueprint> {
+export interface Notifier<
+	Blueprint extends AnyBlueprint = AnyBlueprint,
+	Name extends string = string,
+> {
 	/** `dependencies: { notify: notifier.Send }`, then `notify({ to, data, key })`. */
 	readonly Send: NotifyUseCase<Blueprint>;
-	/** Every use case, by name, for the `useCases` of the application. */
-	readonly useCases: Readonly<Record<string, never>>;
+	/**
+	 * Every use case, by name, for the `useCases` of the application.
+	 * `Box<Name>` is there with an `inbox`, for the operation of a command.
+	 */
+	readonly useCases: Readonly<Record<string, never>> & {
+		readonly [Key in `Box${Capitalize<Name>}`]: never;
+	};
 	/**
 	 * The `jobs` of the application that deliver it. With an `inbox`, `runs.inbox`
 	 * names the operation of the command that holds `useCases.Box<Name>`.
@@ -170,7 +178,7 @@ function rendered<Value>(render: () => Value): Value {
 export function notifierOf<Name extends string, Blueprint extends AnyBlueprint>(
 	notification: Notification<Name, Blueprint>,
 	options: NotifierOptions = {},
-): Notifier<Blueprint> {
+): Notifier<Blueprint, Name> {
 	const { name } = notification;
 	const fail = (reason: string): never => {
 		throw new InvalidNotification({
@@ -412,7 +420,7 @@ export function notifierOf<Name extends string, Blueprint extends AnyBlueprint>(
 			[sendName]: Send,
 			[deliverName]: Deliver,
 			...(Box ? { [boxName]: Box } : {}),
-		}) as unknown as Readonly<Record<string, never>>,
+		}) as unknown as Notifier<Blueprint, Name>["useCases"],
 		jobs: (runs: { readonly inbox?: string } = {}) => {
 			if (Box !== undefined && runs.inbox === undefined) {
 				fail(
