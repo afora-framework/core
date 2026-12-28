@@ -108,7 +108,10 @@ export interface ModelStreamPart {
 
 /**
  * The answer as it arrives. Iterating throws what `answer` rejects with, and
- * a caller that only iterates leaves no unhandled rejection.
+ * a caller that only iterates leaves no unhandled rejection. Leaving an
+ * iteration early (`break`, `return`, `throw`) aborts the request, and
+ * `answer` rejects with `ModelAborted`; a caller that only awaits `answer`
+ * gets all of it.
  */
 export interface ModelStream extends AsyncIterable<ModelStreamPart> {
 	readonly answer: Promise<ModelAnswer<string>>;

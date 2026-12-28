@@ -9,6 +9,7 @@ import {
 	ModelRefused,
 	type ModelReply,
 	type ModelRequest,
+	type ModelStream,
 	ModelTransportFailed,
 	modelOf,
 	UnknownModel,
@@ -339,14 +340,21 @@ describe("transport errors", () => {
 		}
 	});
 
-	test("a code that could be a value is not kept (#370)", async () => {
-		const { model } = modelWith(() => {
-			throw Object.assign(new Error("x"), { code: SECRET, status: SECRET });
-		});
-		const error = await failureOf(model.generate(ask));
-		expect((error as { details?: unknown }).details).toEqual({
-			code: "request_failed",
-		});
+	test("a code is kept when it is short, of letters, digits, `_` and `-` (#370)", async () => {
+		for (const [code, kept] of [
+			["ERR_HTTP2-reset", "ERR_HTTP2-reset"],
+			["a".repeat(40), "a".repeat(40)],
+			["a".repeat(41), "request_failed"],
+			["2many", "request_failed"],
+			[`key ${SECRET}`, "request_failed"],
+			[`Bearer.${SECRET}`, "request_failed"],
+		] as const) {
+			const { model } = modelWith(() => {
+				throw Object.assign(new Error("x"), { code, status: SECRET });
+			});
+			const error = await failureOf(model.generate(ask));
+			expect((error as { details?: unknown }).details).toEqual({ code: kept });
+		}
 	});
 
 	test("an error an adapter raised is made again without its cause (#370)", async () => {
@@ -389,15 +397,87 @@ describe("abort", () => {
 		const stream = model.stream(given);
 		const iterated = failureOf(collect(stream));
 		await Bun.sleep(1);
-		expect(requests.map((request) => request.signal)).toEqual([
-			controller.signal,
-			controller.signal,
-		]);
 		controller.abort(new Error(SECRET));
+		// what the backend was given aborts too
+		expect(requests.map((request) => request.signal?.aborted)).toEqual([
+			true,
+			true,
+		]);
 		for (const error of [await generated, await iterated]) {
 			expect(error).toBeInstanceOf(ModelAborted);
 			expect(Bun.inspect(error)).not.toContain(SECRET);
 		}
+	});
+});
+
+describe("leaving a stream early", () => {
+	/** A model whose stream gives one part and then nothing more. */
+	function hanging() {
+		const signals: AbortSignal[] = [];
+		const model = modelOf({
+			name: "test",
+			models: { fast: {} },
+			backend: {
+				request: async () => reply(),
+				async *stream(request) {
+					signals.push(request.signal as AbortSignal);
+					yield { text: "he" };
+					await new Promise(() => {});
+				},
+			},
+		});
+		return { model, signals };
+	}
+
+	const leaves = {
+		break: async (stream: ModelStream) => {
+			for await (const _ of stream) break;
+		},
+		return: async (stream: ModelStream) => {
+			await (async () => {
+				for await (const _ of stream) return;
+			})();
+		},
+		throw: async (stream: ModelStream) => {
+			const failure = await failureOf(
+				(async () => {
+					for await (const _ of stream) throw new Error("mine");
+				})(),
+			);
+			expect(failure.message).toBe("mine");
+		},
+		"return() while a part is awaited": async (stream: ModelStream) => {
+			const parts = stream[Symbol.asyncIterator]();
+			await parts.next();
+			const pending = parts.next();
+			await parts.return?.();
+			expect((await pending).done).toBe(true);
+		},
+	};
+
+	for (const [how, leave] of Object.entries(leaves)) {
+		test(`by ${how} aborts the request (#370)`, async () => {
+			const { model, signals } = hanging();
+			const stream = model.stream(ask);
+			await leave(stream);
+			expect(signals.map((signal) => signal.aborted)).toEqual([true]);
+			expect(await failureOf(stream.answer)).toBeInstanceOf(ModelAborted);
+		});
+	}
+
+	test("nobody has to await the answer of a stream that was left (#370)", async () => {
+		const { model } = hanging();
+		await leaves.break(model.stream(ask));
+		await Bun.sleep(5);
+		expect(unhandled).toEqual([]);
+	});
+
+	test("after the answer is complete it changes nothing (#370)", async () => {
+		const { model } = modelWith();
+		const stream = model.stream(ask);
+		await stream.answer;
+		for await (const _ of stream) break;
+		expect((await stream.answer).text).toBe("hello");
 	});
 });
 

@@ -54,11 +54,19 @@ const transportFailed = (code: string, status?: number) =>
 	});
 
 /**
+ * Errors of a backend of the package itself that come out as they are: they
+ * hold nothing of a call. Not exported by the entries.
+ */
+export const ownErrors = new WeakSet<object>();
+
+/**
  * What a backend threw, as a `ModelTransportFailed` with its status and code
  * only: its message, cause and fields can hold the prompt, the answer or the
- * key. A code is kept only when it is made of letters and `_`.
+ * key. A code is kept only when it is short, of letters, digits, `_` and `-`,
+ * and starts with a letter.
  */
 function failureOf(error: unknown) {
+	if (ownErrors.has(error as object)) return error;
 	const thrown = (error ?? {}) as {
 		readonly status?: unknown;
 		readonly code?: unknown;
@@ -67,7 +75,8 @@ function failureOf(error: unknown) {
 	const from =
 		error instanceof ModelTransportFailed ? (thrown.details ?? {}) : thrown;
 	const code =
-		typeof from.code === "string" && /^[A-Za-z_]{1,64}$/.test(from.code)
+		typeof from.code === "string" &&
+		/^[A-Za-z][A-Za-z0-9_-]{0,39}$/.test(from.code)
 			? from.code
 			: "request_failed";
 	const status =
@@ -277,6 +286,8 @@ export function modelOf<Alias extends string, Entry = unknown>(
 		},
 		stream(options: StreamOptions<Alias>): ModelStream {
 			// The answer is read as it comes, whether or not anybody iterates.
+			// Leaving an iteration early aborts it: what nobody reads still costs.
+			const left = new AbortController();
 			const received: ModelStreamPart[] = [];
 			const waiting: (() => void)[] = [];
 			let done = false;
@@ -285,7 +296,11 @@ export function modelOf<Alias extends string, Entry = unknown>(
 			};
 			const answer = (async () => {
 				try {
-					const reply = await streamed(requestOf(options), (text) => {
+					const request = requestOf(options);
+					const signal = request.signal
+						? AbortSignal.any([request.signal, left.signal])
+						: left.signal;
+					const reply = await streamed({ ...request, signal }, (text) => {
 						received.push({ type: "text", text });
 						wake();
 					});
@@ -297,20 +312,43 @@ export function modelOf<Alias extends string, Entry = unknown>(
 			})();
 			// A caller that only iterates gets the error from the iteration.
 			answer.catch(() => {});
-			return {
-				answer,
-				async *[Symbol.asyncIterator]() {
-					let next = 0;
-					for (;;) {
-						while (next < received.length) {
-							yield received[next++] as ModelStreamPart;
+			// Not a generator: its `return` would wait for the part being awaited.
+			const iterator = (): AsyncIterator<ModelStreamPart, undefined> => {
+				let next = 0;
+				let closed = false;
+				const end = { done: true, value: undefined } as const;
+				const leave = () => {
+					closed = true;
+					if (!done) left.abort();
+					wake();
+				};
+				return {
+					async next() {
+						while (!closed) {
+							if (next < received.length) {
+								const value = received[next++] as ModelStreamPart;
+								return { done: false, value };
+							}
+							if (done) {
+								closed = true;
+								await answer;
+								break;
+							}
+							await new Promise<void>((resume) => waiting.push(resume));
 						}
-						if (done) break;
-						await new Promise<void>((resume) => waiting.push(resume));
-					}
-					await answer;
-				},
+						return end;
+					},
+					async return() {
+						leave();
+						return end;
+					},
+					async throw(error) {
+						leave();
+						throw error;
+					},
+				};
 			};
+			return { answer, [Symbol.asyncIterator]: iterator };
 		},
 	}) as ModelService<Alias>;
 }

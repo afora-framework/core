@@ -15,7 +15,11 @@ test("the entries load without a runtime module or an SDK (#370)", async () => {
 			/(?:from\s+|import\s*\(\s*|import\s+)["']([^"']+)["']/g,
 		)) {
 			const specifier = match[1] as string;
-			if (!specifier.startsWith(".") && specifier !== "@afora/core") {
+			if (
+				!specifier.startsWith(".") &&
+				specifier !== "@afora/core" &&
+				specifier !== "@afora/core/testing"
+			) {
 				offenders.push(`${file}: ${specifier}`);
 			}
 		}
