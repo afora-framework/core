@@ -121,6 +121,8 @@ export function illustratedApp(
 		create,
 		coverOf,
 		setImage,
+		/** The field as the entity holds it, the optional one. */
+		field: Post.blueprint.properties.cover,
 		drain,
 		later,
 		settle,

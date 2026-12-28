@@ -24,3 +24,9 @@ export type {
 	ImageProcessor,
 	ProcessedImage,
 } from "./images/processor";
+export {
+	type ImageAddress,
+	type ImageUrls,
+	type ImageUrlsOptions,
+	imageUrls,
+} from "./images/urls";
