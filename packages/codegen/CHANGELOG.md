@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- The sinks `sitemap` and `feed`, experimental: in the schema, validated (their options, listings anyone may call, a source that answers one item, a mapped key that is sensitive), generated and extracted back (#679).
+- The sinks `sitemap` and `feed`, experimental: in the schema, validated (their options, listings anyone may call, a source that answers one item, a mapped key that is sensitive), generated and extracted back (#679). Also as the `sitemap` and `feed` options of the sinks that serve HTTP, generated as the calls of the stages.
 - A sensitive option of a formula is `{ "env": "NAME" }` in a spec: a literal is refused, `afora env` lists the variable, and extraction refuses a value given in code (#676).
 - The formula `retrievable` and the use case `retrieve` of `@afora/rag` are validated, generated and extracted back; a subscription of a formula that runs in a tenant gets its context, and the `description` of a use case of a package is extracted only when the spec gave it (#402).
 - `useCases.<Name>.parts`, experimental: validated, generated, extracted back and written to the client (#675).

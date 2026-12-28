@@ -2087,6 +2087,21 @@ function policyDoc(
 /** The built-in stages `@afora/core/experimental` exports. */
 const EXPERIMENTAL_STAGES: readonly string[] = ["messages", "sitemap", "feed"];
 
+/** The sinks that serve HTTP, whose `sitemap` and `feed` options take stages. */
+const HTTP_STAGES: readonly string[] = ["hono", "fastify", "express", "elysia"];
+
+/** `sitemap({ ... })`, `feed({ ... })` or a list of feeds, from their JSON options. */
+function documentDoc(
+	name: "sitemap" | "feed",
+	value: Json,
+	e: Emitter,
+	providers: Providers,
+): Doc {
+	const factory = e.bind("@afora/core/experimental", name, providers.taken);
+	const call = (options: Json) => callWithObject(factory, literal(options));
+	return Array.isArray(value) ? listDoc(value.map(call)) : call(value);
+}
+
 /** `select({ tags: ["public"] })`, `openapi({ ... })` or the imported stage. */
 function stageDoc(
 	entry: Record<string, unknown>,
@@ -2112,6 +2127,18 @@ function stageDoc(
 			" })",
 		];
 	}
+	if (HTTP_STAGES.includes(name) && ("sitemap" in options || "feed" in options))
+		return callWithObject(
+			factory,
+			objectDoc(
+				Object.entries(options).map(([key, value]) => [
+					key,
+					key === "sitemap" || key === "feed"
+						? documentDoc(key, value as Json, e, providers)
+						: literal(value as Json),
+				]),
+			),
+		);
 	return Object.keys(options).length > 0
 		? callWithObject(factory, literal(options))
 		: `${factory}()`;

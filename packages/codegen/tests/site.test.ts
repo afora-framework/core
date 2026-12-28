@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
+import { join } from "node:path";
 import {
 	applicationOf,
 	blueprintOf,
@@ -8,8 +9,10 @@ import {
 	type Stage,
 	useCaseOf,
 } from "@afora/core";
+import { compileRoutes, type HttpOptions, sinkOf } from "@afora/core/adapters";
 import { feed, sitemap } from "@afora/core/experimental";
 import { extractSpec, generate, validateSpec } from "../src";
+import { makeProject, removeProject } from "./project";
 
 const sitemapOptions = {
 	origin: "https://site.example",
@@ -192,5 +195,132 @@ describe("sitemap and feed in afora.json", () => {
 		}) as never as ReturnType<typeof spec>;
 		expect(extracted.outputs.Seo.pipe).toEqual(spec().outputs.Seo.pipe);
 		expect(extracted.outputs.News.pipe).toEqual(spec().outputs.News.pipe);
+	});
+});
+
+const projects: string[] = [];
+afterAll(async () => {
+	await Promise.all(projects.map(removeProject));
+});
+
+/** A sink that serves HTTP by the route table, as the packages do. */
+const WEB = `import { sinkOf } from "@afora/core";
+import {
+	compileRoutes,
+	type HttpOptions,
+	sinkOf,
+} from "@afora/core/adapters";
+
+export const hono = sinkOf({
+	name: "hono",
+	build: (operations, options: HttpOptions, context) =>
+		compileRoutes(operations, options, context, { source: "hono" }),
+});
+`;
+const STAGES = [
+	{ name: "hono", module: "../web", export: "hono", kind: "sink" as const },
+];
+
+const served = (
+	sitemap: unknown = sitemapOptions,
+	feed: unknown = [feedOptions],
+	useCase?: object,
+) => {
+	const { outputs: _, ...rest } = spec(undefined, undefined, useCase);
+	return {
+		...rest,
+		output: { dir: "src/domain" },
+		outputs: {
+			Web: {
+				commands: ["Site"],
+				pipe: [{ sink: "hono", options: { sitemap, feed } }],
+			},
+		},
+	};
+};
+
+const found = (given: unknown) =>
+	validateSpec(given as never, {}, { stages: STAGES }).map(
+		({ code, path }) => `${code}@${path.join(".")}`,
+	);
+
+describe("sitemap and feed in the options of an HTTP sink", () => {
+	const at = "outputs.Web.pipe.0.options";
+
+	test("are checked as the sinks are (#679)", () => {
+		expect(found(served())).toEqual([]);
+		expect(found(served(sitemapOptions, feedOptions))).toEqual([]);
+		expect(found(served({ ...sitemapOptions, maxAge: -1 }))).toEqual([
+			`invalid_stage_options@${at}.sitemap`,
+		]);
+		expect(found(served("all", [feedOptions, 1]))).toEqual([
+			`invalid_stage_options@${at}.feed.1`,
+			`invalid_stage_options@${at}.sitemap`,
+		]);
+		expect(
+			found(served(undefined, undefined, { access: { scopes: ["admin"] } })),
+		).toEqual([
+			`invalid_stage_options@${at}.feed.0.from`,
+			`invalid_stage_options@${at}.sitemap.entries.0.from`,
+		]);
+	});
+
+	test("are generated as the calls of the stages, which serve (#679)", async () => {
+		const files = generate(served() as never, {}, { stages: STAGES });
+		const text = JSON.stringify(files);
+		expect(text).toContain("sitemap: sitemap({");
+		expect(text).toContain("feed({");
+		const dir = await makeProject(files, { "src/web.ts": WEB });
+		projects.push(dir);
+		const domain = await import(join(dir, "src/domain/index.ts"));
+		const table = domain.Web.build();
+		const paths = table.documents.map(({ path }: { path: string }) => path);
+		expect(paths).toContain("/sitemap.xml");
+		expect(paths).toContain("/feed.xml");
+	});
+
+	test("are extracted back unchanged (#679)", () => {
+		class Pages extends useCaseOf({
+			name: "Pages",
+			access: { public: true },
+			blueprint: blueprintOf(() => ({})),
+			response: listOf(
+				blueprintOf((ctx) => ({
+					title: ctx.string,
+					slug: ctx.string,
+					updatedAt: ctx.string,
+				})),
+			),
+		}) {
+			async execute() {
+				return [];
+			}
+		}
+		const Site = commandOf({ name: "Site", useCases: { pages: Pages } });
+		const web = sinkOf({
+			name: "hono",
+			build: (operations, options: HttpOptions, context) =>
+				compileRoutes(operations, options, context, { source: "hono" }),
+		});
+		const Web = outputOf({
+			name: "Web",
+			commands: [Site],
+			pipe: [
+				web({
+					sitemap: sitemap(sitemapOptions),
+					feed: [feed(feedOptions as never)],
+				}),
+			],
+		});
+		const App = applicationOf({
+			name: "blog",
+			useCases: { Pages },
+			commands: { Site },
+			outputs: { Web },
+		});
+		const extracted = extractSpec(App, {
+			imports: { "useCases.Pages": "./pages.ts#Pages" },
+		}) as never as ReturnType<typeof served>;
+		expect(extracted.outputs.Web.pipe).toEqual(served().outputs.Web.pipe);
 	});
 });
