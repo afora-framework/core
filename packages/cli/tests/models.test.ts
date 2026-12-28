@@ -168,6 +168,32 @@ describe("afora models check", () => {
 		expect(asked).toEqual([]);
 	});
 
+	test("a variant listed after its base does not take its place (#491)", async () => {
+		listed(() =>
+			Response.json({
+				data: [
+					{
+						id: "a/x",
+						canonical_slug: "a/x-20260101",
+						supported_parameters: ["tools"],
+					},
+					{
+						id: "a/x:free",
+						canonical_slug: "a/x-20260101",
+						supported_parameters: [],
+					},
+					{ id: "a/y:batch", canonical_slug: "a/y", supported_parameters: [] },
+					{ id: "a/y", canonical_slug: "a/y", supported_parameters: ["tools"] },
+				],
+			}),
+		);
+		const given = await check(
+			specOf({ fast: { id: "a/x-20260101" }, careful: { id: "a/y" } }, TOOLS),
+		);
+		expect(given.stderr).toBe("");
+		expect(given.code).toBe(0);
+	});
+
 	for (const [name, response] of [
 		[
 			"a status that is not a success",
@@ -175,12 +201,22 @@ describe("afora models check", () => {
 		],
 		["what is not a list", () => Response.json({ other: 1 })],
 		["what is not JSON", () => new Response("no")],
+		["a body that is null", () => Response.json(null)],
+		["an entry that is null", () => Response.json({ data: [null] })],
+		[
+			"parameters that are no list",
+			() =>
+				Response.json({ data: [{ id: "a/full", supported_parameters: 3 }] }),
+		],
 	] as const) {
 		test(`${name} exits 1 and says the list was not read (#491)`, async () => {
 			listed(response);
 			const given = await check(specOf({ fast: { id: "a/full" } }));
 			expect(given.code).toBe(1);
 			expect(given.stderr).toContain("Could not read the list of models");
+			expect(given.stderr).not.toMatch(
+				/TypeError|is not a function|null|destructure/i,
+			);
 		});
 	}
 

@@ -141,6 +141,24 @@ describe("the declaration", () => {
 	const models = { fast: { id: MODEL } };
 
 	for (const [name, options] of [
+		["zrd", { models, zrd: true }],
+		["provider", { models, provider: { data_collection: "deny" } }],
+		["provider", { models: { fast: { id: "a", provider: {} } } }],
+		["fallbacks", { models: { fast: { id: "a", fallbacks: ["b"] } } }],
+	] as const) {
+		test(`the unknown option \`${name}\` is refused by its name (#491)`, () => {
+			expect(() =>
+				openRouterModel({ apiKey: KEY, ...options } as never),
+			).toThrow(
+				expect.objectContaining({
+					name: "InvalidModelDeclaration",
+					message: expect.stringContaining(`\`${name}\``),
+				}),
+			);
+		});
+	}
+
+	for (const [name, options] of [
 		["a model without an id", { models: { fast: {} } }],
 		["an unknown key of a model", { models: { fast: { id: "a", x: 1 } } }],
 		[

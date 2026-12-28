@@ -88,20 +88,43 @@ function declaredOf(specs: readonly unknown[]): Declared[] {
 	);
 }
 
-/** The parameters each listed model takes, by its id and its canonical slug. */
+/** One model of the list, as far as it is read. */
+interface Listed {
+	readonly id: string;
+	readonly canonical_slug?: unknown;
+	readonly supported_parameters?: readonly string[];
+}
+
+const isListed = (value: unknown): value is Listed =>
+	isObject(value) &&
+	typeof value.id === "string" &&
+	(value.supported_parameters == null ||
+		Array.isArray(value.supported_parameters));
+
+/**
+ * The parameters each listed model takes, by its id and its canonical slug. A
+ * variant such as `:free` shares the slug of its base, and does not take it.
+ */
 async function listOf(): Promise<Map<string, readonly string[]>> {
 	const response = await fetch(LIST, {
 		signal: AbortSignal.timeout(TIMEOUT_MS),
 	});
 	if (!response.ok) throw new Error(`status ${response.status}`);
-	const { data } = (await response.json()) as { data?: unknown };
-	if (!Array.isArray(data)) throw new Error("not a list of models");
-	const models = new Map<string, readonly string[]>();
+	const body: unknown = await response.json();
+	const data = isObject(body) ? body.data : undefined;
+	if (!Array.isArray(data) || !data.every(isListed)) {
+		throw new Error("the answer is not a list of models");
+	}
+	const models = new Map(
+		data.map((model) => [model.id, model.supported_parameters ?? []]),
+	);
 	for (const { id, canonical_slug, supported_parameters } of data) {
-		for (const name of [canonical_slug, id]) {
-			if (typeof name === "string") {
-				models.set(name, supported_parameters ?? []);
-			}
+		if (
+			typeof canonical_slug === "string" &&
+			!id.includes(":") &&
+			!models.has(canonical_slug)
+		) {
+			models.set(canonical_slug, supported_parameters ?? []);
 		}
 	}
 	return models;

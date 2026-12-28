@@ -81,13 +81,42 @@ const invalid = (reason: string) =>
 const isName = (value: unknown) => typeof value === "string" && value !== "";
 const isNames = (value: unknown) => Array.isArray(value) && value.every(isName);
 
+/** The options of the adapter; the type keeps the list whole. */
+const OPTIONS: Readonly<Record<keyof OpenRouterModelOptions, true>> = {
+	models: true,
+	only: true,
+	ignore: true,
+	dataCollection: true,
+	zdr: true,
+	limits: true,
+	budget: true,
+	scope: true,
+	apiKey: true,
+	url: true,
+	fetch: true,
+	timeoutMs: true,
+};
+const ENTRY: Readonly<Record<keyof OpenRouterModelEntry, true>> = {
+	id: true,
+	fallback: true,
+	maxTokens: true,
+};
+
+/** What is misspelled, or of another API, would allow more, unseen. */
+function ensureKnown(given: object, known: object, of: string): void {
+	const unknown = Object.keys(given).find((key) => !Object.hasOwn(known, key));
+	if (unknown !== undefined) {
+		throw invalid(`Unknown option \`${unknown}\` of ${of}.`);
+	}
+}
+
 function ensureEntries(models: unknown): void {
 	for (const [alias, entry] of Object.entries(models ?? {})) {
-		const { id, fallback, maxTokens, ...rest } = (entry ??
-			{}) as OpenRouterModelEntry;
+		const given = (entry ?? {}) as OpenRouterModelEntry;
+		ensureKnown(given, ENTRY, `the model "${alias}"`);
+		const { id, fallback, maxTokens } = given;
 		if (
 			!isName(id) ||
-			Object.keys(rest).length > 0 ||
 			(fallback !== undefined && !isNames(fallback)) ||
 			(maxTokens !== undefined &&
 				!(Number.isInteger(maxTokens) && maxTokens > 0))
@@ -99,7 +128,7 @@ function ensureEntries(models: unknown): void {
 	}
 }
 
-/** The `provider` of each request; what is misspelled would allow more, unseen. */
+/** The `provider` of each request. */
 function providerOf({
 	only,
 	ignore,
@@ -135,8 +164,8 @@ function providerOf({
  * only to providers that take all its parameters, and the whole blueprint
  * checks the answer. A 429, 502 or 503 is asked again, twice at most.
  *
- * @throws {@link InvalidModelDeclaration} for a model without an `id`, an
- * option of the providers that is not one, an address that is not `https`, or
+ * @throws {@link InvalidModelDeclaration} for an unknown option, a model
+ * without an `id`, an option of the providers that is not one, an address that is not `https`, or
  * an empty key.
  *
  * @experimental
@@ -145,6 +174,7 @@ export function openRouterModel<Alias extends string>(
 	options: OpenRouterModelOptions<Alias>,
 ): ModelService<Alias> {
 	const { models, url, apiKey, timeoutMs = TIMEOUT_MS } = options ?? {};
+	ensureKnown(options ?? {}, OPTIONS, "openRouterModel");
 	ensureEntries(models);
 	const provider = providerOf(options ?? {});
 	if (!(Number.isInteger(timeoutMs) && timeoutMs > 0)) {
