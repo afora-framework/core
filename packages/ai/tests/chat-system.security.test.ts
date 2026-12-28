@@ -4,6 +4,7 @@ import {
 	blueprintOf,
 	commandOf,
 	entityOf,
+	inMemoryProvider,
 	memoryLogProvider,
 	openapi,
 	outputOf,
@@ -12,7 +13,7 @@ import {
 } from "@afora/core";
 import { problemOf, statusOf } from "@afora/core/adapters";
 import { formulasOf } from "@afora/core/experimental";
-import { ChatFormulas } from "../src/chat";
+import { ChatFormulas, messageSend } from "../src/chat";
 import { fakeModel } from "../src/testing";
 import { chatOf, Thread } from "./chat.fixtures";
 
@@ -150,3 +151,61 @@ test("a command with a transaction refuses messageSend, which answers in parts (
 		} as never),
 	).toThrow("transaction");
 });
+
+test("a system given to the plugin as a text is refused, and is in no error (#676)", async () => {
+	const Lines = repositoryOf({
+		entity: Plain,
+		relations: [
+			repositoryOf({
+				entity: Thread,
+				actions: [
+					"findMany",
+					"findCursor",
+					"create",
+					"patchMany",
+					"deleteMany",
+				],
+			}),
+		],
+		actions: ["findMany", "create"],
+	});
+	let thrown: unknown;
+	try {
+		commandOf({
+			name: "Chat",
+			useCases: {
+				send: messageSend.make(
+					Lines as never,
+					{
+						model: "fast",
+						system: "SECRET-PROMPT",
+						access: { context: { userId: "subject" } },
+					} as never,
+				),
+			},
+		});
+	} catch (error) {
+		thrown = error;
+	}
+	expect(thrown).toBeInstanceOf(Error);
+	expect(Bun.inspect(thrown)).not.toContain("SECRET-PROMPT");
+});
+
+test("a system read from a variable that is not set stores nothing (#676)", async () => {
+	const chat = await chatOf(inMemoryProvider(), undefined, {
+		system: { env: "CHAT_SYSTEM_THAT_IS_NOT_SET" },
+	});
+	const { item } = await chat.run("threadCreate", {}, "ana");
+	await expect(
+		chat.run("messageSend", { threadId: item.id, text: "hi" }, "ana"),
+	).rejects.toThrow("CHAT_SYSTEM_THAT_IS_NOT_SET");
+	expect(await chat.repositories.Lines.findMany({ limit: 9 })).toHaveLength(0);
+});
+
+class Plain extends entityOf(
+	blueprintOf(() => ({ thread: Thread })),
+	{
+		name: "Plain",
+		formulas: [{ use: message({ model: "fast" }), without: ["messageSend"] }],
+	} as never,
+) {}

@@ -72,6 +72,12 @@ export const messageSend = useCasePluginOf("messageSend", {
 		if (typeof alias !== "string") {
 			target.unavailable("it needs the option model, an alias of the service");
 		}
+		// A text here would be shown by `describe()`: the formula holds it.
+		if (system !== undefined && typeof system !== "function") {
+			target.unavailable(
+				'"system" is the option of the formula "message", and is not given to the use case',
+			);
+		}
 		const threads = threadsOf(target, ["findMany", "patchMany"]);
 		return {
 			...settings,
@@ -121,6 +127,8 @@ export const messageSend = useCasePluginOf("messageSend", {
 						return tool.run(...given);
 					},
 				}));
+				// Also before: a variable that is not set fails here.
+				const instructions = system?.();
 				const held = await hold(dependencies.threads, threadId, userId, () => ({
 					lastMessageAt: new Date().toISOString(),
 				}));
@@ -173,7 +181,7 @@ export const messageSend = useCasePluginOf("messageSend", {
 								? (thread.summary as string | undefined)
 								: undefined,
 						),
-						...(system === undefined ? {} : { system: system() }),
+						...(instructions === undefined ? {} : { system: instructions }),
 						...(offered.length === 0 ? {} : { tools: offered }),
 						limits: { maxTokens, turns: maxTurns },
 						signal,
