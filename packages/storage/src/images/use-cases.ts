@@ -371,7 +371,7 @@ async function make(
 		made: { readonly bytes: Uint8Array; readonly type: string },
 	) => {
 		const to = imageKeyOf(directory, file);
-		await storage.put(to, new Blob([made.bytes as BlobPart]), {
+		await storage.put(to, new Blob([new Uint8Array(made.bytes)]), {
 			contentType: made.type,
 		});
 		return to;
