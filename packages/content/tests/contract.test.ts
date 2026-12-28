@@ -12,12 +12,7 @@ import {
 } from "@afora/core";
 import { localizedPluginOf } from "@afora/core/experimental";
 import { formulaContract } from "@afora/core/testing";
-import {
-	ContentFormulas,
-	formulas,
-	Revisioned,
-	services,
-} from "../src/index";
+import { ContentFormulas, formulas, Revisioned, services } from "../src/index";
 
 const root = join(import.meta.dir, "..");
 const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));

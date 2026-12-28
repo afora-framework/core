@@ -43,7 +43,7 @@ export const entities = { Post, PostRevision };
 /** A blog over `provider`. */
 export function blogOf(
 	provider: IRepositoryProvider = inMemoryProvider(),
-	deletion: "hard" | "soft" = "hard",
+	deletion: "hard" | "soft" = "soft",
 ) {
 	const clock = manualClock();
 	const Posts = repositoryOf({

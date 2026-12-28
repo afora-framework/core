@@ -140,6 +140,16 @@ export function entryOf(target: Target, actions: readonly string[]) {
 			`${entry.entityName} is "ownable", and the use cases of the revisions check no owner: they cannot change it`,
 		);
 	}
+	// A revision holds its entry: after a hard delete, the published ones no
+	// longer read, the list of all of them included.
+	if (
+		entry.deletion !== "soft" &&
+		entry.actions.some((action) => /^delete(Many)?$/.test(action))
+	) {
+		target.unavailable(
+			`the repository of ${entry.entityName} deletes for good, and its revisions would be left with no entry: give it deletion "soft", or no "delete" action`,
+		);
+	}
 	/** The keys it declares itself: a key of a plugin is not of a revision. */
 	const declared = entry.fields.filter(
 		({ identity, plugin, key }) =>

@@ -138,3 +138,51 @@ test("an entry with an entity inside one of its blueprints is refused, with the 
 	expect(reasonOf(declare(Story, {}, [Writers]))).toContain('"credits"');
 	expect(reasonOf(declare(Letter, {}, [Writers]))).toContain('"signers"');
 });
+
+test("an entry that can be deleted for good is refused: its revisions would not read (#657)", () => {
+	class Post extends entityOf(
+		blueprintOf((ctx) => ({ title: ctx.text })),
+		{ name: "Post", change },
+	) {}
+	const declared = (deletion: "hard" | "soft") => {
+		const Posts = repositoryOf({
+			entity: Post,
+			deletion,
+			actions: ["findById", "update", "delete"],
+		});
+		return () => {
+			const { context } = ContentFormulas;
+			class PostRevision extends entityOf(
+				blueprintOf(() => ({ entry: optionalOf(Post) })),
+				{ name: "PostRevision", formulas: [context.revisioned] },
+			) {}
+			const Revisions = repositoryOf({
+				entity: PostRevision,
+				relations: [Posts],
+				actions: [
+					"findByNumberKey",
+					"findByLiveOf",
+					"findMany",
+					"findPage",
+					"create",
+					"update",
+				],
+			});
+			commandOf({
+				name: "Posts",
+				transaction: true,
+				useCases: (ctx) =>
+					resourceOf(Revisions, {
+						path: "/r",
+						actions: [],
+						access: {
+							published: { public: true },
+							publishedList: { public: true },
+						},
+					} as never)(ctx),
+			});
+		};
+	};
+	expect(reasonOf(declared("hard"))).toContain('deletion "soft"');
+	expect(declared("soft")).not.toThrow();
+});
