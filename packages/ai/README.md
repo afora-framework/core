@@ -2,7 +2,7 @@
 
 Language models for [afora](https://github.com/afora-framework/core#readme): one contract, `ModelService`, to call a model from a use case by a name of your own. **Experimental.**
 
-It has no adapter for a provider yet: you write one as a `ModelBackend` for `modelOf`. In tests, `fakeModel` answers from a script.
+`anthropicModel`, from `@afora/ai/anthropic`, calls the models of Anthropic. It was tested against exchanges written from the documentation of the API, not against the service. For another provider you write a `ModelBackend` for `modelOf`. In tests, `fakeModel` answers from a script.
 
 ```bash
 bun add @afora/ai @afora/core typebox
@@ -33,6 +33,15 @@ export const answer = await Triage.run(
 	{ ticket: "The site is down." },
 	{ dependencies: { model: fakeModel([{ output: { urgent: true } }]) } },
 );
+```
+
+With Anthropic, the service is the only change. The key is `ANTHROPIC_API_KEY` of the environment, and the messages, tools and tool results of a call are sent to Anthropic.
+
+<!-- docs:code context
+import { anthropicModel } from "@afora/ai/anthropic";
+-->
+```ts
+const model = anthropicModel({ models: { fast: { id: "claude-haiku-5-5" } } });
 ```
 
 What it does:
