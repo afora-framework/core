@@ -861,6 +861,12 @@ export type FieldDescription =
 			readonly optional: boolean;
 			readonly clearable?: true;
 			readonly fields: Readonly<Record<string, FieldDescription>>;
+			/** The languages of a localized field (`localizedOf`), one key of `fields` each. */
+			readonly localized?: {
+				readonly default: string;
+				readonly others: readonly string[];
+				readonly fallback: Readonly<Record<string, readonly string[]>>;
+			};
 	  }
 	| {
 			readonly kind: "record" | "entity";

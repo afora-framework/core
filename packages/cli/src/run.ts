@@ -289,12 +289,16 @@ export async function run(
 		: runCodegen(s, parsed.command.name, forward, cli);
 }
 
-/** Runs a command `afora` owns itself: `new package`, `dev` and `rag index`. */
+/** Runs a command `afora` owns itself: `new package`, `models check`, `dev` and `rag index`. */
 async function runOwn(
 	s: Session,
 	command: string,
 	forward: readonly string[],
 ): Promise<number> {
+	if (command === "models") {
+		const { modelsCheck } = await import("./models");
+		return modelsCheck(s, forward);
+	}
 	if (command === "new") {
 		const { newPackage } = await import("./new-package");
 		return newPackage(s, forward);
