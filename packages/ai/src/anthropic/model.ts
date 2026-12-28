@@ -42,13 +42,15 @@ export interface AnthropicModelOptions<Alias extends string = string> {
 	readonly fetch?: AnthropicFetch;
 	/**
 	 * The longest wait for the API, in milliseconds: for its answer, then
-	 * between the chunks of one. 10 minutes by default.
+	 * between the chunks of one. 300 000 (5 minutes) by default. The `fetch` of
+	 * Node and Bun gives up at about that on its own, whatever is asked here: a
+	 * longer answer needs `stream`, or a `fetch` of your own that waits longer.
 	 */
 	readonly timeoutMs?: number;
 }
 
 const URL_OF_THE_API = "https://api.anthropic.com";
-const TIMEOUT_MS = 600_000;
+const TIMEOUT_MS = 300_000;
 const LOOPBACK = ["localhost", "127.0.0.1", "[::1]"];
 const invalid = (reason: string) =>
 	new InvalidModelDeclaration({

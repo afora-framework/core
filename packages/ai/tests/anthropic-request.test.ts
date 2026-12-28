@@ -1,5 +1,5 @@
 /** One request to the Messages API and its reply, over simulated exchanges. */
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { blueprintOf } from "@afora/core";
 import {
 	type AnthropicModelOptions,
@@ -16,6 +16,30 @@ const failure = (details: object) =>
 	expect.objectContaining({ name: "ModelTransportFailed", details });
 
 describe("the request", () => {
+	test("calls a `fetch` of its own without a `this` (#492)", async () => {
+		const receivers: unknown[] = [];
+		const { model } = modelOver([], {
+			fetch: async function (this: unknown) {
+				receivers.push(this);
+				return message([textBlock("Paris.")]);
+			},
+		});
+		await model.generate(ASK);
+		expect(receivers).toEqual([undefined]);
+	});
+
+	test("waits 300 s by default, within the cap of the runtime (#492)", async () => {
+		const timers = spyOn(globalThis, "setTimeout");
+		try {
+			const { model } = modelOver([message([textBlock("Paris.")])]);
+			await model.generate(ASK);
+			const waits = timers.mock.calls.map(([, ms]) => ms ?? 0);
+			expect(Math.max(...waits)).toBe(300_000);
+		} finally {
+			timers.mockRestore();
+		}
+	});
+
 	test("its address, headers and body (#492)", async () => {
 		const { model, sent } = modelOver([message([textBlock("Paris.")])]);
 		await model.generate({ ...ASK, system: "Be short." });

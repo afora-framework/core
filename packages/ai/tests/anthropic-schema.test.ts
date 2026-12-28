@@ -106,6 +106,58 @@ const removed: [string, object, object, string][] = [
 		{ type: "string" },
 		'not {"const":"a"}',
 	],
+	...(
+		[
+			["minProperties", 1, "an object of at least 1 keys"],
+			["maxProperties", 2, "an object of at most 2 keys"],
+			["propertyNames", { maxLength: 2 }, 'keys match {"maxLength":2}'],
+			["dependentRequired", { a: ["b"] }, '{"a":["b"]}'],
+			["dependentSchemas", { a: { required: ["b"] } }, '{"a":'],
+			["dependencies", { a: ["b"] }, '{"a":["b"]}'],
+		] as const
+	).map(([keyword, value, told]): [string, object, object, string] => [
+		keyword,
+		{ ...object({ a: { type: "string" } }), [keyword]: value },
+		object({ a: { type: "string" } }),
+		told,
+	]),
+	...(
+		[
+			["contains", { const: "a" }, 'an item matching {"const":"a"}'],
+			["minContains", 2, "at least 2 items matching"],
+			["maxContains", 3, "at most 3 items matching"],
+			["unevaluatedItems", false, "other items match false"],
+		] as const
+	).map(([keyword, value, told]): [string, object, object, string] => [
+		keyword,
+		{ type: "array", items: { type: "string" }, [keyword]: value },
+		{ type: "array", items: { type: "string" } },
+		told,
+	]),
+	...(
+		[
+			["if", { const: "a" }, 'the condition {"const":"a"}'],
+			["then", { const: "a" }, "when the condition holds"],
+			["else", { const: "a" }, "when the condition does not hold"],
+			["unevaluatedProperties", { type: "string" }, '{"type":"string"}'],
+			["contentEncoding", "base64", "encoded as base64"],
+			["contentMediaType", "image/png", "of the type image/png"],
+			["contentSchema", { type: "object" }, '{"type":"object"}'],
+		] as const
+	).map(([keyword, value, told]): [string, object, object, string] => [
+		keyword,
+		{ type: "string", [keyword]: value },
+		{ type: "string" },
+		told,
+	]),
+	...["^.{1,5000}$", "^a{101,}$", "[0-9]{200}"].map(
+		(pattern): [string, object, object, string] => [
+			`the large quantifier of ${pattern}`,
+			{ type: "string", pattern },
+			{ type: "string" },
+			`matching the pattern ${pattern}`,
+		],
+	),
 ];
 
 const kept: [string, object][] = [
@@ -118,6 +170,8 @@ const kept: [string, object][] = [
 	["a supported pattern", { type: "string", pattern: "^\\\\b[a-z]{8}\\$$" }],
 	["a null type", { type: ["string", "null"] }],
 	["anyOf", { anyOf: [{ type: "string" }, { type: "null" }] }],
+	["quantifiers up to 100", { type: "string", pattern: "^a{0,100}b\\{999}$" }],
+	["enum of scalars", { enum: ["a", 1, true, null] }],
 ];
 
 describe("reduceSchema", () => {
@@ -236,6 +290,23 @@ describe("reduceSchema", () => {
 			object({ pair: { type: "array", prefixItems: [{ type: "string" }] } }),
 			"pair",
 		],
+		["an enum of objects", object({ pick: { enum: [{ a: 1 }] } }), "pick"],
+		["a const list", object({ pick: { const: [1] } }), "pick"],
+		[
+			"a dynamic reference",
+			object({ far: { type: "string", $dynamicRef: "#x" } }),
+			"far",
+		],
+		[
+			"a reference by anchor",
+			object({ far: { type: "string", $ref: "#name" } }),
+			"far",
+		],
+		[
+			"a reference to nothing",
+			object({ far: { type: "string", $ref: "#/$defs/none" } }),
+			"far",
+		],
 		[
 			"allOf of two",
 			object({ both: { allOf: [{ type: "string" }, { type: "number" }] } }),
@@ -283,6 +354,80 @@ describe("reduceSchema", () => {
 					`"${keyword}`,
 				);
 			}
+		});
+	}
+});
+
+/** The keywords of JSON Schema 2020-12, draft 07 and OpenAPI. */
+const KEYWORDS =
+	`$schema $vocabulary $id $ref $anchor $dynamicRef $dynamicAnchor
+$defs $comment definitions allOf anyOf oneOf not if then else dependentSchemas
+dependencies prefixItems items additionalItems contains properties
+patternProperties additionalProperties propertyNames unevaluatedItems
+unevaluatedProperties type const enum multipleOf maximum exclusiveMaximum minimum
+exclusiveMinimum maxLength minLength pattern maxItems minItems uniqueItems
+maxContains minContains maxProperties minProperties required dependentRequired
+title description default deprecated readOnly writeOnly examples format
+contentEncoding contentMediaType contentSchema nullable discriminator example xml
+externalDocs`.split(/\s+/);
+
+/** Those that say nothing of the value, or whose rule is applied by inlining. */
+const SILENT = `$schema $vocabulary $id $anchor $dynamicAnchor $defs $comment
+definitions additionalItems deprecated readOnly writeOnly examples discriminator
+example xml externalDocs`.split(/\s+/);
+
+describe("every keyword of JSON Schema", () => {
+	const values: Record<string, unknown> = {
+		$ref: "#/$defs/x",
+		$dynamicRef: "#x",
+		allOf: [{ type: "number" }, { type: "string" }],
+		anyOf: [{ type: "string" }],
+		oneOf: [{ type: "string" }],
+		nullable: true,
+		type: "string",
+		enum: ["a"],
+		required: [],
+		items: { type: "string" },
+		properties: {},
+		additionalProperties: false,
+		patternProperties: { "^a": {} },
+		prefixItems: [{}],
+		uniqueItems: true,
+		minItems: 2,
+		format: "regex",
+		pattern: "(?=a)",
+	};
+	/** The schema each keyword is tried on: the one whose rule it can be. */
+	const onObject = [
+		"properties",
+		"patternProperties",
+		"additionalProperties",
+		"required",
+	];
+	const onList = ["items", "prefixItems"];
+
+	for (const keyword of KEYWORDS) {
+		test(`${keyword} is sent, told, refused or says nothing (#492)`, () => {
+			const value = values[keyword] ?? { const: 1 };
+			const base = onObject.includes(keyword)
+				? object({})
+				: onList.includes(keyword)
+					? { type: "array", items: { type: "string" } }
+					: { type: "string" };
+			let result: ReturnType<typeof reduceSchema>;
+			try {
+				result = reduceSchema({ ...base, [keyword]: value });
+			} catch (error) {
+				expect((error as Error).name).toBe("InvalidModelSchema");
+				return;
+			}
+			const sent =
+				keyword in result.schema ||
+				(keyword === "oneOf" && "anyOf" in result.schema) ||
+				(keyword === "nullable" &&
+					JSON.stringify(result.schema).includes("null"));
+			const told = result.removed.some((one) => one.keyword === keyword);
+			expect(sent || told || SILENT.includes(keyword)).toBe(true);
 		});
 	}
 });

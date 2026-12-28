@@ -156,10 +156,12 @@ export async function post(
 	stream: boolean,
 ): Promise<Exchange> {
 	const json = JSON.stringify(body);
+	// Called alone: workerd refuses its own `fetch` with another `this`.
+	const { fetch: send, url } = target;
 	for (let attempt = 0; ; attempt++) {
 		const controller = new AbortController();
 		const response = await within(target.timeoutMs, controller, () =>
-			target.fetch(target.url, {
+			send(url, {
 				method: "POST",
 				headers: {
 					"x-api-key": target.key,
