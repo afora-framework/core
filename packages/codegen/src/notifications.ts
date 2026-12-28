@@ -490,11 +490,54 @@ export function checkNotifications(
 		}
 		checkInbox(name, entry, channels, path, checking);
 	}
+	checkAllowlists(notifications, checking);
 	if (outside && recipients === undefined) {
 		checking.fail(
 			["recipients"],
 			'Give "recipients": { "import" }, the service that says where a receiver is reached.',
 		);
+	}
+}
+
+/**
+ * Holds the list of the formula `notificationPreferences` to the notifications
+ * that read it: each name is one of them, and each that can be turned off is
+ * listed.
+ */
+function checkAllowlists(notifications: Json, checking: Checking): void {
+	const { scope } = checking;
+	const readers = new Map<string, Map<string, boolean>>();
+	for (const [name, entry] of Object.entries(notifications)) {
+		if (!isObject(entry) || typeof entry.preferences !== "string") continue;
+		const repository = scope.decls.get(entry.preferences);
+		if (repository?.kind !== "repository") continue;
+		const entity = repository.spec.entity as string;
+		const read = readers.get(entity) ?? new Map<string, boolean>();
+		readers.set(entity, read.set(name, entry.mutable !== false));
+	}
+	for (const [entity, read] of readers) {
+		const entries = scope.decls.get(entity)?.spec.formulas;
+		const listed = (Array.isArray(entries) ? entries : []).find(
+			(one) => isObject(one) && one.use === "notificationPreferences",
+		) as { readonly notifications?: unknown } | undefined;
+		if (!Array.isArray(listed?.notifications)) continue;
+		const path = ["entities", entity, "formulas"];
+		for (const name of listed.notifications) {
+			if (!read.has(name)) {
+				checking.fail(
+					path,
+					`No notification "${name}" reads these preferences.`,
+				);
+			}
+		}
+		for (const [name, mutable] of read) {
+			if (mutable && !listed.notifications.includes(name)) {
+				checking.fail(
+					path,
+					`The preferences of "${entity}" do not list "${name}": add it, or the receiver cannot turn it off.`,
+				);
+			}
+		}
 	}
 }
 

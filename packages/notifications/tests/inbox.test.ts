@@ -101,6 +101,7 @@ describe("the box in the application", () => {
 
 	it("is refused without the command that runs it (#372)", () => {
 		const { Notices } = boxOf();
+		expect(() => notifierOf(Mention)).toThrow('"inbox"');
 		expect(() => notifierOf(Mention, { inbox: Notices }).jobs()).toThrow(
 			/inbox/,
 		);

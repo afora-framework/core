@@ -2,6 +2,8 @@ import {
 	BooleanProperty,
 	blueprintBuilderOf,
 	blueprintOf,
+	Exception,
+	ExceptionLayers,
 	enumOf,
 	listOf,
 	StringProperty,
@@ -46,6 +48,61 @@ const shown = ({ notification, channel, enabled }: Row) => ({
 
 const choiceOf = (owner: string, notification: string, channel: string) =>
 	JSON.stringify([owner, notification, channel]);
+
+/** What a notice lets its receiver choose. */
+interface Offered {
+	readonly name: string;
+	readonly mutable: boolean;
+	readonly channels: readonly string[];
+}
+
+/** The notices that read the preferences of an entity, by `notifierOf`. */
+const offeredBy = new WeakMap<object, Map<string, Offered>>();
+
+/** Says that `notice` reads the preferences of `entity`. */
+export function offerPreferences(entity: object, notice: Offered): void {
+	const known = offeredBy.get(entity) ?? new Map<string, Offered>();
+	offeredBy.set(entity, known.set(notice.name, notice));
+}
+
+/**
+ * Refuses, as an input that is not valid, a choice no send would follow: of a
+ * notice that cannot be turned off, of a channel it does not have, or of a
+ * name no notice reading these preferences has. With no notice made yet, the
+ * list of the formula alone holds.
+ */
+function checkChoice(
+	entity: object,
+	notification: string,
+	channel: string,
+): void {
+	const known = offeredBy.get(entity);
+	if (known === undefined) return;
+	const notice = known.get(notification);
+	const refused = !notice
+		? ([
+				"notification",
+				"No notice of this name reads the preferences.",
+			] as const)
+		: !notice.mutable
+			? (["notification", "This notice cannot be turned off."] as const)
+			: notice.channels.includes(channel)
+				? undefined
+				: (["channel", "This notice has no such channel."] as const);
+	if (refused === undefined) return;
+	const [key, message] = refused;
+	throw new Exception({
+		layer: ExceptionLayers.UseCase,
+		name: "InvalidUseCaseInput",
+		source: "preferenceSet",
+		message: `Invalid UseCase input: "${key}" ${message}`,
+		details: {
+			issues: [
+				{ code: "custom", path: [key], message, source: "preferenceSet" },
+			],
+		},
+	});
+}
 
 /** The notifications a receiver may choose about: the option of the formula. */
 const chosenOf = (options: Readonly<Record<string, unknown>>) =>
@@ -95,6 +152,10 @@ export const preferenceSet = useCasePluginOf("preferenceSet", {
 	compile: (target, { name, notifications, ...settings }) => {
 		checkFormulas(target, "notificationPreferences");
 		const offered = chosenOf({ notifications });
+		const choose = (owner: string, notification: string, channel: string) => {
+			checkChoice(target.entity, notification, channel);
+			return choiceOf(owner, notification, channel);
+		};
 		const find = (as: string) => ({
 			find: "repository.findByChoice",
 			args: ["$choice"],
@@ -117,7 +178,7 @@ export const preferenceSet = useCasePluginOf("preferenceSet", {
 			steps: [
 				{
 					run: "choice",
-					fn: choiceOf,
+					fn: choose,
 					args: ["$context.userId", "$input.notification", "$input.channel"],
 					as: "choice",
 				},

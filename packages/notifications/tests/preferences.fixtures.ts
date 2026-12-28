@@ -16,21 +16,25 @@ const formulas = [
 	}),
 ] as const;
 
-class Preference extends entityOf(
-	blueprintOf(() => ({})),
-	{ name: "Preference", formulas },
-) {}
-
-class TeamPreference extends entityOf(
-	blueprintOf((ctx) => ({ teamId: ctx.string })),
-	{ name: "Preference", formulas },
-) {}
+/** New classes each time: the notices that read one are kept by its class. */
+function entities() {
+	class Preference extends entityOf(
+		blueprintOf(() => ({})),
+		{ name: "Preference", formulas },
+	) {}
+	class TeamPreference extends entityOf(
+		blueprintOf((ctx) => ({ teamId: ctx.string })),
+		{ name: "Preference", formulas },
+	) {}
+	return { Preference, TeamPreference };
+}
 
 /** An application with the preferences, in one tenant or in none. */
 export function preferencesOf({
 	tenants = false,
 	provider = inMemoryProvider() as IRepositoryProvider,
 } = {}) {
+	const { Preference, TeamPreference } = entities();
 	const entity = (tenants ? TeamPreference : Preference) as typeof Preference;
 	const Preferences = repositoryOf({
 		entity,
@@ -56,6 +60,7 @@ export function preferencesOf({
 	return {
 		App,
 		Entity: entity,
+		Preferences,
 		run: (name: string, input: unknown, userId?: string, teamId?: string) =>
 			// biome-ignore lint/suspicious/noExplicitAny: the operations of a formula, by name
 			(App.commands.Notices as any).run(name, input, {

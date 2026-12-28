@@ -240,6 +240,25 @@ describe("notifications in a spec", () => {
 				},
 			],
 			[
+				'No notification "mentoin" reads these preferences',
+				(copy) => {
+					// biome-ignore lint/suspicious/noExplicitAny: a spec changed to be wrong
+					(copy as any).entities.Preference.formulas[0].notifications = [
+						"mention",
+						"mentoin",
+					];
+				},
+			],
+			[
+				'do not list "mention"',
+				(copy) => {
+					// biome-ignore lint/suspicious/noExplicitAny: a spec changed to be wrong
+					(copy as any).entities.Preference.formulas[0].notifications = [
+						"other",
+					];
+				},
+			],
+			[
 				"A key is never written here",
 				(copy) => {
 					channels(copy).push.vapid.privateKey = "a-literal-key";
@@ -340,9 +359,7 @@ describe("notifications in a spec", () => {
 		expect(codes(forgot).join("\n")).toContain(
 			'useCases.Mention.context: "notify" needs the context key "teamId"',
 		);
-		const named = structuredClone(spec) as unknown as ReturnType<
-			typeof scoped
-		>;
+		const named = structuredClone(spec) as unknown as ReturnType<typeof scoped>;
 		named.notifications.mention.tenant = "orgId";
 		expect(codes(named).join("\n")).toContain('needs the context key "orgId"');
 	});

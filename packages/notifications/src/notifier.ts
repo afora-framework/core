@@ -18,6 +18,7 @@ import {
 	CurrentDelivery,
 	DeliveryRejected,
 	declareAs,
+	formulasOf,
 	type JobSettings,
 	jobOf,
 } from "@afora/core/experimental";
@@ -26,6 +27,7 @@ import { CHANNELS, type ChannelName } from "./channels";
 import { InvalidNotification, InvalidNotificationData } from "./exceptions";
 import { targetWith } from "./guard";
 import type { Notification } from "./notification";
+import { offerPreferences } from "./preference-use-cases";
 import { contentOf, type NotificationData, storedOf } from "./render";
 import { type Chosen, enabledChannelsOf } from "./resolve";
 import {
@@ -151,6 +153,30 @@ interface DeliverDependencies {
 	readonly recipients?: RecipientsService;
 }
 
+/**
+ * Holds `notice` to the list of the preferences of `entity`, where one that
+ * can be turned off has to be, and says it reads them.
+ */
+function offered(
+	entity: object,
+	notice: {
+		readonly name: string;
+		readonly mutable: boolean;
+		readonly channels: readonly string[];
+	},
+	fail: (reason: string) => never,
+): void {
+	const listed = formulasOf(entity as never).find(
+		(formula) => formula.name === "notificationPreferences",
+	)?.options?.notifications as readonly string[] | undefined;
+	if (notice.mutable && listed && !listed.includes(notice.name)) {
+		fail(
+			`The preferences do not list "${notice.name}": add it to the option "notifications" of notificationPreferences, or the receiver cannot turn it off.`,
+		);
+	}
+	offerPreferences(entity, notice);
+}
+
 /** Whether a channel reaches its receiver at an address: all but the box. */
 const isAddressed = (channel: ChannelName): boolean => channel !== "inApp";
 
@@ -193,6 +219,12 @@ export function notifierOf<Name extends string, Blueprint extends AnyBlueprint>(
 	const inbox = notification.channels.includes("inApp")
 		? options.inbox
 		: undefined;
+	if (chosen) offered(chosen.entity, notification, fail);
+	if (notification.channels.includes("inApp") && !inbox) {
+		fail(
+			`"${name}" has the channel inApp: give notifierOf the "inbox" repository.`,
+		);
+	}
 	const box =
 		inbox && targetWith(inbox, "inboxItem", ["findByDelivery", "create"], fail);
 	const asked = box?.fields.find(

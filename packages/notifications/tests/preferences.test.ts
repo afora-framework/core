@@ -3,7 +3,12 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { blueprintOf, entityOf } from "@afora/core";
 import { formulaContract } from "@afora/core/testing";
-import { formulas, NotificationFormulas, notificationOf } from "../src/index";
+import {
+	formulas,
+	NotificationFormulas,
+	notificationOf,
+	notifierOf,
+} from "../src/index";
 import { enabledChannelsOf } from "../src/resolve";
 import { preferencesOf } from "./preferences.fixtures";
 
@@ -84,6 +89,53 @@ describe("preferences of the receiver", () => {
 			await expect(run("preferenceSet", given, "ana")).rejects.toThrow();
 		}
 		expect((await run("preferenceList", {}, "ana")).items).toEqual([]);
+	});
+
+	it("refuses a notice that cannot be turned off, and a channel it does not have (#372)", async () => {
+		const { run, Preferences } = preferencesOf();
+		const plain = { mail: channels.mail, sms: channels.sms };
+		const made = (name: string, mutable: boolean) =>
+			notifierOf(
+				notificationOf({ name, blueprint: Blank, channels: plain, mutable }),
+				{ preferences: Preferences },
+			);
+		made("mention", false);
+		made("orderShipped", true);
+		for (const given of [
+			{ notification: "mention", channel: "mail", enabled: false },
+			{ notification: "orderShipped", channel: "push", enabled: false },
+		]) {
+			await expect(run("preferenceSet", given, "ana")).rejects.toMatchObject({
+				name: "InvalidUseCaseInput",
+			});
+		}
+		expect((await run("preferenceList", {}, "ana")).items).toEqual([]);
+		await run(
+			"preferenceSet",
+			{ notification: "orderShipped", channel: "mail", enabled: false },
+			"ana",
+		);
+	});
+
+	it("refuses preferences that do not list a notice that can be turned off (#372)", () => {
+		const { Preferences } = preferencesOf();
+		const Other = notificationOf({
+			name: "invoicePaid",
+			blueprint: Blank,
+			channels: { sms: { text: "t" } },
+		});
+		expect(() => notifierOf(Other, { preferences: Preferences })).toThrow(
+			'do not list "invoicePaid"',
+		);
+		const Locked = notificationOf({
+			name: "passwordChanged",
+			blueprint: Blank,
+			channels: { sms: { text: "t" } },
+			mutable: false,
+		});
+		expect(() =>
+			notifierOf(Locked, { preferences: Preferences }),
+		).not.toThrow();
 	});
 
 	it("keeps the choices of a tenant in it (#372)", async () => {
