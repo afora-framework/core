@@ -288,13 +288,18 @@
       "name": "@afora/notifications",
       "version": "27.2.0-beta.6",
       "devDependencies": {
+        "@afora/mail": "workspace:*",
         "@types/bun": "^1.4.4",
         "typebox": "^1.4.3",
       },
       "peerDependencies": {
-        "@afora/core": ">=27.2.0-beta.6",
+        "@afora/core": ">=27.2.0-beta.6 <27.3.0",
+        "@afora/mail": ">=27.2.0-beta.6",
         "typebox": "^1",
       },
+      "optionalPeers": [
+        "@afora/mail",
+      ],
     },
     "packages/otel": {
       "name": "@afora/otel",

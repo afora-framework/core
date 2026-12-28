@@ -34,6 +34,11 @@
 			"import": "./dist/testing.js",
 			"default": "./dist/testing.js"
 		},
+		"./mail": {
+			"types": "./dist/mail.d.ts",
+			"import": "./dist/mail.js",
+			"default": "./dist/mail.js"
+		},
 		"./package.json": "./package.json"
 	},
 	"files": [
@@ -172,22 +177,29 @@
 			}
 		]
 	},
+	"peerDependenciesMeta": {
+		"@afora/mail": {
+			"optional": true
+		}
+	},
 	"publishConfig": {
 		"access": "public",
 		"provenance": true
 	},
 	"scripts": {
 		"typecheck": "bun check",
-		"build": "rm -rf dist && bun build ./src/index.ts ./src/testing.ts --outdir ./dist --target node --format esm --splitting --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
+		"build": "rm -rf dist && bun build ./src/index.ts ./src/testing.ts ./src/mail.ts --outdir ./dist --target node --format esm --splitting --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
 		"test": "bun test",
 		"catalog": "bun ../../scripts/afora-fields.ts"
 	},
 	"devDependencies": {
+		"@afora/mail": "workspace:*",
 		"@types/bun": "^1.4.4",
 		"typebox": "^1.4.3"
 	},
 	"peerDependencies": {
 		"@afora/core": ">=27.2.0-beta.6 <27.3.0",
+		"@afora/mail": ">=27.2.0-beta.6",
 		"typebox": "^1"
 	}
 }

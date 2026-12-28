@@ -2,4 +2,4 @@
 
 ## Unreleased
 
-The first version, experimental: `notificationOf` and the memory channels of `@afora/notifications/testing`. No template reads a sensitive key. The formula `notificationPreferences` keeps what each receiver chose.
+The first version, experimental: `notificationOf` and the memory channels of `@afora/notifications/testing`. No template reads a sensitive key. The formula `notificationPreferences` keeps what each receiver chose, and `@afora/notifications/mail` sends by e-mail over `@afora/mail`.
