@@ -530,7 +530,8 @@ interface RequestTrace {
  *   reached. `requestId` puts the request id on every
  *   result, `notFound` and `failure` included.
  * - An operation with `parts` answers a request that `takesStream` and whose
- *   `Accept` names `text/event-stream` with a stream: a `part` event for
+ *   `Accept` names `text/event-stream`, with no lower q than it gives
+ *   `application/json`, with a stream: a `part` event for
  *   each part, masked as a response, then one `result` or `problem` event.
  *   What fails before the first part is answered as for any request; after
  *   it, the status is 200 and a status of `withStatus` is checked and not

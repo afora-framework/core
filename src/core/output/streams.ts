@@ -266,17 +266,34 @@ export function withStreams<Document extends { readonly paths: Paths }>(
 /** How long a stream is quiet before a comment keeps it open. */
 const HEARTBEAT_MS = 15_000;
 
-/** Whether `accept` names `text/event-stream` itself with a q above 0: a range with `*` does not. */
-export function acceptsEventStream(accept: string | undefined): boolean {
-	if (accept === undefined) return false;
-	return accept.split(",").some((range) => {
+/** The highest q `accept` gives `media` where it names it: a range with `*` does not. */
+function qOf(accept: string, media: string): number | undefined {
+	let highest: number | undefined;
+	for (const range of accept.split(",")) {
 		const [type = "", ...parameters] = range.split(";");
-		if (type.trim().toLowerCase() !== EVENT_STREAM_MEDIA_TYPE) return false;
-		const q = parameters
+		if (type.trim().toLowerCase() !== media) continue;
+		const given = parameters
 			.map((parameter) => parameter.trim())
 			.find((parameter) => /^q\s*=/i.test(parameter));
-		return q === undefined || Number(q.slice(q.indexOf("=") + 1)) > 0;
-	});
+		const q =
+			given === undefined ? 1 : Number(given.slice(given.indexOf("=") + 1));
+		if (q >= 0) highest = Math.max(q, highest ?? 0);
+	}
+	return highest;
+}
+
+/**
+ * Whether `accept` asks for a stream: it names `text/event-stream` with a q
+ * above 0, and not below the one of `application/json` when it names that too.
+ */
+export function acceptsEventStream(accept: string | undefined): boolean {
+	if (accept === undefined) return false;
+	const stream = qOf(accept, EVENT_STREAM_MEDIA_TYPE);
+	return (
+		stream !== undefined &&
+		stream > 0 &&
+		stream >= (qOf(accept, "application/json") ?? 0)
+	);
 }
 
 /** `headers` with `Accept` among what they vary on. */

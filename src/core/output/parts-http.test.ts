@@ -256,7 +256,9 @@ const eventsOf = async (result: HttpResult) =>
 describe("negotiation", () => {
 	test.each([
 		STREAM,
-		"application/json, text/event-stream;q=0.5",
+		"application/json, text/event-stream",
+		"application/json;q=0.5, text/event-stream;q=0.5",
+		"application/json;q=0.2, text/event-stream;q=0.5",
 		"TEXT/Event-Stream ; charset=utf-8",
 		"text/event-stream;q=0, text/event-stream;q=1",
 	])("Accept %p is answered with a stream (#675)", async (accept) => {
@@ -279,6 +281,8 @@ describe("negotiation", () => {
 		"text/event-stream;q=0",
 		"text/event-stream; q=0.000",
 		"text/event-stream-x",
+		"application/json, text/event-stream;q=0.5",
+		"text/event-stream;q=0.8, application/json;q=0.9",
 	])("Accept %p is the JSON answer of today (#675)", async (accept) => {
 		const result = await talk({ accept });
 		expect(result).toEqual({
