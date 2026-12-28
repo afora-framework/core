@@ -120,7 +120,6 @@ function onlyKeys(value: Obj, allowed: readonly string[], where: string) {
 	return undefined;
 }
 
-/** The option names of {@link HttpOptions}, for sinks that list their options. */
 /** `serve` with `Cache-Control: no-store` on every answer. */
 const notStored =
 	<Args extends unknown[]>(serve: (...args: Args) => Promise<HttpResult>) =>
@@ -132,6 +131,7 @@ const notStored =
 		};
 	};
 
+/** The option names of {@link HttpOptions}, for sinks that list their options. */
 export const HTTP_OPTION_KEYS = [
 	...ROUTE_OPTION_KEYS,
 	"docs",

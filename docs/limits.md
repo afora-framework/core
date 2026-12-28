@@ -173,6 +173,17 @@ Of [`@afora/store`](store.md):
 - **Deleting an order gives no stock back:** cancel it before. See [The status](store.md#the-status).
 - **An update of a product sold at that moment is a 409,** since both change one row. Repeat it. See [`stocked`](store.md#stocked).
 
+## Content
+
+Of [`@afora/content`](content.md):
+
+- **It needs a provider that holds rows while it writes:** memory and `@afora/drizzle`, not `@afora/dynamodb`. See [Content](content.md).
+- **A plain `update` of an entry stores no revision.** Only `revise` and `revert` do. See [Revisions](content.md#revisions).
+- **An entry that has revisions is not deleted for good,** and an `ownable` one, or one with a sensitive key, takes no revisions. See [Revisions](content.md#revisions).
+- **A preview link cannot be taken back before it ends,** changing its secret ends all of them, and the token is in the URL. See [Preview links](content.md#preview-links).
+- **A move rewrites at most 1,000 pages below the one it moves,** and a reorder places at most 1,000. See [A tree of pages](content.md#a-tree-of-pages).
+- **Only the resource keeps a delete from leaving pages without a parent:** `repository.delete` called by code of yours does not check it. See [A tree of pages](content.md#a-tree-of-pages).
+
 ## Plans and seats
 
 Of [`@afora/payments/plans`](plans-and-seats.md):

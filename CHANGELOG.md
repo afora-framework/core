@@ -34,6 +34,11 @@
 - **OpenAPI says both shapes of such a response,** and `clientOf` takes `lang` and types the answer in one language (#677).
 - **`afora.json` declares them** with `languages` and `{ "localized": ... }` (#677).
 
+### Content
+
+- **`@afora/content`, a new package, gives content as formulas,** experimental (#657): `revisioned` keeps the published version apart from the one being edited, `scheduled` publishes at a time, `translated` publishes languages one by one, `previewable` shows a draft by a signed link that ends, and `tree` keeps pages with a parent, an order and a path. All are declared in `afora.json` too. See [Content](docs/content.md).
+- **A route takes `cache: "no-store"`,** experimental, sent with every answer of it, refusals included (#657).
+
 ## 27.2.0-beta.6 — 2026-12-27
 
 The sixth beta of 27.2 covers what a whole product needs, as declarations: a store and its orders, plans and seats for teams, sign-in with an identity provider, live queries and rooms, queues outside the database, an audit log, encrypted keys, files and a cache. Every new feature is experimental ([API tiers](docs/api-tiers.md)), and was tested against local servers, not against the hosted services of Google, AWS, Stripe or Redis. What behaves differently comes first.

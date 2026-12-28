@@ -389,6 +389,7 @@ export type {
 // promote when: with `localizedPluginOf`, for a formula that reads stored values
 // of localized fields, as one that publishes the languages one by one.
 export { localizedFieldsOf } from "./core/blueprint/has-localized";
+// promote when: with `localizedFieldsOf`.
 export { inLanguage, mapLocalized } from "./core/blueprint/in-language";
 // promote when: with `localizedPluginOf`, the client of contracts that answer localized fields.
 export type { LocalizedClientOf } from "./core/client/types/client.interface";

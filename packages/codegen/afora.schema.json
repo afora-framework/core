@@ -2394,8 +2394,7 @@
 										},
 										"cache": {
 											"type": "string",
-											"const": "no-store",
-											"description": "Every answer over HTTP, a problem included, has Cache-Control: no-store."
+											"const": "no-store"
 										},
 										"body": {
 											"type": "boolean",
@@ -2930,8 +2929,7 @@
 										},
 										"cache": {
 											"type": "string",
-											"const": "no-store",
-											"description": "Every answer over HTTP, a problem included, has Cache-Control: no-store."
+											"const": "no-store"
 										},
 										"body": {
 											"type": "boolean",
