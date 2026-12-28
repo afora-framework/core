@@ -47,6 +47,26 @@ export function notificationNamesOf(name: string) {
 }
 
 /**
+ * The context key that says the tenant of a notification, as the package
+ * reads it: the option, or the scope of its preferences or of its box.
+ */
+function tenantContextOf(entry: Json, spec: Json): string | undefined {
+	if (typeof entry.tenant === "string") return entry.tenant;
+	const repositories = isObject(spec.repositories) ? spec.repositories : {};
+	const scopedBy = (name: unknown) => {
+		const repository = repositories[name as string];
+		const scope = isObject(repository) ? repository.scope : undefined;
+		return isObject(scope) && typeof scope.context === "string"
+			? scope.context
+			: undefined;
+	};
+	return (
+		scopedBy(entry.preferences) ??
+		(isObject(entry.inbox) ? scopedBy(entry.inbox.repository) : undefined)
+	);
+}
+
+/**
  * The use cases `notifications` gives that a spec names: `Notify<Name>` as a
  * dependency, and `Box<Name>` in a command.
  */
@@ -56,7 +76,13 @@ export function notificationDeclarations(spec: Json): Decl[] {
 	return Object.entries(notifications).flatMap(([name, entry]) => {
 		if (!NAME.test(name) || !isObject(entry)) return [];
 		const names = notificationNamesOf(name);
-		const made = (declared: string, input: Json, response: Json): Decl => ({
+		const made = (
+			declared: string,
+			input: Json,
+			response: Json,
+			contextKey?: string,
+		): Decl => ({
+			...(contextKey === undefined ? {} : { contextKey }),
 			kind: "useCase",
 			name: declared,
 			spec: {
@@ -75,6 +101,7 @@ export function notificationDeclarations(spec: Json): Decl[] {
 				names.send,
 				{ to: "json", data: entry.blueprint, key: "string?" },
 				{ queued: "integer", skipped: "integer" },
+				tenantContextOf(entry, spec),
 			),
 			...(isObject(entry.inbox)
 				? [made(names.box, { receiver: "string", data: "json" }, {})]

@@ -39,6 +39,8 @@ export interface Decl {
 	readonly builtIn?: "core" | "generated";
 	/** The generated file that exports a `"generated"` one; `repositories.ts` without it. */
 	readonly file?: string;
+	/** For a generated use case: the context key its callers must declare. */
+	readonly contextKey?: string;
 }
 
 /** A key of the top-level `providers`, of the spec or of one it extends. */

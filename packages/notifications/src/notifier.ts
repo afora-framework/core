@@ -443,7 +443,8 @@ export function notifierOf<Name extends string, Blueprint extends AnyBlueprint>(
 					channels: notification.templates,
 					mutable: notification.mutable,
 					defaults: notification.defaults,
-					...(tenant === undefined ? {} : { tenant }),
+					// What a scope says is not declared: it is read from the repositories.
+					...(options.tenant === undefined ? {} : { tenant: options.tenant }),
 				});
 				declare(Deliver, { role: "deliver" });
 				if (Box) declare(Box, { role: "box" });

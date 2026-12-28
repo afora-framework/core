@@ -281,4 +281,69 @@ describe("notifications in a spec", () => {
 			),
 		).toThrow();
 	});
+
+	/** The same notices, each repository of a team. */
+	const scoped = () => {
+		// biome-ignore lint/suspicious/noExplicitAny: a spec changed by hand
+		const copy = structuredClone(spec) as any;
+		for (const name of ["Notice", "Preference"]) {
+			copy.entities[name].fields.teamId = "string";
+		}
+		for (const name of ["Notices", "Preferences"]) {
+			copy.repositories[name].scope = { key: "teamId", context: "teamId" };
+		}
+		copy.useCases.Mention.context = { fields: { teamId: "string" } };
+		copy.commands.Shop.context = { fields: { teamId: "string" } };
+		copy.commands.Desk.context = { fields: { teamId: "string" } };
+		return copy;
+	};
+
+	test("with tenants, the generated application loads, sends and reads back (#372)", async () => {
+		const tenants = scoped();
+		expect(codes(tenants)).toEqual([]);
+		const files = generate(tenants as Spec, {}, options);
+		const dir = await makeProject(files, HAND);
+		projects.push(dir);
+		const checked = await run(dir, "bunx", "tsc", "-p", "tsconfig.json");
+		expect(checked.output).toBe("");
+
+		const domain = await import(join(dir, "src/domain/index.ts"));
+		process.env.VAPID_PUBLIC_KEY = keys().publicKey;
+		process.env.VAPID_PRIVATE_KEY = keys().privateKey;
+		const done = await domain.App.commands.Shop.run(
+			"mention",
+			{ who: "ana", post: "p1", token: "s3cr3t-marker" },
+			{ context: { teamId: "north" } },
+		);
+		expect(done).toEqual({ queued: 3 });
+		await domain.App.deliveries.drain();
+		const mail = await import(join(dir, "src/mailer.ts"));
+		expect(mail.sent).toHaveLength(1);
+
+		const extracted = extractSpec(domain.App, {
+			formulas,
+			outputDir: "src/domain",
+			imports: {
+				"services.mailer": "../mailer#mailer",
+				"services.texts": "../texts#texts",
+				"services.recipients": "../recipients#recipients",
+				"publishers.live": "../hub#hub",
+			},
+		});
+		expect(extracted.notifications).toEqual(tenants.notifications);
+		expect(generate(extracted, {}, options)).toEqual(files);
+	}, 60_000);
+
+	test("asks who notifies for the context of the tenant (#372)", () => {
+		const forgot = scoped();
+		delete forgot.useCases.Mention.context;
+		expect(codes(forgot).join("\n")).toContain(
+			'useCases.Mention.context: "notify" needs the context key "teamId"',
+		);
+		const named = structuredClone(spec) as unknown as ReturnType<
+			typeof scoped
+		>;
+		named.notifications.mention.tenant = "orgId";
+		expect(codes(named).join("\n")).toContain('needs the context key "orgId"');
+	});
 });
