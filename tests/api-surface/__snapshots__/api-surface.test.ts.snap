@@ -7081,6 +7081,9 @@ exports[`experimental entry (not contract) 1`] = `
   "(internal) Flat": [
     "type Flat<Value> = { [Key in keyof Value]: Value[Key]; };",
   ],
+  "(internal) FormParts": [
+    "export interface FormParts { entries(): Iterable<readonly [ string, unknown ]>; }",
+  ],
   "(internal) FormulaChange": [
     "export type FormulaChange = "restore" | "publish" | "unpublish" | "archive" | "unarchive" | "tag" | "untag" | "register" | "apiKeyCreate" | "apiKeyRevoke";",
   ],
@@ -7125,6 +7128,12 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "(internal) HasLocalizedIn": [
     "type HasLocalizedIn<Fields> = true extends { [Key in keyof Fields]: HasLocalized<Fields[Key]>; }[keyof Fields] ? true : false;",
+  ],
+  "(internal) HttpRequest": [
+    "export interface HttpRequest { param(name: string): string | undefined; query(): Readonly<Record<string, string | undefined>>; queryAll?(name: string): readonly string[]; readonly method?: string; header(name: string): string | undefined; text(): string | Promise<string>; form?(): Promise<FormParts>; bytes?(): Uint8Array | Promise<Uint8Array>; variable?(name: string): unknown; readonly takesStream?: true; readonly signal?: AbortSignal | undefined; readonly native?: unknown; }",
+  ],
+  "(internal) HttpResult": [
+    "export interface HttpResult { readonly status: number; readonly headers: Readonly<Record<string, string>>; readonly cookies: readonly string[]; readonly body: string | null; readonly stream?: ReadableStream<Uint8Array>; }",
   ],
   "(internal) IBlueprint": [
     "export interface IBlueprint<Properties extends IBlueprintCollection, Optional extends boolean = false> { readonly [Kind]: "blueprint"; readonly plugins: readonly IBlueprintPlugin[]; readonly properties: Properties; readonly schema: ISchema<BlueprintSchema<Properties>, BlueprintData<Properties>>; readonly optional: Optional; safeParse(value: unknown): ParseResult<OptionalValue<BlueprintValue<Properties>, Optional>>; parse(value: unknown): OptionalValue<BlueprintValue<Properties>, Optional>; readonly "~standard": StandardSchemaV1.Props<Optional extends true ? BlueprintInput<Properties> | undefined : BlueprintInput<Properties>, OptionalValue<BlueprintValue<Properties>, Optional>>; join<const Blueprints extends readonly AnyBlueprint[]>(...blueprints: Blueprints): IBlueprint<JoinedProperties<readonly [ { readonly properties: Properties; }, ...Blueprints ]>>; }",
@@ -8308,6 +8317,12 @@ exports[`experimental entry (not contract) 1`] = `
   "EventStreamFrame": [
     "export interface EventStreamFrame { readonly id?: string; readonly event?: string; readonly data?: string; readonly retry?: number; }",
   ],
+  "FeedOptions": [
+    "export interface FeedOptions { readonly origin: string; readonly path: string; readonly format: "atom" | "json"; readonly from: string; readonly title: string; readonly id?: string; readonly limit?: number; readonly input?: Readonly<Record<string, JsonValue>>; readonly map: { readonly title: FeedValue; readonly link: FeedValue; readonly id?: FeedValue; readonly summary?: FeedValue; readonly content?: FeedValue; readonly published?: FeedValue; readonly updated: FeedValue; readonly author?: FeedValue; }; readonly maxAge?: number; }",
+  ],
+  "FeedValue": [
+    "export type FeedValue = string | ((row: SiteRow) => unknown);",
+  ],
   "FieldPresentation": [
     "export interface FieldPresentation { readonly label?: PresentationText; readonly values?: Readonly<Record<string, PresentationText>>; }",
   ],
@@ -8791,6 +8806,18 @@ exports[`experimental entry (not contract) 1`] = `
   "SearchLanguage": [
     "export type SearchLanguage = "arabic" | "armenian" | "basque" | "catalan" | "danish" | "dutch" | "english" | "finnish" | "french" | "german" | "greek" | "hindi" | "hungarian" | "indonesian" | "irish" | "italian" | "lithuanian" | "nepali" | "norwegian" | "portuguese" | "romanian" | "russian" | "serbian" | "spanish" | "swedish" | "tamil" | "turkish" | "yiddish";",
   ],
+  "SiteDocument": [
+    "export interface SiteDocument { readonly path: string; readonly paths: readonly string[]; handle(request?: Pick<HttpRequest, "header" | "method">, path?: string): Promise<HttpResult>; }",
+  ],
+  "SiteRow": [
+    "export type SiteRow = Readonly<Record<string, unknown>>;",
+  ],
+  "SitemapEntry": [
+    "export interface SitemapEntry { readonly from: string; readonly page: string | ((row: SiteRow) => string | undefined); readonly lastmod?: string; readonly input?: Readonly<Record<string, JsonValue>>; readonly languages?: readonly string[]; }",
+  ],
+  "SitemapOptions": [
+    "export interface SitemapOptions { readonly origin: string; readonly path?: string; readonly entries: readonly SitemapEntry[]; readonly static?: readonly string[]; readonly maxAge?: number; }",
+  ],
   "SliceMask": [
     "export type SliceMask<Properties> = { readonly [Key in keyof Properties]?: true | FieldMask<Properties[Key]>; };",
   ],
@@ -9005,6 +9032,9 @@ exports[`experimental entry (not contract) 1`] = `
   "eventStreamFrame": [
     "export declare function eventStreamFrame({ id, event, data, retry, }: EventStreamFrame): string;",
   ],
+  "feed": [
+    "feed: (options: FeedOptions) => SinkStage<SiteDocument>",
+  ],
   "formulaCatalogOf": [
     "export declare function formulaCatalogOf<const Formulas extends readonly AnyFormula[]>(...formulas: Formulas): IFormulaCatalog<FormulasByName<Formulas>>;",
   ],
@@ -9109,6 +9139,9 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "sensitivePathOf": [
     "export declare function sensitivePathOf(blueprint: AnyBlueprint, only?: readonly string[]): string | undefined;",
+  ],
+  "sitemap": [
+    "sitemap: (options: SitemapOptions) => SinkStage<SiteDocument>",
   ],
   "sliceOf": [
     "sliceOf: { <const Blueprint extends AnyBlueprint, const Selector>(blueprint: Blueprint, selector: ExactMask<Selector, SliceMask<PropertiesOf<Blueprint>>>): NoInfer<SlicedBlueprint<PropertiesOf<Blueprint>, Selector>>; <const Blueprint extends AnyBlueprint, const Selector extends AnyBlueprint | AnyRecordClass>(blueprint: Blueprint, selector: MaskOf<Selector> extends SliceMask<PropertiesOf<Blueprint>> ? Selector : never): NoInfer<SlicedBlueprint<PropertiesOf<Blueprint>, MaskOf<Selector>>>; }",
@@ -14270,6 +14303,194 @@ exports[`afora.json schema 1`] = `
                       "sink": {
                         "const": "messages",
                         "description": "Runs the messages another system puts in a queue.",
+                        "type": "string",
+                      },
+                    },
+                    "required": [
+                      "sink",
+                      "options",
+                    ],
+                    "type": "object",
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "options": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "entries": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "from": {
+                                  "description": "A public listing: "Site.pages".",
+                                  "type": "string",
+                                },
+                                "input": {
+                                  "patternProperties": {
+                                    "^.*$": {},
+                                  },
+                                  "type": "object",
+                                },
+                                "languages": {
+                                  "items": {
+                                    "type": "string",
+                                  },
+                                  "minItems": 1,
+                                  "type": "array",
+                                },
+                                "lastmod": {
+                                  "type": "string",
+                                },
+                                "page": {
+                                  "description": ""/posts/{slug}", of a row.",
+                                  "type": "string",
+                                },
+                              },
+                              "required": [
+                                "from",
+                                "page",
+                              ],
+                              "type": "object",
+                            },
+                            "type": "array",
+                          },
+                          "maxAge": {
+                            "maximum": 3600,
+                            "minimum": 0,
+                            "type": "integer",
+                          },
+                          "origin": {
+                            "description": ""https://site.example".",
+                            "type": "string",
+                          },
+                          "path": {
+                            "type": "string",
+                          },
+                          "static": {
+                            "items": {
+                              "type": "string",
+                            },
+                            "type": "array",
+                          },
+                        },
+                        "required": [
+                          "origin",
+                          "entries",
+                        ],
+                        "type": "object",
+                      },
+                      "sink": {
+                        "const": "sitemap",
+                        "type": "string",
+                      },
+                    },
+                    "required": [
+                      "sink",
+                      "options",
+                    ],
+                    "type": "object",
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "options": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "format": {
+                            "anyOf": [
+                              {
+                                "const": "atom",
+                                "type": "string",
+                              },
+                              {
+                                "const": "json",
+                                "type": "string",
+                              },
+                            ],
+                          },
+                          "from": {
+                            "description": "A public listing: "Site.posts".",
+                            "type": "string",
+                          },
+                          "id": {
+                            "type": "string",
+                          },
+                          "input": {
+                            "patternProperties": {
+                              "^.*$": {},
+                            },
+                            "type": "object",
+                          },
+                          "limit": {
+                            "maximum": 100,
+                            "minimum": 1,
+                            "type": "integer",
+                          },
+                          "map": {
+                            "additionalProperties": false,
+                            "description": "Keys of the row.",
+                            "properties": {
+                              "author": {
+                                "type": "string",
+                              },
+                              "content": {
+                                "type": "string",
+                              },
+                              "id": {
+                                "type": "string",
+                              },
+                              "link": {
+                                "type": "string",
+                              },
+                              "published": {
+                                "type": "string",
+                              },
+                              "summary": {
+                                "type": "string",
+                              },
+                              "title": {
+                                "type": "string",
+                              },
+                              "updated": {
+                                "type": "string",
+                              },
+                            },
+                            "required": [
+                              "title",
+                              "link",
+                              "updated",
+                            ],
+                            "type": "object",
+                          },
+                          "maxAge": {
+                            "maximum": 3600,
+                            "minimum": 0,
+                            "type": "integer",
+                          },
+                          "origin": {
+                            "description": ""https://site.example".",
+                            "type": "string",
+                          },
+                          "path": {
+                            "type": "string",
+                          },
+                          "title": {
+                            "type": "string",
+                          },
+                        },
+                        "required": [
+                          "origin",
+                          "path",
+                          "format",
+                          "from",
+                          "title",
+                          "map",
+                        ],
+                        "type": "object",
+                      },
+                      "sink": {
+                        "const": "feed",
                         "type": "string",
                       },
                     },

@@ -130,6 +130,18 @@ See [Localized fields](localized.md).
 - **A property with code of its own has no client validator.** With a `preHandle`, `afterHandle` or `parse` written by hand, the server alone validates it. A client validator does not check `unique` either. See [Validators for a client](client-validators.md).
 - **`afora diff` does not follow code.** What a hand-written `execute` or stage does, enqueues or writes, and what a delete cascades to, are not compared: review those yourself. See [afora diff](cli.md#afora-diff).
 
+## Sitemap and feed
+
+Experimental. See [Sitemap and feed](feeds.md).
+
+- **The HTTP sinks do not mount them.** Serve `handle` from your server. See [Serve them](feeds.md#serve-them).
+- **A listing is read with no context,** so one that needs a context, a tenant included, cannot be built: the answer is a `500`. See [What is shown](feeds.md#what-is-shown).
+- **A document is kept in the memory of each process** for `maxAge`, so a row removed or made private may stay in it that long, and each instance builds its own. See [Caching](feeds.md#caching).
+- **`Last-Modified` is the newest date of the rows listed,** which a removed row does not move forward. The `ETag` does change. See [Caching](feeds.md#caching).
+- **A feed has no languages,** and its `content` is plain text, not HTML. A localized value is read by a function of your own. See [Feed](feeds.md#feed).
+- **A feed reads at most 1,000 rows** to find the ones it can show. See [Feed](feeds.md#feed).
+- **A sensitive key that is mapped shows its mask,** not its value. See [What is shown](feeds.md#what-is-shown).
+
 ## Formulas
 
 - **What a formula declares is checked, not what its code reads.** A `run` function, a plugin of your own or the `from` of an event may use a sensitive key: review them. See [Sensitive keys](formulas.md#sensitive-keys).

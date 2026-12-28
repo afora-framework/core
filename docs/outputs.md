@@ -91,6 +91,8 @@ outputOf({
 
 **A status chosen at run time.** A use case may return `withStatus(status, body)` from `execute`, e.g. a health check that answers `503` with the same body as its `200` (see [A status chosen at run time](use-cases.md#a-status-chosen-at-run-time)). `operation.invoke` then resolves with a view of the body made for that call, which reads as the body (fields, getters, `toJSON`, `Array.isArray`) and carries the status: `chosenStatusOf(value)` (from `@afora/core/adapters`) gives it, `undefined` when the use case chose none. A transform that replaces `invoke` (`operationOf(operation, { invoke })`) and wraps the original must resolve with the very value the original gave for the status to reach the sink: a copy or a new object has none, and is sent with the route status. A sink that serves HTTP sends the body with the status when the route declares it (its `status` or one of its `statuses`), and answers `UndeclaredStatus` (`Output` layer, a 500 whose detail is always masked) for any other. The body of a 5xx chosen this way is the response, not a problem. `outputValueOf` gives the body, so a sink that does not speak HTTP (`websocket`, `mcpTools`) ignores the status.
 
+**The `sitemap` and `feed` sinks**, experimental, build a sitemap and an Atom or JSON Feed from the public listings of an output: see [Sitemap and feed](feeds.md).
+
 **The `openapi` sink.** `openapi({ info, servers?, basePath?, route?, responses?, requestId?, security? })` (in `StdStages`) builds an OpenAPI 3.1 document from the operations:
 
 <!-- docs:code continue -->

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The sinks `sitemap` and `feed`, experimental: in the schema, validated (their options, and listings anyone may call), generated and extracted back (#679).
 - `useCases.<Name>.parts`, experimental: validated, generated, extracted back and written to the client (#675).
 - `languages` and `{ "localized": ... }`, experimental: validated, generated (`localized.ts`), extracted back and written into the client; an index may name a path as `title.pt` (#677).
 
