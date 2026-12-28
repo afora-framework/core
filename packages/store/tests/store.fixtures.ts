@@ -48,11 +48,14 @@ class Order extends entityOf(
 ) {}
 
 export const entities = { Product, Cart, Order };
+export { Cart };
 
 /** A store over `provider`, with a gateway in memory. */
 export function storeOf(
 	provider: IRepositoryProvider = inMemoryProvider(),
 	gateway: MemoryGateway = memoryGateway(),
+	/** An order with more than the one above. */
+	Placed: typeof Order = Order,
 ) {
 	const clock = manualClock();
 	const Products = repositoryOf({
@@ -72,7 +75,7 @@ export function storeOf(
 		actions: ["findByHolder", "create", "update", "delete"],
 	});
 	const Orders = repositoryOf({
-		entity: Order,
+		entity: Placed,
 		relations: [Carts],
 		actions: ["findById", "findMany", "create", "update"],
 	});
@@ -117,7 +120,7 @@ export function storeOf(
 		name: "store",
 		commands: { Shop },
 		repositories: { Products, Carts, Orders, Deliveries },
-		entities: { ...entities, Delivery },
+		entities: { ...entities, Order: Placed, Delivery },
 		provider,
 		runtime: { clock },
 		services: { payments: () => gateway },
