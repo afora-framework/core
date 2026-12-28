@@ -143,7 +143,9 @@ export async function modelsCheck(
 				`${JSON.stringify({ command: "models", ok: code === 0, exitCode: code, ...fields }, null, 2)}\n`,
 			);
 		} else if (mode === "plain") {
-			(code === 0 ? s.io.out : s.io.err)(`${lines.map((line) => safeText(line)).join("\n")}\n`);
+			(code === 0 ? s.io.out : s.io.err)(
+				`${lines.map((line) => safeText(line)).join("\n")}\n`,
+			);
 		} else {
 			const paint = code === 0 ? s.paint : s.errPaint;
 			const mark = symbols(paint)[code === 0 ? "ok" : "bad"];
