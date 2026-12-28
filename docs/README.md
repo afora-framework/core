@@ -86,6 +86,7 @@ A property validates one value, a blueprint is a shape made of properties, a rec
 | [File storage](storage.md)                          | Storing uploaded files in memory, on a disk or on S3, with `@afora/storage`.       |
 | [Cache](cache.md)                                   | Caching JSON values in memory or Redis, with `@afora/cache`.                       |
 | [Language models](ai.md)                            | Calling a model from a use case, its output, tools and limits, with `@afora/ai`.   |
+| [Threads and messages](chat.md)                     | A chat whose threads belong to a caller, answered by a model in parts (experimental). |
 | [Retrieval](rag.md)                                 | Finding the text, or the rows, that answer a query, with `@afora/rag` (experimental). |
 | [Testing an application](testing.md)                | Testing records, use cases, an application and its HTTP API, without a database.   |
 | [Conformance suite](conformance.md)                 | Cases, as data, for what a spec gives: values and issues, readable by any runner.  |
@@ -123,6 +124,7 @@ One page per concept, the spec of its behavior. Reading them in this order works
 | [Jobs](jobs.md)                                      | `jobs` and `queues`: running a use case later, `enqueue`, keys, delays, retries. Experimental.             |
 | [Messages from another system](queue-messages.md)    | `messages`: an operation run by each message of a queue. Experimental.                                    |
 | [Schedules](schedules.md)                            | `schedules`: enqueuing a job by `every` or `cron`, in UTC, once per tick. Experimental.                    |
+| [Feature flags](flags.md)                            | `flagOf`: values per caller from rules kept as data, `access.flag`, and what a client is told. Experimental. |
 | [Logging](logging.md)                                | `log` and log providers, the `Logger` dependency, `logFrom`; what afora logs.                              |
 | [Tracing](tracing.md)                                | `trace` and `@afora/otel`: the spans afora makes, their attributes, no value in any span.                  |
 | [Standard Schema](standard-schema.md)                | Hono, tRPC, TanStack Form, `safeParse`, `stripUndeclared`.                                                 |

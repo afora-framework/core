@@ -536,6 +536,10 @@ The sink `messages` (experimental) runs an operation for each message another sy
 
 `input` is the same for every run, and has to hold what the use case of the job requires (`missing_schedule_input`). Its keys are checked here, and its values only when the application is declared: `{ "days": "x" }` for an integer passes `validateSpec`, and `applicationOf` refuses it. `every` goes from one minute to 365 days, and an expression that never happens is refused (`invalid_schedule`). A schedule may name a job of a spec this one extends. Nothing ticks unless the [deliveries run](schedules.md#running).
 
+## Flags
+
+`flags` (experimental) declares values read per call from rules ([Feature flags](flags.md#in-an-aforajson)): each has a `field`, a `default` and optionally `visible`. A use case lists the ones it reads in `flags` and reads them as `$flags.<name>`; `access.flag` names a boolean one that has to be on.
+
 ## Teams
 
 `teams` (experimental) says who is in a tenant and with which role, for the standard use cases of a team, which name one in the option `team` ([Teams](teams.md#in-an-aforajson)). A team names its three repositories, the context key that says the team of a call, the scopes of each role, the one that owns and the scope that manages the members:
@@ -1498,7 +1502,7 @@ A class usually extends the generated `<Name>Base`, and then it declares what th
 - **What is compared:** `route`, `access`, `input`, `response`, `context`, `errors`, `idempotent`, `parts`, `limits` and `live`. A difference throws `InvalidApplicationDeclaration`, which names the use case and the keys that differ. `afora-codegen check` and `generate` read the spec alone, so they do not tell it.
 - **A class that extends its base passes** with no work, unless it overrides one of those keys, with a static member or with `@Route` or `@Access`. Declare the key in the spec instead.
 - **Any other class is compared by what it means.** The order of keys, scopes, errors and limits, the unit of a window, a default that is written out, the name of a property and its documentation make no difference. The constraints and the options of a property do (`"hosts": "public"`), and so do whether it is optional, sensitive or unique and the code that handles its value. A record, an entity and an exception must be the same class.
-- **What is not compared:** the `name` of the class and what documents it (`description`, `tags`, `deprecated`, `presentation`), and how it does its work (`dependencies`, `steps`, `strictSteps`). A `select` by `tags` in an output reads the tags of the class, so keep them the same where one chooses what is served.
+- **What is not compared:** the `name` of the class and what documents it (`description`, `tags`, `deprecated`, `presentation`), and how it does its work (`dependencies`, `flags`, `steps`, `strictSteps`). A `select` by `tags` in an output reads the tags of the class, so keep them the same where one chooses what is served.
 
 ## Entities with methods
 
@@ -1692,6 +1696,7 @@ An entity lists its [formulas](formulas.md) by name, and a command serves a repo
 `Blog` has `create`, `get`, `list`, `publish` and `unpublish`, each with its route, and `Posts` gets the actions they need. The generated code has `formulas: (ctx) => [ctx.publishable]` in the entity and `...resourceOf(Posts, { ... })(StdUseCases.context)` in the command, and is extracted back as it was written.
 
 - **`formulas`** holds names, or `{ "use": "publishable", "without": ["unpublish"] }` to [leave parts out](formulas.md#leaving-a-part-out), with the options of a formula beside them. The formulas of `@afora/core` have a name in a spec, and so do those of the packages the project installs. `afora_catalog` lists them.
+- **A sensitive option** of a formula, as `system` of [`message`](chat.md), is `{ "env": "NAME" }`, the variable of the environment that holds it, read when it is used: a literal is `invalid_formula_option`, and `afora env` lists the variable.
 - **`resources`** maps a repository to its `path`, the `actions` to give (all five by default; `[]` for those of the formulas alone) and the `access`: one for every operation, or one by operation. A resource has to give some operation: empty `actions` with no use case of a formula are refused. A use case a formula adds needs an access, `{ "public": true }` if anyone may call it. It works over any repository. Over an entity without formulas it stands for the use cases it gives, `CreatePost`, `GetPost`, and comes back as them. `useCases` may be left out of a command that has `resources`, and adds to them otherwise.
 - **`names`** of a resource calls an operation something else in the command, for one that serves two entities with the same formula: `"names": { "publish": "publishPage" }`. `access` still names the operation as the resource does.
 - **The use cases of a resource over an entity with formulas** belong to its command. Another declaration that names one is `formula_use_case`: declare a use case of your own, under another name. A standard use case written by hand that would lose the options a formula adds to it is `formula_conflict`.

@@ -19,6 +19,7 @@ import type {
 	IEventPublisher,
 } from "../../event-policy/types/event-policy.interface";
 import type { ExceptionLayers } from "../../exception/enums/exception-layers";
+import type { AnyFlag, FlagProvider } from "../../flags/types/flags.interface";
 import type {
 	FormulaDescriptor,
 	FormulaOrigin,
@@ -200,6 +201,23 @@ export interface ApplicationSettings<
 	 * last extended application that has one; none by default.
 	 */
 	readonly trace?: ITracer;
+	/**
+	 * The flags of the application, each under its name: every flag a use case
+	 * declares in `flags` is one of them. An application that extends it
+	 * inherits them.
+	 *
+	 * @experimental
+	 */
+	readonly flags?: Readonly<Record<string, AnyFlag>>;
+	/**
+	 * Where the rules of the flags are read from: `inMemoryFlags()`,
+	 * `repositoryFlags(repository)` or your own `FlagProvider`. Without one,
+	 * every flag has its default. A repository it reads that is registered in
+	 * `repositories` is bound as the others are.
+	 *
+	 * @experimental
+	 */
+	readonly flagProvider?: FlagProvider;
 	/**
 	 * The runtime services of everything it runs: its use cases, commands and
 	 * outputs, the entities they build, its repositories. Each service given
@@ -990,6 +1008,18 @@ export interface UseCaseDependencyDescription {
 	readonly ref: string;
 }
 
+/** A flag of an application, as `describe()` gives it. @experimental */
+export interface FlagDescription {
+	/** The application that declares it. */
+	readonly from: string;
+	/** What its value is. */
+	readonly field: FieldDescription;
+	/** Absent for an optional flag that has no value without a rule. */
+	readonly default?: unknown;
+	/** Present when a client may be told of it. */
+	readonly visible?: true;
+}
+
 /** A use case: its metadata, fields and what it depends on. */
 export interface UseCaseDescription {
 	readonly from: string;
@@ -1004,6 +1034,8 @@ export interface UseCaseDescription {
 	readonly presentation?: UseCasePresentation;
 	/** Who may call it, from the `access` setting or `@Access`. */
 	readonly access?: AccessDeclaration;
+	/** The names of the flags it reads, from the `flags` setting. @experimental */
+	readonly flags?: readonly string[];
 	/** How many times it may be called, from the `limits` setting. */
 	readonly limits?: readonly UseCaseLimit[];
 	/**
@@ -1226,6 +1258,13 @@ export interface ApplicationDescription {
 	readonly jobs?: Readonly<Record<string, JobDescription>>;
 	/** Its schedules (inherited ones included), by name; present only when it has some. */
 	readonly schedules?: Readonly<Record<string, ScheduleDescription>>;
+	/**
+	 * Its flags (inherited ones included), by name; present only when it has
+	 * some.
+	 *
+	 * @experimental
+	 */
+	readonly flags?: Readonly<Record<string, FlagDescription>>;
 	/**
 	 * The teams of its standard use cases (inherited ones included), by name;
 	 * present only when it has some.

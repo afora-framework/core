@@ -5,6 +5,7 @@
 ### What behaves differently from beta 6
 
 - **`signal` is a new member of a use case,** so a property or method of that name in a subclass of yours now clashes with it: rename it (#675).
+- **`flags` is a new member of a use case that declares flags,** and a refusal of `access` may have `details.reason: "flag"` for the server: a `switch` over the reasons has one more case (#373).
 
 ### Language models
 
@@ -33,12 +34,25 @@
 
 - **A use case can answer in parts,** experimental: with `parts`, `execute` may be `async *execute()`. Each part is checked and masked, `command.run` takes `onPart` and `signal`, and an aborted call is a `CallAborted`; the events of what it wrote are delivered once its generator settles. See [Answers in parts](docs/parts.md) (#675).
 - The HTTP sinks send them as server-sent events to a request that asks for `text/event-stream`, and `@afora/ws` under the id of the call. `clientOf` has `api.Name.parts`, the OpenAPI document and the served contracts describe them, and `afora.json` declares them with `useCases.<Name>.parts` (#675).
+- **A use case plugin may answer in parts,** experimental: `compile` gives `parts` and `stream`, an async generator, in place of `steps` (#676).
+- **Threads and messages are formulas,** experimental: `conversation` and `message`, in `@afora/ai/chat`, keep a thread per owner and tenant and answer a message with the model, in parts, with a bounded history; a second message while one is answered is a `ThreadBusy`, a 409. See [Threads and messages](docs/chat.md) (#676).
+- The standard `update` takes `omit`, as `create` does, for change keys its input does not take (#676).
+- A sensitive option of a formula may be `{ env: "NAME" }`, and in `afora.json` it is given no other way; extraction refuses one given as a literal (#676).
+- [`examples/chat`](examples/chat/README.md) is a chat in `afora.json` with two operations as tools (#676).
+- A `value` option of a formula whose field is sensitive reaches its use cases as a function that gives the value, so that `describe()` does not show it (#676).
 
 ### Languages
 
 - **Localized fields,** experimental: `localizedPluginOf` and `ctx.localizedOf` declare one value per language, the standard `update` changes the languages it is given, `?lang=` (and `Accept-Language`, with `languages.negotiate`) answers in one, and `where`, `orderBy` and `indexes` take a path as `title.pt`. See [Localized fields](docs/localized.md) (#677).
 - **OpenAPI says both shapes of such a response,** and `clientOf` takes `lang` and types the answer in one language (#677).
 - **`afora.json` declares them** with `languages` and `{ "localized": ... }` (#677).
+
+### Feature flags
+
+- **`flagOf` declares a value read per call from rules,** experimental (#373): `flags` and `flagProvider` of an application, `this.flags` and `$flags`, rules by subject, scope, tenant, claim and percent, `inMemoryFlags`, `repositoryFlags` and `flagProviderContract`. See [Feature flags](docs/flags.md).
+- **`access: { flag }` opens an operation only while the flag is on,** with the same 403 as any other refusal, and a 503 (`FlagUnavailable`) when the flag or its saved rules cannot be read. `accessChangesOf` counts losing it as weaker.
+- **An HTTP output serves the values of the visible flags at `<contracts path>/flags`,** per caller and never cached; a flag that is not visible appears in nothing a client reads.
+- **`flags` is in `afora.json`,** in `describe()` and in `afora_project`.
 
 ## 27.2.0-beta.6 — 2026-12-27
 

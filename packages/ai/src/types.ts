@@ -27,6 +27,8 @@ export interface ModelTool {
 	readonly name: string;
 	readonly description: string;
 	readonly inputSchema: object;
+	/** The id of the operation it runs, for one `modelTools` made. */
+	readonly operation?: string;
 	run(
 		input: unknown,
 		call: { readonly signal?: AbortSignal },

@@ -23,6 +23,7 @@ import { isAbortedCall } from "../exception/aborted";
 import { ExceptionLayers } from "../exception/enums/exception-layers";
 import { Exception } from "../exception/exception";
 import { guard } from "../exception/guard";
+import type { FlagsHeld } from "../flags/key";
 import {
 	checkFormulaOperations,
 	checkResourceBatches,
@@ -62,6 +63,7 @@ import {
 	type CallOrigin,
 	CurrentDeliveryKey,
 	type ExecutionScope,
+	FlagsKey,
 	OriginKey,
 	PartsKey,
 	ScopeKey,
@@ -514,6 +516,7 @@ function declareCommand<
 					env?: unknown;
 					replace?: unknown;
 					[OriginKey]?: CallOrigin;
+					[FlagsKey]?: FlagsHeld;
 					[CallerSpanKey]?: ITraceSpan;
 					[CurrentDeliveryKey]?: CurrentDeliveryInfo;
 					[SettleKey]?: (outcome: CallOutcome) => Promise<void>;
@@ -606,6 +609,7 @@ function declareCommand<
 					: subscribed?.hears;
 			// Who calls: for the services, and for the steps that check a scope.
 			const origin = options?.[OriginKey];
+			const flags = options?.[FlagsKey];
 			const signal = options?.[PartsKey]?.signal;
 			const audit = isAuditedCommand(command)
 				? { operation: where }
@@ -618,6 +622,7 @@ function declareCommand<
 				!delivery &&
 				!storesEvent &&
 				!origin &&
+				!flags &&
 				!audit &&
 				!signal &&
 				!replacements
@@ -634,6 +639,7 @@ function declareCommand<
 				...(delivery ? { delivery } : {}),
 				...(storesEvent ? { storesEvent } : {}),
 				...(origin ? { origin } : {}),
+				...(flags ? { flags } : {}),
 				...(audit ? { audit } : {}),
 				...(signal ? { signal } : {}),
 				...(services ? { services: new Map(), context: callContext } : {}),

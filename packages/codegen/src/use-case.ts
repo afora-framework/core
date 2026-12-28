@@ -14,6 +14,7 @@ import { checkEmailLink, checkVerifiedInput } from "./email-link";
 import { checkStoredKeys, encryptedKeysOf, maskedKeysOf } from "./encrypted";
 import { ENSURE_KINDS } from "./ensure-kinds";
 import { checkExpression } from "./expression";
+import { flagFieldsOf } from "./flags";
 import { checkRefreshToken } from "./generic-token";
 import { entitiesIn, fieldsOfDecl, flagOf } from "./graph";
 import { checkIdempotent } from "./idempotency";
@@ -807,6 +808,11 @@ function checkGenericUseCase(
 			}
 			continue;
 		}
+		// A formula says why the use case is not served over its entity.
+		if (info && key === "refused" && typeof value === "string") {
+			invalid(key, `"${info.name}" is not served here: ${value}.`);
+			continue;
+		}
 		if (info && !known.includes(key)) {
 			invalid(
 				key,
@@ -1341,6 +1347,7 @@ export function checkUseCase(
 		"input",
 		"response",
 		"context",
+		"flags",
 		"dependencies",
 		"errors",
 		"implementation",
@@ -1496,7 +1503,7 @@ export function checkUseCase(
 	const implPath = [...path, "implementation"];
 	if (implementation === undefined) {
 		// A contract: what a client calls. It runs nothing, so it has nothing to run with.
-		for (const key of ["context", "dependencies", "limits"] as const) {
+		for (const key of ["context", "dependencies", "flags", "limits"] as const) {
 			if (spec[key] !== undefined) {
 				issues.push(
 					issue(
@@ -1543,14 +1550,16 @@ export function checkUseCase(
 			);
 		}
 	}
+	const flags = flagFieldsOf(spec, scope);
 	checkSteps(implementation.steps, implPath, {
 		scope,
-		roots: rootTypesOf(inputFields, contextFields, dependencies),
+		roots: rootTypesOf(inputFields, contextFields, dependencies, flags),
 		// Told at the response, when it is wrong.
 		response: issues.some((one) => isWithin(one.path, [...path, "response"]))
 			? UNKNOWN
 			: typeOfSpec(spec.response),
 		hasContext: context !== undefined,
+		hasFlags: flags !== undefined,
 		dependencies,
 		given: spec.dependencies,
 		errors,
@@ -1599,6 +1608,8 @@ interface StepsContext {
 	/** What it returns. */
 	readonly response: StepType;
 	readonly hasContext: boolean;
+	/** Whether it declares `flags`, which `$flags` then reads. */
+	readonly hasFlags: boolean;
 	readonly dependencies: ReadonlyMap<string, Decl>;
 	/** The `dependencies` as the use case writes them: a service is no declaration. */
 	readonly given: unknown;
@@ -1742,6 +1753,13 @@ function checkList(
 								),
 					);
 				} else checkPath(`"${first}" does not declare`);
+				return;
+			}
+			// The flags of the use case, unless an earlier step binds the name.
+			if (root === "flags" && ctx.hasFlags && !names.has(root)) {
+				if (first === undefined) {
+					fail("unknown_key", `"${text}" must name a flag.`, key);
+				} else checkPath("the use case does not declare in flags");
 				return;
 			}
 			// The delivery the call runs for, unless an earlier step binds the name.

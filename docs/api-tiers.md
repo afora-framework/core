@@ -682,6 +682,7 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `MissingRecordPlugin`              | type  | stable       | `@afora/core`              | Type on the reader path: [Use cases](use-cases.md).                                                                    |
 | `MissingRepositoryAction`          | type  | stable       | `@afora/core`              | Type on the reader path: [Use cases](use-cases.md).                                                                    |
 | `UseCaseCompilation`               | type  | stable       | `@afora/core`              | Type on the reader path: [Use cases](use-cases.md).                                                                    |
+| `UseCasePartsCompilation`          | type  | experimental | `@afora/core`              | Reader path: [Use cases](use-cases.md#plugins).                                                                        |
 | `UseCaseContextOf`                 | type  | internal     | none                       | Marked `@internal`.                                                                                                    |
 | `UseCaseFieldPlan`                 | type  | stable       | `@afora/core`              | Type on the reader path: [Use cases](use-cases.md).                                                                    |
 | `UseCaseMaker`                     | type  | stable       | `@afora/core`              | Type on the reader path: [Use cases](use-cases.md).                                                                    |

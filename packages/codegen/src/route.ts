@@ -267,6 +267,7 @@ const ACCESS_KEYS = [
 	"context",
 	"tenant",
 	"verified",
+	"flag",
 ];
 
 /**
@@ -285,7 +286,7 @@ export function checkAccess(
 	if (!isObject(access)) {
 		bad(
 			path,
-			'"access" is { "public": true } or { "scopes"?, "owner"?, "context"?, "tenant"?, "verified"? }.',
+			'"access" is { "public": true } or { "scopes"?, "owner"?, "context"?, "tenant"?, "verified"? }, with "flag"? in either.',
 		);
 		return;
 	}
@@ -305,10 +306,10 @@ export function checkAccess(
 		bad([...path, "public"], '"public" must be a boolean.');
 	}
 	if (access.public === true) {
-		if (Object.keys(access).length > 1) {
+		if (Object.keys(access).some((key) => key !== "public" && key !== "flag")) {
 			bad(
 				path,
-				'"public": true takes no other option: anyone may call the use case.',
+				'"public": true takes no other option but "flag": anyone may call the use case.',
 			);
 		}
 		return;

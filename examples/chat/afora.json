@@ -1,0 +1,163 @@
+{
+	"$schema": "../../packages/codegen/afora.schema.json",
+	"version": 1,
+	"name": "chat",
+	"output": {
+		"dir": "src/domain"
+	},
+	"provider": "inMemory",
+	"services": {
+		"model": {
+			"import": "../model.ts#model"
+		},
+		"chatTools": {
+			"import": "../tools.ts#chatTools"
+		}
+	},
+	"entities": {
+		"Note": {
+			"fields": {
+				"title": "text"
+			},
+			"formulas": ["ownable"]
+		},
+		"Thread": {
+			"fields": {},
+			"formulas": ["conversation"]
+		},
+		"Message": {
+			"fields": {
+				"thread": "Thread"
+			},
+			"formulas": [
+				{
+					"use": "message",
+					"model": "fast",
+					"system": {
+						"env": "CHAT_SYSTEM"
+					},
+					"history": {
+						"last": 20
+					},
+					"tools": ["Desk.create", "Desk.list"],
+					"limits": [
+						{
+							"max": 30,
+							"window": {
+								"hours": 1
+							}
+						}
+					]
+				}
+			]
+		}
+	},
+	"repositories": {
+		"Notes": {
+			"entity": "Note",
+			"actions": ["create", "findPage"]
+		},
+		"Threads": {
+			"entity": "Thread",
+			"actions": [
+				"findById",
+				"findMany",
+				"findCursor",
+				"create",
+				"patchMany",
+				"deleteMany"
+			]
+		},
+		"Messages": {
+			"entity": "Message",
+			"actions": ["findMany", "findCursor", "create", "deleteMany"],
+			"relations": ["Threads"]
+		}
+	},
+	"useCases": {
+		"ListNotes": {
+			"generic": "list",
+			"repository": "Notes",
+			"options": {
+				"owner": {
+					"context": "userId"
+				}
+			},
+			"route": {
+				"method": "get",
+				"path": "/notes"
+			},
+			"access": {
+				"context": {
+					"userId": "subject"
+				}
+			}
+		}
+	},
+	"commands": {
+		"Desk": {
+			"resources": {
+				"Notes": {
+					"path": "/notes",
+					"actions": ["create"],
+					"access": {
+						"context": {
+							"userId": "subject"
+						}
+					}
+				}
+			},
+			"useCases": {
+				"list": "ListNotes"
+			}
+		},
+		"Chat": {
+			"resources": {
+				"Messages": {
+					"path": "/threads",
+					"actions": []
+				}
+			}
+		}
+	},
+	"outputs": {
+		"Api": {
+			"commands": ["Chat", "Desk"],
+			"access": {
+				"required": true
+			},
+			"pipe": [
+				{
+					"sink": "hono",
+					"options": {
+						"auth": {
+							"jwt": {
+								"secret": {
+									"env": "JWT_SECRET"
+								}
+							}
+						},
+						"docs": {
+							"path": "/openapi.json",
+							"info": {
+								"title": "Chat",
+								"version": "1.0.0"
+							}
+						}
+					}
+				}
+			]
+		},
+		"Assistant": {
+			"commands": ["Desk"],
+			"pipe": [
+				{
+					"sink": "modelTools",
+					"options": {
+						"include": ["Desk.create", "Desk.list"]
+					}
+				}
+			]
+		}
+	}
+}

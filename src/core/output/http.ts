@@ -18,7 +18,7 @@ import {
 	runInSpan,
 	startSpan,
 } from "../tracing/tracing";
-import { isPrincipal } from "../use-case/access";
+import { isPrincipal, isTenantValue } from "../use-case/access";
 import { IDEMPOTENCY_HEADER } from "../use-case/idempotent";
 import { respondedWith, responseJsonOf } from "../use-case/response";
 import { HEADER_NAME } from "../use-case/route";
@@ -44,6 +44,7 @@ import {
 	UndeclaredStatus,
 	WebhookSecretMissing,
 } from "./exceptions";
+import { flagTenantOf, flagValuesFor, visibleFlagsOf } from "./flag-client";
 import {
 	contentMismatchOf,
 	DEFAULT_MAX_PARTS,
@@ -1102,7 +1103,14 @@ export function compileRoutes(
 					};
 				}
 
-				const { sent, response } = await answerOf(input, call);
+				// A use case in parts that is asked for one answer is aborted with
+				// the request too: what it has done so far is what it keeps.
+				const { sent, response } = await answerOf(
+					input,
+					parts === undefined || request.signal === undefined
+						? call
+						: { ...call, signal: request.signal },
+				);
 				const etag =
 					etagKey !== undefined && sent < 300
 						? etagOf(etagKey, response)
@@ -1282,6 +1290,75 @@ export function compileRoutes(
 		});
 	}
 
+	let flags: RouteTable["flags"];
+	const visible = contracts ? visibleFlagsOf(operations) : [];
+	if (contracts && visible.length > 0) {
+		const path = `${trimmed(contracts.path)}/flags`;
+		if (
+			(docs && trimmed(docs.path) === path) ||
+			compiled.some(
+				(route) => route.method === "get" && patternMatches(route.path, path),
+			)
+		) {
+			throw new InvalidOutputStage({
+				source,
+				details: {
+					reason: `The path of the flags "${path}" collides with docs.path or a GET operation route: change ${source}.contracts.path.`,
+				},
+			});
+		}
+		const tenantOf = flagTenantOf(operations);
+		// What an authenticator is told it is asked for: no operation.
+		const operation = Object.freeze({
+			kind: "operation" as const,
+			version: 1 as const,
+			id: "afora.flags",
+			command: "afora",
+			name: "flags",
+			useCase: "Flags",
+			tags: Object.freeze([]),
+			deprecated: false,
+			access: Object.freeze({}),
+			errors: Object.freeze([]),
+			meta: Object.freeze({}),
+		}) as unknown as OperationDescriptor;
+		const headers = Object.freeze({
+			"content-type": JSON_TYPE,
+			"cache-control": "private, no-store",
+		});
+		flags = Object.freeze({
+			path,
+			handle: async (request: HttpRequest): Promise<HttpResult> => {
+				try {
+					let principal: Principal | null = null;
+					if (authenticator !== undefined) {
+						const cookies = cookiesOf(request.header("cookie"));
+						const known = await callerOf(request, operation, (name) =>
+							cookies.get(name),
+						);
+						if (isPrincipal(known.principal)) principal = known.principal;
+					}
+					const tenant = principal ? tenantOf?.(principal)?.value : undefined;
+					if (principal && teamAuth && isTenantValue(tenant)) {
+						principal = await teamAuth.read(
+							principal,
+							tenant as string | number,
+						);
+					}
+					const values = await flagValuesFor(visible, principal, tenant);
+					return {
+						status: 200,
+						headers: headersOf(headers, request),
+						cookies: NO_COOKIES,
+						body: JSON.stringify(values),
+					};
+				} catch (error) {
+					return fail(error, undefined, request);
+				}
+			},
+		});
+	}
+
 	const streams = compileStreams(added, {
 		source,
 		callerOf: async (request, operation) => {
@@ -1306,6 +1383,7 @@ export function compileRoutes(
 			);
 			if (route) return `the GET operation route "${route.path}"`;
 			if (docs && trimmed(docs.path) === path) return "docs.path";
+			if (flags?.path === path) return "the path of the flags";
 			return contracts && trimmed(contracts.path) === path
 				? "contracts.path"
 				: undefined;
@@ -1317,6 +1395,7 @@ export function compileRoutes(
 		...(streams.length > 0 ? { streams: Object.freeze(streams) } : {}),
 		...(docs ? { docs } : {}),
 		...(contracts ? { contracts } : {}),
+		...(flags ? { flags } : {}),
 		notFound: (request?: Pick<HttpRequest, "header">) =>
 			problem(
 				{
