@@ -542,6 +542,116 @@
 									"userId": "subject"
 								}
 							}
+						},
+						"publish": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"unpublish": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"archive": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"unarchive": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"tag": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"untag": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"register": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"apiKeyCreate": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"apiKeyRevoke": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"search": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
 						}
 					},
 					"indexes": {

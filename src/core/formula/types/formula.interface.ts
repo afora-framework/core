@@ -34,7 +34,9 @@ export type FormulaChange =
 	| "untag"
 	| "register"
 	| "apiKeyCreate"
-	| "apiKeyRevoke";
+	| "apiKeyRevoke"
+	/** Reads rather than changes: the search of `searchable`. */
+	| "search";
 
 /** A use case a formula gives: a use case plugin, made for the repository of the entity. @experimental */
 export interface FormulaUseCase {

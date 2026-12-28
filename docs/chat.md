@@ -97,6 +97,8 @@ A tool the option does not list is not given to the model, whatever the output h
 
 The entity of the threads has them for its owner only, and their `create` and `update` take none of `owner`, `summary`, `lastMessageAt` and `busyUntil`; a thread made by `create` sorts as the oldest until a message is sent. Those of the entity of the messages know nothing of the owner: serving them goes around it, and reaches the messages of every caller of the tenant. Serve its repository with `actions: []`. Their `update` leaves out the keys of the chat, and `create` cannot be served, since no input gives the place of a message.
 
+**Other formulas.** On the thread, `publishable`, `archivable`, `taggable`, `searchable` and the other formulas of `@afora/core` are for its owner too: another caller gets the same 404, and a search finds the caller's threads only. A message takes no other formula that gives a use case, since who it belongs to is the owner of its thread: the declaration is refused.
+
 ## In afora.json
 
 The formulas are `conversation` and `message`, and `system` is the variable of the environment that holds it: a literal is refused, and `afora env` lists the variable. The service `chatTools` is written by hand, as a file that exports `chatToolsOf(() => App.outputs.Assistant.build())`, and `Assistant` is an output with the stage `modelTools`. [`examples/chat`](../examples/chat/README.md) is the whole of it, tested with a fake model.

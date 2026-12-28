@@ -1,0 +1,205 @@
+/** A thread stays its owner's, and a message its thread's, under other formulas. */
+import { afterEach, describe, expect, test } from "bun:test";
+import {
+	applicationOf,
+	blueprintOf,
+	commandOf,
+	entityOf,
+	inMemoryProvider,
+	repositoryOf,
+	resetApplication,
+	resourceOf,
+} from "@afora/core";
+import { problemOf, statusOf } from "@afora/core/adapters";
+import { ChatFormulas } from "../src/chat";
+import { Thread } from "./chat.fixtures";
+
+const { conversation, message } = ChatFormulas.context;
+
+afterEach(() => resetApplication());
+
+const CALLER = { context: { userId: "subject" } } as const;
+
+async function statusFrom(call: Promise<unknown>): Promise<number> {
+	try {
+		await call;
+		return 200;
+	} catch (error) {
+		return problemOf(error, { status: statusOf(error) }).status as number;
+	}
+}
+
+/** A thread with `formulas` besides `conversation`, served whole. */
+// biome-ignore lint/suspicious/noExplicitAny: the formulas of each case
+async function served(
+	formulas: (ctx: any) => readonly unknown[],
+	more: readonly string[] = [],
+) {
+	class Topic extends entityOf(
+		blueprintOf((ctx) => ({ topic: ctx.optional.text })),
+		{
+			name: "Topic",
+			// biome-ignore lint/suspicious/noExplicitAny: the formulas of each case
+			formulas: ((ctx: any) => [conversation, ...formulas(ctx)]) as any,
+		},
+	) {}
+	const Topics = repositoryOf({
+		entity: Topic,
+		actions: [
+			"findById",
+			"findMany",
+			"findPage",
+			"create",
+			"update",
+			...more,
+		] as never,
+	});
+	const Commands = commandOf({
+		name: "Topics",
+		useCases: resourceOf(Topics, {
+			path: "/topics",
+			actions: ["create", "get"],
+			access: CALLER,
+		}) as never,
+	});
+	const App = applicationOf({
+		name: "guarded",
+		commands: { Topics: Commands },
+		repositories: { Topics },
+		entities: { Topic },
+		provider: inMemoryProvider(),
+	} as never);
+	const run = (operation: string, input: object, userId: string) =>
+		(
+			App as never as { commands: { Topics: { run: Run } } }
+		).commands.Topics.run(operation, input, { context: { userId } });
+	return { run, Topics, Topic };
+}
+type Run = (
+	operation: string,
+	input: object,
+	call: object,
+	// biome-ignore lint/suspicious/noExplicitAny: the answer of any operation
+) => Promise<any>;
+
+describe("a formula on a thread carries its owner", () => {
+	test.each([
+		["publishable", ["publish", "unpublish"]],
+		["archivable", ["archive", "unarchive"]],
+		["taggable", ["tag", "untag"]],
+	] as const)(
+		"%s: another caller gets a 404 (#676)",
+		async (name, operations) => {
+			const { run } = await served((ctx) => [ctx[name]]);
+			const { item } = await run("create", { topic: "mine" }, "ana");
+			for (const operation of operations) {
+				const input = {
+					id: item.id,
+					...(name === "taggable" && { tags: ["x"] }),
+				};
+				expect(await statusFrom(run(operation, input, "bia"))).toBe(404);
+				expect(await statusFrom(run(operation, input, "ana"))).toBe(200);
+			}
+		},
+	);
+
+	test("searchable: a search finds only the threads of the caller (#676)", async () => {
+		const { run } = await served(
+			(ctx) => [ctx.searchable({ keys: ["topic"] })],
+			["search"],
+		);
+		await run("create", { topic: "harbour" }, "ana");
+		expect((await run("search", { q: "harbour" }, "ana")).items).toHaveLength(
+			1,
+		);
+		expect((await run("search", { q: "harbour" }, "bia")).items).toHaveLength(
+			0,
+		);
+	});
+
+	test("a change written by hand without the owner is refused (#676)", () => {
+		class Kept extends entityOf(
+			blueprintOf(() => ({})),
+			{
+				name: "Kept",
+				// biome-ignore lint/suspicious/noExplicitAny: the context of the entity
+				formulas: ((ctx: any) => [conversation, ctx.archivable]) as any,
+			},
+		) {}
+		const Rows = repositoryOf({
+			entity: Kept,
+			actions: ["findById", "update"],
+		});
+		// biome-ignore lint/suspicious/noExplicitAny: a use case written by hand
+		const useCases: any = (ctx: any) => ({
+			archive: ctx.archive(Rows, { access: CALLER }),
+		});
+		expect(() => commandOf({ name: "Kept", useCases })).toThrow("conversation");
+	});
+});
+
+describe("a message takes no formula whose use cases cannot know its owner", () => {
+	test.each([
+		"publishable",
+		"archivable",
+		"taggable",
+		"softDeletable",
+		"searchable",
+	])("%s is refused (#676)", (name) => {
+		const declare = () => {
+			class Line extends entityOf(
+				blueprintOf((ctx) => ({
+					thread: Thread,
+					topic: ctx.optional.text,
+				})),
+				{
+					name: "Line",
+					// biome-ignore lint/suspicious/noExplicitAny: the formulas of each case
+					formulas: ((ctx: any) => [
+						message({ model: "fast" }),
+						name === "searchable"
+							? ctx.searchable({ keys: ["topic"] })
+							: ctx[name],
+					]) as any,
+				},
+			) {}
+			const Threads = repositoryOf({
+				entity: Thread,
+				actions: [
+					"findById",
+					"findMany",
+					"findCursor",
+					"create",
+					"patchMany",
+					"deleteMany",
+				],
+			});
+			const Lines = repositoryOf({
+				entity: Line,
+				relations: [Threads],
+				actions: [
+					"findById",
+					"findMany",
+					"findPage",
+					"findCursor",
+					"create",
+					"update",
+					"delete",
+					"deleteMany",
+					...(name === "softDeletable" ? ["restore"] : []),
+					...(name === "searchable" ? ["search"] : []),
+				] as never,
+				...(name === "softDeletable" && { deletion: "soft" }),
+			} as never);
+			commandOf({
+				name: "Chat",
+				useCases: resourceOf(Lines as never, {
+					path: "/threads",
+					actions: [],
+					access: CALLER,
+				}) as never,
+			});
+		};
+		expect(declare).toThrow(`the formula "${name}" gives`);
+	});
+});

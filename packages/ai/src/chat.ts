@@ -82,6 +82,18 @@ export const conversation = formulaOf("conversation", {
 		update: { ...OWNED, omit: ["summary", "lastMessageAt", "busyUntil"] },
 		delete: OWNED,
 		restore: OWNED,
+		// The use cases of other formulas that reach a thread by its id, or
+		// many of them: those formulas know nothing of who it belongs to.
+		publish: OWNED,
+		unpublish: OWNED,
+		archive: OWNED,
+		unarchive: OWNED,
+		tag: OWNED,
+		untag: OWNED,
+		register: OWNED,
+		apiKeyCreate: OWNED,
+		apiKeyRevoke: OWNED,
+		search: OWNED,
 	},
 } as const);
 

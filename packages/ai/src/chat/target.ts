@@ -1,6 +1,6 @@
 /** The thread and the message of the repository a use case is made for. */
 import { type AnyRepository, hasPlugin } from "@afora/core";
-import { useCaseTargetOf } from "@afora/core/experimental";
+import { formulaPlanOf, useCaseTargetOf } from "@afora/core/experimental";
 
 /** What `compile` of a use case plugin gets of its repository. */
 export type Target = ReturnType<typeof useCaseTargetOf>;
@@ -22,11 +22,27 @@ function checkOwnKeys(target: Target, plugin: string, given: string[]): void {
 	}
 }
 
+/**
+ * Refuses a formula that gives use cases over a message: who one belongs to is
+ * the owner of its thread, which none of them knows.
+ */
+function checkMessageFormulas(target: Target): void {
+	const part = formulaPlanOf(target.entity)?.parts.find(
+		({ kind, origin }) => kind === "useCase" && origin.formula !== "message",
+	);
+	if (part !== undefined) {
+		target.unavailable(
+			`the formula "${part.origin.formula}" gives ${target.entityName} a use case, and a message is its thread owner's: that use case would reach it by its id alone, so ${target.entityName} takes no such formula`,
+		);
+	}
+}
+
 /** The threads behind the key `thread` of a message, with the `actions` needed. */
 export function threadsOf(
 	target: Target,
 	actions: readonly string[],
 ): { readonly repository: AnyRepository; readonly thread: Target } {
+	checkMessageFormulas(target);
 	const repository = target.relation("thread", actions);
 	const thread = useCaseTargetOf(repository, "chat");
 	if (!hasPlugin(thread.entity, "conversation")) {
