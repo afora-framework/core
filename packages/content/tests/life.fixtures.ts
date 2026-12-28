@@ -237,7 +237,7 @@ export function lifeOf() {
 		response: blueprintOf((ctx) => ({
 			items: listOf(
 				blueprintOf((item) => ({
-					slug: item.string,
+					entryId: item.string,
 					title: item.string,
 					publishedAt: item.string,
 				})),
@@ -252,17 +252,17 @@ export function lifeOf() {
 			const page = await run("Blog", "a", "publishedList", {
 				offset: this.input.offset ?? 0,
 			});
-			const items = [];
-			for (const one of page.items) {
-				const { item } = await run("Blog", "a", "get", { id: one.entryId })
-					// A deleted entry keeps what was published of it.
-					.catch(() => ({ item: { slug: "deleted" } }));
-				items.push({
-					slug: item.slug,
+			const items = page.items.map(
+				(one: {
+					entryId: string;
+					values: { title: { pt: string } };
+					publishedAt: string;
+				}) => ({
+					entryId: one.entryId,
 					title: one.values.title.pt,
 					publishedAt: one.publishedAt,
-				});
-			}
+				}),
+			);
 			return { ...page, items };
 		}
 	}
@@ -291,7 +291,7 @@ export function lifeOf() {
 					sitemap({
 						origin,
 						maxAge: 0,
-						entries: [{ from: "Public.posts", page: "/posts/{slug}" }],
+						entries: [{ from: "Public.posts", page: "/posts/{entryId}" }],
 					}),
 				],
 			}),
@@ -308,7 +308,7 @@ export function lifeOf() {
 						title: "News",
 						map: {
 							title: "title",
-							link: (row) => `/posts/${row.slug}`,
+							link: (row) => `/posts/${row.entryId}`,
 							updated: "publishedAt",
 						},
 					}),
