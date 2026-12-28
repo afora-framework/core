@@ -631,12 +631,12 @@ describe("one trace per request", () => {
 		// In a process of its own: the test runner fails on such a rejection.
 		const script = `
 			import { memoryTracer } from "./src/index.ts";
-			import { tracedService } from "./src/core/use-case/service-trace.ts";
+			import { serviceTrace } from "./src/core/use-case/service-trace.ts";
 			process.on("unhandledRejection", ({ message }) => console.log(message));
 			const client = { send: async (to) => { throw new Error(to); } };
 			const tracer = process.argv.includes("traced") ? memoryTracer() : undefined;
 			const span = tracer?.startSpan("use-case Uses", {}, undefined);
-			const mail = tracedService(client, "mail", "Uses", () => ({ tracer, span }));
+			const mail = serviceTrace.view(client, "mail", "Uses", () => ({ tracer, span }));
 			mail.send("forgotten");
 			await mail.send("handled").catch(() => {});
 			await Bun.sleep(5);
