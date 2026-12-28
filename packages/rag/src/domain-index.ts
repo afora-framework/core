@@ -15,6 +15,8 @@ export interface IndexedEntity {
 	readonly filters: readonly string[];
 	/** The key that holds the owner of a row. */
 	readonly owner?: string;
+	/** The key that holds the tenant of a row, in a repository with a `scope`. */
+	readonly tenant?: string;
 }
 
 /** The services an index is written with. */
@@ -55,13 +57,20 @@ function splitText(text: string): string[] {
 	return parts;
 }
 
-const chunkId = (entity: string, id: string, at: number) =>
-	`${entity}:${id}:${at}`;
+/**
+ * What the ids of the chunks of an entity start with. In a repository with a
+ * `scope` the tenant is part of it, so that two rows of one id in two tenants
+ * have chunks of their own.
+ */
+const prefixOf = (entity: string, tenant: unknown): string =>
+	tenant === undefined
+		? `${entity}:`
+		: `${entity}:${encodeURIComponent(String(tenant))}:`;
 
 /** The chunks of a row: their texts and the metadata all of them have. */
 function chunksOfRow(
 	row: Row | undefined,
-	{ entity, text, filters, owner }: IndexedEntity,
+	{ entity, text, filters, owner, tenant }: IndexedEntity,
 ): { texts: string[]; metadata: Metadata } {
 	if (!row) return { texts: [], metadata: {} };
 	const written = text.flatMap((key) =>
@@ -72,6 +81,7 @@ function chunksOfRow(
 	const values = [
 		...filters.map((key) => [key, row[key]] as const),
 		...(owner ? [["owner", row[owner]] as const] : []),
+		...(tenant ? [["tenant", row[tenant]] as const] : []),
 	];
 	const metadata = Object.fromEntries(
 		[["entity", entity] as const, ["row", row.id] as const, ...values].filter(
@@ -91,21 +101,25 @@ function chunksOfRow(
  * Makes the store hold what the row of `id` is now: its chunks, or nothing
  * when it is not found. The row is read, never taken from an event, and read
  * again after the store was written, so that what runs at the same time or out
- * of order cannot leave it behind. Gives the number of chunks.
+ * of order cannot leave it behind. `tenant` is that of the call, in a
+ * repository with a `scope`. Gives the number of chunks.
  */
 export async function indexRow(
 	rows: Rows,
 	id: string,
 	{ embedder, store }: IndexServices,
 	indexed: IndexedEntity,
+	tenant?: unknown,
 ): Promise<number> {
+	const chunkId = (at: number) =>
+		`${prefixOf(indexed.entity, tenant)}${id}:${at}`;
 	const read = async () =>
 		chunksOfRow(
 			((await rows.findById(id)) ?? undefined) as Row | undefined,
 			indexed,
 		);
 	let found = await read();
-	for (let round = 0; round < 5; round++) {
+	for (let round = 0; round < 3; round++) {
 		const { texts, metadata } = found;
 		if (texts.length > 0) {
 			await store.claim({
@@ -126,7 +140,7 @@ export async function indexRow(
 			}
 			await store.upsert(
 				vectors.map((vector, at) => ({
-					id: chunkId(indexed.entity, id, at),
+					id: chunkId(at),
 					vector,
 					metadata,
 				})),
@@ -135,7 +149,7 @@ export async function indexRow(
 		// the tail a longer text left
 		await store.remove(
 			Array.from({ length: MAX_CHUNKS - texts.length }, (_, at) =>
-				chunkId(indexed.entity, id, texts.length + at),
+				chunkId(texts.length + at),
 			),
 		);
 		found = await read();
@@ -148,32 +162,61 @@ export async function indexRow(
 }
 
 /**
- * Removes the chunks whose row is gone, of those the store gives for one
- * vector: at most 1,000 at a time, again while some were removed.
+ * Removes the chunks whose row is gone, those of `tenant` alone when there is
+ * one. With `ids` of the store, all of them; without it, those among the
+ * 1,000 the store gives for one vector, again while some were removed.
  */
 export async function pruneRows(
 	rows: Rows,
 	services: IndexServices,
 	indexed: IndexedEntity,
+	tenant?: unknown,
 ): Promise<void> {
-	const identity = await services.store.identity();
+	const { store } = services;
+	const identity = await store.identity();
 	if (!identity) return;
+	const filter = {
+		entity: indexed.entity,
+		...(tenant === undefined ? {} : { tenant: tenant as string }),
+	};
+	const known = new Map<string, boolean>();
+	const exists = async (id: string) => {
+		let found = known.get(id);
+		if (found === undefined) {
+			found = Boolean(await rows.findById(id));
+			known.set(id, found);
+		}
+		return found;
+	};
+	if (store.ids) {
+		const prefix = prefixOf(indexed.entity, tenant);
+		let after: string | undefined;
+		for (;;) {
+			const page = await store.ids(filter, {
+				limit: 1000,
+				...(after === undefined ? {} : { after }),
+			});
+			const gone: string[] = [];
+			for (const chunk of page) {
+				if (!chunk.startsWith(prefix)) continue;
+				const id = chunk.slice(prefix.length, chunk.lastIndexOf(":"));
+				if (!(await exists(id))) gone.push(chunk);
+			}
+			if (gone.length > 0) await store.remove(gone);
+			if (page.length < 1000) return;
+			after = page.at(-1);
+		}
+	}
 	const probe = Array.from({ length: identity.dimensions }, (_, at) =>
 		at === 0 ? 1 : 0,
 	);
-	const seen = new Set<string>();
 	for (let round = 0; round < 10; round++) {
-		const hits = await services.store.search(probe, {
-			limit: 1000,
-			filter: { entity: indexed.entity },
-		});
+		const hits = await store.search(probe, { limit: 1000, filter });
 		let removed = false;
 		for (const { metadata } of hits) {
 			const id = String(metadata.row);
-			if (seen.has(id)) continue;
-			seen.add(id);
-			if (await rows.findById(id)) continue;
-			await indexRow(rows, id, services, indexed);
+			if (known.has(id) || (await exists(id))) continue;
+			await indexRow(rows, id, services, indexed, tenant);
 			removed = true;
 		}
 		if (!removed) return;

@@ -1,13 +1,15 @@
 /**
  * Retrieval over the entities of an application: the formula `retrievable`
  * keeps each row of an entity in a vector store, as chunks of its texts, in
- * step with the repository. The application gives the services `embedder` and
- * `vectorStore`. Experimental.
+ * step with the repository, and the use case `retrieverOf` finds them for a
+ * query. The application gives the services `embedder` and `vectorStore`, and
+ * `retrieval` to who retrieves. Experimental.
  */
 import {
 	blueprintOf,
 	type EventDefinition,
 	eventOf,
+	type RepositoryScope,
 	serviceOf,
 	type UseCaseCompilation,
 	UseCaseEntityNotFound,
@@ -26,6 +28,7 @@ import {
 	pruneRows,
 	type Rows,
 } from "./domain-index";
+import { EmbedderMismatch } from "./exceptions";
 import type { Embedder, VectorStore } from "./types";
 
 /** The rows `rebuild` reads in one call. */
@@ -53,16 +56,17 @@ interface Paged extends Rows {
 const Embedders = serviceOf<Embedder>("embedder");
 const VectorStores = serviceOf<VectorStore>("vectorStore");
 
+/** The `scope` of the repository, when it has one. */
+const scopeOf = (target: Target) =>
+	(target.repository as { readonly scope?: RepositoryScope }).scope;
+
 /** The settings of both use cases, and what their options say of the index. */
 function settingsOf(
 	target: Target,
 	{ name, text, filters = [], owner, ...rest }: Options,
 	verb: string,
 ) {
-	// what follows a change of a row has no context to say the tenant with
-	if ((target.repository as { readonly scope?: unknown }).scope !== undefined) {
-		target.unavailable("retrievable does not take a repository with a scope");
-	}
+	const scope = scopeOf(target);
 	const taken = (filters as readonly string[]).find((key) =>
 		RESERVED.includes(key),
 	);
@@ -76,9 +80,13 @@ function settingsOf(
 		text: text as readonly string[],
 		filters: filters as readonly string[],
 		...(owner === undefined ? {} : { owner: owner as string }),
+		...(scope ? { tenant: scope.key } : {}),
 	};
 	return {
 		indexed,
+		scope,
+		/** The tenant of the call, as the argument of a step. */
+		tenant: scope ? `$context.${scope.context}` : null,
 		meta: {
 			...rest,
 			name: (name as string | undefined) ?? `${verb}${target.entityName}`,
@@ -102,17 +110,18 @@ const reindex = useCasePluginOf("retrievableReindex", {
 		"Makes the vector store hold what a row of the entity is now, or nothing when it is gone: the run of the subscriptions of retrievable, refused when called otherwise. Experimental.",
 	requires: { actions: ["findById"] },
 	compile: (target, options) => {
-		const { indexed, meta, dependencies } = settingsOf(
+		const { indexed, meta, dependencies, tenant } = settingsOf(
 			target,
 			options,
 			"Reindex",
 		);
-		const index = (id: string, run: Run) =>
+		const index = (id: string, of: unknown, run: Run) =>
 			indexRow(
 				run.dependencies.repository as Rows,
 				id,
 				servicesOf(run),
 				indexed,
+				of ?? undefined,
 			);
 		return {
 			...meta,
@@ -127,7 +136,12 @@ const reindex = useCasePluginOf("retrievableReindex", {
 					value: "$delivery.id",
 					error: UseCaseEntityNotFound,
 				},
-				{ run: "indexRow", fn: index, args: ["$input.id"], as: "chunks" },
+				{
+					run: "indexRow",
+					fn: index,
+					args: ["$input.id", tenant],
+					as: "chunks",
+				},
 				{ return: { chunks: "$chunks" } },
 			],
 		} as unknown as UseCaseCompilation;
@@ -140,23 +154,43 @@ const rebuild = useCasePluginOf("retrievableRebuild", {
 		"Indexes every row of the entity again, a page of 100 in each call: give the next it answers as after until there is none. The last page removes the chunks of rows that are gone. Experimental.",
 	requires: { actions: ["findById", "findCursor"] },
 	compile: (target, options) => {
-		const { indexed, meta, dependencies } = settingsOf(
+		const { indexed, meta, dependencies, scope, tenant } = settingsOf(
 			target,
 			options,
 			"Rebuild",
 		);
-		const page = async (after: string | undefined, run: Run) => {
+		const page = async (
+			after: string | undefined,
+			force: boolean | undefined,
+			given: unknown,
+			run: Run,
+		) => {
+			const of = given ?? undefined;
 			const rows = run.dependencies.repository as Paged;
 			const services = servicesOf(run);
 			const { embedder, store } = services;
 			if (after === undefined) {
 				const held = await store.identity();
-				// vectors of another embedder cannot be searched with this one
+				// vectors of another embedder cannot be searched with this one, and
+				// the store may be that of a running application, or of other
+				// tenants: it is cleared only when told, and never for one tenant
 				if (
 					held &&
 					(held.embedder !== embedder.name ||
 						held.dimensions !== embedder.dimensions)
 				) {
+					if (force !== true || scope) {
+						throw new EmbedderMismatch({
+							source: "rebuild",
+							details: {
+								index: held,
+								given: {
+									embedder: embedder.name,
+									dimensions: embedder.dimensions,
+								},
+							},
+						});
+					}
 					await store.clear();
 				}
 			}
@@ -165,21 +199,29 @@ const rebuild = useCasePluginOf("retrievableRebuild", {
 				...(after === undefined ? {} : { after }),
 			});
 			for (const { id } of items) {
-				await indexRow(rows, id, services, indexed);
+				await indexRow(rows, id, services, indexed, of);
 			}
-			if (next === undefined) await pruneRows(rows, services, indexed);
+			if (next === undefined) await pruneRows(rows, services, indexed, of);
 			return { indexed: items.length, ...(next === undefined ? {} : { next }) };
 		};
 		return {
 			...meta,
-			blueprint: blueprintOf((ctx) => ({ after: ctx.optional.string })),
+			blueprint: blueprintOf((ctx) => ({
+				after: ctx.optional.string,
+				force: ctx.optional.boolean,
+			})),
 			response: blueprintOf((ctx) => ({
 				indexed: ctx.integer,
 				next: ctx.optional.string,
 			})),
 			dependencies,
 			steps: [
-				{ run: "indexPage", fn: page, args: ["$input.after"], as: "page" },
+				{
+					run: "indexPage",
+					fn: page,
+					args: ["$input.after", "$input.force", tenant],
+					as: "page",
+				},
 				{ return: { indexed: "$page.indexed", next: "$page.next" } },
 			],
 		} as unknown as UseCaseCompilation;
@@ -190,13 +232,15 @@ const onEvent = (event: string) => ({
 	on: event,
 	run: "reindex",
 	input: { id: "$event.id" },
+	tenant: true as const,
 });
 
 /**
  * Keeps the rows of an entity in a vector store, to be found by meaning: the
  * texts of `text`, with the values of `filters` to search within. An entity
- * with the record plugin `ownable` has its owner kept too. Its repository needs
- * `findById` and, for `rebuild`, `findCursor`, and has no `scope`.
+ * with the record plugin `ownable` has its owner kept too, and one in a
+ * repository with a `scope` its tenant. The repository needs `findById` and,
+ * for `rebuild`, `findCursor`.
  */
 const retrievable = formulaOf("retrievable", {
 	description:
@@ -241,5 +285,12 @@ const retrievable = formulaOf("retrievable", {
 // promote when: retrieval over entities has been used by an application for one minor
 export const RagFormulas = formulaCatalogOf(retrievable);
 
+// promote when: retrieval over entities has been used by an application for one minor
+export {
+	type RetrieverOptions,
+	retrievalSearch,
+	retrieve,
+	retrieverOf,
+} from "./retrieve";
 // promote when: retrieval over entities has been used by an application for one minor
 export { retrievable };

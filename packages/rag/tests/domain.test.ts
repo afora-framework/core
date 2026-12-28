@@ -63,33 +63,6 @@ describe("retrievable", () => {
 		expect(declare({ text: ["title"], filters: ["row"] })).toThrow('"row"');
 	});
 
-	// its subscriptions have no context to name the tenant with
-	test("refuses a repository with a scope (#403)", () => {
-		class Note extends entityOf(
-			blueprintOf((ctx) => ({ title: ctx.text, shop: ctx.text })),
-			{ name: "Note", formulas: [retrievable({ text: ["title"] })] },
-		) {}
-		expect(() =>
-			commandOf({
-				name: "Notes",
-				useCases: (ctx) => ({
-					...resourceOf(
-						repositoryOf({
-							entity: Note,
-							scope: { key: "shop", context: "shopId" },
-							actions: ["findById", "findCursor"],
-						}),
-						{
-							path: "/notes",
-							actions: [],
-							access: { rebuild: { public: true } },
-						},
-					)(ctx),
-				}),
-			}),
-		).toThrow("scope");
-	});
-
 	test("asks who may rebuild (#402)", () => {
 		class Note extends entityOf(
 			blueprintOf((ctx) => ({ title: ctx.text })),
@@ -222,11 +195,33 @@ describe("rebuild", () => {
 		);
 	});
 
-	test("clears a store of another embedder (#402)", async () => {
+	test("clears a store of another embedder only with force (#402)", async () => {
 		const { app } = await seeded(1);
+		await app.store.clear();
 		await app.store.claim({ embedder: "old", dimensions: 3 });
-		await app.run("rebuild", {});
+		await expect(app.run("rebuild", {})).rejects.toThrow("old");
+		expect((await app.store.identity())?.embedder).toBe("old");
+		await app.run("rebuild", { force: true });
 		expect((await app.store.identity())?.embedder).not.toBe("old");
+		expect(await app.held()).toHaveLength(1);
+	});
+
+	test("removes rowless chunks of a store that lists no ids (#402)", async () => {
+		const { ids: _ids, ...store } = inMemoryVectorStore();
+		const app = articlesOf(store);
+		await app.run("create", article);
+		await app.drain();
+		await app.store.upsert([
+			{
+				id: "Article:gone:0",
+				vector: Array.from(
+					{ length: (await app.store.identity())?.dimensions ?? 0 },
+					() => 1,
+				),
+				metadata: { entity: "Article", row: "gone" },
+			},
+		]);
+		await app.run("rebuild", {});
 		expect(await app.held()).toHaveLength(1);
 	});
 
