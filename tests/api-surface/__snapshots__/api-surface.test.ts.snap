@@ -677,7 +677,7 @@ exports[`exports of the package and their declarations 1`] = `
     "type FormulaAdded<Repository extends AnyRepository, Name> = FormulaOptionsOf<EntityOfRepository<Repository>, Name> extends infer Options ? [ Options ] extends [ never ] ? None : Options : never;",
   ],
   "(internal) FormulaChange": [
-    "export type FormulaChange = "restore" | "publish" | "unpublish" | "archive" | "unarchive" | "tag" | "untag" | "register" | "apiKeyCreate" | "apiKeyRevoke";",
+    "export type FormulaChange = "restore" | "publish" | "unpublish" | "archive" | "unarchive" | "tag" | "untag" | "register" | "apiKeyCreate" | "apiKeyRevoke" | "search";",
   ],
   "(internal) FormulaContext": [
     "export type FormulaContext<Formulas, Properties = unknown> = { readonly [Name in keyof Formulas]: Formulas[Name] extends { readonly options: infer Options; } ? [ keyof Options ] extends [ never ] ? Formulas[Name] : (options: FormulaOptionInput<Options, Properties>) => IFormulaUse<Extract<Formulas[Name], AnyFormula>> : never; };",
@@ -1228,7 +1228,7 @@ exports[`exports of the package and their declarations 1`] = `
     "type OptionInput<Spec, Properties> = Spec extends { readonly type: infer Type extends "key" | "keys"; readonly kinds: readonly (infer Kinds extends FormulaKeyKind)[]; } ? Type extends "keys" ? readonly KeyOfKind<Properties, Kinds>[] : KeyOfKind<Properties, Kinds> : OptionValue<Spec>;",
   ],
   "(internal) OptionValue": [
-    "type OptionValue<Spec> = Spec extends { readonly field: infer Field extends BlueprintField; } ? BlueprintInput<{ readonly value: Field; }> extends { readonly value: infer Value; } ? Value : never : Spec extends { readonly type: "keys"; } ? readonly string[] : string;",
+    "type OptionValue<Spec> = Spec extends { readonly field: infer Field extends BlueprintField; } ? BlueprintInput<{ readonly value: Field; }> extends { readonly value: infer Value; } ? Field extends { readonly type: { readonly sensitive: true; }; } ? Value | { readonly env: string; } : Value : never : Spec extends { readonly type: "keys"; } ? readonly string[] : string;",
   ],
   "(internal) Optional": [
     "type Optional<Field> = Field extends AnyPropertyConstructor ? OptionalProperty<Field> : Field extends AnyBlueprintList ? OptionalBlueprintList<Field> : Field extends AnyBlueprint ? OptionalBlueprint<Field> : Field extends AnyRecordClass ? OptionalRecord<Field> : never;",
@@ -2220,7 +2220,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export interface UnsetByPlugins<Key extends string> { readonly register: Unset<Key>; readonly apiKeyCreate: Unset<Key>; }",
   ],
   "(internal) UpdateInput": [
-    "type UpdateInput<Repository> = { readonly [Key in "id" | Exclude<ChangeKey<Repository>, SensitiveKey<Repository>> as Key extends "id" ? Key : HoldsEntity<Props<Repository>[Key]> extends true ? never : Key]: Key extends "id" ? IdField<Repository> : Changed<Props<Repository>[Key]>; };",
+    "type UpdateInput<Repository, Omitted = never> = { readonly [Key in "id" | Exclude<ChangeKey<Repository>, SensitiveKey<Repository> | Omitted> as Key extends "id" ? Key : HoldsEntity<Props<Repository>[Key]> extends true ? never : Key]: Key extends "id" ? IdField<Repository> : Changed<Props<Repository>[Key]>; };",
   ],
   "(internal) UpdatedAt_base": [
     "UpdatedAt_base: DateTimeClass<true>",
@@ -4002,7 +4002,7 @@ exports[`exports of the package and their declarations 1`] = `
     "UnusedUseCaseReplacement: import("../../index.js").DeclaredExceptionClass<{ readonly replacements: readonly string[]; }>",
   ],
   "UpdateMaker": [
-    "export type UpdateMaker = <Repository extends AnyRepository, const Options extends StdEntityOptions<Repository> & Pick<StdCreateOptions<Repository>, "relations"> = None, const Owner = undefined, const Dependencies extends UseCaseCollection = None>(repository: Repository & UseCaseTarget<Repository, "findById" | "update">, options?: Options & Hookable<Repository, Expected<Repository, UpdateInput<Repository>>, never, None, Owner, Dependencies, true>) => EntityUseCase<Repository, Options, Expected<Repository, UpdateInput<Repository>>, Dependencies>;",
+    "export type UpdateMaker = <Repository extends AnyRepository, const Options extends StdEntityOptions<Repository> & Pick<StdCreateOptions<Repository>, "relations"> = None, const Omitted extends KeyOf<Repository> = never, const Owner = undefined, const Dependencies extends UseCaseCollection = None>(repository: Repository & UseCaseTarget<Repository, "findById" | "update">, options?: Options & Hookable<Repository, Expected<Repository, UpdateInput<Repository, Omitted>>, Omitted, None, Owner, Dependencies, true>) => EntityUseCase<Repository, Options, Expected<Repository, UpdateInput<Repository, Omitted>>, Dependencies>;",
   ],
   "UpdatedAt": [
     "export declare class UpdatedAt extends UpdatedAt_base { }",
@@ -4076,6 +4076,9 @@ exports[`exports of the package and their declarations 1`] = `
   "UseCaseOutput": [
     "export type UseCaseOutput = IBlueprintCollection | AnyBlueprintList;",
   ],
+  "UseCasePartsCompilation": [
+    "export interface UseCasePartsCompilation extends Omit<UseCaseSettings<any, any, any, any, any>, "parts"> { readonly parts: AnyBlueprint; stream(input: any, call: { readonly dependencies: any; readonly context: any; readonly signal: AbortSignal; }): AsyncGenerator<unknown, unknown, unknown>; readonly steps?: never; readonly index?: string; readonly versioned?: boolean; readonly postOnly?: boolean; }",
+  ],
   "UseCasePluginDescriptor": [
     "export interface UseCasePluginDescriptor { readonly kind: "use-case-plugin"; readonly name: string; readonly version: string; readonly description?: string; readonly requires: UseCasePluginRequires; }",
   ],
@@ -4086,7 +4089,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type UseCasePluginRequires = Required<Pick<UseCasePluginRequirements, "actions" | "plugins">> & Pick<UseCasePluginRequirements, "reads" | "copies">;",
   ],
   "UseCasePluginSettings": [
-    "export interface UseCasePluginSettings { readonly version?: string; readonly description?: string; readonly requires?: UseCasePluginRequirements; compile(target: UseCaseTargetInfo, options: Readonly<Record<string, unknown>>): UseCaseCompilation; }",
+    "export interface UseCasePluginSettings { readonly version?: string; readonly description?: string; readonly requires?: UseCasePluginRequirements; compile(target: UseCaseTargetInfo, options: Readonly<Record<string, unknown>>): UseCaseCompilation | UseCasePartsCompilation; }",
   ],
   "UseCaseReplacements": [
     "export type UseCaseReplacements<Declarations extends readonly unknown[]> = { readonly [Index in keyof Declarations]: readonly [ declaration: ReplacedDeclaration<Declarations[Index]>, replacement: ReplacementOf<NoInfer<Declarations[Index]>> ]; };",
@@ -5497,7 +5500,7 @@ exports[`adapters entry (contract) 1`] = `
     "export interface FlagDescription { readonly from: string; readonly field: FieldDescription; readonly default?: unknown; readonly visible?: true; }",
   ],
   "(internal) FormulaChange": [
-    "export type FormulaChange = "restore" | "publish" | "unpublish" | "archive" | "unarchive" | "tag" | "untag" | "register" | "apiKeyCreate" | "apiKeyRevoke";",
+    "export type FormulaChange = "restore" | "publish" | "unpublish" | "archive" | "unarchive" | "tag" | "untag" | "register" | "apiKeyCreate" | "apiKeyRevoke" | "search";",
   ],
   "(internal) FormulaDescriptor": [
     "export interface FormulaDescriptor { readonly name: string; readonly version: string; readonly options?: Readonly<Record<string, unknown>>; readonly without?: readonly string[]; readonly replace?: Readonly<Record<string, FormulaReplacementDescriptor>>; readonly before?: Readonly<Record<string, FormulaHookDescriptor>>; readonly after?: Readonly<Record<string, FormulaHookDescriptor>>; readonly operations?: FormulaParts["operations"]; readonly sensitive?: Readonly<Record<string, string>>; }",
@@ -7133,7 +7136,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export interface FormParts { entries(): Iterable<readonly [ string, unknown ]>; }",
   ],
   "(internal) FormulaChange": [
-    "export type FormulaChange = "restore" | "publish" | "unpublish" | "archive" | "unarchive" | "tag" | "untag" | "register" | "apiKeyCreate" | "apiKeyRevoke";",
+    "export type FormulaChange = "restore" | "publish" | "unpublish" | "archive" | "unarchive" | "tag" | "untag" | "register" | "apiKeyCreate" | "apiKeyRevoke" | "search";",
   ],
   "(internal) FormulaContext": [
     "export type FormulaContext<Formulas, Properties = unknown> = { readonly [Name in keyof Formulas]: Formulas[Name] extends { readonly options: infer Options; } ? [ keyof Options ] extends [ never ] ? Formulas[Name] : (options: FormulaOptionInput<Options, Properties>) => IFormulaUse<Extract<Formulas[Name], AnyFormula>> : never; };",
@@ -7438,7 +7441,7 @@ exports[`experimental entry (not contract) 1`] = `
     "type OptionInput<Spec, Properties> = Spec extends { readonly type: infer Type extends "key" | "keys"; readonly kinds: readonly (infer Kinds extends FormulaKeyKind)[]; } ? Type extends "keys" ? readonly KeyOfKind<Properties, Kinds>[] : KeyOfKind<Properties, Kinds> : OptionValue<Spec>;",
   ],
   "(internal) OptionValue": [
-    "type OptionValue<Spec> = Spec extends { readonly field: infer Field extends BlueprintField; } ? BlueprintInput<{ readonly value: Field; }> extends { readonly value: infer Value; } ? Value : never : Spec extends { readonly type: "keys"; } ? readonly string[] : string;",
+    "type OptionValue<Spec> = Spec extends { readonly field: infer Field extends BlueprintField; } ? BlueprintInput<{ readonly value: Field; }> extends { readonly value: infer Value; } ? Field extends { readonly type: { readonly sensitive: true; }; } ? Value | { readonly env: string; } : Value : never : Spec extends { readonly type: "keys"; } ? readonly string[] : string;",
   ],
   "(internal) OptionalKeys": [
     "type OptionalKeys<Schemas> = { [Key in keyof Schemas]: Schemas[Key] extends OptionalMark ? Schemas[Key] extends TReadonly<Schemas[Key]> ? never : Key : never; }[keyof Schemas];",
@@ -9183,7 +9186,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export declare function jobOf<const UseCase extends AnyUseCaseClass>(name: string, useCase: UseCase): JobReference<UseCase>;",
   ],
   "joinedFormulaOptions": [
-    "export declare function joinedFormulaOptions(parts: readonly { readonly kind: string; readonly name: string; readonly value: unknown; readonly origin: { readonly formula: string; }; }[], operation: "create" | "list", given: Readonly<Record<string, unknown>>, takes: readonly string[]): { readonly options: Readonly<Record<string, unknown>>; readonly problem?: string; };",
+    "export declare function joinedFormulaOptions(parts: readonly { readonly kind: string; readonly name: string; readonly value: unknown; readonly origin: { readonly formula: string; }; readonly kept?: boolean; }[], operation: "create" | "list", given: Readonly<Record<string, unknown>>, takes: readonly string[]): { readonly options: Readonly<Record<string, unknown>>; readonly problem?: string; };",
   ],
   "joinedPresentedKeys": [
     "export declare function joinedPresentedKeys(first: PresentedKeys, then: PresentedKeys): PresentedKeys;",
@@ -10447,7 +10450,7 @@ exports[`testing entry (contract) 1`] = `
     "export interface FlagStore extends FlagProvider { save(flag: AnyFlag, rules: unknown, options?: { readonly tenant?: string | number; }): Promise<void>; }",
   ],
   "(internal) FormulaChange": [
-    "export type FormulaChange = "restore" | "publish" | "unpublish" | "archive" | "unarchive" | "tag" | "untag" | "register" | "apiKeyCreate" | "apiKeyRevoke";",
+    "export type FormulaChange = "restore" | "publish" | "unpublish" | "archive" | "unarchive" | "tag" | "untag" | "register" | "apiKeyCreate" | "apiKeyRevoke" | "search";",
   ],
   "(internal) FormulaDescriptor": [
     "export interface FormulaDescriptor { readonly name: string; readonly version: string; readonly options?: Readonly<Record<string, unknown>>; readonly without?: readonly string[]; readonly replace?: Readonly<Record<string, FormulaReplacementDescriptor>>; readonly before?: Readonly<Record<string, FormulaHookDescriptor>>; readonly after?: Readonly<Record<string, FormulaHookDescriptor>>; readonly operations?: FormulaParts["operations"]; readonly sensitive?: Readonly<Record<string, string>>; }",

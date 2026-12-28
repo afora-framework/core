@@ -101,6 +101,8 @@ export function environmentVariablesOf(
 		)) {
 			if (isObject(entity) && encryptedKeysOf(entity).length > 0)
 				add(ENCRYPTION_KEYS, true, `entities.${name}`);
+			// The option of a formula that is a variable of the environment.
+			if (isObject(entity)) walk(entity.formulas, `entities.${name}.formulas`);
 		}
 		for (const key of READERS) walk(each[key], key);
 	}

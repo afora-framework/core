@@ -331,6 +331,11 @@ export function hooksOf(
 	return {
 		key: held,
 		apply: (compiled, keeps) => {
+			if (compiled.steps === undefined) {
+				refuseOf(held.before === undefined ? "after" : "before")(
+					"cannot run: the use case answers in parts, which has no steps to run it between. Replace it",
+				);
+			}
 			const steps: Step[] = [...compiled.steps];
 			const dependencies: Record<string, unknown> = {
 				...compiled.dependencies,

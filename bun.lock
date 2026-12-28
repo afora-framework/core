@@ -35,7 +35,9 @@
       "name": "@afora/ai",
       "version": "27.2.0-beta.6",
       "devDependencies": {
+        "@afora/drizzle": "workspace:*",
         "@types/bun": "^1.4.4",
+        "drizzle-orm": "0.45.4",
         "typebox": "^1.4.3",
       },
       "peerDependencies": {

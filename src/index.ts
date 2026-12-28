@@ -610,6 +610,7 @@ export type {
 	UseCaseFieldPlan,
 	UseCaseKeyRead,
 	UseCaseMaker,
+	UseCasePartsCompilation,
 	UseCasePluginDescriptor,
 	UseCasePluginRequirements,
 	UseCasePluginRequires,

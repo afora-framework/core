@@ -51,6 +51,8 @@ const CONFLICT = new Set([
 	"IdempotencyKeyInUse",
 	"TeamNeedsOwner",
 	"TeamSeatsTaken",
+	// Of `@afora/ai`: a thread that is still answering.
+	"ThreadBusy",
 ]);
 
 /**

@@ -1103,7 +1103,14 @@ export function compileRoutes(
 					};
 				}
 
-				const { sent, response } = await answerOf(input, call);
+				// A use case in parts that is asked for one answer is aborted with
+				// the request too: what it has done so far is what it keeps.
+				const { sent, response } = await answerOf(
+					input,
+					parts === undefined || request.signal === undefined
+						? call
+						: { ...call, signal: request.signal },
+				);
 				const etag =
 					etagKey !== undefined && sent < 300
 						? etagOf(etagKey, response)

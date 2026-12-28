@@ -118,6 +118,11 @@
 					"type": "guide"
 				},
 				{
+					"title": "Threads and messages",
+					"path": "docs/chat.md",
+					"type": "guide"
+				},
+				{
 					"title": "Retrieval",
 					"path": "docs/rag.md",
 					"type": "guide"
