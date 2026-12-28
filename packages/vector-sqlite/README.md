@@ -25,6 +25,18 @@ store.close();
 
 It passes `vectorStoreContract` of `@afora/rag/testing`. The file is made on the first call, in a folder that must exist, and is the store's own: it keeps the tables `<table>`, `<table>_tags` and `<table>_identity` there.
 
+## In an `afora.json`
+
+The catalog of `@afora/vector-sqlite/std` (also the `"afora"` field of the package.json) names `sqliteVectorStore` as services, with their options as JSON:
+
+```json afora:services
+"vectors": { "use": "sqliteVectorStore", "options": { "path": "vectors.db" } }
+```
+
+```bash
+afora generate --services @afora/vector-sqlite/std
+```
+
 ## What it promises
 
 - **The search is exact.** The filter is applied inside it, and the cosine distance is computed for every row that passes, so it gives `limit` hits whenever that many rows pass. A filter means what it means in `inMemoryVectorStore`: equality on every key, and a list that contains the value.

@@ -52,6 +52,18 @@ It must have `onnx/model_quantized.onnx`, `config.json`, `tokenizer.json` and `t
 - **One text runs at a time.** With 8-bit weights, a text in a batch gets another vector than on its own (a cosine distance of 0.002 to 0.011 in our measure), and this keeps them the same. Measured on an Apple M2 with other work running: about 110 texts per second for texts of 5 to 120 words (batches of 32 gave about 80), and 470 for texts of 10 words (batches gave 830).
 - A text past 512 tokens is cut there.
 
+## In an `afora.json`
+
+The catalog of `@afora/embed-local/std` (also the `"afora"` field of the package.json) names `localEmbedder` and `ollamaEmbedder` as services, with their options as JSON:
+
+```json afora:services
+"embedder": { "use": "localEmbedder", "options": { "offline": true } }
+```
+
+```bash
+afora generate --services @afora/embed-local/std
+```
+
 ## Ollama
 
 For a server of [Ollama](https://ollama.com) that you run. No peer is needed.

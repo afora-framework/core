@@ -108,6 +108,32 @@ const chunks = chunksOfSpec(await Bun.file("afora.json").json());
 - **`reranker`** is given the fused hits before the cut to `limit`, and may only reorder or drop them. A chunk it drops does not come back through `expand`.
 - **`expand: 1`** adds the chunks that the hits refer to, one level, after them: `via: "ref"`, score 0, at most `limit` more.
 
+## Adapters that run on your machine
+
+Two packages implement the ports with no API key, both experimental.
+
+| Package                                                        | What it gives                                                                                                                          |
+| -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| [`@afora/embed-local`](../packages/embed-local/README.md)      | `localEmbedder`, a small multilingual model (384 dimensions, 135 MB, downloaded when you ask), and `ollamaEmbedder` at `./ollama`.    |
+| [`@afora/vector-sqlite`](../packages/vector-sqlite/README.md)  | `sqliteVectorStore`, a vector store in a SQLite file with `sqlite-vec`, on Bun and Node, with an exact search inside the filter.       |
+
+```ts
+import { hybridRetriever } from "@afora/rag/experimental";
+import { localEmbedder } from "@afora/embed-local";
+import { sqliteVectorStore } from "@afora/vector-sqlite";
+
+const embedder = localEmbedder(); // download the model first
+const store = sqliteVectorStore({ path: "vectors.db" });
+const retriever = hybridRetriever({ embedder, store, chunks: [] });
+```
+
+In an `afora.json` they are services of their catalogs, `--services @afora/embed-local/std` and `--services @afora/vector-sqlite/std`, named `localEmbedder`, `ollamaEmbedder` and `sqliteVectorStore`, with JSON options.
+
+```json afora:services
+"embedder": { "use": "localEmbedder" },
+"vectors": { "use": "sqliteVectorStore", "options": { "path": "vectors.db" } }
+```
+
 ## Checking your own store or embedder
 
 `@afora/rag/testing` has two contract kits, which take the functions of your test runner (`{ describe, it, expect }`, so `bun:test`, vitest and jest fit), then what is under test, then options. They are experimental like the rest of the package; a case added later is listed in the CHANGELOG, since it can fail a store or an embedder that passed before.
