@@ -34,9 +34,17 @@ export function dataOf(
 			parsed.issues.map(({ path, code }) => ({ path, code })),
 		);
 	}
+	return storedOf(notification, parsed.value);
+}
+
+/** `dataOf` for a value the blueprint of `notification` already took. */
+export function storedOf(
+	notification: Notification,
+	parsed: unknown,
+): NotificationData {
 	return withoutSensitive(
 		notification.blueprint,
-		JSON.parse(JSON.stringify(parsed.value)),
+		JSON.parse(JSON.stringify(parsed)),
 	) as NotificationData;
 }
 

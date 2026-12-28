@@ -24,7 +24,20 @@ export {
 	type Template,
 } from "./notification";
 export {
+	MAX_RECEIVERS,
+	type Notifier,
+	type NotifierOptions,
+	type NotifyUseCase,
+	notifierOf,
+} from "./notifier";
+export {
 	NotificationPreference,
 	NotificationPreferenceRecord,
 } from "./preference";
 export { preferenceList, preferenceSet } from "./preference-use-cases";
+export {
+	type Channels,
+	NotificationChannels,
+	Recipients,
+	type RecipientsService,
+} from "./services";
