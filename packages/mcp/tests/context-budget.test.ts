@@ -424,7 +424,9 @@ const SAMPLE_BUDGET = {
 		// Raised with the writes over many rows (#664).
 		// Raised with live (#369).
 		// Raised from 2_595 with `presentation` (#368).
-		'afora_schema {"kind":"useCase"}': 2_670,
+		// Raised from 2_670 with `parts` (#675) and the localized field (#677)
+		// together.
+		'afora_schema {"kind":"useCase"}': 2_680,
 		'afora_docs {"search":"owner"}': 685,
 	} as Record<string, number>,
 	/** The lean call, then what afora_catalog answers with no arguments. */
