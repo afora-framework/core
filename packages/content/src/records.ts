@@ -44,3 +44,24 @@ export const Revisioned = recordPluginOf("revisioned", RevisionedRecord, {
 	description:
 		"One stored version of an entry: its number, its values and whether it is the published one.",
 });
+
+/** The keys `scheduled` adds, which only `schedule` and its jobs write. */
+export const SCHEDULE_KEYS = ["publishAt", "unpublishAt"] as const;
+
+/** What `scheduled` adds: when a revision is published, and until when. */
+export class ScheduledRecord extends recordOf(
+	blueprintOf((ctx) => ({
+		publishAt: ctx.optional.dateTime,
+		unpublishAt: ctx.optional.dateTime,
+	})),
+) {
+	/** Sets both times; one left out is not scheduled. */
+	plan(publishAt: string | undefined, unpublishAt: string | undefined): this {
+		return this.set("publishAt", publishAt).set("unpublishAt", unpublishAt);
+	}
+}
+
+/** The times of a revision. */
+export const Scheduled = recordPluginOf("scheduled", ScheduledRecord, {
+	description: "When a revision is published and when it is unpublished.",
+});

@@ -1,6 +1,7 @@
 import { Database } from "bun:sqlite";
 import { inMemoryProvider } from "@afora/core";
 import type { IRepositoryProvider } from "@afora/core/adapters";
+import { Delivery } from "@afora/core/experimental";
 import {
 	type DrizzleDialect,
 	type DrizzleProviderOptions,
@@ -31,6 +32,7 @@ const providerOf = (
 			PostRevisionRepository: drizzleTableOf(entities.PostRevision, {
 				dialect,
 			}),
+			DeliveryRepository: drizzleTableOf(Delivery, { dialect }),
 			afora_sequences: drizzleSequencesTable(dialect),
 		},
 		migrations: "apply",

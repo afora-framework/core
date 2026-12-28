@@ -3,10 +3,12 @@
  * revisions, keeps the published version apart from the one being edited:
  * readers never read the entry, they read a revision. Experimental.
  */
+import { JsonProperty } from "@afora/core";
 import {
 	formulaCatalogOf,
 	formulaEntriesOf,
 	formulaOf,
+	formulaOption,
 } from "@afora/core/experimental";
 import {
 	published,
@@ -15,10 +17,18 @@ import {
 	revert,
 	unpublishRevision,
 } from "./publication";
-import { REVISION_KEYS, Revisioned } from "./records";
+import { REVISION_KEYS, Revisioned, SCHEDULE_KEYS, Scheduled } from "./records";
 import { revise, revision, revisions } from "./revisions";
+import { schedule, scheduledPublish, scheduledUnpublish } from "./schedule";
 
-export { REVISION_KEYS, Revisioned, RevisionedRecord } from "./records";
+export {
+	REVISION_KEYS,
+	Revisioned,
+	RevisionedRecord,
+	SCHEDULE_KEYS,
+	Scheduled,
+	ScheduledRecord,
+} from "./records";
 export {
 	published,
 	publishedList,
@@ -27,6 +37,9 @@ export {
 	revise,
 	revision,
 	revisions,
+	schedule,
+	scheduledPublish,
+	scheduledUnpublish,
 	unpublishRevision,
 };
 
@@ -87,13 +100,58 @@ export const revisioned = formulaOf("revisioned", {
 	operations: { create: { omit: REVISION_KEYS } },
 } as const);
 
+/** A revision published, and unpublished, when its time comes. */
+export const scheduled = formulaOf("scheduled", {
+	version: "1.0.0",
+	description:
+		"A revision published and unpublished at the times it was given, by jobs of the application.",
+	options: {
+		jobContext: { type: "value", field: JsonProperty, optional: true },
+	},
+	requires: { plugins: ["revisioned"] },
+	plugins: [Scheduled],
+	// Without its jobs, or with a run of its own for them, what was scheduled
+	// would not happen; a create could set a time no job was made for.
+	keeps: [
+		"create",
+		"scheduledPublish",
+		"scheduledUnpublish",
+		"publishDue",
+		"unpublishDue",
+	],
+	useCases: {
+		schedule: {
+			plugin: schedule,
+			route: { method: "post", path: "/{entryId}/schedule" },
+			access: SCOPES,
+		},
+		// Only its job runs each: called otherwise, it answers that there is nothing.
+		scheduledPublish: { plugin: scheduledPublish, access: { public: true } },
+		scheduledUnpublish: {
+			plugin: scheduledUnpublish,
+			access: { public: true },
+		},
+	},
+	operations: { create: { omit: SCHEDULE_KEYS } },
+	jobs: {
+		publishDue: {
+			run: "scheduledPublish",
+			context: formulaOption("jobContext"),
+		},
+		unpublishDue: {
+			run: "scheduledUnpublish",
+			context: formulaOption("jobContext"),
+		},
+	},
+} as const);
+
 /**
  * The formulas of content, the export the package.json names: in an
  * `afora.json`, `"formulas": ["revisioned"]`; in TypeScript,
  * `formulas: [ContentFormulas.context.revisioned]`. After a change, run
  * `bun run catalog`, which writes it in the package.json as data.
  */
-export const ContentFormulas = formulaCatalogOf(revisioned);
+export const ContentFormulas = formulaCatalogOf(revisioned, scheduled);
 
 /**
  * The same formulas as data, for the `--formulas` flag of codegen: what the

@@ -298,6 +298,146 @@
 						}
 					}
 				}
+			},
+			{
+				"name": "scheduled",
+				"module": "@afora/content",
+				"export": "ContentFormulas",
+				"version": "1.0.0",
+				"description": "A revision published and unpublished at the times it was given, by jobs of the application.",
+				"options": {
+					"jobContext": {
+						"type": "value",
+						"field": "json",
+						"optional": true
+					}
+				},
+				"requires": {
+					"plugins": [
+						"revisioned"
+					]
+				},
+				"keeps": [
+					"create",
+					"scheduledPublish",
+					"scheduledUnpublish",
+					"publishDue",
+					"unpublishDue"
+				],
+				"recordPlugins": [
+					{
+						"name": "scheduled",
+						"version": "1.0.0",
+						"description": "When a revision is published and when it is unpublished.",
+						"fields": {
+							"publishAt": {
+								"type": "dateTime",
+								"optional": true
+							},
+							"unpublishAt": {
+								"type": "dateTime",
+								"optional": true
+							}
+						},
+						"members": [
+							"plan"
+						]
+					}
+				],
+				"useCasePlugins": [
+					{
+						"name": "schedule",
+						"version": "1.0.0",
+						"description": "Says when a revision of an entry is published and when it is unpublished; what was scheduled for it before is replaced, and a time left out is cancelled.",
+						"actions": [
+							"findByNumberKey",
+							"findMany",
+							"update"
+						],
+						"plugins": [
+							"revisioned",
+							"scheduled"
+						]
+					},
+					{
+						"name": "scheduledPublish",
+						"version": "1.0.0",
+						"description": "Publishes a revision whose time has come: the run of its job, refused when called otherwise.",
+						"actions": [
+							"findByLiveOf",
+							"findByNumberKey",
+							"update"
+						],
+						"plugins": [
+							"revisioned",
+							"scheduled"
+						]
+					},
+					{
+						"name": "scheduledUnpublish",
+						"version": "1.0.0",
+						"description": "Unpublishes a revision whose time is over: the run of its job, refused when called otherwise.",
+						"actions": [
+							"findByLiveOf",
+							"findByNumberKey",
+							"update"
+						],
+						"plugins": [
+							"revisioned",
+							"scheduled"
+						]
+					}
+				],
+				"gives": {
+					"useCases": {
+						"schedule": {
+							"plugin": "schedule",
+							"route": {
+								"method": "post",
+								"path": "/{entryId}/schedule"
+							},
+							"access": {
+								"scopes": [
+									"content:write"
+								]
+							}
+						},
+						"scheduledPublish": {
+							"plugin": "scheduledPublish",
+							"access": {
+								"public": true
+							}
+						},
+						"scheduledUnpublish": {
+							"plugin": "scheduledUnpublish",
+							"access": {
+								"public": true
+							}
+						}
+					},
+					"operations": {
+						"create": {
+							"omit": [
+								"publishAt",
+								"unpublishAt"
+							]
+						}
+					},
+					"jobs": {
+						"publishDue": {
+							"run": "scheduledPublish",
+							"context": {
+								"$option": "jobContext"
+							}
+						},
+						"unpublishDue": {
+							"run": "scheduledUnpublish",
+							"context": {
+								"$option": "jobContext"
+							}
+						}
+					}
+				}
 			}
 		]
 	},

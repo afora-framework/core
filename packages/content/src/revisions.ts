@@ -26,6 +26,10 @@ export interface Revision {
 	readonly liveOf?: string | undefined;
 	readonly publishedAt?: string | undefined;
 	readonly createdAt: string;
+	/** Present on an entity with `scheduled`. */
+	readonly publishAt?: string | undefined;
+	readonly unpublishAt?: string | undefined;
+	plan(publishAt?: string, unpublishAt?: string): Revision;
 	/** Methods of `revisioned`. */
 	goLive(entryId: string, at: string): Revision;
 	retire(): Revision;
@@ -59,6 +63,9 @@ export const RevisionView = fields(() => ({
 	/** Whether it is the published one. */
 	live: BooleanProperty,
 	createdAt: StringProperty,
+	/** When it is to be published, and unpublished, with `scheduled`. */
+	publishAt: optionalOf(StringProperty),
+	unpublishAt: optionalOf(StringProperty),
 }));
 
 export const viewOf = (revision: Revision) => ({
@@ -72,6 +79,12 @@ export const viewOf = (revision: Revision) => ({
 		: { publishedAt: revision.publishedAt }),
 	live: revision.liveOf !== undefined,
 	createdAt: revision.createdAt,
+	...(revision.publishAt === undefined
+		? {}
+		: { publishAt: revision.publishAt }),
+	...(revision.unpublishAt === undefined
+		? {}
+		: { unpublishAt: revision.unpublishAt }),
 });
 
 /** What the use cases know of the entity that revisions are of. */

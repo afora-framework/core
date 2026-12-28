@@ -9,6 +9,8 @@ export const inputs = blueprintOf((ctx) => ({
 	number: ctx.integer({ min: 1 }),
 	limit: ctx.integer({ min: 1, max: 100 }),
 	offset: ctx.integer({ min: 0 }),
+	/** An instant with its offset: one without is refused. */
+	instant: ctx.dateTime,
 })).properties;
 
 /** What `compile` of a use case plugin gets of its repository. */

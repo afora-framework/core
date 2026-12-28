@@ -9,7 +9,7 @@ import {
 	repositoryOf,
 } from "@afora/core";
 import { formulaContract } from "@afora/core/testing";
-import { ContentFormulas, formulas } from "../src/index";
+import { ContentFormulas, formulas, Revisioned } from "../src/index";
 
 const root = join(import.meta.dir, "..");
 const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
@@ -33,6 +33,27 @@ formulaContract({ describe, it, expect }, ContentFormulas, {
 				entityOf(
 					blueprintOf(() => ({ entry: optionalOf(Post) })),
 					{ name: "PostRevision", formulas },
+				),
+			repository: (entity: never) =>
+				repositoryOf({
+					entity,
+					provider,
+					relations: [Posts],
+					actions: [
+						"findByNumberKey",
+						"findByLiveOf",
+						"findMany",
+						"findPage",
+						"create",
+						"update",
+					] as never,
+				}),
+		},
+		scheduled: {
+			entity: (formulas: never) =>
+				entityOf(
+					blueprintOf(() => ({ entry: optionalOf(Post) })),
+					{ name: "PageRevision", plugins: [Revisioned], formulas },
 				),
 			repository: (entity: never) =>
 				repositoryOf({

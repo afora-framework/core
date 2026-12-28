@@ -11,10 +11,11 @@ import {
 	resourceOf,
 } from "@afora/core";
 import type { IRepositoryProvider } from "@afora/core/adapters";
+import { Delivery, deliveriesOf } from "@afora/core/experimental";
 import { manualClock } from "@afora/core/testing";
 import { ContentFormulas } from "../src/index";
 
-const { revisioned } = ContentFormulas.context;
+const { revisioned, scheduled } = ContentFormulas.context;
 
 class Post extends entityOf(
 	blueprintOf((ctx) => ({
@@ -34,7 +35,7 @@ const PostChanged: EventDefinition = eventOf("post.changed", Post);
 
 class PostRevision extends entityOf(
 	blueprintOf(() => ({ entry: optionalOf(Post) })),
-	{ name: "PostRevision", formulas: [revisioned] },
+	{ name: "PostRevision", formulas: [revisioned, scheduled({})] },
 ) {}
 
 export const entities = { Post, PostRevision };
@@ -63,6 +64,7 @@ export function blogOf(
 			"update",
 		],
 	});
+	const Deliveries = deliveriesOf();
 	const events: string[] = [];
 	const Blog = commandOf({
 		name: "Blog",
@@ -84,16 +86,17 @@ export function blogOf(
 					published: { public: true },
 					publishedList: { public: true },
 				},
-			})(ctx),
+			} as never)(ctx),
 		}),
 	});
 	const App = applicationOf({
 		name: "blog",
 		commands: { Blog },
-		repositories: { Posts, Revisions },
-		entities,
+		repositories: { Posts, Revisions, Deliveries },
+		entities: { ...entities, Delivery },
 		provider,
 		runtime: { clock },
+		delivery: { repository: Deliveries },
 	});
 	/** Runs an operation, as `userId` when there is one. */
 	const run = async (
@@ -107,7 +110,9 @@ export function blogOf(
 			input as never,
 			{ context: userId === undefined ? {} : { userId } } as never,
 		);
-	return { App, repositories: App.repositories, clock, run, events };
+	/** Runs the jobs that are due: what was scheduled. */
+	const jobs = () => App.deliveries.drain();
+	return { App, repositories: App.repositories, clock, run, events, jobs };
 }
 
 export type Blog = ReturnType<typeof blogOf>;
