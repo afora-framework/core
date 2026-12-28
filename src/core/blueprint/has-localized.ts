@@ -8,6 +8,7 @@ import { isBlueprintList } from "./list";
 import { localizedInfoOf } from "./localized-info";
 import { recordFieldOf } from "./record-field";
 import type { BlueprintField } from "./types/blueprint.interface";
+import type { LocalizedInfo } from "./types/localized.interface";
 import { isBlueprintVariant } from "./variant";
 
 /** Whether a value of `field` can hold a localized field, at any depth. */
@@ -33,4 +34,31 @@ export function hasLocalized(
 				blueprint.properties as Record<string, BlueprintField>,
 			).some((one) => hasLocalized(one, seen)))
 	);
+}
+
+/** The languages of every localized field a value of `field` can hold, at any depth. */
+export function localizedFieldsOf(
+	field: BlueprintField,
+	seen: Set<unknown> = new Set(),
+): readonly LocalizedInfo[] {
+	if (seen.has(field)) return [];
+	seen.add(field);
+	const under = (fields: readonly BlueprintField[]) =>
+		fields.flatMap((one) => localizedFieldsOf(one, seen));
+	const cleared = clearedFieldOf(field);
+	if (cleared !== undefined) return under([cleared]);
+	if (isBlueprintList(field)) return under([field.item]);
+	if (isBlueprintVariant(field)) {
+		return under(
+			Object.values(field.variants as Record<string, BlueprintField>),
+		);
+	}
+	const blueprint = recordFieldOf(field)?.record.blueprint ?? field;
+	if (!isBlueprint(blueprint)) return [];
+	const info = localizedInfoOf(blueprint);
+	return info
+		? [info]
+		: under(
+				Object.values(blueprint.properties as Record<string, BlueprintField>),
+			);
 }

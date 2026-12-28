@@ -145,6 +145,11 @@ See [Localized fields](localized.md).
 
 - **A property with code of its own has no client validator.** With a `preHandle`, `afterHandle` or `parse` written by hand, the server alone validates it. A client validator does not check `unique` either. See [Validators for a client](client-validators.md).
 - **`afora diff` does not follow code.** What a hand-written `execute` or stage does, enqueues or writes, and what a delete cascades to, are not compared: review those yourself. See [afora diff](cli.md#afora-diff).
+- **`afora_search` builds its index inside the searches,** about 30 seconds in each, so the first ones rank by words; `afora rag index` builds the index of the project beforehand, not that of the docs. A batch of 64 texts is not stopped halfway. See [Search by meaning](../packages/mcp/README.md#search-by-meaning).
+- **It reads the whole index on each call** and ranks it in memory, and with a local model the server takes about 1 GB. See [Search by meaning](../packages/mcp/README.md#search-by-meaning).
+- **The docs indexes of older versions stay** in `.afora/rag` until you delete them. See [Search by meaning](../packages/mcp/README.md#search-by-meaning).
+- **The hits of the project name the file, not the line,** and a section of the docs longer than the model reads is matched by meaning from its start only. See [Search by meaning](../packages/mcp/README.md#search-by-meaning).
+
 
 ## Formulas
 
@@ -188,6 +193,20 @@ Of [`@afora/store`](store.md):
 - **A product deleted softly gets no stock back.** An order cancelled while its product is deleted leaves that stock as it was: correct it when you restore the product. See [`stocked`](store.md#stocked).
 - **Deleting an order gives no stock back:** cancel it before. See [The status](store.md#the-status).
 - **An update of a product sold at that moment is a 409,** since both change one row. Repeat it. See [`stocked`](store.md#stocked).
+
+## Content
+
+Of [`@afora/content`](content.md):
+
+- **It needs a provider that holds rows while it writes:** memory and `@afora/drizzle`, not `@afora/dynamodb`. See [Content](content.md).
+- **A plain `update` of an entry stores no revision.** Only `revise` and `revert` do. See [Revisions](content.md#revisions).
+- **A revision has the keys the entry declares, not those its formulas add,** such as tags. See [Revisions](content.md#revisions).
+- **Publishing an older revision answers the languages that revision was published with.** See [Languages](content.md#languages).
+- **An entry that has revisions is not deleted for good,** and an `ownable` one, or one with a sensitive key or that `expires`, takes no revisions. See [Revisions](content.md#revisions).
+- **A preview link cannot be taken back before it ends,** changing its secret ends all of them, and the token is in the URL. See [Preview links](content.md#preview-links).
+- **A move rewrites at most 1,000 pages below the one it moves,** and a reorder places at most 1,000. See [A tree of pages](content.md#a-tree-of-pages).
+- **A tree has no public reading of its own:** `children` and `byPath` answer pages as they are edited. A path is at most 1,024 characters. See [A tree of pages](content.md#a-tree-of-pages).
+- **Only the resource keeps a delete from leaving pages without a parent:** `repository.delete` called by code of yours does not check it. See [A tree of pages](content.md#a-tree-of-pages).
 
 ## Plans and seats
 

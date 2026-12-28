@@ -43,6 +43,7 @@ jobs:
       - run: bun run --cwd packages/cli typecheck
       - run: bun run --cwd packages/payments typecheck
       - run: bun run --cwd packages/store typecheck
+      - run: bun run --cwd packages/content typecheck
       - run: bun run --cwd packages/mail typecheck
       - run: bun run --cwd packages/storage typecheck
       - run: bun run --cwd packages/sqs typecheck
@@ -218,6 +219,7 @@ jobs:
       - run: bun run test:cli
       - run: bun run test:payments
       - run: bun run test:store
+      - run: bun run test:content
       - run: bun run test:mail
       - run: bun run test:storage
       - run: bun run test:sqs
@@ -244,6 +246,7 @@ jobs:
       - run: bun run --cwd packages/cli build
       - run: bun run --cwd packages/payments build
       - run: bun run --cwd packages/store build
+      - run: bun run --cwd packages/content build
       - run: bun run --cwd packages/mail build
       - run: bun run --cwd packages/storage build
       - run: bun run --cwd packages/sqs build

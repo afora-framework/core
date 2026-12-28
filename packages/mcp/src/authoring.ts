@@ -48,6 +48,8 @@ export async function authoringTools(
 					name: tool.name,
 					description: tool.description,
 					inputSchema: tool.inputSchema,
+					// what the code declares the tool answers, as `tools/list` says it
+					...(tool.outputSchema ? { outputSchema: tool.outputSchema } : {}),
 				}),
 			),
 		),

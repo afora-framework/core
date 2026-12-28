@@ -27,6 +27,8 @@
 - **`afora rag index`,** experimental: keeps an index of the chunks of a project, embedding only what changed, with `--dry-run`, `--watch` and `--force`. A change of embedder rebuilds it and says so. See [The index](docs/rag.md#the-index) and [the command](docs/cli.md#afora-rag-index) (#400).
 - `@afora/rag/domain` (experimental): the formula `retrievable` indexes the rows of an entity by events, and `retrieverOf` finds them for a query, limited to what the caller may read, by owner and tenant. Both can be named in an `afora.json`. See [Retrieval over entities](docs/rag.md#retrieval-over-entities) (#402, #403).
 - A subscription of a formula may say `tenant: true`: it runs in the tenant the event holds (#402).
+- **`afora_search`, a tool of the MCP server,** experimental: searches the declarations of the project and the documentation of the installed version, by words, and by meaning too with `--embedder` and `--vector-store`, on the index of `afora rag index`. When it cannot use the model it answers by words and says why (#399). See [search by meaning](packages/mcp/README.md#search-by-meaning).
+- `afora init` and `afora-codegen init` suggest `.afora/` for `.gitignore` (#399).
 
 ### Answers in parts
 
@@ -44,6 +46,11 @@
 - **Localized fields,** experimental: `localizedPluginOf` and `ctx.localizedOf` declare one value per language, the standard `update` changes the languages it is given, `?lang=` (and `Accept-Language`, with `languages.negotiate`) answers in one, and `where`, `orderBy` and `indexes` take a path as `title.pt`. See [Localized fields](docs/localized.md) (#677).
 - **OpenAPI says both shapes of such a response,** and `clientOf` takes `lang` and types the answer in one language (#677).
 - **`afora.json` declares them** with `languages` and `{ "localized": ... }` (#677).
+
+### Content
+
+- **`@afora/content`, a new package, gives content as formulas,** experimental (#657): `revisioned` keeps the published version apart from the one being edited, `scheduled` publishes at a time, `translated` publishes languages one by one, `previewable` shows a draft by a signed link that ends, and `tree` keeps pages with a parent, an order and a path (`addPage`, `move`, `removePage`). No write and no draft of them can be declared public, and a stored revision is read by the declaration of today. All are declared in `afora.json` too. See [Content](docs/content.md).
+- **A route takes `cache: "no-store"`,** experimental, sent with every answer of it, refusals included (#657).
 
 ### Feature flags
 

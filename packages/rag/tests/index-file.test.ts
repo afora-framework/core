@@ -73,6 +73,9 @@ describe("the index file", () => {
 			'{"format":1,"chunks":[{"id":"a"}]}',
 			'{"format":1,"embedder":"m","dimensions":3,"chunks":[{"id":"a","hash":"h","chunk":{"id":"a","kind":"k","name":"n","text":"t","refs":[]},"vector":"AACAPw=="}]}',
 			"null",
+			// a number that is not one, and an infinite one
+			'{"format":1,"embedder":"m","dimensions":1,"chunks":[{"id":"a","hash":"h","chunk":{"id":"a","kind":"k","name":"n","text":"t","refs":[]},"vector":"AADAfw=="}]}',
+			'{"format":1,"embedder":"m","dimensions":1,"chunks":[{"id":"a","hash":"h","chunk":{"id":"a","kind":"k","name":"n","text":"t","refs":[]},"vector":"AACAfw=="}]}',
 		]) {
 			const files = memoryFiles({ [PATH]: text });
 			const read = indexFileOf(files, { path: PATH, pid: 1 }).read();
