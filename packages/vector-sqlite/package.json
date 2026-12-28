@@ -1,0 +1,67 @@
+{
+	"name": "@afora/vector-sqlite",
+	"version": "27.2.0-beta.6",
+	"description": "A vector store on SQLite for @afora/rag, with the sqlite-vec extension: exact search inside the filter, on Bun and Node. Experimental.",
+	"keywords": [
+		"afora",
+		"afora-service",
+		"rag",
+		"vector-store",
+		"sqlite",
+		"sqlite-vec"
+	],
+	"author": "Alan Reis <alanreisanjo@gmail.com> (https://github.com/Hoyasumii)",
+	"license": "MIT",
+	"homepage": "https://github.com/afora-framework/core/tree/main/packages/vector-sqlite#readme",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/afora-framework/core.git",
+		"directory": "packages/vector-sqlite"
+	},
+	"type": "module",
+	"sideEffects": false,
+	"main": "./dist/index.js",
+	"module": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js",
+			"default": "./dist/index.js"
+		},
+		"./package.json": "./package.json"
+	},
+	"files": [
+		"dist",
+		"LICENSE"
+	],
+	"engines": {
+		"bun": ">=1.4.4",
+		"node": ">=22.13"
+	},
+	"publishConfig": {
+		"access": "public",
+		"provenance": true
+	},
+	"scripts": {
+		"typecheck": "bun check",
+		"build": "rm -rf dist && bun build ./src/index.ts --outdir ./dist --target node --format esm --splitting --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
+		"test": "bun test"
+	},
+	"devDependencies": {
+		"@types/bun": "^1.4.4",
+		"sqlite-vec": "0.1.9",
+		"typebox": "^1.4.3"
+	},
+	"peerDependencies": {
+		"@afora/core": ">=27.2.0-beta.6",
+		"@afora/rag": ">=27.2.0-beta.6",
+		"sqlite-vec": "^0.1.9",
+		"typebox": "^1"
+	},
+	"peerDependenciesMeta": {
+		"sqlite-vec": {
+			"optional": true
+		}
+	}
+}

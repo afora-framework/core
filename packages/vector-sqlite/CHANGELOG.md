@@ -1,0 +1,5 @@
+# Changelog
+
+## Unreleased
+
+- The first version, experimental: `sqliteVectorStore`, a `VectorStore` of `@afora/rag` in a SQLite file with the `sqlite-vec` extension, on `bun:sqlite` and `node:sqlite` (Node 22.13 or later), with an exact search inside the filter (#398).
