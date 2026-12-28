@@ -1,6 +1,7 @@
 import type { ChannelContent, ChannelName } from "./channels";
 import { InvalidNotificationData } from "./exceptions";
 import { BREAKS, FIELDS, type Notification } from "./notification";
+import { withoutSensitive } from "./sensitive";
 import { fill, piecesOf } from "./template";
 
 /** The data of a notification as its templates read it, and as it is stored: JSON. */
@@ -17,7 +18,10 @@ const refuse = (
 	});
 };
 
-/** `input` once the blueprint of `notification` took it, as JSON. */
+/**
+ * `input` once the blueprint of `notification` took it, as JSON and without
+ * its sensitive keys: all a template reads, and all that is stored.
+ */
 export function dataOf(
 	notification: Notification,
 	input: unknown,
@@ -30,7 +34,10 @@ export function dataOf(
 			parsed.issues.map(({ path, code }) => ({ path, code })),
 		);
 	}
-	return JSON.parse(JSON.stringify(parsed.value)) as NotificationData;
+	return withoutSensitive(
+		notification.blueprint,
+		JSON.parse(JSON.stringify(parsed.value)),
+	) as NotificationData;
 }
 
 const ENTITIES: Readonly<Record<string, string>> = {

@@ -1,6 +1,7 @@
 import type { AnyBlueprint } from "@afora/core";
 import { CHANNELS, type ChannelName } from "./channels";
 import { InvalidNotification } from "./exceptions";
+import { pathProblemOf } from "./sensitive";
 import { piecesOf } from "./template";
 
 /** The data a blueprint gives, as a template reads it. */
@@ -89,6 +90,9 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
  * Declares a notification once: the blueprint of its data and, for each
  * channel it can be sent over, its templates.
  *
+ * No template reads a sensitive key: a string that names one is refused, and
+ * a function is given the data without them, at any depth.
+ *
  * @throws {@link InvalidNotification} for a name, a channel or a template
  * that cannot be used.
  */
@@ -140,8 +144,16 @@ export function notificationOf<
 				fail(`Expected ${at} to be a string or a function.`);
 			}
 			const text = template as string;
-			if (piecesOf(text) === undefined) {
+			const pieces = piecesOf(text);
+			if (pieces === undefined) {
 				fail(`${at} has a {{ }} that is not the path of a key.`);
+			}
+			for (const piece of pieces ?? []) {
+				if (typeof piece === "string") continue;
+				const problem = pathProblemOf(blueprint, piece.path);
+				if (problem !== undefined) {
+					fail(`${at}: {{${piece.path.join(".")}}} ${problem}.`);
+				}
 			}
 			if (field === "subject" && text.search(BREAKS) !== -1) {
 				fail(`${at} has a line break.`);
