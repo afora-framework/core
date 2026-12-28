@@ -27,7 +27,7 @@ export const CATALOG_PACKAGES: Readonly<Record<string, string | string[]>> = {
 	storage: "src/std.ts",
 	sqs: "src/index.ts",
 	cache: "src/std.ts",
-	ai: ["src/index.ts", "src/anthropic.ts", "src/openrouter.ts"],
+	ai: ["src/index.ts", "src/anthropic.ts", "src/openrouter.ts", "src/chat.ts"],
 	"embed-local": "src/std.ts",
 	"vector-sqlite": "src/std.ts",
 	rag: "src/domain.ts",

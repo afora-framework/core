@@ -1,5 +1,6 @@
 import type { BlueprintField } from "../blueprint/types/blueprint.interface";
 import { parseField } from "../parse/parse";
+import { isMarked } from "../record/marks";
 import type { AnyRecordPlugin } from "../record/types/plugin.interface";
 import { isPlain } from "../use-case/steps/references";
 import {
@@ -79,6 +80,15 @@ function namesOf(
 		: invalid("it takes a list of names of keys, each once");
 }
 
+/** The name of `{ env: "NAME" }`; `undefined` for any other value. */
+const environmentNameOf = (value: unknown): string | undefined =>
+	isPlain(value) &&
+	Object.keys(value).join() === "env" &&
+	typeof value.env === "string" &&
+	value.env !== ""
+		? value.env
+		: undefined;
+
 /** The options of `formula` on the entity `source`, checked by their fields. */
 function optionsOf(
 	source: string,
@@ -114,21 +124,47 @@ function optionsOf(
 			);
 			continue;
 		}
-		const parsed = parseField(
-			spec.field as BlueprintField,
-			given[option],
-			[],
-			formula.name,
-			true,
-		);
-		if (parsed.issues) {
-			const [issue] = parsed.issues;
-			const at = issue?.path.join(".") ?? "";
-			invalid(
-				option,
-				`its value is not valid (${at === "" ? "" : `${at}: `}${issue?.code})`,
+		const read = (value: unknown): unknown => {
+			const parsed = parseField(
+				spec.field as BlueprintField,
+				value,
+				[],
+				formula.name,
+				true,
 			);
-		} else options[option] = parsed.value;
+			if (parsed.issues) {
+				const [issue] = parsed.issues;
+				const at = issue?.path.join(".") ?? "";
+				return invalid(
+					option,
+					`its value is not valid (${at === "" ? "" : `${at}: `}${issue?.code})`,
+				);
+			}
+			return parsed.value;
+		};
+		if (!isMarked(spec.field, "sensitive")) {
+			options[option] = read(given[option]);
+			continue;
+		}
+		// A sensitive one is held by a function, which `describe()` and JSON
+		// show nothing of; the use case that reads it calls it. One of the
+		// environment is read and checked then.
+		const name = environmentNameOf(given[option]);
+		if (name === undefined) {
+			const value = read(given[option]);
+			options[option] = Object.freeze(() => value);
+		} else {
+			options[option] = Object.freeze(() => {
+				const value = (
+					globalThis as {
+						process?: { env?: Record<string, string | undefined> };
+					}
+				).process?.env?.[name];
+				return value === undefined || value === ""
+					? invalid(option, `the environment variable ${name} is not set`)
+					: read(value);
+			});
+		}
 	}
 	return Object.freeze(options);
 }
@@ -185,11 +221,19 @@ export function appliedFormulasOf(
 			invalid(`the formula "${formula.name}" is listed twice`);
 		}
 		seen.add(formula.name);
+		const options = optionsOf(source, formula, given);
+		// A held one is what `describe()` sees of it too: but for the name of a
+		// variable, which is no secret.
+		const held = Object.entries(options).filter(
+			([name]) =>
+				typeof options[name] === "function" &&
+				environmentNameOf(given[name]) === undefined,
+		);
 		return Object.freeze({
 			entry: entry as FormulaEntry,
 			formula,
-			given: Object.freeze({ ...given }),
-			options: optionsOf(source, formula, given),
+			given: Object.freeze({ ...given, ...Object.fromEntries(held) }),
+			options,
 			without: Object.freeze([...new Set(without as readonly string[])]),
 			around: aroundOf(formula.name, cut ?? {}, invalid),
 		});
