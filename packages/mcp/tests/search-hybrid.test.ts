@@ -102,6 +102,19 @@ const fellBack = (found: Found, said: RegExp) => {
 	expect(found.hits[0]?.name).toBe("PlaceOrder");
 };
 
+// the default `bun run bench:rag` gives (bench/rag/RESULTS.md)
+describe("afora_search with no --embedder", () => {
+	test("ranks by words only, project and docs, with no reason and no index (#401)", async () => {
+		const dir = await project();
+		const found = await search(await started({ project: dir }), {
+			scope: "all",
+		});
+		expect(found.mode).toBe("lexical");
+		expect(found.reason).toBeUndefined();
+		await expect(readdir(join(dir, ".afora"))).rejects.toThrow();
+	});
+});
+
 describe("afora_search with --embedder", () => {
 	test("ranks by words and meaning, and builds the index on first use (#399)", async () => {
 		const dir = await project();

@@ -28,6 +28,7 @@
 - `@afora/rag/domain` (experimental): the formula `retrievable` indexes the rows of an entity by events, and `retrieverOf` finds them for a query, limited to what the caller may read, by owner and tenant. Both can be named in an `afora.json`. See [Retrieval over entities](docs/rag.md#retrieval-over-entities) (#402, #403).
 - A subscription of a formula may say `tenant: true`: it runs in the tenant the event holds (#402).
 - **`afora_search`, a tool of the MCP server,** experimental: searches the declarations of the project and the documentation of the installed version, by words, and by meaning too with `--embedder` and `--vector-store`, on the index of `afora rag index`. When it cannot use the model it answers by words and says why (#399). See [search by meaning](packages/mcp/README.md#search-by-meaning).
+- **`afora_search` ranks by words unless you give `--embedder`,** and `bun run bench:rag` is why: over 40 questions about the docs, words put the answering page among the first five for 33, the hybrid with the local model for 29. See [Search from an agent](docs/rag.md#search-from-an-agent) (#401).
 - `afora init` and `afora-codegen init` suggest `.afora/` for `.gitignore` (#399).
 
 ### Answers in parts
