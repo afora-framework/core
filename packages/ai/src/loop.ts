@@ -41,8 +41,15 @@ export function offeredOf(
 	return offered;
 }
 
+/**
+ * The inputs an adapter could not read, such as arguments that are not JSON:
+ * it gives the call an empty object and adds it here, and the call is an
+ * error result, its tool not run.
+ */
+export const unreadable = new WeakSet<object>();
+
 /** The result of a call that ran no tool to the end: nothing of why but the status. */
-const failed = (status: 404 | 500, title: string, detail: string) => ({
+const failed = (status: 400 | 404 | 500, title: string, detail: string) => ({
 	content: JSON.stringify({
 		type: `urn:afora:exception:${title}`,
 		title,
@@ -83,6 +90,12 @@ export async function resultsOf(
 		let result: { readonly content: string; readonly isError?: true };
 		if (!tool) {
 			result = failed(404, "NotFound", "Unknown tool.");
+		} else if (unreadable.has(input as object)) {
+			result = failed(
+				400,
+				"InvalidInput",
+				"The arguments are not a JSON object.",
+			);
 		} else {
 			onStart?.(tool.name);
 			try {
