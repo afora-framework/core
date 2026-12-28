@@ -31,7 +31,6 @@ import {
 	valuesOf,
 } from "./revisions";
 import { fields, inputs, metaOf, type RunOptions, type Target } from "./shared";
-import type { Read } from "./stored";
 
 /** What anyone may read of a published revision: no id of its own, no author. */
 const PublishedView = fields(() => ({
