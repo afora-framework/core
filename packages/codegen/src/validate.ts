@@ -47,6 +47,7 @@ import {
 	targetOf,
 } from "./model";
 import { checkOutput, checkStageCatalog, stageEntries } from "./output";
+import { checkPartsTransaction } from "./parts";
 import { checkPatchAction } from "./patch-step";
 import {
 	checkPolicyCatalog,
@@ -1912,6 +1913,7 @@ function check(
 				break;
 			case "command":
 				checkCommand(decl, scope, checkInline, issues, policyMap);
+				checkPartsTransaction(decl, scope, issues);
 				break;
 			case "output":
 				checkOutput(decl, scope, stageMap, issues);

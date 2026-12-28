@@ -115,8 +115,8 @@ export interface UseCaseContract<
 	/** The topics that change its answer; absent from a contract without `live`. */
 	readonly live?: LiveDeclaration;
 	readonly errors: readonly AnyExceptionClass[];
-	/** Only a contract that answers in parts has it. @experimental */
-	readonly parts?: { readonly properties: object };
+	// No `parts` here, so that a contract without it spreads into `useCaseOf`:
+	// `contractOf` adds the key to the type of one that declares it.
 }
 
 /** Any contract, whatever its input, response and route. */
@@ -136,8 +136,7 @@ export type ContractInput<Contract extends AnyContract> =
 
 /** What a use case of `Contract` resolves with: the value of its response. */
 export type ContractResponse<Contract extends AnyContract> =
-	Contract extends // The response of a contract intersected with its `live` or `parts` is not
-	// inferred from it, so it is read from the key.
+	Contract extends // inferred from it, so it is read from the key. // The response of a contract intersected with its `live` or `parts` is not
 	{ readonly live: LiveDeclaration } | { readonly parts: object }
 		? ResponseOf<Contract["response"]>
 		: Contract extends UseCaseContract<

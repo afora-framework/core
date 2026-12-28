@@ -158,7 +158,7 @@ export function clientOf<
 			(contract as AnyContract).live === undefined
 				? {}
 				: { live: liveCallOf(contract, call, transport as Transport, link) },
-			(contract as AnyContract).parts === undefined ? {} : { parts },
+			(contract as PartsContract).parts === undefined ? {} : { parts },
 		);
 	}
 	return Object.freeze(client) as ClientOf<Contracts>;
@@ -219,6 +219,9 @@ function errorOf(
 		},
 	});
 }
+
+/** A contract, with the `parts` only some declare. */
+type PartsContract = AnyContract & { readonly parts?: AnyBlueprint };
 
 /** The functions that call `contract` through `transport`: for its response, and for its parts too. */
 function callOf(contract: AnyContract, transport: Transport) {
@@ -399,7 +402,9 @@ function callOf(contract: AnyContract, transport: Transport) {
 				}
 				const { event, data } = step.value;
 				if (event === "part") {
-					yield (contract.parts as AnyBlueprint).parse(jsonOf(data, answered));
+					yield ((contract as PartsContract).parts as AnyBlueprint).parse(
+						jsonOf(data, answered),
+					);
 				} else if (event === "result") {
 					return status === 204
 						? undefined

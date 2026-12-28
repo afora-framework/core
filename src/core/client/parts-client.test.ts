@@ -431,3 +431,20 @@ describe("the contract and the documents", () => {
 		]);
 	});
 });
+
+describe("a contract spread into useCaseOf", () => {
+	test("still type checks, with and without parts (#675)", () => {
+		class Spread extends useCaseOf({ ...Plain }) {
+			override async execute() {
+				return { total: 1 };
+			}
+		}
+		class Streams extends useCaseOf({ ...Tell }) {
+			override async *execute() {
+				yield { text: "a" };
+				return { total: 1 };
+			}
+		}
+		expect([Spread.parts, Streams.parts]).toEqual([undefined, Tell.parts]);
+	});
+});

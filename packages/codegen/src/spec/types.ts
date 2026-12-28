@@ -1017,6 +1017,11 @@ export interface UseCaseSpec {
 	 */
 	readonly response: BlueprintRefSpec | FieldSpec;
 	readonly context?: BlueprintRefSpec;
+	/**
+	 * What each part of an answer given in parts must be, for a hand-written
+	 * `async *execute()`. Experimental.
+	 */
+	readonly parts?: BlueprintRefSpec;
 	/** Key -> name of a use case, repository or environment, of a service (a key of `services`), `"Logger"` or `"CurrentDelivery"`. */
 	readonly dependencies?: Readonly<Record<string, string>>;
 	/** Declared exceptions or core exceptions (by class name) a caller should expect. */
@@ -1057,6 +1062,7 @@ export interface ProbeUseCaseSpec {
 	readonly input?: undefined;
 	readonly response?: undefined;
 	readonly context?: undefined;
+	readonly parts?: undefined;
 	readonly dependencies?: undefined;
 	readonly errors?: undefined;
 	readonly implementation?: undefined;
@@ -1097,6 +1103,7 @@ export interface GenericUseCaseSpec {
 	readonly input?: undefined;
 	readonly response?: undefined;
 	readonly context?: undefined;
+	readonly parts?: undefined;
 	readonly dependencies?: undefined;
 	readonly errors?: undefined;
 	readonly implementation?: undefined;
