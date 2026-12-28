@@ -1,6 +1,6 @@
 # @afora/embed-local
 
-Embedders for [`@afora/rag`](https://github.com/afora-framework/core/tree/main/packages/rag#readme) that run on your machine, with no API key. **Experimental:** the port it implements, `Embedder`, is in `@afora/rag/experimental`, and both may change in any release.
+Embedders for [`@afora/rag`](https://github.com/afora-framework/core/tree/main/packages/rag#readme) that run on your machine, with no API key. **Experimental:** the port it implements, `Embedder`, is in `@afora/rag/experimental`, and both may change in any release. There are two: a small model that the package runs, and a client for a server of [Ollama](#ollama), tested against a fake server, not against Ollama.
 
 ```bash
 bun add @afora/core @afora/rag @afora/embed-local @huggingface/transformers

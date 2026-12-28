@@ -1,6 +1,6 @@
 # Threads and messages
 
-Experimental. `ChatFormulas`, from `@afora/ai/chat`, has two formulas: `conversation`, on the entity of your threads, and `message`, on an entity with the key `thread` of that one.
+For an application with a chat of its own: threads and messages are your entities, each thread belongs to its owner, and a new message is answered by a model that reads the history. `ChatFormulas`, from `@afora/ai/chat`, has two formulas: `conversation`, on the entity of your threads, and `message`, on an entity with the key `thread` of that one. It is experimental, and was not tested against a model of a provider.
 
 ```ts
 import { ChatFormulas } from "@afora/ai/chat";
@@ -138,4 +138,4 @@ The formulas are `conversation` and `message`, and `system` is the variable of t
 
 ## Testing
 
-A model is a service, so a test puts [`fakeModel`](ai.md#testing) in its place and needs no network. The formula was not tested against a model of a provider.
+A model is a service, so a test puts [`fakeModel`](ai.md#testing) in its place and needs no network.

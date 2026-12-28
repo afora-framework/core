@@ -2,7 +2,11 @@
 
 ## Unreleased
 
+The seventh beta of 27.2 lets a use case call a language model, search by meaning and answer in parts, and adds chat threads, content, localized fields, images, feature flags, notifications, and a sitemap and feed. The new packages and features are experimental ([API tiers](docs/api-tiers.md)). The adapters of Anthropic and OpenRouter were not tested against the services, nor web push against a real browser. What behaves differently comes first.
+
 ### What behaves differently from beta 6
+
+- **`httpProviderContract`, of `@afora/core/testing`, has new cases:** a sitemap and a feed, the documents of an output, and, with `streams: true`, answers in parts. A sink of your own may fail until it routes them (#675, #679).
 
 - **`auditOf` and `auditLog` give two entries of the same millisecond the later one first.** They came the earlier first. A cursor (`after`) given by beta 6 is refused: read from the first page again (#367).
 - **`signal` is a new member of a use case,** so a property or method of that name in a subclass of yours now clashes with it: rename it (#675).
@@ -11,70 +15,89 @@
 
 ### Language models
 
-- **`@afora/ai`, a new package, calls a language model from a use case,** experimental (#370): models by an alias of your own, output checked against a blueprint, `stream`, the operations of an application as tools (`modelTools`, with their `access` and masking), limits per call and per caller, and `fakeModel` and `modelContract` to test. 
-- **`anthropicModel`, in `@afora/ai/anthropic`, is a model of Anthropic over its Messages API,** experimental (#492): output and strict tools from a schema reduced to what the API takes, streams, refusals and cut answers as errors of their own, retries of 429, 500 and 529, and the key from `ANTHROPIC_API_KEY`. It is in `afora.json` as `"use": "anthropicModel"`. It was tested against exchanges written from the documentation, not against the service. See [Anthropic](docs/ai.md#anthropic).
-- **`openRouterModel`, in `@afora/ai/openrouter`, reaches the models of many providers through OpenRouter,** experimental (#491): fallback models for an alias, the model that answered and its cost, providers that collect data denied by default (`dataCollection`, `zdr`, `only`, `ignore`), and errors that arrive under status 200 read as failures. It is in `afora.json` as `"use": "openRouterModel"`. It was tested against exchanges written from the documentation, not against the service. See [OpenRouter](docs/ai.md#openrouter).
-- **`afora models check`** says which model ids a spec declares for OpenRouter do not exist, or lack tools or structured output it uses (#491). See [`afora models check`](docs/cli.md#afora-models-check).
+- **`@afora/ai`, a new package, calls a language model from a use case,** experimental: models by an alias of your own, output checked against a blueprint, `stream`, and limits per call and per caller. See [Language models](docs/ai.md) (#370).
+- **The operations of an application are tools of a model** (`modelTools`), with their `access`, validation and masking (#370).
+- **`fakeModel` and `modelContract`, from `@afora/ai/testing`,** test a use case or an adapter without a provider (#370).
+- **`anthropicModel`, from `@afora/ai/anthropic`, calls the models of Anthropic,** experimental, also as `"use": "anthropicModel"` in `afora.json`. It was tested against exchanges written from the documentation, not against the service. See [Anthropic](docs/ai.md#anthropic) (#492).
+- **`openRouterModel`, from `@afora/ai/openrouter`, calls the models of many providers,** experimental, with fallbacks for an alias and, by default, no provider that collects data. It was tested against exchanges written from the documentation, not against the service. See [OpenRouter](docs/ai.md#openrouter) (#491).
+- **`afora models check`** says which OpenRouter model ids of a spec do not exist, or lack tools or structured output it uses. See [`afora models check`](docs/cli.md#afora-models-check) (#491).
 - **`operationToolsOf`, from `@afora/core/experimental`,** gives the operations as tools, as `mcpTools` serves them; `mcpTools` is built on it (#370).
-
-- **A factory of a service gets `scope.startSpan`** in a traced application, experimental: a span that is a child of that of the call, which the core ends if the service did not (#370).
+- **A factory of a service gets `scope.startSpan`** in a traced application, experimental: a child span of the call, which the core ends if the service did not (#370).
 
 ### Retrieval
 
-- **`@afora/rag`,** a new package, experimental: the ports `Embedder`, `VectorStore`, `Reranker` and `Retriever`, `inMemoryVectorStore`, `lexicalRanker` (BM25), `hybridRetriever`, which fuses a ranking by words with one by vectors, and `fakeEmbedder` for tests. `embed` is told what its texts are, `{ as: "query" }` for what is asked and a document when left out, for a model that tells them apart. A store opened with another embedder is an error that says to rebuild the index. See [Retrieval](docs/rag.md) (#395).
-- **Contract kits for a vector store and an embedder,** experimental: `vectorStoreContract` and `embedderContract` in `@afora/rag/testing` check a store or an embedder of your own against the port. See [the kits](docs/rag.md#checking-your-own-store-or-embedder) (#397).
-- **The declarations of a project as chunks,** experimental: `chunksOf` in `@afora/rag/experimental` reads `app.describe()`, and `chunksOfSpec` in the new entry `@afora/codegen/chunks` reads an `afora.json`. No default, example, environment value or content of a sensitive key is in them. See [Chunks of a project](docs/rag.md#chunks-of-a-project) (#396).
-- **`@afora/embed-local`,** a new package, experimental: `localEmbedder` runs a small multilingual model on the machine with Transformers.js (an optional peer), downloaded only when you ask and checked by hash, and `ollamaEmbedder` (`./ollama`) uses a server of Ollama. An `afora.json` names both, from the catalog of `./std`. See [the package](packages/embed-local/README.md) (#398).
-- **`@afora/vector-sqlite`,** a new package, experimental: `sqliteVectorStore` keeps vectors in a SQLite file with `sqlite-vec` (an optional peer), on Bun and Node, with an exact search inside the filter. See [the package](packages/vector-sqlite/README.md) (#398).
-- **`afora rag index`,** experimental: keeps an index of the chunks of a project, embedding only what changed, with `--dry-run`, `--watch` and `--force`. A change of embedder rebuilds it and says so. See [The index](docs/rag.md#the-index) and [the command](docs/cli.md#afora-rag-index) (#400).
-- `@afora/rag/domain` (experimental): the formula `retrievable` indexes the rows of an entity by events, and `retrieverOf` finds them for a query, limited to what the caller may read, by owner and tenant. Both can be named in an `afora.json`. See [Retrieval over entities](docs/rag.md#retrieval-over-entities) (#402, #403).
-- A subscription of a formula may say `tenant: true`: it runs in the tenant the event holds (#402).
-- **`afora_search`, a tool of the MCP server,** experimental: searches the declarations of the project and the documentation of the installed version, by words, and by meaning too with `--embedder` and `--vector-store`, on the index of `afora rag index`. When it cannot use the model it answers by words and says why (#399). See [search by meaning](packages/mcp/README.md#search-by-meaning).
-- **`afora_search` ranks by words unless you give `--embedder`,** and `bun run bench:rag` is why: over 40 questions about the docs, words put the answering page among the first five for 33, the hybrid with the local model for 29. See [Search from an agent](docs/rag.md#search-from-an-agent) (#401).
-- `afora init` and `afora-codegen init` suggest `.afora/` for `.gitignore` (#399).
+- **`@afora/rag`, a new package, finds the text that answers a query,** experimental: by words (BM25) and, with an embedder and a vector store, by vectors too. See [Retrieval](docs/rag.md) (#395).
+- **Its parts are `hybridRetriever`, `lexicalRanker` and `inMemoryVectorStore`,** behind the ports `Embedder`, `VectorStore`, `Reranker` and `Retriever`, with `fakeEmbedder` for tests (#395).
+- **A vector store keeps which embedder built it,** and another one is an error that says to rebuild the index (#395).
+- **`vectorStoreContract` and `embedderContract`, from `@afora/rag/testing`,** check a store or an embedder of your own. See [the kits](docs/rag.md#checking-your-own-store-or-embedder) (#397).
+- **The declarations of a project become chunks,** experimental, with `chunksOf` or, from an `afora.json`, `chunksOfSpec` of `@afora/codegen/chunks`, with no default, example, environment value or content of a sensitive key. See [Chunks of a project](docs/rag.md#chunks-of-a-project) (#396).
+- **`@afora/embed-local`, a new package, embeds text on your machine or with Ollama,** experimental: `localEmbedder` and `ollamaEmbedder`. The local model is downloaded only when you ask. See [the package](packages/embed-local/README.md) (#398).
+- **`@afora/vector-sqlite`, a new package, keeps vectors in a SQLite file,** experimental: `sqliteVectorStore`, on Bun and Node, with an exact search inside the filter. See [the package](packages/vector-sqlite/README.md) (#398).
+- **`afora rag index` keeps an index of the chunks of a project,** experimental, and embeds only what changed. See [The index](docs/rag.md#the-index) (#400).
+- **The formula `retrievable` and `retrieverOf` search the rows of an entity,** experimental, limited to what the caller may read, by owner and tenant. See [Retrieval over entities](docs/rag.md#retrieval-over-entities) (#402, #403).
+- **A subscription of a formula may say `tenant: true`:** it runs in the tenant the event holds (#402).
+- **`afora_search`, a tool of the MCP server, searches your project and the docs,** experimental: by words, and by meaning too with `--embedder`. See [search by meaning](packages/mcp/README.md#search-by-meaning) (#399).
+- **`afora_search` ranks by words by default,** because that did better: over 40 questions about the docs, the answering page was among the first five for 33, against 29 for the hybrid with the local model. See [Search from an agent](docs/rag.md#search-from-an-agent) (#401).
+- **`afora init` and `afora-codegen init` suggest `.afora/` for `.gitignore`** (#399).
 
 ### Answers in parts
 
-- **A use case can answer in parts,** experimental: with `parts`, `execute` may be `async *execute()`. Each part is checked and masked, `command.run` takes `onPart` and `signal`, and an aborted call is a `CallAborted`; the events of what it wrote are delivered once its generator settles. See [Answers in parts](docs/parts.md) (#675).
-- The HTTP sinks send them as server-sent events to a request that asks for `text/event-stream`, and `@afora/ws` under the id of the call. `clientOf` has `api.Name.parts`, the OpenAPI document and the served contracts describe them, and `afora.json` declares them with `useCases.<Name>.parts` (#675).
+- **A use case can answer in parts,** experimental: with `parts`, `execute` may be `async *execute()`, and each part is checked and masked. See [Answers in parts](docs/parts.md) (#675).
+- **A call can be stopped:** `command.run` takes `onPart` and `signal`, and an aborted call is a `CallAborted`. The events of what it wrote are still delivered (#675).
+- **The parts travel over HTTP and WebSocket,** as server-sent events to a request that asks for `text/event-stream`, and in `@afora/ws` under the id of the call (#675).
+- **Clients and documents know the parts:** `clientOf` has `api.Name.parts`, the OpenAPI document and the served contracts describe them, and `afora.json` declares them (#675).
 - **A use case plugin may answer in parts,** experimental: `compile` gives `parts` and `stream`, an async generator, in place of `steps` (#676).
-- **Threads and messages are formulas,** experimental: `conversation` and `message`, in `@afora/ai/chat`, keep a thread per owner and tenant and answer a message with the model, in parts, with a bounded history; a second message while one is answered is a `ThreadBusy`, a 409, and a message the limits of the model refuse is not stored. See [Threads and messages](docs/chat.md) (#676).
-- The standard `update` takes `omit`, as `create` does, for change keys its input does not take (#676).
-- **A client that leaves a call of `mcpTools` aborts `this.signal` of the use case,** and `operationToolsOf` passes the `signal` of its call, so the model of a conversation stops (#676).
-- A sensitive option of a formula may be `{ env: "NAME" }`, and in `afora.json` it is given no other way; extraction refuses one given as a literal (#676).
-- [`examples/chat`](examples/chat/README.md) is a chat in `afora.json` with two operations as tools (#676).
-- A `value` option of a formula whose field is sensitive reaches its use cases as a function that gives the value, so that `describe()` does not show it (#676).
+- **Threads and messages are formulas,** experimental: `conversation` and `message`, from `@afora/ai/chat`, keep a thread per owner and tenant and answer each message in parts. See [Threads and messages](docs/chat.md) (#676).
+- **The standard `update` takes `omit`,** as `create` does, for change keys its input does not take (#676).
+- **A client that leaves a call of `mcpTools` aborts `this.signal`** of the use case, and `operationToolsOf` passes on the `signal` of its call (#676).
+- **A sensitive option of a formula may be `{ env: "NAME" }`,** the only form `afora.json` takes for it. Extraction refuses one given as a literal (#676).
+- **A sensitive `value` option of a formula reaches its use cases as a function,** so that `describe()` does not show the value (#676).
+- **[`examples/chat`](examples/chat/README.md) is a chat in `afora.json`,** with two operations as tools (#676).
 
 ### Languages
 
-- **Localized fields,** experimental: `localizedPluginOf` and `ctx.localizedOf` declare one value per language, the standard `update` changes the languages it is given, `?lang=` (and `Accept-Language`, with `languages.negotiate`) answers in one, and `where`, `orderBy` and `indexes` take a path as `title.pt`. See [Localized fields](docs/localized.md) (#677).
-- **OpenAPI says both shapes of such a response,** and `clientOf` takes `lang` and types the answer in one language (#677).
+- **A field can have one value per language,** experimental: `localizedPluginOf` and `ctx.localizedOf` declare it, and the standard `update` changes only the languages it is given. See [Localized fields](docs/localized.md) (#677).
+- **A request can ask for one language** with `?lang=`, and with `Accept-Language` when the output sets `languages.negotiate` (#677).
+- **`where`, `orderBy` and `indexes` take a path** such as `title.pt` (#677).
+- **OpenAPI describes both shapes of such a response,** and `clientOf` takes `lang` and types the answer in one language (#677).
 - **`afora.json` declares them** with `languages` and `{ "localized": ... }` (#677).
 
 ### Content
 
-- **`@afora/content`, a new package, gives content as formulas,** experimental (#657): `revisioned` keeps the published version apart from the one being edited, `scheduled` publishes at a time, `translated` publishes languages one by one, `previewable` shows a draft by a signed link that ends, and `tree` keeps pages with a parent, an order and a path (`addPage`, `move`, `removePage`). No write and no draft of them can be declared public, and a stored revision is read by the declaration of today. All are declared in `afora.json` too. See [Content](docs/content.md).
+- **`@afora/content`, a new package, gives content as formulas,** experimental: `revisioned`, `scheduled`, `translated`, `previewable` and `tree`, in `afora.json` too. See [Content](docs/content.md) (#657).
+- **No write of its formulas can be declared public,** and a draft is shown only by a signed link that ends (#657).
 - **A route takes `cache: "no-store"`,** experimental, sent with every answer of it, refusals included (#657).
 
 ### Data and files
 
-- **Images of an entity,** experimental: `@afora/storage/images` declares a field with `imageOf` or `ctx.image`, and the formula `illustrated` gives `setImage` and `removeImage`. A job after the commit rewrites the original without its metadata and makes the variants; The original that is kept is encoded again, with little loss, and the file sent is removed. A refused file is a 400 with an issue at `file`; a job that fails for good is logged. `imageUrls` gives the addresses, signed or under a `publicUrl`; the objects of an image replaced, removed or of a deleted row are removed. `ImageProcessor` is the port, with `memoryImageProcessor` and `imageProcessorContract` to test, and `sharpImageProcessor` in `@afora/storage/images/sharp`, with `sharp` `>=0.33.0 <1` as an optional peer, one image at a time in a process. `afora.json` cannot declare them yet, and says so. See [Images](docs/images.md) (#678).
+- **An entity can have an image,** experimental: `imageOf` or `ctx.image`, from `@afora/storage/images`, declares the field, and the formula `illustrated` gives `setImage` and `removeImage`. See [Images](docs/images.md) (#678).
+- **A job makes the variants after the commit,** and rewrites the original without its metadata. The original that is kept is encoded again, with little loss, and the file sent is removed (#678).
+- **`imageUrls` gives the addresses of an image,** signed or under a `publicUrl`. The objects of an image replaced, removed or of a deleted row are removed (#678).
+- **`sharpImageProcessor` processes one image at a time** in a process, with `sharp` as an optional peer. `ImageProcessor` is the port for your own, with `memoryImageProcessor` and `imageProcessorContract` to test (#678).
+- **A refused file is a 400 with an issue at `file`,** and a job that fails for good is logged (#678).
+- **`afora.json` cannot declare images yet,** and says so (#678).
 
 ### Feature flags
 
-- **`flagOf` declares a value read per call from rules,** experimental (#373): `flags` and `flagProvider` of an application, `this.flags` and `$flags`, rules by subject, scope, tenant, claim and percent, `inMemoryFlags`, `repositoryFlags` and `flagProviderContract`. See [Feature flags](docs/flags.md).
-- **`access: { flag }` opens an operation only while the flag is on,** with the same 403 as any other refusal, and a 503 (`FlagUnavailable`) when the flag or its saved rules cannot be read. `accessChangesOf` counts losing it as weaker.
-- **An HTTP output serves the values of the visible flags at `<contracts path>/flags`,** per caller and never cached; a flag that is not visible appears in nothing a client reads.
-- **`flags` is in `afora.json`,** in `describe()` and in `afora_project`.
+- **`flagOf` declares a value read per call from rules,** experimental: by subject, scope, tenant, claim and percent. See [Feature flags](docs/flags.md) (#373).
+- **An application lists its `flags` and a `flagProvider`,** and a use case reads `this.flags`, a step `$flags` (#373).
+- **`inMemoryFlags` and `repositoryFlags` keep the rules,** and `flagProviderContract` checks a provider of your own (#373).
+- **`access: { flag }` opens an operation only while the flag is on,** with the same 403 as any other refusal (#373).
+- **A flag that cannot be read refuses the call** with a 503 (`FlagUnavailable`), and `accessChangesOf` counts losing a flag as weaker (#373).
+- **An HTTP output serves the visible flags at `<contracts path>/flags`,** per caller and never cached. A flag that is not visible appears in nothing a client reads (#373).
+- **`flags` is in `afora.json`,** in `describe()` and in `afora_project` (#373).
 
 ### Notifications
 
-- **`describe()` tells what a package declared a use case as** (`UseCaseDescription.declared`: a kind, a name and data), set with `declareAs` of `@afora/core/experimental` (#372).
-- **`@afora/notifications`, a new package (experimental).** One notice declared with `notificationOf` and sent over mail (`@afora/mail`), a box in the application with live queries, web push (Web Crypto, VAPID) and SMS as an interface: no template reads a sensitive key, receivers choose what they get, and the outbox sends after the commit, retrying each channel on its own. [docs/notifications.md](docs/notifications.md) (#372).
+- **`@afora/notifications`, a new package, sends one notice over its channels,** experimental: `notificationOf` declares it, for mail, a box in the application, web push and SMS as an interface. See [Notifications](docs/notifications.md) (#372).
+- **No template reads a sensitive key,** receivers choose what they get, and the outbox sends after the commit, retrying each channel on its own (#372).
+- **`describe()` tells what a package declared a use case as** (`UseCaseDescription.declared`), set with `declareAs` of `@afora/core/experimental` (#372).
 
 ### Sites
 
-- **A sitemap and a feed are sinks of an output,** experimental: `sitemap` and `feed`, from `@afora/core/experimental`, read the public listings as a caller with no principal, give addresses from a declared origin, divide a large sitemap with an index, and answer with `ETag`, `Last-Modified` and `304` (#679). `StdStages` and `afora.json` have both, and `hono`, `express`, `fastify` and `elysia` serve them by the options `sitemap` and `feed` (`HttpOptions`). See [Sitemap and feed](docs/feeds.md).
+- **A sitemap and a feed are sinks of an output,** experimental: `sitemap` and `feed` build them from the public listings, read with no principal. See [Sitemap and feed](docs/feeds.md) (#679).
+- **The documents are cached and conditional,** with `ETag`, `Last-Modified` and `304`, and a large sitemap is divided behind an index (#679).
+- **Hono, Express, Fastify and Elysia serve them** by the options `sitemap` and `feed`, and `StdStages` and `afora.json` have both stages (#679).
 
 ## 27.2.0-beta.6 — 2026-12-27
 

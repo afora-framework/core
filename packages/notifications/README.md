@@ -1,6 +1,11 @@
 # @afora/notifications
 
-One notice, declared once, rendered for each channel it has: mail, the application, push and SMS. Experimental.
+Notices for the users of an [afora](https://github.com/afora-framework/core#readme) application: you declare one once, and it is rendered for each channel it has, mail, a box in the application, web push and SMS. **Experimental.** SMS is an interface, with no provider, and web push was tested against a fake push service, not in a real browser.
+
+```bash
+bun add @afora/core @afora/notifications
+# or: npm install @afora/core @afora/notifications
+```
 
 ```ts
 import { blueprintOf } from "@afora/core";

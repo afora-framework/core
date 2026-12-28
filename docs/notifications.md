@@ -1,6 +1,6 @@
 # Notifications
 
-`@afora/notifications` declares a notice once and delivers it over the channels its receiver takes: mail, a box in the application, web push and SMS. A use case says who and what; the package renders each channel, keeps sensitive values out of it, asks what the receiver chose and sends after the transaction commits. All of it is **experimental**.
+`@afora/notifications` declares a notice once and delivers it over the channels its receiver takes: mail, a box in the application, web push and SMS. A use case says who and what; the package renders each channel, keeps sensitive values out of it, asks what the receiver chose and sends after the transaction commits. All of it is **experimental**. SMS is an interface, with no provider, and web push was tested against a fake push service, not in a real browser.
 
 ```bash
 bun add @afora/core @afora/notifications
@@ -465,6 +465,7 @@ export const recipients = () => ({
 
 - **A retry is per channel, not per device.** When one device of a receiver may yet take a push, the delivery runs again, and the devices that took it get it once more.
 - **SMS is an interface only.** No provider comes with the package.
+- **Web push was not tried in a real browser** or against a real push service. The tests use a fake one, which decrypts each message as a browser would.
 - **The addresses behind the push hosts are not checked.** A push request is held to a list of host names; the package does not resolve them or check the IPs they answer with. A host you add to `hosts` is trusted as it is.
 - **Unique keys with a tenant, on Drizzle.** A repository with a `scope` needs its unique keys declared within the tenant, and the provider refuses one unique alone: `(tenant, delivery)` for a box, `(tenant, choice)` for preferences. Pass `scope` to `drizzleTableOf`, or declare the index yourself.
 - **Devices have no tenant.** A device is a person's in every tenant, so the repository of `pushSubscriptions` takes no `scope`.

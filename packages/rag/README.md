@@ -1,6 +1,6 @@
 # @afora/rag
 
-Retrieval for [afora](https://github.com/afora-framework/core#readme): ports for an embedder, a vector store and a reranker, an in-memory vector store, and a retriever that fuses a ranking by words (BM25) with a ranking by vectors. **Experimental:** everything is exported from `@afora/rag/experimental`, `@afora/rag/domain` and `@afora/rag/testing`, and may change in any release (see [VERSIONING.md](../../VERSIONING.md)).
+Retrieval for [afora](https://github.com/afora-framework/core#readme), for an application that has to find the text that answers a query. It has ports for an embedder, a vector store and a reranker, an in-memory vector store, and a retriever that fuses a ranking by words (BM25) with a ranking by vectors. **Experimental:** everything is exported from `@afora/rag/experimental`, `@afora/rag/domain` and `@afora/rag/testing`, and may change in any release (see [VERSIONING.md](../../VERSIONING.md)).
 
 ```bash
 bun add @afora/core @afora/rag
@@ -51,7 +51,7 @@ The formula `retrievable`, of `@afora/rag/domain`, indexes the rows of an entity
 
 ## Chunks of a project
 
-`chunksOf(app.describe())` gives a chunk per declaration, with the chunks it refers to and none of the values of the project; `chunksOfSpec(spec)` of `@afora/codegen/chunks` does the same from an `afora.json`. See [Chunks of a project](../../docs/rag.md#chunks-of-a-project).
+`chunksOf(app.describe())` gives a chunk per declaration, with the chunks it refers to and no default, example or environment value of the project; `chunksOfSpec(spec)` of `@afora/codegen/chunks` does the same from an `afora.json`. See [Chunks of a project](../../docs/rag.md#chunks-of-a-project).
 
 ## The index
 

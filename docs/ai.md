@@ -2,11 +2,40 @@
 
 `@afora/ai` calls a language model from a use case. The application names its models (`fast`, `careful`) and a use case asks for one by that name. The whole package is experimental.
 
-Two adapters come with it, for [the models of Anthropic](#anthropic) and for [OpenRouter](#openrouter), which reaches the models of many providers. For another provider you write a `ModelBackend`, which makes one request, and give it to `modelOf`. The loop of tools, the output and the limits are done by `modelOf`, so they are the same for every backend.
+Two adapters come with it, for [the models of Anthropic](#anthropic) and for [OpenRouter](#openrouter), which reaches the models of many providers. Both were tested against exchanges written from the documentation of each API, not against the services. For another provider you write a `ModelBackend`, which makes one request, and give it to `modelOf`. The loop of tools, the output and the limits are done by `modelOf`, so they are the same for every backend.
 
 ## The service
 
 `Model` is the service `"model"`. A use case declares it in `dependencies`, and the application gives a model in `services.model`.
+
+```ts
+import { Model } from "@afora/ai";
+import { fakeModel } from "@afora/ai/testing";
+import { blueprintOf, useCaseOf } from "@afora/core";
+
+class Triage extends useCaseOf({
+	name: "Triage",
+	blueprint: blueprintOf((ctx) => ({ ticket: ctx.string })),
+	response: blueprintOf((ctx) => ({ urgent: ctx.boolean })),
+	dependencies: { model: Model },
+}) {
+	override async execute() {
+		const { output } = await this.dependencies.model.generate({
+			model: "fast",
+			messages: [{ role: "user", content: this.input.ticket }],
+			output: blueprintOf((ctx) => ({ urgent: ctx.boolean })),
+		});
+		return output;
+	}
+}
+
+export const answer = await Triage.run(
+	{ ticket: "The site is down." },
+	{ dependencies: { model: fakeModel([{ output: { urgent: true } }]) } },
+);
+```
+
+That call gets its model from the test. In an application, the service gives one to every use case that declares it:
 
 <!-- docs:code context
 import { Model, type ModelBackend, modelOf } from "@afora/ai";

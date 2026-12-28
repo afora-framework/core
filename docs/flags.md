@@ -1,6 +1,6 @@
 # Feature flags
 
-A flag is a value an application reads per call and changes without a deploy. It has a name, a field its value must pass, and a default. Rules, kept as data, give other values to some callers. **Experimental**: import from `@afora/core/experimental`.
+A flag is a value an application reads per call and changes without a deploy, to turn a feature on for some of your callers or to keep a setting per tenant. It has a name, a field its value must pass, and a default. Rules, kept as data, give other values to some callers. **Experimental**: import from `@afora/core/experimental`.
 
 ```typescript
 import {
