@@ -21,6 +21,7 @@
 - **The declarations of a project as chunks,** experimental: `chunksOf` in `@afora/rag/experimental` reads `app.describe()`, and `chunksOfSpec` in the new entry `@afora/codegen/chunks` reads an `afora.json`. No default, example, environment value or content of a sensitive key is in them. See [Chunks of a project](docs/rag.md#chunks-of-a-project) (#396).
 - **`@afora/embed-local`,** a new package, experimental: `localEmbedder` runs a small multilingual model on the machine with Transformers.js (an optional peer), downloaded only when you ask and checked by hash, and `ollamaEmbedder` (`./ollama`) uses a server of Ollama. An `afora.json` names both, from the catalog of `./std`. See [the package](packages/embed-local/README.md) (#398).
 - **`@afora/vector-sqlite`,** a new package, experimental: `sqliteVectorStore` keeps vectors in a SQLite file with `sqlite-vec` (an optional peer), on Bun and Node, with an exact search inside the filter. See [the package](packages/vector-sqlite/README.md) (#398).
+- **`afora rag index`,** experimental: keeps an index of the chunks of a project, embedding only what changed, with `--dry-run`, `--watch` and `--force`. A change of embedder rebuilds it and says so. See [The index](docs/rag.md#the-index) and [the command](docs/cli.md#afora-rag-index) (#400).
 
 ### Answers in parts
 

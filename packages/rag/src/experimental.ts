@@ -9,13 +9,31 @@
 export { chunksOf } from "./chunks";
 // promote when: the ports below are promoted. `EmbedderMismatch` and
 // `InvalidVector` go with `VectorStore`, `InvalidRetrieval` with `Retriever`.
+// promote when: with `planIndex`, below.
 export {
+	BrokenIndex,
 	EmbedderMismatch,
+	ForeignVectorStore,
+	IndexLocked,
 	InvalidRetrieval,
 	InvalidVector,
+	UnknownIndexFormat,
+	VectorStoreRequired,
 } from "./exceptions";
 // promote when: with `Retriever`, below.
 export { hybridRetriever } from "./hybrid";
+// promote when: with `planIndex`, below.
+export { applyIndex } from "./index-apply";
+// promote when: with `planIndex`, below.
+export { type IndexFiles, type IndexLock, indexFileOf } from "./index-file";
+// promote when: `afora rag index` keeps the index of a project outside this
+// repository, and the format of the file has not changed for one minor release.
+export {
+	type ChunkIndex,
+	type IndexEntry,
+	type IndexPlan,
+	planIndex,
+} from "./index-plan";
 // promote when: with `Retriever`, below.
 export { lexicalRanker } from "./lexical";
 // promote when: with `VectorStore`, below.
