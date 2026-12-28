@@ -7,18 +7,21 @@ import { createReadStream } from "node:fs";
 import {
 	mkdir,
 	open,
+	readdir,
 	readFile,
 	rename,
 	rm,
 	stat,
 	writeFile,
 } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { ModelDownloadFailed, ModelFileMismatch } from "./exceptions";
 
 const HUB = "https://huggingface.co";
 /** A download that receives nothing for this long is given up. */
 const IDLE_MS = 60_000;
+/** A partial file untouched this long is of no download still running. */
+const ABANDONED_MS = 10 * IDLE_MS;
 const MANIFEST = "afora-files.json";
 const SOURCE = "localEmbedder";
 
@@ -213,7 +216,8 @@ async function fetchFile(source: ModelSource, file: ModelFile): Promise<void> {
 				received += chunk.length;
 				if (received > file.size) throw mismatch(file.path);
 				hasher.update(chunk);
-				await handle.write(chunk);
+				// all of the chunk: `write` may stop short
+				await handle.writeFile(chunk);
 			}
 		} catch (error) {
 			if (error instanceof ModelFileMismatch) throw error;
@@ -231,11 +235,31 @@ async function fetchFile(source: ModelSource, file: ModelFile): Promise<void> {
 	}
 }
 
+/** Removes the partial files of a download that was killed. */
+async function sweep(path: string): Promise<void> {
+	const folder = dirname(path);
+	const names = await readdir(folder).catch(() => []);
+	for (const name of names) {
+		if (!name.startsWith(`${basename(path)}.`) || !name.endsWith(".partial")) {
+			continue;
+		}
+		const partial = join(folder, name);
+		const changed = await stat(partial).then(
+			(found) => found.mtimeMs,
+			() => Date.now(),
+		);
+		if (Date.now() - changed > ABANDONED_MS) {
+			await rm(partial, { force: true });
+		}
+	}
+}
+
 /** Downloads what the folder does not hold yet. */
 export async function downloadModel(source: ModelSource): Promise<void> {
 	const known = await listed(source);
 	const files = known ?? (await listedByHub(source));
 	for (const file of files) {
+		await sweep(join(source.folder, file.path));
 		// a file of another size or hash is replaced
 		const there = await check(source.folder, file).catch(() => false);
 		if (!there) await fetchFile(source, file);

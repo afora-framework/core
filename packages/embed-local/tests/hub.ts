@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 export const REVISION = "0123456789abcdef0123456789abcdef01234567";
 
-const FILES: Record<string, string> = {
+export const FILES: Record<string, string> = {
 	"config.json": JSON.stringify({ hidden_size: 4 }),
 	"tokenizer.json": "tokenizer",
 	"tokenizer_config.json": "{}",

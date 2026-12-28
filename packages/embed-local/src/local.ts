@@ -177,7 +177,8 @@ export function localEmbedder({
 
 	async function ready(): Promise<Extractor> {
 		if (!(await isThere(source))) {
-			if (offline) throw notDownloaded();
+			// only `false` itself asks for the network: null or 0 do not
+			if (offline !== false) throw notDownloaded();
 			await downloadModel(source);
 		}
 		return load(source.folder);
