@@ -17,6 +17,7 @@ import {
 import {
 	CurrentDelivery,
 	DeliveryRejected,
+	declareAs,
 	type JobSettings,
 	jobOf,
 } from "@afora/core/experimental";
@@ -420,6 +421,26 @@ export function notifierOf<Name extends string, Blueprint extends AnyBlueprint>(
 			}
 			const given =
 				tenant === undefined ? {} : { context: { [tenant]: "$input.tenant" } };
+			// Read back by a tool: only what a string can write is told.
+			const written = Object.values(notification.templates).every((entry) =>
+				Object.values(entry as object).every(
+					(template) => typeof template === "string",
+				),
+			);
+			if (written) {
+				const declare = (UseCase: object, value: object) =>
+					declareAs(UseCase, { kind: "notification", name, value });
+				declare(Send, {
+					role: "send",
+					channels: notification.templates,
+					mutable: notification.mutable,
+					defaults: notification.defaults,
+					...(tenant === undefined ? {} : { tenant }),
+				});
+				declare(Deliver, { role: "deliver" });
+				if (Box) declare(Box, { role: "box" });
+			}
+
 			return Object.freeze({
 				[deliverJob]: { run: Deliver, ...given } as unknown as JobSettings,
 				...(Box === undefined
