@@ -438,6 +438,121 @@
 						}
 					}
 				}
+			},
+			{
+				"name": "tree",
+				"module": "@afora/content",
+				"export": "ContentFormulas",
+				"version": "1.0.0",
+				"description": "A tree of pages: each has a parent, an order among its siblings and a path of its own.",
+				"requires": {
+					"keys": {
+						"slug": "text"
+					}
+				},
+				"keeps": [
+					"create"
+				],
+				"recordPlugins": [
+					{
+						"name": "tree",
+						"version": "1.0.0",
+						"description": "Where a page is in a tree: its parent, position and path.",
+						"fields": {
+							"parent": {
+								"type": "string",
+								"optional": true
+							},
+							"position": {
+								"type": "integer",
+								"with": {
+									"min": 0,
+									"max": 2147483647
+								}
+							},
+							"path": "string",
+							"depth": {
+								"type": "integer",
+								"with": {
+									"min": 0
+								}
+							}
+						},
+						"unique": [
+							"path"
+						],
+						"derive": {
+							"path": true,
+							"position": true,
+							"depth": true
+						},
+						"members": [
+							"placeAt"
+						]
+					}
+				],
+				"useCasePlugins": [
+					{
+						"name": "children",
+						"version": "1.0.0",
+						"description": "The pages under a page, or those at the root, in their order, by page.",
+						"actions": [
+							"findPage"
+						],
+						"plugins": [
+							"tree"
+						]
+					},
+					{
+						"name": "byPath",
+						"version": "1.0.0",
+						"description": "The page of a path, as `a/b/c`.",
+						"actions": [
+							"findByPath"
+						],
+						"plugins": [
+							"tree"
+						]
+					}
+				],
+				"gives": {
+					"useCases": {
+						"children": {
+							"plugin": "children",
+							"route": {
+								"method": "get",
+								"path": "/children"
+							},
+							"access": {
+								"scopes": [
+									"content:write"
+								]
+							}
+						},
+						"byPath": {
+							"plugin": "byPath",
+							"route": {
+								"method": "get",
+								"path": "/by-path"
+							},
+							"access": {
+								"scopes": [
+									"content:write"
+								]
+							}
+						}
+					},
+					"operations": {
+						"create": {
+							"omit": [
+								"parent",
+								"position",
+								"path",
+								"depth"
+							]
+						}
+					}
+				}
 			}
 		]
 	},

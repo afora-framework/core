@@ -18,8 +18,13 @@ import {
 	unpublishRevision,
 } from "./publication";
 import { REVISION_KEYS, Revisioned, SCHEDULE_KEYS, Scheduled } from "./records";
+
+export { TREE_KEYS, Tree, TreeRecord } from "./tree-records";
+
 import { revise, revision, revisions } from "./revisions";
 import { schedule, scheduledPublish, scheduledUnpublish } from "./schedule";
+import { byPath, children } from "./tree";
+import { TREE_KEYS, Tree } from "./tree-records";
 
 export {
 	REVISION_KEYS,
@@ -30,6 +35,8 @@ export {
 	ScheduledRecord,
 } from "./records";
 export {
+	byPath,
+	children,
 	published,
 	publishedList,
 	publishRevision,
@@ -145,13 +152,37 @@ export const scheduled = formulaOf("scheduled", {
 	},
 } as const);
 
+/** A tree of pages: a parent, an order and a path of each. */
+export const tree = formulaOf("tree", {
+	version: "1.0.0",
+	description:
+		"A tree of pages: each has a parent, an order among its siblings and a path of its own.",
+	requires: { keys: { slug: "text" } },
+	plugins: [Tree],
+	// A create that took them would write a path no parent has.
+	keeps: ["create"],
+	useCases: {
+		children: {
+			plugin: children,
+			route: { method: "get", path: "/children" },
+			access: SCOPES,
+		},
+		byPath: {
+			plugin: byPath,
+			route: { method: "get", path: "/by-path" },
+			access: SCOPES,
+		},
+	},
+	operations: { create: { omit: TREE_KEYS } },
+} as const);
+
 /**
  * The formulas of content, the export the package.json names: in an
  * `afora.json`, `"formulas": ["revisioned"]`; in TypeScript,
  * `formulas: [ContentFormulas.context.revisioned]`. After a change, run
  * `bun run catalog`, which writes it in the package.json as data.
  */
-export const ContentFormulas = formulaCatalogOf(revisioned, scheduled);
+export const ContentFormulas = formulaCatalogOf(revisioned, scheduled, tree);
 
 /**
  * The same formulas as data, for the `--formulas` flag of codegen: what the

@@ -70,6 +70,13 @@ formulaContract({ describe, it, expect }, ContentFormulas, {
 					] as never,
 				}),
 		},
+		tree: {
+			entity: (formulas: never) =>
+				entityOf(
+					blueprintOf((ctx) => ({ slug: ctx.text })),
+					{ name: "Leaf", versioned: true, formulas },
+				),
+		},
 	},
 } as never);
 
