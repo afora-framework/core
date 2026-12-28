@@ -1198,9 +1198,11 @@ export const label = transformOf({
 		const { client } = await withStages();
 		const catalog = await client.call("afora_catalog", { section: "all" });
 		expect(catalog.data.stages.map((s: { name: string }) => s.name)).toEqual([
+			"feed",
 			"messages",
 			"openapi",
 			"select",
+			"sitemap",
 			"label",
 		]);
 		const guide = (
