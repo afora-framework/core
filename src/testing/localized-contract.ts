@@ -2,7 +2,10 @@ import { blueprintBuilderOf } from "../core/blueprint/blueprint";
 import { InvalidRepositoryQuery } from "../core/repository/exceptions";
 import { repositoryOf } from "../core/repository/repository";
 import type { ProviderQuery } from "../core/repository/types/query.interface";
-import type { RepositoryContext } from "../core/repository/types/repository.interface";
+import type {
+	IRepositoryProvider,
+	RepositoryContext,
+} from "../core/repository/types/repository.interface";
 import { Std } from "../std/blueprint-plugin";
 import { entityOf } from "../std/entity";
 import { localizedPluginOf } from "../std/localized";
@@ -38,6 +41,10 @@ const localizedContext = (): RepositoryContext =>
 	}) as unknown as RepositoryContext;
 
 const ids = (rows: readonly Row[]) => rows.map(({ id }) => id);
+
+/** Whether it serves no operator at all, having no index to read one by. */
+const unindexed = ({ capabilities }: IRepositoryProvider): boolean =>
+	capabilities?.indexedOperators === true && capabilities.indexes === false;
 
 /** The cases of a `where` and an order over one language of a localized field (#677). */
 export function localizedCases(
@@ -100,12 +107,14 @@ export function localizedCases(
 	it("matches a missing language with no condition (#677)", async () => {
 		const { find, provider } = await titled();
 		expect(await find({ "title.en": null })).toEqual([]);
-		if (!serves(provider, "not")) return;
-		expect((await find({ "title.en": { not: "b" } })).length).toBe(1);
+		if (!serves(provider, "not") || unindexed(provider)) return;
+		const rest = { index: "byTitle", orderBy: [{ key: "title.en" }] };
+		expect((await find({ "title.en": { not: "b" } }, rest)).length).toBe(1);
 	});
 
 	it("compares ranges, starts and parts of one language (#677)", async () => {
 		const { find, provider, alfa, beta, gama } = await titled();
+		if (unindexed(provider)) return;
 		// A store may serve a range by an index alone.
 		const through = (index: string, key: string): ProviderQuery => ({
 			index,

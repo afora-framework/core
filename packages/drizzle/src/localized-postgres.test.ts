@@ -26,7 +26,7 @@ class Page extends entityOf(
 	{ name: "Page" },
 ) {}
 
-const indexes = { byTitle: { where: [], orderBy: "title.pt" } };
+const indexes = { byTitle: { where: [], orderBy: "title.pt" } } as const;
 
 describe.skipIf(url === undefined)("localized queries on a server", () => {
 	let client: SQL;

@@ -24,7 +24,7 @@ const indexes = {
 	byTitle: { where: ["kind"], orderBy: "title.pt" },
 	byBrazil: { where: ["title.pt-BR"] },
 	byRank: { where: [], orderBy: "rank.pt" },
-};
+} as const;
 
 describe("an index on one language of a localized field", () => {
 	it("is an expression index in the SQLite schema, which the query uses (#677)", () => {
