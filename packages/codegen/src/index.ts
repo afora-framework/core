@@ -138,6 +138,8 @@ export type {
 	ImportRef,
 	InlineField,
 	JobSpec,
+	NotificationChannelsSpec,
+	NotificationSpec,
 	ListBounds,
 	LocalizedField,
 	LogProviderSpec,
@@ -191,6 +193,7 @@ export type {
 	UseCaseSpec,
 	VariantField,
 	VariantSpec,
+	VariableRef,
 	ViewSpec,
 	WithOptions,
 } from "./spec/types";

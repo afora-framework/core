@@ -30,6 +30,17 @@ export async function makeProject(
 				"@afora/core/experimental": [join(ROOT, "src/experimental.ts")],
 				"@afora/core/client": [join(ROOT, "src/client.ts")],
 				"@afora/core/testing": [join(ROOT, "src/testing/index.ts")],
+				"@afora/notifications": [
+					join(ROOT, "packages/notifications/src/index.ts"),
+				],
+				"@afora/notifications/mail": [
+					join(ROOT, "packages/notifications/src/mail.ts"),
+				],
+				"@afora/notifications/web-push": [
+					join(ROOT, "packages/notifications/src/web-push.ts"),
+				],
+				"@afora/mail": [join(ROOT, "packages/mail/src/index.ts")],
+				"@afora/mail/smtp": [join(ROOT, "packages/mail/src/smtp.ts")],
 				"@afora/payments": [join(ROOT, "packages/payments/src/index.ts")],
 				"@afora/payments/plans": [join(ROOT, "packages/payments/src/plans.ts")],
 				"@afora/payments/testing": [

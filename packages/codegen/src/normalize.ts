@@ -19,6 +19,7 @@ import { canonicalJobs } from "./jobs";
 import { canonicalLimits } from "./limits";
 import { type Field, parseField } from "./model";
 import { everyStepOf, withLists } from "./nested-steps";
+import { canonicalNotifications } from "./notifications";
 import { canonicalPresentation } from "./presentation";
 import { canonicalProbe, isProbeKind } from "./probes";
 import { canonicalDerive } from "./record-derive";
@@ -707,6 +708,7 @@ export function normalizeComplete(
 		canonicalJobs(spec),
 		canonicalSchedules(spec),
 		canonicalFlags(spec),
+		canonicalNotifications(spec),
 		canonicalTeams(spec),
 	);
 	const subscriptions = canonicalSubscriptions(spec.subscriptions);

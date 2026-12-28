@@ -37,6 +37,7 @@ import { messagesOptionsOf } from "../messages";
 import { type Field, parseField, parseFields } from "../model";
 import { listsOf } from "../nested-steps";
 import { defaultMessageOf, writtenForm } from "../normalize";
+import { notificationNamesOf } from "../notifications";
 import { pipeKindOf } from "../output";
 import { POLICY_MODULES } from "../policy";
 import { isProbeKind, PROBE_FACTORIES } from "../probes";
@@ -373,7 +374,7 @@ class Emitter {
 			return this.bind(EXPERIMENTAL, name, this.taken);
 		}
 		if (decl.builtIn === "generated") {
-			return this.generated("repositories.ts", name);
+			return this.generated(decl.file ?? "repositories.ts", name);
 		}
 		const written = decl.via === undefined ? this.classes.get(name) : undefined;
 		if (written !== undefined) {
@@ -844,7 +845,13 @@ function formulasDoc(
 	);
 	const entries = (formulas as (string | Record<string, unknown>)[]).map(
 		(entry): Doc => {
-			if (typeof entry === "string") return contextOf(entry);
+			// One of a package with options takes its call, even with none given.
+			if (typeof entry === "string") {
+				const declared = installedFormulas().entries.get(entry)?.options;
+				return exports.has(entry) && Object.keys(declared ?? {}).length > 0
+					? `${contextOf(entry)}({})`
+					: contextOf(entry);
+			}
 			const { use, without, replace, before, after, ...options } = entry;
 			const around = aroundInCodeOf({ replace, before, after });
 			const formula: Doc =
@@ -1891,6 +1898,187 @@ function queueDoc(
 	]);
 }
 
+/** The generated file of `notifications`. */
+const NOTIFICATIONS_FILE = "notifications.ts";
+
+/** Where the generated `application.ts` puts the repository the push channel reads. */
+const PUSH_DEVICES = "pushDevices";
+
+/**
+ * `notifications.ts`: each notification and its notifier, then the factory
+ * of the service `notificationChannels`, made by `serviceFactoryOf` from the
+ * spec, so that `describe()` gives it back (keys by variable, never a value).
+ */
+function notificationsDoc(spec: Spec, e: Emitter, providers: Providers): Doc[] {
+	const bind = (module: string, name: string) =>
+		e.bind(module, name, providers.taken);
+	const statement = (name: string, value: Doc): Doc => [
+		"export const ",
+		name,
+		" = ",
+		value,
+		";",
+	];
+	const body: Doc[] = [];
+	for (const [name, entry] of Object.entries(spec.notifications ?? {}).sort()) {
+		const names = notificationNamesOf(name);
+		body.push(
+			statement(
+				names.notification,
+				callWithObject(
+					bind("@afora/notifications", "notificationOf"),
+					objectDoc(
+						[
+							["name", literal(name)],
+							["blueprint", e.ref(entry.blueprint)],
+							["channels", literal(entry.channels as Json)],
+							...(entry.mutable === false
+								? [["mutable", "false"] as const]
+								: []),
+							...(entry.defaults === undefined
+								? []
+								: [["defaults", literal(entry.defaults as Json)] as const]),
+						],
+						true,
+					),
+				),
+			),
+		);
+		const options = [
+			...(entry.preferences === undefined
+				? []
+				: [["preferences", e.ref(entry.preferences)] as const]),
+			...(entry.inbox === undefined
+				? []
+				: [["inbox", e.ref(entry.inbox.repository)] as const]),
+			...(entry.tenant === undefined
+				? []
+				: [["tenant", literal(entry.tenant)] as const]),
+		];
+		body.push(
+			statement(
+				names.notifier,
+				call(bind("@afora/notifications", "notifierOf"), [
+					names.notification,
+					...(options.length === 0 ? [] : [objectDoc(options)]),
+				]),
+			),
+			statement(names.send, `${names.notifier}.Send`),
+		);
+		if (entry.inbox !== undefined) {
+			body.push(
+				statement(names.box, `${names.notifier}.useCases.${names.box}`),
+			);
+		}
+	}
+	const channels = spec.notificationChannels ?? {};
+	// A factory may take no scope, so it is called through what gives it one.
+	const serviceOfSpec = (service: string): Doc =>
+		call("await made", [
+			serviceFactoryDoc(spec.services?.[service], e, providers),
+			"scope",
+		]);
+	if (channels.mail !== undefined || channels.sms !== undefined) {
+		body.push(
+			"const made = <Value>(factory: (scope: never) => Value, scope: unknown) => factory(scope as never);",
+		);
+	}
+	const before: Doc[] = [];
+	const made: (readonly [string, Doc])[] = [];
+	if (channels.mail !== undefined) {
+		const { service, from } = channels.mail;
+		made.push([
+			"mail",
+			call(bind("@afora/notifications/mail", "mailChannel"), [
+				serviceOfSpec(service),
+				...(from === undefined ? [] : [objectDoc([["from", literal(from)]])]),
+			]),
+		]);
+	}
+	if (channels.push !== undefined) {
+		const { vapid, hosts } = channels.push;
+		const variables = [...new Set([vapid.publicKey.env, vapid.privateKey.env])];
+		body.push(statement(`${PUSH_DEVICES}: { repository?: unknown }`, "{}"), [
+			"const PushKeys = ",
+			callWithObject(e.use("environmentOf"), [
+				e.use("blueprintOf"),
+				"((ctx) => (",
+				objectDoc(
+					variables.map((variable) => [variable, "ctx.string"] as const),
+				),
+				"))",
+			]),
+			";",
+		]);
+		before.push("const keys = scope.environment(PushKeys);", hardline);
+		made.push([
+			"push",
+			callWithObject(
+				bind("@afora/notifications/web-push", "webPushChannel"),
+				objectDoc(
+					[
+						[
+							"vapid",
+							objectDoc([
+								["publicKey", `keys.${vapid.publicKey.env}`],
+								["privateKey", `keys.${vapid.privateKey.env}`],
+								["subject", literal(vapid.subject)],
+							]),
+						],
+						[
+							"subscriptions",
+							[
+								bind("@afora/notifications/web-push", "pushSubscriptionsOf"),
+								`(() => ${PUSH_DEVICES}.repository)`,
+							],
+						],
+						...(hosts === undefined
+							? []
+							: [["hosts", literal(hosts as Json)] as const]),
+					],
+					true,
+				),
+			),
+		]);
+	}
+	if (channels.sms !== undefined) {
+		made.push(["sms", serviceOfSpec(channels.sms.service)]);
+	}
+	body.push(
+		statement(
+			"notificationChannels",
+			callWithObject(
+				bind("@afora/core/adapters", "serviceFactoryOf"),
+				objectDoc(
+					[
+						["name", literal("notificationChannels")],
+						["options", literal(channels as Json)],
+						[
+							"create",
+							made.length === 0
+								? "() => ({})"
+								: [
+										"async (scope) => {",
+										indent([
+											hardline,
+											...before,
+											"return ",
+											objectDoc(made, true),
+											";",
+										]),
+										hardline,
+										"}",
+									],
+						],
+					],
+					true,
+				),
+			),
+		),
+	);
+	return body;
+}
+
 /**
  * The factories of the services of the directly extended specs, by name (a
  * later spec winning a name, as an application does), with the module seen
@@ -2745,6 +2933,12 @@ export function generate(
 			.map(([, doc]) => doc);
 		(bodies.get("use-cases.ts") as Doc[]).unshift(join(hardline, reexports));
 	}
+	const notifications = Object.entries(spec.notifications ?? {}).sort();
+	if (notifications.length > 0) {
+		const e = emitterOf(NOTIFICATIONS_FILE);
+		emitters.set(NOTIFICATIONS_FILE, e);
+		bodies.set(NOTIFICATIONS_FILE, notificationsDoc(spec, e, providers));
+	}
 	for (const name of GENERATED_FILES) {
 		if (name === "application.ts" || name === "index.ts") continue;
 		const e = emitters.get(name);
@@ -2853,11 +3047,21 @@ export function generate(
 				: literal(spec.queues as Json),
 		]);
 	}
-	if (spec.jobs !== undefined && Object.keys(spec.jobs).length > 0) {
+	const notifiers = notifications.map(([name]) =>
+		app.generated(NOTIFICATIONS_FILE, notificationNamesOf(name).notifier),
+	);
+	const notificationJobs = notifications.map(
+		([, { inbox }], index) =>
+			`...${notifiers[index]}.jobs(${inbox === undefined ? "" : `{ inbox: ${JSON.stringify(inbox.operation)} }`})`,
+	);
+	if (
+		(spec.jobs !== undefined && Object.keys(spec.jobs).length > 0) ||
+		notifications.length > 0
+	) {
 		props.push([
 			"jobs",
 			objectDoc(
-				Object.entries(spec.jobs).map(([name, { run, ...settings }]) => [
+				Object.entries(spec.jobs ?? {}).map(([name, { run, ...settings }]) => [
 					name,
 					objectDoc([
 						[
@@ -2871,6 +3075,9 @@ export function generate(
 						),
 					]),
 				]),
+				false,
+				false,
+				notificationJobs,
 			),
 		]);
 	}
@@ -2882,9 +3089,24 @@ export function generate(
 	}
 	const services = (spec as { services?: Record<string, unknown> }).services;
 	const remoteNames = Object.keys(remotes).sort();
+	// What `notifications` delivers through, under the names the package reads.
+	const delivering: (readonly [string, Doc])[] = [];
+	if (notifications.length > 0) {
+		delivering.push([
+			"notificationChannels",
+			app.generated(NOTIFICATIONS_FILE, "notificationChannels"),
+		]);
+		if (spec.recipients !== undefined) {
+			delivering.push([
+				"recipients",
+				importedDoc(spec.recipients, app, providers),
+			]);
+		}
+	}
 	if (
 		(services && Object.keys(services).length > 0) ||
-		remoteNames.length > 0
+		remoteNames.length > 0 ||
+		delivering.length > 0
 	) {
 		props.push([
 			"services",
@@ -2894,6 +3116,7 @@ export function generate(
 						([key, factory]) =>
 							[key, serviceFactoryDoc(factory, app, providers)] as const,
 					),
+					...delivering,
 					// A remote is bound by the factory of its service.
 					...remoteNames.map(
 						(name) =>
@@ -2968,10 +3191,22 @@ export function generate(
 			} else if (kind === "repository") entries.push([repository, repository]);
 			entries.sort(([a], [b]) => (a < b ? -1 : 1));
 		}
-		if (entries.length > 0) {
-			props.push([key, objectDoc(entries, false, true)]);
+		const spreads =
+			kind === "useCase"
+				? notifiers.map((notifier) => `...${notifier}.useCases`)
+				: [];
+		if (entries.length + spreads.length > 0) {
+			props.push([key, objectDoc(entries, false, true, spreads)]);
 		}
 	}
+	const pushed: Doc[] =
+		spec.notificationChannels?.push === undefined || notifications.length === 0
+			? []
+			: [
+					// The push channel reads the devices through the repository the
+					// application bound.
+					`${app.generated(NOTIFICATIONS_FILE, PUSH_DEVICES)}.repository = App.repositories.${spec.notificationChannels.push.subscriptions};`,
+				];
 	const sortedAppImports = importsFor(app, extendedInfo);
 	render("application.ts", sortedAppImports, [
 		[
@@ -2979,6 +3214,7 @@ export function generate(
 			callWithObject("applicationOf", objectDoc(props, true)),
 			";",
 		],
+		...pushed,
 	]);
 
 	// index.ts

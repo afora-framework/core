@@ -5,6 +5,7 @@ import { resumeFormulasOf } from "./formula-installed";
 import { type JobDecl, jobsInScope } from "./jobs";
 import { type Languages, languagesOf } from "./languages";
 import type { Field } from "./model";
+import { notificationDeclarations } from "./notifications";
 import { repositoryRenameFix } from "./repair";
 import { isDeclarationName, isObject } from "./spec/field";
 import {
@@ -36,6 +37,8 @@ export interface Decl {
 	readonly via?: string;
 	/** For what a setting of the spec gives, with no declaration: whether the core has it or the generated `repositories.ts`. */
 	readonly builtIn?: "core" | "generated";
+	/** The generated file that exports a `"generated"` one; `repositories.ts` without it. */
+	readonly file?: string;
 }
 
 /** A key of the top-level `providers`, of the spec or of one it extends. */
@@ -381,6 +384,9 @@ export function scopeOf(
 		}
 	}
 	for (const decl of auditDeclarations(spec, extendedRefs)) {
+		if (!decls.has(decl.name)) decls.set(decl.name, decl);
+	}
+	for (const decl of notificationDeclarations(spec)) {
 		if (!decls.has(decl.name)) decls.set(decl.name, decl);
 	}
 	// Every declaration is known: a view is read from its source.

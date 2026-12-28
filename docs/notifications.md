@@ -166,6 +166,34 @@ The formula `pushSubscriptions` keeps the devices: `pushSubscribe` (with the `en
 
 `memoryNotifications()` gives the four channels, each keeping what it was sent. `channelContract` checks a channel of your own, an SMS provider for instance.
 
+## In afora.json
+
+`notifications` names each notice, `notificationChannels` what delivers each channel and `recipients` the function that says where a receiver is. A use case depends on `Notify<Name>` and calls it from a step; the box is `Box<Name>`, which the command `inbox.operation` names holds.
+
+```json
+{
+  "delivery": {},
+  "notifications": {
+    "mention": {
+      "blueprint": "MentionData",
+      "channels": {
+        "mail": { "subject": "{{by}} mentioned you", "text": "In {{post}}" },
+        "inApp": { "title": "{{by}}", "text": "In {{post}}" }
+      },
+      "preferences": "Preferences",
+      "inbox": { "repository": "Notices", "operation": "Desk.mention" }
+    }
+  },
+  "notificationChannels": { "mail": { "service": "mailer", "from": "app@example.com" } },
+  "recipients": { "import": "../recipients#recipients" },
+  "commands": { "Desk": { "useCases": { "mention": "BoxMention" }, "transaction": true } }
+}
+```
+
+- `mail` and `sms` name a service of `services`. `push` takes `vapid` (`publicKey` and `privateKey` as `{ "env": "NAME" }`, a literal is refused), `subscriptions`, a repository of devices, and optionally `hosts`.
+- The templates are strings. One that names a sensitive or unknown key, `inApp` without a box operation and a channel with no service are refused by `validate`.
+- The code is generated into `notifications.ts`, and `extractSpec` writes it back.
+
 ## Limits
 
 - **A retry is per channel, not per device.** When one device of a receiver may yet take a push, the delivery runs again, and the devices that took it get it once more.
@@ -173,4 +201,4 @@ The formula `pushSubscriptions` keeps the devices: `pushSubscribe` (with the `en
 - **The addresses behind the push hosts are not checked.** A push request is held to a list of host names; the package does not resolve them or check the IPs they answer with. A host you add to `hosts` is trusted as it is.
 - **Unique keys with a tenant, on Drizzle.** A repository with a `scope` needs its unique keys declared within the tenant, and the provider refuses one unique alone: `(tenant, delivery)` for a box, `(tenant, choice)` for preferences. Pass `scope` to `drizzleTableOf`, or declare the index yourself.
 - **Devices have no tenant.** A device is a person's in every tenant, so the repository of `pushSubscriptions` takes no `scope`.
-- The package has no `afora.json` declaration of a notification yet.
+- An `afora.json` takes string templates over a declared blueprint. A template written as a function, a record as the data, and a notification inherited with `extends` are TypeScript only.

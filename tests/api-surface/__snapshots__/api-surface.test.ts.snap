@@ -14345,6 +14345,226 @@ exports[`afora.json schema 1`] = `
       "description": "The name of the generated application.",
       "type": "string",
     },
+    "notificationChannels": {
+      "additionalProperties": false,
+      "description": "What delivers each channel; keys only by env.",
+      "properties": {
+        "mail": {
+          "additionalProperties": false,
+          "properties": {
+            "from": {
+              "type": "string",
+            },
+            "service": {
+              "type": "string",
+            },
+          },
+          "required": [
+            "service",
+          ],
+          "type": "object",
+        },
+        "push": {
+          "additionalProperties": false,
+          "properties": {
+            "hosts": {
+              "items": {
+                "type": "string",
+              },
+              "type": "array",
+            },
+            "subscriptions": {
+              "type": "string",
+            },
+            "vapid": {
+              "additionalProperties": false,
+              "properties": {
+                "privateKey": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "env": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "env",
+                  ],
+                  "type": "object",
+                },
+                "publicKey": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "env": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "env",
+                  ],
+                  "type": "object",
+                },
+                "subject": {
+                  "type": "string",
+                },
+              },
+              "required": [
+                "publicKey",
+                "privateKey",
+                "subject",
+              ],
+              "type": "object",
+            },
+          },
+          "required": [
+            "vapid",
+            "subscriptions",
+          ],
+          "type": "object",
+        },
+        "sms": {
+          "additionalProperties": false,
+          "properties": {
+            "service": {
+              "type": "string",
+            },
+          },
+          "required": [
+            "service",
+          ],
+          "type": "object",
+        },
+      },
+      "type": "object",
+    },
+    "notifications": {
+      "description": "Notices by name, strings with {{key}}; Notify<Name> is a dependency. Experimental.",
+      "patternProperties": {
+        "^[a-z][A-Za-z0-9]*$": {
+          "additionalProperties": false,
+          "properties": {
+            "blueprint": {
+              "pattern": "^[A-Z][A-Za-z0-9]*$",
+              "type": "string",
+            },
+            "channels": {
+              "additionalProperties": false,
+              "properties": {
+                "inApp": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "link": {
+                      "type": "string",
+                    },
+                    "text": {
+                      "type": "string",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "text",
+                  ],
+                  "type": "object",
+                },
+                "mail": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "html": {
+                      "type": "string",
+                    },
+                    "subject": {
+                      "type": "string",
+                    },
+                    "text": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "subject",
+                    "text",
+                  ],
+                  "type": "object",
+                },
+                "push": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "body": {
+                      "type": "string",
+                    },
+                    "link": {
+                      "type": "string",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "body",
+                  ],
+                  "type": "object",
+                },
+                "sms": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "text",
+                  ],
+                  "type": "object",
+                },
+              },
+              "type": "object",
+            },
+            "defaults": {
+              "patternProperties": {
+                "^.*$": {
+                  "type": "boolean",
+                },
+              },
+              "type": "object",
+            },
+            "inbox": {
+              "additionalProperties": false,
+              "description": "operation: "Command.op" of Box<Name>.",
+              "properties": {
+                "operation": {
+                  "type": "string",
+                },
+                "repository": {
+                  "type": "string",
+                },
+              },
+              "required": [
+                "repository",
+                "operation",
+              ],
+              "type": "object",
+            },
+            "mutable": {
+              "type": "boolean",
+            },
+            "preferences": {
+              "type": "string",
+            },
+            "tenant": {
+              "type": "string",
+            },
+          },
+          "required": [
+            "blueprint",
+            "channels",
+          ],
+          "type": "object",
+        },
+      },
+      "type": "object",
+    },
     "output": {
       "additionalProperties": false,
       "properties": {
@@ -14977,6 +15197,20 @@ exports[`afora.json schema 1`] = `
           "type": "object",
         },
       },
+      "type": "object",
+    },
+    "recipients": {
+      "additionalProperties": false,
+      "properties": {
+        "import": {
+          "description": "A hand-written export: "./file.ts#name" or "package#name", relative to the output directory. Never evaluated by the validator.",
+          "pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
+          "type": "string",
+        },
+      },
+      "required": [
+        "import",
+      ],
       "type": "object",
     },
     "records": {
