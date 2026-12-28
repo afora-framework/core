@@ -66,6 +66,8 @@ interface Call {
 	readonly query?: Record<string, unknown>;
 	readonly body?: unknown;
 	readonly store?: Record<string, unknown>;
+	/** What a plugin set for the response, `cors()` say. */
+	readonly set?: { readonly headers: Record<string, unknown> };
 }
 
 /** What the body of a `multipart/form-data` request is, left unread: `form` reads it. */
@@ -112,9 +114,15 @@ function first(value: unknown): string | undefined {
 	return typeof value === "string" ? value : undefined;
 }
 
+/** Set on a `Request` by what sends a response only once it is whole, as `@afora/lambda`. */
+const WHOLE_RESPONSE = Symbol.for("afora.wholeResponse");
+
 /** An Elysia context, as the route table reads it: one object per request, no closures. */
 class ElysiaHttpRequest implements HttpRequest {
 	constructor(readonly native: Call) {}
+	get takesStream() {
+		return WHOLE_RESPONSE in this.native.request ? undefined : (true as const);
+	}
 	get signal() {
 		return this.native.request.signal;
 	}
@@ -171,6 +179,21 @@ async function sendStream(
 	if (!signal.aborted) return send(result);
 	await result.stream?.cancel();
 	return new Response(null, { status: 204 });
+}
+
+/**
+ * `result`, varying also on what a plugin said before the route, which the
+ * headers of a `Response` would replace.
+ */
+function withVaryOf(result: HttpResult, { set }: Call): HttpResult {
+	const before = set?.headers.vary;
+	const { vary } = result.headers;
+	return typeof before === "string" && vary !== undefined
+		? {
+				...result,
+				headers: { ...result.headers, vary: `${before}, ${vary}` },
+			}
+		: result;
 }
 
 /** The response of a result of the route table, as is. */
@@ -239,7 +262,10 @@ export const elysia = sinkOf<AnyElysia, ElysiaOptions, ElysiaHooks>({
 				route.method.toUpperCase(),
 				elysiaPath(route.path),
 				Object.hasOwn(webhooks, route.operation.id) ? RAW_BODY : TEXT_BODY,
-				(call) => route.handle(requestOf(call)).then(send),
+				(call) =>
+					route
+						.handle(requestOf(call))
+						.then((result) => send(withVaryOf(result, call))),
 			);
 		}
 		// The OpenAPI document and the contracts, when the options serve them.

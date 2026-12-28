@@ -1,5 +1,6 @@
 import { Kind } from "../symbols/kind";
 import { accessDeclarationOf } from "./access";
+import { partsRouteIssue } from "./parts-declaration";
 import { routeDeclarationOf } from "./route";
 import { tenantAccessIssue } from "./tenant";
 import type { AccessDeclaration } from "./types/access.interface";
@@ -113,6 +114,8 @@ export function Route(
 			UseCase.response,
 		);
 		if (typeof declared === "string") return invalid(declared);
+		const parts = partsRouteIssue(UseCase.parts, declared);
+		if (parts !== undefined) invalid(parts);
 		if (UseCase.route !== undefined) {
 			// The same route twice is one declaration: a base generated from
 			// `afora.json` carries what the decorator of its class says.

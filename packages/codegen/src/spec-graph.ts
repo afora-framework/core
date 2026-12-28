@@ -190,7 +190,7 @@ function usesOfUseCase(decl: Decl, scope: Scope): string[] {
 			: [];
 	return [
 		...(typeof spec.generic === "string" ? [`useCases.${spec.generic}`] : []),
-		...["input", "response", "context"].flatMap((key) =>
+		...["input", "response", "context", "parts"].flatMap((key) =>
 			usesOfFields(fieldsInPlace(spec[key])),
 		),
 		...coreExceptionsIn(useCaseNamesOf(decl), scope),

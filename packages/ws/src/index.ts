@@ -16,6 +16,7 @@ export { type WsHub, type WsSocket, wsHub } from "./hub";
 export type { LiveEndReason, LiveOptions } from "./live";
 export type {
 	WsLivePush,
+	WsPart,
 	WsPush,
 	WsReply,
 	WsRequest,
