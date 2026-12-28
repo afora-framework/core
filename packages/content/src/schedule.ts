@@ -5,6 +5,7 @@ import {
 	UseCaseEntityNotFound,
 	useCasePluginOf,
 } from "@afora/core";
+import { goingLive, replaced } from "./publish-state";
 import { SCHEDULE_KEYS } from "./records";
 import {
 	entryOf,
@@ -41,12 +42,44 @@ function scheduledEntry(target: Target) {
 	return entryOf(target, ["findById"]);
 }
 
+/**
+ * The revisions a schedule is of: the one of the number; else the latest for
+ * a time to publish, the published one, when there is one, for an end alone,
+ * and both to cancel.
+ */
+async function targets(
+	input: {
+		entryId: string;
+		number?: number;
+		publishAt?: string;
+		unpublishAt?: string;
+	},
+	run: RunOptions,
+): Promise<Revision[]> {
+	if (input.number !== undefined) {
+		return [await find(input.entryId, input.number, run)];
+	}
+	const revisions = revisionsOf(run);
+	const [latest] = await revisions.findMany({
+		where: { entry: input.entryId },
+		orderBy: [{ key: "number", direction: "desc" }],
+		limit: 1,
+	});
+	if (latest === undefined) {
+		throw new UseCaseEntityNotFound({ source: "schedule" });
+	}
+	if (input.publishAt !== undefined) return [latest];
+	const live = await revisions.findByLiveOf(input.entryId);
+	if (live === undefined || live.id === latest.id) return [latest];
+	return input.unpublishAt === undefined ? [live, latest] : [live];
+}
+
 /** Says when a revision is published and when it stops being. */
 export const schedule = useCasePluginOf("schedule", {
 	description:
 		"Says when a revision of an entry is published and when it is unpublished; what was scheduled for it before is replaced, and a time left out is cancelled.",
 	requires: {
-		actions: ["findByNumberKey", "findMany", "update"],
+		actions: ["findByLiveOf", "findByNumberKey", "findMany", "update"],
 		plugins: ["revisioned", "scheduled"],
 	},
 	compile: (target, options) => {
@@ -75,22 +108,12 @@ export const schedule = useCasePluginOf("schedule", {
 					message: "unpublishAt must be after publishAt.",
 				});
 			}
-			const found =
-				input.number === undefined
-					? (
-							await revisions.findMany({
-								where: { entry: input.entryId },
-								orderBy: [{ key: "number", direction: "desc" }],
-								limit: 1,
-							})
-						)[0]
-					: await find(input.entryId, input.number, run);
-			if (found === undefined) {
-				throw new UseCaseEntityNotFound({ source: "schedule" });
+			const saved: Revision[] = [];
+			for (const found of await targets(input, run)) {
+				saved.push(await revisions.update(found.plan(publishAt, unpublishAt)));
 			}
-			const saved = await revisions.update(found.plan(publishAt, unpublishAt));
 			return {
-				item: viewOf(saved),
+				item: viewOf(saved[0] as Revision),
 				publishes: publishAt !== undefined,
 				unpublishes: unpublishAt !== undefined,
 			};
@@ -142,6 +165,24 @@ interface Due {
 	readonly at: string;
 }
 
+/**
+ * Takes off what a window that ended would have taken: its own revision, and
+ * the one it would have taken the place of.
+ */
+async function endOfWindow(
+	due: Revision,
+	current: Revision | undefined,
+	publishAt: string,
+	run: RunOptions,
+): Promise<void> {
+	if (current === undefined) return;
+	// One published after the window began, and newer than it, stays.
+	const later =
+		current.number > due.number && (current.publishedAt as string) >= publishAt;
+	if (!later)
+		await revisionsOf(run).update(current.retire().plan(undefined, undefined));
+}
+
 /** Publishes what is due, when its row still asks for that time. */
 async function publishDue(
 	item: unknown,
@@ -153,19 +194,22 @@ async function publishDue(
 	const due = await revisions.findByNumberKey(`${entryId}:${number}`);
 	// A deleted entry is not published; a time that changed has a job of its own.
 	if (item === undefined || due?.publishAt !== at) return false;
+	const current = await revisions.findByLiveOf(entryId);
 	// A run so late that it should be off again publishes nothing.
-	const over = due.unpublishAt !== undefined && due.unpublishAt <= now;
-	if (over) {
-		await revisions.update(due.plan(undefined, undefined));
+	if (due.unpublishAt !== undefined && due.unpublishAt <= now) {
+		await endOfWindow(due, current, at, run);
+		if (current?.id !== due.id) {
+			await revisions.update(due.plan(undefined, undefined));
+		}
 		return false;
 	}
-	const current = await revisions.findByLiveOf(entryId);
+	const next = current?.id === due.id ? current : due;
+	// Read before the one before lets go of its end.
+	const live = goingLive(next, current, entryId, now, undefined);
 	if (current && current.id !== due.id) {
-		await revisions.update(current.retire());
+		await revisions.update(replaced(current));
 	}
-	const next: Revision =
-		current?.id === due.id ? current : due.goLive(entryId, now);
-	await revisions.update(next.plan(undefined, due.unpublishAt));
+	await revisions.update(live);
 	return true;
 }
 
@@ -178,9 +222,21 @@ async function unpublishDue(
 ): Promise<boolean> {
 	const revisions = revisionsOf(run);
 	const due = await revisions.findByNumberKey(`${entryId}:${number}`);
-	if (due?.unpublishAt !== at) return false;
+	const live = await revisions.findByLiveOf(entryId);
+	const own = due?.unpublishAt === at;
+	// The end that went to the revision that took its place.
+	const carried = live?.unpublishAt === at;
+	if (!own && !carried) return false;
+	if (carried) {
+		await revisions.update(live.retire().plan(undefined, undefined));
+	} else if (due?.publishAt !== undefined) {
+		// Its publish never ran: what it would have replaced goes too.
+		await endOfWindow(due, live, due.publishAt, run);
+	}
 	// Its time to be public is over, so a publish still waiting is too.
-	await revisions.update(due.retire().plan(undefined, undefined));
+	if (own && due && due.id !== live?.id) {
+		await revisions.update(due.plan(undefined, undefined));
+	}
 	return true;
 }
 

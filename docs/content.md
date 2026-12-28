@@ -75,7 +75,9 @@ A standard `update` of the entry changes it without storing a revision. Serve `r
 
 ## Publication at a time
 
-`scheduled` adds `schedule` (`POST /{entryId}/schedule`), which takes `publishAt`, `unpublishAt` and a `number`. It replaces what was scheduled for that revision, and a time left out is cancelled. Two [jobs](jobs.md) do the work, so the application needs `delivery`; with a repository that has a scope, the option `jobContext` says which context they run with.
+`scheduled` adds `schedule` (`POST /{entryId}/schedule`), which takes `publishAt`, `unpublishAt` and a `number`. It replaces what was scheduled for that revision, and a time left out is cancelled. Without a `number`, a `publishAt` is of the latest revision, an `unpublishAt` alone is of the published one (of the latest when none is), and neither cancels both.
+
+An end stays with what is public: a revision that takes the place of the published one, by hand or by its schedule, gets its `unpublishAt` unless it has one of its own. Publishing a revision by hand cancels what was scheduled for the older ones, so a job that runs late does not bring one back. A job that runs after the whole window publishes nothing and takes off what the window would have taken off. `unpublish` cancels nothing that is scheduled. Two [jobs](jobs.md) do the work, so the application needs `delivery`; with a repository that has a scope, the option `jobContext` says which context they run with.
 
 ## Languages
 

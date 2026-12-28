@@ -15,6 +15,7 @@ import {
 	openLanguages,
 	publicValues,
 } from "./languages";
+import { goingLive, isScheduled, replaced } from "./publish-state";
 import {
 	AUTHOR,
 	type Declared,
@@ -160,6 +161,28 @@ export const revert = useCasePluginOf("revert", {
 	},
 });
 
+/**
+ * Cancels what is scheduled for the revisions older than `next`, the published
+ * one aside, which the caller writes.
+ */
+async function cancelBefore(
+	next: Revision,
+	current: Revision | undefined,
+	run: RunOptions,
+): Promise<void> {
+	const revisions = revisionsOf(run);
+	const waiting = await revisions.findMany({
+		where: {
+			entry: next.entry.id,
+			publishAt: { gte: "1970-01-01T00:00:00.000Z" },
+		},
+	});
+	for (const one of waiting) {
+		if (one.number >= next.number || one.id === current?.id) continue;
+		await revisions.update(one.plan(undefined, undefined));
+	}
+}
+
 /** Makes a revision, the latest or the one of a number, the published one. */
 export const publishRevision = useCasePluginOf("publishRevision", {
 	description:
@@ -190,10 +213,20 @@ export const publishRevision = useCasePluginOf("publishRevision", {
 				throw new UseCaseEntityNotFound({ source: "publish" });
 			}
 			const current = await revisions.findByLiveOf(input.entryId);
+			// What was waiting to publish an older one would undo this.
+			if (isScheduled(next)) await cancelBefore(next, current, run);
 			if (current?.id === next.id) return viewOf(current);
+			// Read before the one before lets go of its end.
+			const live = goingLive(next, current, input.entryId, now, next.publishAt);
 			// The one before lets go of the entry first: one live revision each.
-			if (current) await revisions.update(current.retire());
-			return viewOf(await revisions.update(next.goLive(input.entryId, now)));
+			if (current) {
+				await revisions.update(
+					isScheduled(current) && current.number < next.number
+						? current.retire().plan(undefined, undefined)
+						: replaced(current),
+				);
+			}
+			return viewOf(await revisions.update(live));
 		};
 		return {
 			...metaOf(target, options, "PublishRevision"),
