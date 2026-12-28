@@ -4,7 +4,8 @@
 
 ### Language models
 
-- **`@afora/ai`, a new package, calls a language model from a use case,** experimental (#370): models by an alias of your own, output checked against a blueprint, `stream`, the operations of an application as tools (`modelTools`, with their `access` and masking), limits per call and per caller, and `fakeModel` and `modelContract` to test. It ships no adapter for a provider yet.
+- **`@afora/ai`, a new package, calls a language model from a use case,** experimental (#370): models by an alias of your own, output checked against a blueprint, `stream`, the operations of an application as tools (`modelTools`, with their `access` and masking), limits per call and per caller, and `fakeModel` and `modelContract` to test. 
+- **`anthropicModel`, in `@afora/ai/anthropic`, is a model of Anthropic over its Messages API,** experimental (#492): output and strict tools from a schema reduced to what the API takes, streams, refusals and cut answers as errors of their own, retries of 429, 500 and 529, and the key from `ANTHROPIC_API_KEY`. It is in `afora.json` as `"use": "anthropicModel"`. It was tested against exchanges written from the documentation, not against the service. See [Anthropic](docs/ai.md#anthropic).
 - **`operationToolsOf`, from `@afora/core/experimental`,** gives the operations as tools, as `mcpTools` serves them; `mcpTools` is built on it (#370).
 
 - **A factory of a service gets `scope.startSpan`** in a traced application, experimental: a span that is a child of that of the call, which the core ends if the service did not (#370).

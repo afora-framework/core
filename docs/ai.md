@@ -2,7 +2,7 @@
 
 `@afora/ai` calls a language model from a use case. The application names its models (`fast`, `careful`) and a use case asks for one by that name. The whole package is experimental.
 
-There is no adapter for a provider yet: you write one as a `ModelBackend`, which makes one request, and give it to `modelOf`. Everything on this page is done by `modelOf`, so it is the same for every backend.
+One adapter comes with it, for [the models of Anthropic](#anthropic). For another provider you write a `ModelBackend`, which makes one request, and give it to `modelOf`. The loop of tools, the output and the limits are done by `modelOf`, so they are the same for every backend.
 
 ## The service
 
@@ -113,6 +113,40 @@ const model = (scope: ServiceScope) =>
 - Past a limit, `ModelLimitReached`, a 429 with `Retry-After`. The tools already run are not undone.
 - The counts are in `memoryModelBudget()`, one per process, unless you give a `budget`. Several instances need a shared one, and none ships: implement `ModelBudget` over your store, with `reserve` atomic. Its keys are digests, and two applications that share a budget and a `name` share the counts.
 
+## Anthropic
+
+`anthropicModel`, from `@afora/ai/anthropic`, is a model over the [Messages API](https://platform.claude.com/docs/en/api/messages), with `fetch` and no SDK. It was tested against exchanges written from the documentation of the API, not against the service itself.
+
+<!-- docs:code context
+import { anthropicModel } from "@afora/ai/anthropic";
+-->
+```ts
+const model = anthropicModel({
+	models: {
+		fast: { id: "claude-haiku-5-5" },
+		careful: { id: "claude-opus-5-6", maxTokens: 8000 },
+	},
+});
+```
+
+The key is `apiKey`, or `ANTHROPIC_API_KEY` of the environment. What leaves your application for Anthropic is the `system`, the messages, the names, descriptions and schemas of the tools and of the output, and the results of the tools. Keep what is private out of names and values of a schema: the API keeps compiled schemas apart from messages.
+
+**Output tokens.** A call asks for 1024 by default (`limits.maxTokens`), and the thinking of a model counts in them: on a model that thinks by default, give a call more, or it can end in `ModelAnswerCut`. The `maxTokens` of an alias only lowers what a call asks for.
+
+**Schemas.** The API takes a part of JSON Schema. The adapter closes every object, writes `oneOf` as `anyOf` and inlines references. It takes out what the API refuses or does not enforce (bounds of numbers, lengths of strings, `maxItems`, `uniqueItems`, `minItems` above 1, a format outside its list, a pattern with lookaround, a backreference or `\b`) and says it in the description of the field. The blueprint still checks all of it on the answer. These are `InvalidModelSchema`, naming the field, before any call: a recursive schema, keys that are not declared (`json`, a map), a tuple and `schema`.
+
+**Limits of earlier models.** For an id that says a version up to 5.5, an output with more than 24 optional parameters or 16 with a union type is `InvalidModelSchema` before any call.
+
+**Tools** are sent `strict` while their schema can be reduced. A tool that cannot, or that would pass the limits of the API (20 strict tools and the counts above up to 5.5, 256 later), goes without `strict`: its input is then checked by the tool only.
+
+**Replies.** A refusal is `ModelRefused`, a cut answer `ModelAnswerCut`, an output the API could not hold to the schema `ModelOutputInvalid`; none is asked again. A stop reason the adapter does not know, and a stream that ends before its last event, are `ModelTransportFailed`. The tokens of input include those written to and read from the cache. The API gives no price, so there is no `cost`.
+
+**Transport.** A 429, 500 or 529 is asked again, twice at most, after its `retry-after`, 30 seconds at most. `timeoutMs` (10 minutes by default) is the longest wait for an answer, then between its chunks. A redirect is refused, and `url` must be `https`, or `http` on loopback. An answer of more than 10 MB (20 MB streamed) is refused.
+
+It does not send `thinking`, effort, sampling parameters, cache breakpoints, images or documents, and has no tools of the server. Thinking blocks are kept in memory and sent back with the results of the tools of their turn only, by the same `anthropicModel`.
+
+A run against the real service, which is paid, is made by hand: `bun packages/ai/scripts/anthropic-live.ts <model id>`, in a checkout.
+
 ## Traces and errors
 
 In a traced application, a model given the `scope` of its service has one span per call, `ai.generate` or `ai.stream`, with `afora.model.provider`, `.alias`, `.id`, `.input_tokens`, `.output_tokens`, `.cost` when the provider gives it, `.end` and `.turns`. A call that fails ends its span with the name of the error beside provider and alias. It is a child of the span of the use case that asked for the service first. Without `scope` there is none. No span, log or error holds a prompt, an answer, the arguments or result of a tool, or a key.
@@ -121,7 +155,22 @@ The errors, of layer `Service`: `InvalidModelDeclaration`, `UnknownModel`, `Inva
 
 ## In afora.json
 
-A model is a service written by hand, `"services": { "model": { "import": "./model.ts#model" } }`, which a `service` step calls. A step cannot give a call an `output` blueprint: write that use case by hand, with the blueprint in its code, as in [the example](../packages/ai/README.md). `modelTools` is a stage of an output, `{ "sink": "modelTools", "options": { "include": ["Orders.find"] } }`, found in the `"afora"` field of the package.
+A model of Anthropic is a service of the catalog of the package (`--services @afora/ai/anthropic`), which a `service` step calls. The key is never in the file: it is read from `ANTHROPIC_API_KEY`.
+
+```json
+{
+	"services": {
+		"model": {
+			"use": "anthropicModel",
+			"options": {
+				"models": { "fast": { "id": "claude-haiku-5-5" } }
+			}
+		}
+	}
+}
+```
+
+Its options are `models`, `limits` and `timeoutMs`. Another model is a service written by hand, `"services": { "model": { "import": "./model.ts#model" } }`. A step cannot give a call an `output` blueprint: write that use case by hand, with the blueprint in its code, as in [the example](../packages/ai/README.md). `modelTools` is a stage of an output, `{ "sink": "modelTools", "options": { "include": ["Orders.find"] } }`, found in the `"afora"` field of the package.
 
 ## Testing
 
