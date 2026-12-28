@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Retrieval
+
+- **`@afora/rag`,** a new package, experimental: the ports `Embedder`, `VectorStore`, `Reranker` and `Retriever`, `inMemoryVectorStore`, `lexicalRanker` (BM25), `hybridRetriever`, which fuses a ranking by words with one by vectors, and `fakeEmbedder` for tests. A store opened with another embedder is an error that says to rebuild the index. See [Retrieval](docs/rag.md) (#395).
+
 ### Languages
 
 - **Localized fields,** experimental: `localizedPluginOf` and `ctx.localizedOf` declare one value per language, the standard `update` changes the languages it is given, `?lang=` (and `Accept-Language`, with `languages.negotiate`) answers in one, and `where`, `orderBy` and `indexes` take a path as `title.pt`. See [Localized fields](docs/localized.md) (#677).
