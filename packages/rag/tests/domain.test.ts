@@ -10,7 +10,7 @@ import {
 import { RagFormulas } from "@afora/rag/domain";
 import { inMemoryVectorStore } from "@afora/rag/experimental";
 import { fakeEmbedder } from "@afora/rag/testing";
-import { indexRow } from "../src/domain-index";
+import { indexRow, pruneRows } from "../src/domain-index";
 import { articlesOf } from "./domain.fixtures";
 
 const { retrievable } = RagFormulas.context;
@@ -223,6 +223,30 @@ describe("rebuild", () => {
 		]);
 		await app.run("rebuild", {});
 		expect(await app.held()).toHaveLength(1);
+	});
+
+	test("keeps the chunks of a row made again while they were being judged (#402)", async () => {
+		const store = inMemoryVectorStore();
+		const services = { embedder: fakeEmbedder(), store };
+		const indexed = { entity: "A", text: ["title"], filters: [] };
+		const row = (id: string) => ({ id, title: `title ${id}` });
+		const rows = { findById: async (id: string) => row(id) };
+		await indexRow(rows, "a", services, indexed);
+		await indexRow(rows, "b", services, indexed);
+		// gone when first read, there again before anything is removed
+		let reads = 0;
+		await pruneRows(
+			{
+				findById: async (id) =>
+					id === "a" && reads++ === 0 ? undefined : row(id),
+			},
+			services,
+			indexed,
+		);
+		expect((await store.ids?.({}, { limit: 10 }))?.sort()).toEqual([
+			"A:a:0",
+			"A:b:0",
+		]);
 	});
 
 	test("keeps the owner of a row in the metadata (#403)", async () => {

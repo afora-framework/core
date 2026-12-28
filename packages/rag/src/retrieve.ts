@@ -180,9 +180,18 @@ export const retrieve = useCasePluginOf<"retrieve", RetrieverMaker>(
 				readonly scope?: RepositoryScope;
 			};
 			const entity = target.entityName;
-			const options = formulasOf(target.entity).find(
+			const formula = formulasOf(target.entity).find(
 				({ name }) => name === "retrievable",
-			)?.options as { readonly filters?: readonly string[] } | undefined;
+			);
+			// nothing would ever be indexed, and every answer would be empty
+			if (!formula) {
+				target.unavailable(
+					`retrieve searches what retrievable indexes: add formulas: [retrievable({ text: ["..."] })] to ${entity}`,
+				);
+			}
+			const options = formula?.options as
+				| { readonly filters?: readonly string[] }
+				| undefined;
 			const Filters = filtersOf(options?.filters ?? []);
 
 			const find = async (

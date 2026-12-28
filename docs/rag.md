@@ -227,13 +227,15 @@ class Sources extends useCaseOf({
 
 The application names three services: `embedder`, `vectorStore` and `retrieval: retrievalSearch()`, which tells the retriever who calls. The command that writes the entity has `transaction: true` and the application has a `delivery`, since the index is kept by [subscriptions](jobs.md) to the events of the entity. A factory of a service runs in each call, so it gives the same store every time.
 
-**Options.** `text` are the keys searched, of text; `filters`, the keys a search may be kept within, of text, boolean or integer. A sensitive key in either is refused. A filter named `entity`, `row`, `owner` or `tenant` is refused: the index keeps those names.
+**Options.** `text` are the keys searched, of text; `filters`, the keys a search may be kept within, of text, boolean or integer. A sensitive or unknown key, or one of another kind, in either is refused: by the validator, and in TypeScript when the entity is declared, at run time, since the compiler does not check the keys.  A filter named `entity`, `row`, `owner` or `tenant` is refused: the index keeps those names.
 
 **The retriever.** Its input is `query` (1 to 2,000 characters), `limit` (8, from 1 to 50) and `filters`, which takes the keys the formula declares; another is an input issue that names them. It answers `{ items: [{ entity, score }] }`, the best first. It has a route only if you give one.
 
 **The index.** A created, updated or deleted row is read again by its id and its chunks are written or removed, so the order of the events does not matter. A text is split at 2,000 characters, by paragraph, up to 64 chunks a row. A repository with a `scope` keeps the tenant with each chunk, and an entity with `ownable` its owner.
 
-**Rebuild.** The resource gives the operation `rebuild`, which the access of the resource must name. It indexes 100 rows a call: give the `next` it answers as `after` until there is none. The last page removes the chunks of rows that are gone. A store claimed by another embedder is refused with `EmbedderMismatch`; `force: true` clears it, and never in a call of one tenant.
+**Rebuild.** The resource gives the operation `rebuild`, which the access of the resource must name. It indexes 100 rows a call: give the `next` it answers as `after` until there is none. The last page removes the chunks of rows that are gone. A store claimed by another embedder is refused with `EmbedderMismatch`. `force: true` clears the whole store, the chunks of every entity in it: rebuild each of them, or give each entity a store of its own. An entity in a repository with a `scope` is rebuilt one tenant at a time and can never force: after a change of embedder, clear its store yourself (`store.clear()`), then rebuild each tenant.
+
+**What the second read sees.** A row is read again after its chunks are written, so that a change made meanwhile is indexed. That read has to see what was committed meanwhile. Under snapshot isolation (Postgres at `REPEATABLE READ` or above, SQLite in WAL with another process writing), a transaction keeps the first value: an update made while the row was embedded can be missed, and `rebuild` can remove the chunks of rows created after it began. The in-memory provider and Postgres at its default, `READ COMMITTED`, do not.
 
 ### In `afora.json`
 
@@ -250,12 +252,17 @@ With the package installed, the formula and the retriever are named in the file.
 	"entities": {
 		"Article": {
 			"fields": { "title": "text", "body": "text", "status": "text" },
+			"change": ["title", "body", "status"],
 			"formulas": [
 				{ "use": "retrievable", "text": ["title", "body"], "filters": ["status"] }
 			]
 		}
 	},
 	"repositories": {
+		"Articles": {
+			"entity": "Article",
+			"actions": ["create", "findById", "findCursor", "update", "delete"]
+		},
 		"Readers": { "entity": "Article", "actions": ["findById"] }
 	},
 	"useCases": {
@@ -264,6 +271,24 @@ With the package installed, the formula and the retriever are named in the file.
 			"repository": "Readers",
 			"access": { "scopes": ["articles:read"] }
 		}
+	},
+	"commands": {
+		"Content": {
+			"transaction": true,
+			"resources": {
+				"Articles": {
+					"path": "/articles",
+					"actions": ["create", "update", "delete"],
+					"access": {
+						"create": { "scopes": ["articles:write"] },
+						"update": { "scopes": ["articles:write"] },
+						"delete": { "scopes": ["articles:write"] },
+						"rebuild": { "scopes": ["admin"] }
+					}
+				}
+			}
+		},
+		"Search": { "useCases": { "articles": "SearchArticles" } }
 	}
 }
 ```

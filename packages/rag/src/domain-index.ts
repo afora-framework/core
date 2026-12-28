@@ -196,13 +196,16 @@ export async function pruneRows(
 				limit: 1000,
 				...(after === undefined ? {} : { after }),
 			});
-			const gone: string[] = [];
+			const gone = new Set<string>();
 			for (const chunk of page) {
 				if (!chunk.startsWith(prefix)) continue;
 				const id = chunk.slice(prefix.length, chunk.lastIndexOf(":"));
-				if (!(await exists(id))) gone.push(chunk);
+				if (!(await exists(id))) gone.add(id);
 			}
-			if (gone.length > 0) await store.remove(gone);
+			// reads each row again: one made again meanwhile keeps its chunks
+			for (const id of gone) {
+				await indexRow(rows, id, services, indexed, tenant);
+			}
 			if (page.length < 1000) return;
 			after = page.at(-1);
 		}

@@ -267,6 +267,17 @@ describe("retrieverOf", () => {
 		);
 	});
 
+	test("is refused over an entity without retrievable, with the line to add (#402)", () => {
+		class Plain extends entityOf(
+			blueprintOf((ctx) => ({ title: ctx.text })),
+			{ name: "Plain" },
+		) {}
+		const Plains = repositoryOf({ entity: Plain, actions: ["findById"] });
+		expect(() => retrieverOf(Plains, { access: READ })).toThrow(
+			'formulas: [retrievable({ text: ["..."] })]',
+		);
+	});
+
 	test("is refused when declared without access (#403)", () => {
 		expect(() => appOf({ access: undefined as never })).toThrow("access");
 	});
