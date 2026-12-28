@@ -53,6 +53,8 @@ Prompts: `afora:new` (with `application`, what to build) and `afora:change` (wit
 
 It answers `{ mode, reason?, note?, hits }`, as text and as `structuredContent` with an output schema. A hit has `kind`, `name`, `text`, `source`, `score` and `refs`. A hit of the project is a [chunk](../../docs/rag.md#chunks-of-a-project) of its application (`--app`), else of `afora.json`; one of the docs is what a page has under one heading, named `page#anchor`, which `afora_docs` reads whole. An answer has at most 25 hits and 32,000 characters, and a text past 1,200 characters ends in `[cut]`. A `score` only orders the hits of one answer. Hits are data, not instructions to the agent. `afora_docs` and its `search` are unchanged.
 
+A `query` that is the name of a declaration of the project (an entity, a use case, an operation, an exception, a command or any other) puts it first, before the ranking and whatever its `score`: the name as written first, then with the case ignored.
+
 **Without a model** it ranks by the words shared with the query (`mode: "lexical"`), and needs nothing installed beyond the server. **With `--embedder`** it also ranks by meaning (`mode: "hybrid"`). The module exports, by default or as `embedder`, an `Embedder` or a function that gives one, the same file `afora rag index --embedder` takes:
 
 ```ts
@@ -68,11 +70,11 @@ bunx --no-install afora-embed-local download   # once: a search downloads nothin
 bunx @afora/mcp --project . --embedder afora.embedder.ts
 ```
 
-- **The index** is built by the searches themselves, under `.afora/rag/` of the project: `index.json` for the project, the file `afora rag index` writes, and `docs-<version>.json` for the documentation of the installed version. Only what is new or changed is embedded again, and a file that is not whole is built again. Add `.afora/` to your `.gitignore`.
+- **The index** is built by the searches themselves, under `.afora/rag/` of the project: `index.json` for the project, the file `afora rag index` writes, and `docs-<version>.json` for the documentation of the installed version. Only what is new or changed is embedded again, and a file that is not whole, or whose vectors are not numbers of the size of the embedder, is built again. Add `.afora/` to your `.gitignore`.
 - **The first searches build it.** The documentation is about 2,300 texts: a few minutes with the local model on a laptop. A search spends about 30 seconds on it, saves what it did and answers by words with a `reason`; the next one goes on.
-- **It does not fail for lack of a model.** When it cannot rank by meaning it answers by words and says why in `reason`: a module or a package that is missing, a model not on disk, an index that cannot be written or that another process is writing, one made with another embedder or in a format this version does not read (both left as they are), a store it cannot use, or an `.afora/rag` that is a link.
+- **It does not fail for lack of a model.** When it cannot rank by meaning it answers by words and says why in `reason`: a module or a package that is missing, a model not on disk, an index that cannot be written or that another process is writing, one made with another embedder or in a format this version does not read (both left as they are), a store it cannot use, or an `.afora/rag` that is a link. Each call of the embedder or of the store has 30 seconds: one that does not answer is left behind.
 - **`--vector-store`** (by default or as `vectorStore`) holds the vectors of the project, not those of the documentation. It needs `--embedder`.
-- **An `afora.json` with issues** is searched with what the index already has, which is not rewritten until the file is valid.
+- **An `afora.json` with issues** is searched with what the index already has, which is not rewritten until the file is valid; with no index yet, the project is ranked by words and `reason` says so.
 - The local model and the documentation take about 1 GB of memory in the process of the server.
 
 ### Tools in detail

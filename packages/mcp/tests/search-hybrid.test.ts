@@ -373,8 +373,10 @@ describe("an index that takes long to build", () => {
 		const { retrieval } = base;
 		const embedder = await (retrieval as Retrieval).embedder();
 		const embed = embedder.embed.bind(embedder);
+		let batches = 0;
 		const spied = spyOn(embedder, "embed").mockImplementation((...args) => {
-			cancelled.abort();
+			// the first batch is what was saved
+			if (++batches === 2) cancelled.abort();
 			return embed(...args);
 		});
 		await expect(

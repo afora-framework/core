@@ -10,8 +10,13 @@ import { type Static, Type } from "typebox";
 import { docChunksOf } from "../doc-chunks";
 import { docsLibrary } from "../docs";
 import { ToolError } from "../extract";
-import { docsIndexName, mergedStore, vectorsOf } from "../search-index";
-import { type Retrieval, reasonOf } from "../search-models";
+import {
+	boundedModels,
+	docsIndexName,
+	mergedStore,
+	vectorsOf,
+} from "../search-index";
+import { Fallback, type Retrieval, reasonOf, within } from "../search-models";
 import { type ProjectChunks, projectChunks } from "../search-project";
 import type { Project } from "../spec-file";
 import { json, type ToolDefinition } from "./shared";
@@ -150,7 +155,7 @@ const cut = (text: string): string =>
 	text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}\n[cut]` : text;
 
 function hitOf(
-	{ chunk, score }: RetrievedHit,
+	{ chunk, score }: Pick<RetrievedHit, "chunk" | "score">,
 	projectSource: string,
 ): Answer["hits"][number] {
 	return {
@@ -184,56 +189,109 @@ interface Asked {
 	readonly docs: readonly Chunk[];
 }
 
-const ranked = (
+/**
+ * The declarations of the project named as the query says, the case as written
+ * before the case ignored. A rule of the names of the project alone.
+ */
+function named(query: string, own: readonly Chunk[]): Chunk[] {
+	const name = query.trim();
+	const lower = name.toLowerCase();
+	return [
+		...own.filter((chunk) => chunk.name === name),
+		...own.filter(
+			(chunk) => chunk.name !== name && chunk.name.toLowerCase() === lower,
+		),
+	];
+}
+
+/** What the answer reads of a hit. */
+type Found = Pick<RetrievedHit, "chunk" | "score" | "via">;
+
+async function ranked(
 	{ query, limit, expand, own, docs }: Asked,
 	vectors?: { embedder: Embedder; store: VectorStore },
-) =>
-	hybridRetriever({
+): Promise<Found[]> {
+	const found = await hybridRetriever({
 		chunks: [...own, ...docs],
 		...vectors,
 		...(expand ? { expand: 1 } : {}),
 	}).retrieve(query, { limit });
+	const exact = named(query, own);
+	if (exact.length === 0) return found;
+	const ids = new Set(exact.map((chunk) => chunk.id));
+	const first = exact.map(
+		(chunk): Found => ({
+			chunk,
+			score: found.find((hit) => hit.id === chunk.id)?.score ?? 0,
+			via: "match",
+		}),
+	);
+	const rest = found.filter((hit) => !ids.has(hit.chunk.id));
+	const matches = [...first, ...rest.filter((hit) => hit.via === "match")];
+	return [
+		...matches.slice(0, limit),
+		...rest.filter((hit) => hit.via === "ref"),
+	];
+}
 
 /**
  * The hits ranked by words and meaning, the indexes brought up to date first:
  * that of the project (all of it, whatever was asked) and that of the docs.
+ * `reason` says what of it was ranked by words alone.
  */
 async function byMeaning(
 	project: Project,
 	retrieval: Retrieval,
 	asked: Asked,
 	read: ProjectChunks | undefined,
-): Promise<RetrievedHit[]> {
-	const embedder = await retrieval.embedder();
+): Promise<{ hits: Found[]; reason?: string }> {
+	const loaded = <Value>(work: Promise<Value>, flag: string) =>
+		within(
+			work,
+			retrieval.callMs,
+			`The module of ${flag} did not load in time.`,
+			project.signal,
+		);
+	const { embedder, store: external } = boundedModels(
+		retrieval,
+		project.signal,
+		await loaded(retrieval.embedder(), "--embedder"),
+		await loaded(retrieval.vectorStore(), "--vector-store"),
+	);
 	const deadline = Date.now() + retrieval.buildMs;
 	const stores: VectorStore[] = [];
+	let reason: string | undefined;
 	if (read && asked.own.length > 0) {
-		stores.push(
-			await vectorsOf(project, retrieval, {
-				name: "index.json",
-				chunks: read.chunks,
-				embedder,
-				external: await retrieval.vectorStore(),
-				write: read.whole,
-				deadline,
-			}),
-		);
+		const own = await vectorsOf(project, retrieval, {
+			name: "index.json",
+			chunks: read.chunks,
+			embedder,
+			external,
+			write: read.whole,
+			deadline,
+		});
+		if (own.held > 0 || read.whole) stores.push(own.store);
+		else {
+			reason =
+				"afora.json has issues and there is no index of the project: it was ranked by words.";
+			if (asked.docs.length === 0) throw new Fallback(reason);
+		}
 	}
 	if (asked.docs.length > 0) {
-		stores.push(
-			await vectorsOf(project, retrieval, {
-				name: await docsIndexName(),
-				chunks: docChunksOf(docsLibrary()),
-				embedder,
-				write: true,
-				deadline,
-			}),
-		);
+		const docs = await vectorsOf(project, retrieval, {
+			name: await docsIndexName(),
+			chunks: docChunksOf(docsLibrary()),
+			embedder,
+			write: true,
+			deadline,
+		});
+		stores.push(docs.store);
 	}
-	return ranked(asked, {
+	const hits = await ranked(asked, {
 		embedder,
 		store: mergedStore(stores, embedder),
 	});
+	return { hits, ...(reason ? { reason } : {}) };
 }
 
 export const aforaSearchTool: ToolDefinition = {
@@ -258,11 +316,16 @@ export const aforaSearchTool: ToolDefinition = {
 			docs:
 				scope === "project" ? [] : docChunksOf(docsLibrary()).filter(wanted),
 		};
-		let hits: RetrievedHit[] | undefined;
+		let hits: Found[] | undefined;
 		let reason: string | undefined;
 		if (project.retrieval && asked.own.length + asked.docs.length > 0) {
 			try {
-				hits = await byMeaning(project, project.retrieval, asked, read);
+				({ hits, reason } = await byMeaning(
+					project,
+					project.retrieval,
+					asked,
+					read,
+				));
 			} catch (error) {
 				if (project.signal?.aborted) throw error;
 				reason = reasonOf(error);
