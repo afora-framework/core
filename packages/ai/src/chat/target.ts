@@ -60,12 +60,26 @@ function checkFormulas(target: Target, own: "conversation" | "message"): void {
 	);
 }
 
+/**
+ * Refuses soft deletion: a deleted message keeps its place in the thread,
+ * which no call would see, and a deleted thread would be restored without its
+ * messages.
+ */
+function checkHardDeletion(target: Target): void {
+	if (target.deletion === "soft") {
+		target.unavailable(
+			`the chat takes no soft deletion: give the repository of ${target.entityName} hard deletion`,
+		);
+	}
+}
+
 /** The threads behind the key `thread` of a message, with the `actions` needed. */
 export function threadsOf(
 	target: Target,
 	actions: readonly string[],
 ): { readonly repository: AnyRepository; readonly thread: Target } {
 	checkFormulas(target, "message");
+	checkHardDeletion(target);
 	const repository = target.relation("thread", actions);
 	const thread = useCaseTargetOf(repository, "chat");
 	if (!hasPlugin(thread.entity, "conversation")) {
@@ -79,6 +93,7 @@ export function threadsOf(
 		);
 	}
 	checkFormulas(thread, "conversation");
+	checkHardDeletion(thread);
 	checkOwnKeys(thread, "conversation", []);
 	checkOwnKeys(target, "message", ["thread"]);
 	return { repository, thread };

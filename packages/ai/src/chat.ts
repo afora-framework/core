@@ -59,6 +59,14 @@ const OWNED = {
 	access: CALLER,
 } as const;
 
+/** Why no operation of a thread is left out: `formulaOf` reads it as data. */
+const GUARD = "it is what keeps a thread its owner's";
+/** Why no use case of a message is replaced; one may be left out. */
+const BUILT = {
+	reason: "it reads and writes a thread for its owner only",
+	omittable: true,
+} as const;
+
 /** A thread: who it belongs to, its title and its last message. */
 export const conversation = formulaOf("conversation", {
 	version: "1.0.0",
@@ -100,6 +108,25 @@ export const conversation = formulaOf("conversation", {
 		apiKeyCreate: OWNED,
 		apiKeyRevoke: OWNED,
 		search: OWNED,
+	},
+	// Each carries the owner: `without` would serve the operation to anyone.
+	keeps: {
+		create: GUARD,
+		get: GUARD,
+		list: GUARD,
+		update: GUARD,
+		delete: GUARD,
+		restore: GUARD,
+		publish: GUARD,
+		unpublish: GUARD,
+		archive: GUARD,
+		unarchive: GUARD,
+		tag: GUARD,
+		untag: GUARD,
+		register: GUARD,
+		apiKeyCreate: GUARD,
+		apiKeyRevoke: GUARD,
+		search: GUARD,
 	},
 } as const);
 
@@ -166,6 +193,15 @@ export const message = formulaOf("message", {
 		limits: { type: "value", field: listOf(Limit), optional: true },
 	},
 	plugins: [Message],
+	keeps: {
+		messageSend: BUILT,
+		threadCreate: BUILT,
+		threadList: BUILT,
+		threadGet: BUILT,
+		threadRename: BUILT,
+		threadDelete: BUILT,
+		threadMessages: BUILT,
+	},
 	indexes: { byThread: { where: ["thread"], orderBy: "position" } },
 	operations: {
 		create: { omit: [...KEPT] },

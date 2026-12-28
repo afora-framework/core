@@ -200,6 +200,22 @@ describe.each(databases)("messageSend in $name", ({ make }) => {
 		).toEqual(["1 A", "2 B", "3 answer 2", "4 answer 2"]);
 	});
 
+	test.each([
+		["many characters of two units", "😀".repeat(20_000), 20_000, "complete"],
+		["one at the limit", `${"a".repeat(31_999)}😀`, 32_000, "complete"],
+		["one past the limit", `${"a".repeat(31_999)}😀b`, 32_000, "incomplete"],
+	] as const)(
+		"an answer of %s is counted by characters (#676)",
+		async (_, text, kept, status) => {
+			const { send, stored } = await started(fakeModel([{ text }]));
+			const { item } = await send("go");
+			expect(item.status).toBe(status);
+			const [, answer] = await stored();
+			expect([...answer.text]).toHaveLength(kept);
+			expect(answer.text).toBe([...text].slice(0, kept).join(""));
+		},
+	);
+
 	test("a mark of a process that died expires (#676)", async () => {
 		const { send, repositories, id } = await started();
 		const mark = (busyUntil: string) =>

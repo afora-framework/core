@@ -25,6 +25,8 @@ The repository of the messages takes `relations: [Threads]`. Serve it with `reso
 
 A thread is its owner's: every use case reads and writes it by its id, the `userId` of the context and, with `scope`, the tenant. The thread of another user, of another tenant and one that does not exist are the same 404.
 
+Neither the repository of the threads nor that of the messages may delete softly, and the declaration is refused: a deleted message would keep its place in the thread, and a deleted thread would be restored without its messages.
+
 ## Threads and pages
 
 `threadList` and `threadMessages` answer `{ items, limit, next }`, the newest first: `limit` is from 1 to 100, 20 by default, and `after` takes the `next` of the page before. The repositories declare `findCursor`. `threadDelete` removes the messages and then the thread; while a message is answered it is a 409, and one that fails can be repeated.
@@ -34,6 +36,8 @@ A thread is its owner's: every use case reads and writes it by its id, the `user
 `messageSend` takes `{ threadId, text }`, stores the message, asks the model and answers in [parts](parts.md) `{ text }` or `{ tool }`, then with the stored answer. It is not in a transaction, so a command with `transaction: true` refuses it. A thread answers one message at a time: another one is a `ThreadBusy`, a 409. The mark that holds a thread expires after two minutes unless renewed, so a process that dies frees it. A call that lost its mark that way, and still answers, stores its answer at the next free place of the thread.
 
 ## What is kept when an answer fails
+
+A stored answer has at most 32,000 characters, as an input: a longer one is cut between characters and marked `incomplete`, though every part of it was sent.
 
 When the model fails, the call is aborted, the client leaves or `onPart` throws, the text that arrived is stored as an `incomplete` message, which the history of the next call marks as cut. Nothing is stored when nothing arrived and no tool ran; when tools ran and no text arrived, the message has an empty text and their names.
 
@@ -95,9 +99,9 @@ A tool the option does not list is not given to the model, whatever the output h
 
 ## The standard operations
 
-The entity of the threads has them for its owner only, and their `create` and `update` take none of `owner`, `summary`, `lastMessageAt` and `busyUntil`; a thread made by `create` sorts as the oldest until a message is sent. `owner` and `busyUntil` are sensitive: where a standard answer has them, they are masked. The standard `delete` is not served, since it would leave the messages behind: remove a thread with `threadDelete`, and leave `delete` out of the `actions` of its resource. Those of the entity of the messages know nothing of the owner: serving them goes around it, and reaches the messages of every caller of the tenant. Serve its repository with `actions: []`. Their `update` leaves out the keys of the chat, and `create` cannot be served, since no input gives the place of a message.
+The entity of the threads has them for its owner only, none of which `without` can leave out, and their `create` and `update` take none of `owner`, `summary`, `lastMessageAt` and `busyUntil`; a thread made by `create` sorts as the oldest until a message is sent. `owner` and `busyUntil` are sensitive: where a standard answer has them, they are masked. The standard `delete` is not served, since it would leave the messages behind: remove a thread with `threadDelete`, and leave `delete` out of the `actions` of its resource. Those of the entity of the messages know nothing of the owner: serving them goes around it, and reaches the messages of every caller of the tenant. Serve its repository with `actions: []`. Their `update` leaves out the keys of the chat, and `create` cannot be served, since no input gives the place of a message.
 
-**Other formulas.** The chat is closed to a formula it does not know. On the thread, the standard use cases that `publishable`, `archivable`, `taggable`, `softDeletable`, `searchable` and the rest of `@afora/core` give are for its owner too: another caller gets the same 404, and a search finds the caller's threads only. Any other use case a formula gives, and any job, subscription or view of one, is refused when the chat is declared, whether it is a formula of yours or of a package: it would reach a thread whoever it belongs to. A message takes no other formula that gives any of these. The check runs where the use cases of the chat are made, so a repository of threads served without the `resourceOf` of the messages is not checked.
+**Other formulas.** The chat is closed to a formula it does not know. On the thread, the standard use cases that `publishable`, `archivable`, `taggable`, `searchable` and the rest of `@afora/core` give are for its owner too: another caller gets the same 404, and a search finds the caller's threads only. Any other use case a formula gives, and any job, subscription or view of one, is refused when the chat is declared, whether it is a formula of yours or of a package: it would reach a thread whoever it belongs to. A message takes no other formula that gives any of these. A use case of the chat can be left out of `message` with `without`, but not replaced. The check runs where the use cases of the chat are made, so a repository of threads served without the `resourceOf` of the messages is not checked.
 
 ## In afora.json
 

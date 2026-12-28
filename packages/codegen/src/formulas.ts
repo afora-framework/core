@@ -770,7 +770,7 @@ class Expander {
 				issue(
 					["useCases", name],
 					"formula_conflict",
-					`The formula "${part.origin.formula}" of "${entity}" adds options to "${part.name}", which "${name}" would lose: serve it with "resources" of a command, or leave the options out of the entity with { "use": "${part.origin.formula}", "without": ["${part.name}"] }.`,
+					`The formula "${part.origin.formula}" of "${entity}" adds options to "${part.name}", which "${name}" would lose: serve it with "resources" of a command${part.kept ? "" : `, or leave the options out of the entity with { "use": "${part.origin.formula}", "without": ["${part.name}"] }`}.`,
 				),
 			);
 		}

@@ -108,16 +108,6 @@ describe("a formula on a thread carries its owner", () => {
 		},
 	);
 
-	test("softDeletable: another caller cannot restore (#676)", async () => {
-		const { run } = await served(
-			(ctx) => [ctx.softDeletable],
-			["delete", "restore", "exists"],
-			{ deletion: "soft" },
-		);
-		const { item } = await run("create", { topic: "mine" }, "ana");
-		expect(await statusFrom(run("restore", { id: item.id }, "bia"))).toBe(404);
-	});
-
 	test("searchable: a search finds only the threads of the caller (#676)", async () => {
 		const { run } = await served(
 			(ctx) => [ctx.searchable({ keys: ["topic"] })],
@@ -389,5 +379,121 @@ describe("a message takes no formula whose use cases cannot know its owner", () 
 			});
 		};
 		expect(declare).toThrow(`the formula "${name}"`);
+	});
+});
+
+describe("what carries the owner cannot be left out", () => {
+	/** An entity that lists the formulas of the chat as `entry` says. */
+	const listing = (entry: unknown) => () => {
+		class Topic extends entityOf(
+			blueprintOf(() => ({})),
+			{ name: "Topic", formulas: [entry] as never },
+		) {}
+		return Topic;
+	};
+
+	test.each([
+		"create",
+		"get",
+		"list",
+		"update",
+		"delete",
+		"restore",
+		"publish",
+		"unpublish",
+		"archive",
+		"unarchive",
+		"tag",
+		"untag",
+		"register",
+		"apiKeyCreate",
+		"apiKeyRevoke",
+		"search",
+	])("conversation without %s is refused (#676)", (part) => {
+		expect(listing({ use: conversation, without: [part] })).toThrow(
+			`"${part}", which without cannot leave out`,
+		);
+	});
+
+	test("a use case of message is not replaced by one of the application (#676)", () => {
+		const Mine = useCasePluginOf("mine", {
+			description: "Another.",
+			compile: () => ({
+				name: "Mine",
+				blueprint: blueprintOf(() => ({})),
+				response: blueprintOf(() => ({})),
+				steps: [{ return: {} }],
+			}),
+		});
+		expect(() => {
+			class Line extends entityOf(
+				blueprintOf(() => ({ thread: Thread })),
+				{
+					name: "Line",
+					formulas: [
+						{
+							use: message({ model: "fast" }),
+							replace: { threadGet: Mine },
+						},
+					] as never,
+				},
+			) {}
+			return Line;
+		}).toThrow("threadGet");
+	});
+
+	test("no refusal of a delete by hand suggests leaving it out (#676)", () => {
+		const Rows = repositoryOf({
+			entity: Thread,
+			actions: ["findById", "delete"],
+		});
+		let message_ = "";
+		try {
+			// biome-ignore lint/suspicious/noExplicitAny: a use case written by hand
+			const useCases: any = (ctx: any) => ({
+				remove: ctx.delete(Rows, { access: CALLER }),
+			});
+			commandOf({ name: "Threads", useCases });
+		} catch (error) {
+			message_ = (error as Error).message;
+		}
+		expect(message_).toContain("delete");
+		expect(message_).not.toContain("without");
+	});
+});
+
+describe("the chat takes no repository that deletes softly", () => {
+	test.each(["threads", "messages"])("of the %s (#676)", (which) => {
+		const Threads = repositoryOf({
+			entity: Thread,
+			actions: [
+				"findById",
+				"findMany",
+				"findCursor",
+				"create",
+				"patchMany",
+				"deleteMany",
+			],
+			...(which === "threads" && { deletion: "soft" }),
+		} as never);
+		class Line extends entityOf(
+			blueprintOf(() => ({ thread: Thread })),
+			{ name: "Line", formulas: [message({ model: "fast" })] },
+		) {}
+		const Lines = repositoryOf({
+			entity: Line,
+			relations: [Threads],
+			actions: ["findMany", "findCursor", "create", "deleteMany"],
+			...(which === "messages" && { deletion: "soft" }),
+		} as never);
+		expect(() =>
+			commandOf({
+				name: "Chat",
+				useCases: resourceOf(Lines as never, {
+					path: "/threads",
+					actions: [],
+				}) as never,
+			}),
+		).toThrow("soft");
 	});
 });

@@ -423,6 +423,24 @@
 					"busyUntil": "The mark of the call that holds the thread; no answer has it.",
 					"summary": "A summary of what was said, which the application writes; no answer of the chat has it."
 				},
+				"keeps": {
+					"create": "it is what keeps a thread its owner's",
+					"get": "it is what keeps a thread its owner's",
+					"list": "it is what keeps a thread its owner's",
+					"update": "it is what keeps a thread its owner's",
+					"delete": "it is what keeps a thread its owner's",
+					"restore": "it is what keeps a thread its owner's",
+					"publish": "it is what keeps a thread its owner's",
+					"unpublish": "it is what keeps a thread its owner's",
+					"archive": "it is what keeps a thread its owner's",
+					"unarchive": "it is what keeps a thread its owner's",
+					"tag": "it is what keeps a thread its owner's",
+					"untag": "it is what keeps a thread its owner's",
+					"register": "it is what keeps a thread its owner's",
+					"apiKeyCreate": "it is what keeps a thread its owner's",
+					"apiKeyRevoke": "it is what keeps a thread its owner's",
+					"search": "it is what keeps a thread its owner's"
+				},
 				"recordPlugins": [
 					{
 						"name": "conversation",
@@ -798,6 +816,36 @@
 				"requires": {
 					"keys": {
 						"thread": "entity"
+					}
+				},
+				"keeps": {
+					"messageSend": {
+						"reason": "it reads and writes a thread for its owner only",
+						"omittable": true
+					},
+					"threadCreate": {
+						"reason": "it reads and writes a thread for its owner only",
+						"omittable": true
+					},
+					"threadList": {
+						"reason": "it reads and writes a thread for its owner only",
+						"omittable": true
+					},
+					"threadGet": {
+						"reason": "it reads and writes a thread for its owner only",
+						"omittable": true
+					},
+					"threadRename": {
+						"reason": "it reads and writes a thread for its owner only",
+						"omittable": true
+					},
+					"threadDelete": {
+						"reason": "it reads and writes a thread for its owner only",
+						"omittable": true
+					},
+					"threadMessages": {
+						"reason": "it reads and writes a thread for its owner only",
+						"omittable": true
 					}
 				},
 				"recordPlugins": [

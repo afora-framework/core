@@ -214,14 +214,17 @@ export const messageSend = useCasePluginOf("messageSend", {
 						limits: { maxTokens, turns: maxTurns },
 						signal,
 					});
-					const reply = (complete: boolean) =>
-						({
+					const reply = (complete: boolean) => {
+						// By characters, as the blueprint counts: never half of one.
+						const characters = [...said];
+						const fits = characters.length <= MAX_TEXT;
+						return {
 							role: "assistant",
-							text: said.slice(0, MAX_TEXT),
-							status:
-								complete && said.length <= MAX_TEXT ? "complete" : "incomplete",
+							text: fits ? said : characters.slice(0, MAX_TEXT).join(""),
+							status: complete && fits ? "complete" : "incomplete",
 							...(used.length === 0 ? {} : { tools: [...used] }),
-						}) as const;
+						} as const;
+					};
 					keep = async () => {
 						// A tool that ran may have changed something: its name is kept.
 						if (said !== "" || used.length > 0) await store(reply(false));

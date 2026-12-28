@@ -807,6 +807,11 @@ function checkGenericUseCase(
 			}
 			continue;
 		}
+		// A formula says why the use case is not served over its entity.
+		if (info && key === "refused" && typeof value === "string") {
+			invalid(key, `"${info.name}" is not served here: ${value}.`);
+			continue;
+		}
 		if (info && !known.includes(key)) {
 			invalid(
 				key,
