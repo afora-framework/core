@@ -182,6 +182,19 @@ In an `afora.json` they are services of their catalogs, `--services @afora/embed
 
 The MCP server of the project has `afora_search`, which searches the chunks of the project and the documentation of the installed version. Started with `--embedder`, and with `--vector-store` if you like, it takes the same modules as [`afora rag index`](#the-index), reads and keeps the same `.afora/rag/index.json`, and ranks with the [hybrid retriever](#the-hybrid-retriever); without them, or when they cannot be used, by words only. See [search by meaning](../packages/mcp/README.md#search-by-meaning).
 
+**By words is the default, and it was measured.** On 40 questions about these docs, ranking by words did better than vectors and than the hybrid at finding the page that answers among the first five:
+
+| Search | First | Among five (of 40) | Of 20 with the names of the page | Of 20 in other words | MRR |
+| --- | --- | --- | --- | --- | --- |
+| By words (`lexicalRanker`) | 10 | 33 | 20 | 13 | 0.499 |
+| Hybrid | 12 | 29 | 20 | 9 | 0.477 |
+| Vectors only | 7 | 23 | 18 | 5 | 0.337 |
+| `afora_docs({ search })` | 0 | 0 | 0 | 0 | 0.000 |
+
+The last row says little: that `search` looks for its term as literal text, and each whole question was given to it, not a word of it.
+
+The rule, written before the first run, made the hybrid the default only if it found at least 4 more than ranking by words, so it is not: `--embedder` is there for whoever wants to try it, on their own project. The sample is small, 40 questions in English over the documentation alone, and they wait for the review of the maintainer of afora. The model, `Xenova/multilingual-e5-small`, is small and runs on the machine. The numbers say nothing of a larger model or of the chunks of a project. The questions, the method and every rank are in [`bench/rag`](../bench/rag/README.md).
+
 ## Checking your own store or embedder
 
 `@afora/rag/testing` has two contract kits, which take the functions of your test runner (`{ describe, it, expect }`, so `bun:test`, vitest and jest fit), then what is under test, then options. They are experimental like the rest of the package; a case added later is listed in the CHANGELOG, since it can fail a store or an embedder that passed before.

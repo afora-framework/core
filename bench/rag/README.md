@@ -26,6 +26,12 @@ Committed before the first run. Hybrid is the default of `afora_search` when bot
 
 Else the default is lexical. The questions, the weights and the model are not changed after the first run. A bug found in the script is fixed, said here and in the pull request, with both runs.
 
+## Reading the result
+
+The first run is that of [RESULTS.md](RESULTS.md), on the docs as of the commit that added the script; the pages that now tell its result were written after, so a later run ranks over slightly other text. It was the only run: no bug was found in the script, and nothing was tuned after it. The default is lexical.
+
+What limits it: one set of 40 questions, in English, written by one author and waiting for the review of the maintainer; one small local model, which cuts a text past 512 tokens; the documentation alone, not the declarations of a project. (a) finds nothing here because it looks for the whole question as text in a line, which is not how its description asks to be used (a word, not a sentence).
+
 ## Running it
 
 The model, about 135 MB, and Transformers.js, which has a lockfile of its own, are installed once:
