@@ -150,6 +150,8 @@
 				"src/testing.ts",
 				"src/std.ts",
 				"src/images.ts",
+				"src/images/sharp.ts",
+				"tests/sharp-node.entry.ts",
 				"tests/**/*.test.ts",
 				"tests/fixtures/**/*.ts"
 			],
