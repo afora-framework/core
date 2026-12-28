@@ -13,6 +13,7 @@ import {
 } from "@afora/core";
 import { problemOf, statusOf } from "@afora/core/adapters";
 import { formulaOf } from "@afora/core/experimental";
+import { RagFormulas } from "../../rag/src/domain";
 import { ChatFormulas } from "../src/chat";
 import { Thread } from "./chat.fixtures";
 
@@ -167,7 +168,7 @@ describe("a formula the chat does not know is refused on a thread", () => {
 	/** The chat over a thread that lists `formula` too. */
 	const declare = (formula: unknown) => () => {
 		class Topic extends entityOf(
-			blueprintOf(() => ({})),
+			blueprintOf((ctx) => ({ topic: ctx.optional.text })),
 			{
 				name: "Topic",
 				// biome-ignore lint/suspicious/noExplicitAny: a formula of the test
@@ -241,9 +242,56 @@ describe("a formula the chat does not know is refused on a thread", () => {
 			}),
 		],
 	])("%s (#676)", (_, formula) => {
-		expect(declare(formula)).toThrow(`the formula "${formula.name}" gives`);
+		expect(declare(formula)).toThrow(
+			`the formula "${(formula as { name: string }).name}" gives`,
+		);
 		expect(declare(formula)).toThrow("owner");
 	});
+});
+
+test("retrievable, of @afora/rag, is refused on a thread (#676)", () => {
+	class Topic extends entityOf(
+		blueprintOf((ctx) => ({ topic: ctx.optional.text })),
+		{
+			name: "Topic",
+			formulas: [
+				conversation,
+				RagFormulas.context.retrievable({ text: ["topic"] }),
+			],
+		},
+	) {}
+	// Its events keep the writes of many rows out of its repository, which the
+	// use cases below do without.
+	class Line extends entityOf(
+		blueprintOf(() => ({ thread: Topic })),
+		{
+			name: "Line",
+			formulas: [
+				{
+					use: message({ model: "fast" }),
+					without: ["messageSend", "threadRename", "threadDelete"],
+				},
+			],
+		} as never,
+	) {}
+	const Topics = repositoryOf({
+		entity: Topic,
+		actions: ["findById", "findMany", "findCursor", "create"],
+	});
+	const Lines = repositoryOf({
+		entity: Line,
+		relations: [Topics],
+		actions: ["findMany", "findCursor"],
+	});
+	expect(() =>
+		commandOf({
+			name: "Chat",
+			useCases: resourceOf(Lines as never, {
+				path: "/threads",
+				actions: [],
+			}) as never,
+		}),
+	).toThrow('the formula "retrievable" gives');
 });
 
 describe("the standard delete of a thread is not served", () => {
