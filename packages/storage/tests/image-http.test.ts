@@ -171,7 +171,7 @@ describe("setImage over HTTP", () => {
 		expect((await app.repositories.Albums.findById(id))?.cover).toBeUndefined();
 	});
 
-	test("answers 422 for a file that is not an image it takes (#678)", async () => {
+	test("answers 400, with an issue at the file, for a file that is not an image it takes (#678)", async () => {
 		const id = await create();
 		const before = storage.keys();
 		const response = await send(
@@ -179,8 +179,16 @@ describe("setImage over HTTP", () => {
 			ANA,
 			new File([gif(2, 2, gifFrame(2, 2))], "a.gif", { type: "image/gif" }),
 		);
-		expect(response.status).toBe(422);
-		expect(await response.text()).toContain("JPEG, PNG, WebP and AVIF");
+		expect(response.status).toBe(400);
+		expect(await response.json()).toMatchObject({
+			issues: [
+				{
+					code: "invalid_value",
+					path: ["file"],
+					message: expect.stringContaining("JPEG, PNG, WebP and AVIF"),
+				},
+			],
+		});
 		expect(storage.keys()).toEqual(before);
 	});
 });

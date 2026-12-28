@@ -179,7 +179,21 @@ const removeAll = async (
 /** The upload, checked from its header alone: nothing is stored or decoded. */
 async function checked(file: Blob, { maxBytes, maxPixels }: ImageDeclaration) {
 	const refuse = (reason: string): never => {
-		throw new InvalidImage({ source: "setImage", details: { reason } });
+		throw new InvalidImage({
+			source: "setImage",
+			// issues make it a 400, as a file the input refuses
+			details: {
+				reason,
+				issues: [
+					{
+						code: "invalid_value",
+						path: ["file"],
+						source: "setImage",
+						message: reason,
+					},
+				],
+			},
+		});
 	};
 	if (file.size > maxBytes)
 		refuse(`The image has more than ${maxBytes} bytes.`);
@@ -302,7 +316,7 @@ export const setImage = useCasePluginOf("setImage", {
 				storage: Storages,
 				processor: Processors,
 			},
-			errors: [UseCaseEntityNotFound, InvalidImage],
+			errors: [UseCaseEntityNotFound],
 			steps: [
 				{ find: "repository.findById", args: ["$input.id"], as: "item" },
 				{ ensure: "exists", value: "$item", error: UseCaseEntityNotFound },

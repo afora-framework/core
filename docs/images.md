@@ -114,7 +114,7 @@ A side is 1 to 4096 pixels. No variant is larger than the upload. `inside` keeps
 | `POST /posts/{id}/image` | `setImage`: a multipart body with the part `file`; it answers `{ item }`, the image pending |
 | `DELETE /posts/{id}/image` | `removeImage`: the key has no value from then on                                         |
 
-`create` and `update` refuse the key, so only these write it. JPEG, PNG, WebP and AVIF are taken. A file of another type, or with more bytes or pixels than declared, is a 422 (`InvalidImage`) and nothing is stored or decoded: the type and the size are read from the first bytes of the file, not from what the client says.
+`create` and `update` refuse the key, so only these write it. JPEG, PNG, WebP and AVIF are taken. A file of another type, or with more bytes or pixels than declared, is a 400 with an issue at `file` (`InvalidImage`) and nothing is stored or decoded: the type and the size are read from the bytes of the file, not from what the client says. A file declared as an image whose first bytes are not of it is refused before, by the output, with a 400 too (`InvalidFileContent`). `maxBytes` is looked at once the body is read: limit the size of a request in the server or the proxy (see [uploads](outputs.md)).
 
 ## The job and the states
 
