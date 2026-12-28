@@ -83,6 +83,7 @@ function withoutLang(request: HttpRequest): HttpRequest {
 		...(bytes && { bytes: bytes.bind(request) }),
 		...(variable && { variable: variable.bind(request) }),
 		...(request.method !== undefined && { method: request.method }),
+		...(request.takesStream && { takesStream: true as const }),
 		signal: request.signal,
 		native: request.native,
 	};

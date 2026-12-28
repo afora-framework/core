@@ -15,6 +15,7 @@ import * as RecordKeys from "../record/exceptions";
 import * as Repository from "../repository/exceptions";
 import * as Team from "../team/exceptions";
 import * as Tracing from "../tracing/exceptions";
+import * as UseCaseAbort from "../use-case/call-aborted";
 import * as UseCaseSteps from "../use-case/exceptions";
 import * as UseCase from "../use-case/use-case";
 import * as View from "../view/exceptions";
@@ -53,6 +54,7 @@ export function isExportedException(Declared: unknown): boolean {
 			UseCase,
 			View,
 			UseCaseSteps,
+			UseCaseAbort,
 		]) {
 			markExported(...Object.values(module));
 		}

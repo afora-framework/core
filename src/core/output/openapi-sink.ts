@@ -26,6 +26,7 @@ import {
 } from "../use-case/route";
 import type { RouteCookie } from "../use-case/types/route.interface";
 import { etagKeyOf } from "./etag";
+import { EVENT_STREAM_MEDIA_TYPE } from "./event-stream";
 import { InvalidOutputStage } from "./exceptions";
 import { fileKeysOf } from "./form";
 import { operationLanguagesOf } from "./openapi-language";
@@ -991,6 +992,32 @@ function responsesOf(
 	return responses;
 }
 
+const PARTS_DESCRIPTION =
+	"Sent to a request whose Accept names text/event-stream: a `part` event for each part (its data is JSON, as x-afora-parts says), then one `result` event (the response, as JSON) or one `problem` event (a Problem), always last. The status of this answer is 200.";
+
+/** `responses`, with the stream of parts beside the JSON of the answer with status 200. */
+function withParts(responses: Obj, part: OpenAPISchema | undefined): Obj {
+	if (part === undefined) return responses;
+	const given = responses["200"] as
+		| { readonly content?: Obj }
+		| undefined
+		| { readonly description: string; readonly content?: Obj };
+	return {
+		...responses,
+		"200": {
+			description: "The parts of the answer, then the answer.",
+			...given,
+			content: {
+				...given?.content,
+				[EVENT_STREAM_MEDIA_TYPE]: {
+					schema: { type: "string", description: PARTS_DESCRIPTION },
+					"x-afora-parts": part,
+				},
+			},
+		},
+	};
+}
+
 /** The parameter `name` of an input key (its schema in `property`): in the path, the query, a header or a cookie. */
 function parameterOf(
 	name: string,
@@ -1127,6 +1154,9 @@ export function openapiDocumentOf(
 	const records = new Set<AnyRecordClass>();
 	for (const operation of operations) {
 		collectRecords(operation.input.properties, records);
+		if (operation.parts !== undefined) {
+			collectRecords(operation.parts.properties, records);
+		}
 		// A list response is collected from its item.
 		collectRecords(
 			responsePropertiesOf(operation.response) ?? {
@@ -1159,6 +1189,10 @@ export function openapiDocumentOf(
 	for (const operation of operations) {
 		models[`${operation.id}#input`] = operation.input;
 		models[`${operation.id}#response`] = operation.response;
+		// A part is sent masked, as a response.
+		if (operation.parts !== undefined) {
+			models[`${operation.id}#parts#response`] = operation.parts;
+		}
 	}
 	// A response is sent masked (`maskValueOf`), and described so.
 	const { schemas } = componentsOf(
@@ -1296,13 +1330,16 @@ export function openapiDocumentOf(
 						},
 					}
 				: {}),
-			responses: responsesOf(
-				operation,
-				output.statuses,
-				response,
-				route,
-				requestIdHeader,
-				languages.get(operation.id)?.headers ?? {},
+			responses: withParts(
+				responsesOf(
+					operation,
+					output.statuses,
+					response,
+					route,
+					requestIdHeader,
+					languages.get(operation.id)?.headers ?? {},
+				),
+				schemas[`${operation.id}#parts#response`],
 			),
 			...(requirement === false
 				? { security: [] }

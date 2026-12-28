@@ -1158,6 +1158,13 @@ export function extractSpec(
 							fields: extraction.json(value.context),
 						},
 					}),
+			...(value.parts === undefined
+				? {}
+				: {
+						parts: value.refs?.parts ?? {
+							fields: extraction.json(value.parts),
+						},
+					}),
 			...(Object.keys(value.dependencies).length > 0
 				? {
 						dependencies: Object.fromEntries(

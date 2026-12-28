@@ -1024,15 +1024,18 @@ export interface UseCaseDescription {
 	/** The response, when it is a list made by `listOf` rather than a blueprint. */
 	readonly responseList?: Extract<FieldDescription, { readonly kind: "list" }>;
 	readonly context?: FieldsDescription;
+	/** What each part of its answer holds, when it declares `parts`. @experimental */
+	readonly parts?: FieldsDescription;
 	/**
-	 * The names of the registered blueprints that are the `input`, `response`
-	 * or `context` (their fields stay described above). Absent for the ones
+	 * The names of the registered blueprints that are the `input`, `response`,
+	 * `context` or `parts` (their fields stay described above). Absent for the ones
 	 * that are not registered.
 	 */
 	readonly refs?: {
 		readonly input?: string;
 		readonly response?: string;
 		readonly context?: string;
+		readonly parts?: string;
 	};
 	/** A registered exception, or one exported by the package, by name. */
 	readonly errors: readonly (

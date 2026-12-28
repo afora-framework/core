@@ -6,6 +6,8 @@
 		"afora",
 		"afora-service",
 		"ai",
+		"anthropic",
+		"claude",
 		"llm"
 	],
 	"author": "Alan Reis <alanreisanjo@gmail.com> (https://github.com/Hoyasumii)",
@@ -32,6 +34,11 @@
 			"import": "./dist/testing.js",
 			"default": "./dist/testing.js"
 		},
+		"./anthropic": {
+			"types": "./dist/anthropic.d.ts",
+			"import": "./dist/anthropic.js",
+			"default": "./dist/anthropic.js"
+		},
 		"./package.json": "./package.json"
 	},
 	"files": [
@@ -50,6 +57,163 @@
 				"export": "modelTools",
 				"kind": "sink"
 			}
+		],
+		"services": [
+			{
+				"name": "anthropicModel",
+				"module": "@afora/ai/anthropic",
+				"export": "anthropicModelService",
+				"methods": {
+					"generate": 1
+				},
+				"description": "Models of Anthropic by your own aliases, over its Messages API (experimental). The key is read from ANTHROPIC_API_KEY.",
+				"options": {
+					"type": "object",
+					"additionalProperties": false,
+					"required": [
+						"models"
+					],
+					"properties": {
+						"models": {
+							"type": "object",
+							"minProperties": 1,
+							"additionalProperties": {
+								"type": "object",
+								"additionalProperties": false,
+								"required": [
+									"id"
+								],
+								"properties": {
+									"id": {
+										"type": "string",
+										"minLength": 1
+									},
+									"maxTokens": {
+										"type": "integer",
+										"minimum": 1
+									}
+								}
+							}
+						},
+						"limits": {
+							"type": "object",
+							"additionalProperties": false,
+							"properties": {
+								"calls": {
+									"type": "object",
+									"additionalProperties": false,
+									"required": [
+										"max",
+										"per",
+										"window"
+									],
+									"properties": {
+										"max": {
+											"type": "integer",
+											"minimum": 1
+										},
+										"per": {
+											"anyOf": [
+												{
+													"type": "string",
+													"pattern": "^(subject|context\\.[^.]+)$"
+												},
+												{
+													"type": "array",
+													"items": {
+														"type": "string",
+														"pattern": "^(subject|context\\.[^.]+)$"
+													},
+													"minItems": 1
+												}
+											]
+										},
+										"window": {
+											"type": "object",
+											"additionalProperties": false,
+											"properties": {
+												"days": {
+													"type": "integer",
+													"minimum": 1
+												},
+												"hours": {
+													"type": "integer",
+													"minimum": 1
+												},
+												"minutes": {
+													"type": "integer",
+													"minimum": 1
+												},
+												"seconds": {
+													"type": "integer",
+													"minimum": 1
+												}
+											}
+										}
+									}
+								},
+								"tokens": {
+									"type": "object",
+									"additionalProperties": false,
+									"required": [
+										"max",
+										"per",
+										"window"
+									],
+									"properties": {
+										"max": {
+											"type": "integer",
+											"minimum": 1
+										},
+										"per": {
+											"anyOf": [
+												{
+													"type": "string",
+													"pattern": "^(subject|context\\.[^.]+)$"
+												},
+												{
+													"type": "array",
+													"items": {
+														"type": "string",
+														"pattern": "^(subject|context\\.[^.]+)$"
+													},
+													"minItems": 1
+												}
+											]
+										},
+										"window": {
+											"type": "object",
+											"additionalProperties": false,
+											"properties": {
+												"days": {
+													"type": "integer",
+													"minimum": 1
+												},
+												"hours": {
+													"type": "integer",
+													"minimum": 1
+												},
+												"minutes": {
+													"type": "integer",
+													"minimum": 1
+												},
+												"seconds": {
+													"type": "integer",
+													"minimum": 1
+												}
+											}
+										}
+									}
+								}
+							}
+						},
+						"timeoutMs": {
+							"type": "integer",
+							"minimum": 1
+						}
+					}
+				}
+			}
 		]
 	},
 	"publishConfig": {
@@ -58,7 +222,7 @@
 	},
 	"scripts": {
 		"typecheck": "bun check",
-		"build": "rm -rf dist && bun build ./src/index.ts ./src/testing.ts --outdir ./dist --target node --format esm --splitting --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
+		"build": "rm -rf dist && bun build ./src/index.ts ./src/testing.ts ./src/anthropic.ts --outdir ./dist --target node --format esm --splitting --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
 		"test": "bun test"
 	},
 	"devDependencies": {

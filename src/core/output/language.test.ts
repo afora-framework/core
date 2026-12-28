@@ -90,12 +90,25 @@ class Plain extends useCaseOf({
 	}
 }
 
+class Parts extends useCaseOf({
+	name: "Parts",
+	blueprint: plain(() => ({})),
+	parts: plain((ctx) => ({ n: ctx.integer })),
+	response: blueprintOf((ctx) => ({ t: ctx.localizedOf(ctx.text) })),
+	route: { method: "get", path: "/parts" },
+}) {
+	override async *execute() {
+		yield { n: 1 };
+		return { t: { pt: "x", en: "y" } };
+	}
+}
+
 const output = outputOf({
 	name: "Api",
 	commands: [
 		commandOf({
 			name: "Posts",
-			useCases: { get: Get, list: List, ask: Ask, plain: Plain },
+			useCases: { get: Get, list: List, ask: Ask, plain: Plain, parts: Parts },
 		}),
 	],
 });
@@ -194,6 +207,26 @@ describe("?lang", () => {
 		for (const lang of [eight, long]) {
 			expect((await call("/post", { lang })).status).toBe(200);
 		}
+	});
+
+	test("leaves an answer in parts a stream, with every language (#677)", async () => {
+		const table = compileRoutes(output.operations, {}, stage, {
+			source: "test",
+		});
+		const route = table.routes.find((one) => one.path === "/parts");
+		const answer = await (route as NonNullable<typeof route>).handle({
+			param: () => undefined,
+			query: () => ({ lang: "en" }),
+			header: (name) => (name === "accept" ? "text/event-stream" : undefined),
+			text: () => "",
+			takesStream: true,
+		});
+		expect(answer.stream).toBeDefined();
+		expect(await new Response(answer.stream).text()).toContain(
+			'{"t":{"pt":"x","en":"y"}}',
+		);
+		// Without a stream, the one answer is read in the language.
+		expect((await call("/parts", { lang: "en" })).json).toEqual({ t: "y" });
 	});
 
 	test("leaves the key lang of an input to the input (#677)", async () => {

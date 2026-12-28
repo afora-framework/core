@@ -68,7 +68,15 @@ import {
 import { tracerOfOperation, uncountedCallOf } from "./output";
 import { outputValueOf, PROBLEM_MEDIA_TYPE, problemOf } from "./problem";
 import { statusOf } from "./status";
-import { compileStreams, type KnownCaller, withStreams } from "./streams";
+import {
+	acceptsEventStream,
+	compileStreams,
+	EVENT_STREAM_HEADERS,
+	type KnownCaller,
+	partsStreamOf,
+	variesOnAccept,
+	withStreams,
+} from "./streams";
 import { teamAuthOf, teamOptionIssue } from "./team-auth";
 import type {
 	Authenticator,
@@ -488,6 +496,8 @@ interface RequestTrace {
 	error?: { readonly thrown: unknown };
 	/** The title of the problem that answered it, when nothing was thrown. */
 	refused?: string;
+	/** The call of a stream of parts, which ends after its request is answered. */
+	streamed?: Promise<{ readonly error: unknown } | undefined>;
 }
 
 /**
@@ -526,6 +536,14 @@ interface RequestTrace {
  *   (the output `statuses` first), and `Retry-After` when a limit was
  *   reached. `requestId` puts the request id on every
  *   result, `notFound` and `failure` included.
+ * - An operation with `parts` answers a request that `takesStream` and whose
+ *   `Accept` names `text/event-stream`, with no lower q than it gives
+ *   `application/json`, with a stream: a `part` event for
+ *   each part, masked as a response, then one `result` or `problem` event.
+ *   What fails before the first part is answered as for any request; after
+ *   it, the status is 200 and a status of `withStatus` is checked and not
+ *   sent. Any other request gets the final value. Both have `Vary: Accept`.
+ *   A client that leaves aborts the call. Experimental.
  * - `docs.path` serves the `openapi` document of the same operations, and
  *   `contracts.path` their contracts (`contractsDocumentOf`).
  *
@@ -798,6 +816,36 @@ export function compileRoutes(
 			});
 		}
 
+		// The static headers of the route, under those a stream needs.
+		const streamHeaders = Object.freeze({
+			...Object.fromEntries(
+				Object.entries(route.headers).filter(
+					([name]) => !Object.hasOwn(EVENT_STREAM_HEADERS, name.toLowerCase()),
+				),
+			),
+			...EVENT_STREAM_HEADERS,
+		});
+
+		/** The status and the response of a call, masked by what the operation declares. */
+		const answerOf = async (
+			input: unknown,
+			call: OperationCallOptions | undefined,
+		): Promise<{ readonly sent: number; readonly response: unknown }> => {
+			// The status the use case chose: the route status or one it lists.
+			// Masked by the response the operation declares, whatever gave it.
+			const { status: chosen, body: response } = takeStatus(
+				respondedWith(operation.response, await operation.invoke(input, call)),
+			);
+			if (chosen === undefined) return { sent: status, response };
+			if (chosen !== status && !statuses.includes(chosen)) {
+				throw new UndeclaredStatus({
+					source: operation.id,
+					details: { status: chosen, statuses: [status, ...statuses] },
+				});
+			}
+			return { sent: chosen, response };
+		};
+
 		const respond = async (
 			request: HttpRequest,
 			tracing: RequestTrace | undefined,
@@ -1018,24 +1066,43 @@ export function compileRoutes(
 					call = { ...call, [CallerSpanKey]: tracing.span } as typeof call;
 				}
 
-				// The status the use case chose: the route status or one it lists.
-				// Masked by the response the operation declares, whatever gave it.
-				const { status: chosen, body: response } = takeStatus(
-					respondedWith(
-						operation.response,
-						await operation.invoke(input, call),
-					),
-				);
-				let sent: number = status;
-				if (chosen !== undefined) {
-					if (chosen !== status && !statuses.includes(chosen)) {
-						throw new UndeclaredStatus({
-							source: operation.id,
-							details: { status: chosen, statuses: [status, ...statuses] },
-						});
-					}
-					sent = chosen;
+				const { parts } = operation;
+				if (
+					parts !== undefined &&
+					request.takesStream === true &&
+					request.method !== "HEAD" &&
+					acceptsEventStream(request.header("accept"))
+				) {
+					const { stream, done } = await partsStreamOf({
+						// Masked by the `parts` the operation declares, as a response.
+						part: (part) =>
+							JSON.stringify(responseJsonOf(respondedWith(parts, part))),
+						signal: request.signal,
+						run: async (streamed) => {
+							const { sent, response } = await answerOf(input, {
+								...call,
+								...streamed,
+							});
+							// A 204 has no body, so the event has no response.
+							return sent === 204
+								? "null"
+								: (JSON.stringify(responseJsonOf(response)) ?? "null");
+						},
+						// Without the request, which the server may have let go.
+						problem: (error) =>
+							fail(error, operation, undefined).body as string,
+					});
+					if (tracing) tracing.streamed = done;
+					return {
+						status: 200,
+						headers: headersOf(streamHeaders, request),
+						cookies: NO_COOKIES,
+						body: null,
+						stream,
+					};
 				}
+
+				const { sent, response } = await answerOf(input, call);
 				const etag =
 					etagKey !== undefined && sent < 300
 						? etagOf(etagKey, response)
@@ -1079,7 +1146,7 @@ export function compileRoutes(
 		};
 		const serve = inLanguagesOf(respond, operation, options, problem);
 		const spanName = `output ${output.name} ${method.toUpperCase()} ${path}`;
-		const handle = async (request: HttpRequest): Promise<HttpResult> => {
+		const traced = async (request: HttpRequest): Promise<HttpResult> => {
 			const tracer = tracerOfOperation(output, operation);
 			if (tracer === undefined) return serve(request, undefined);
 			const span = startSpan(
@@ -1099,13 +1166,27 @@ export function compileRoutes(
 			const result = await runInSpan(tracer, span, () =>
 				serve(request, tracing),
 			);
-			if (tracing.error) {
+			if (tracing.streamed !== undefined) {
+				// The span lasts as long as the call, not as the answer to it.
+				void tracing.streamed.then((failure) =>
+					failure
+						? failSpan(span, failure.error, ExceptionLayers.Output)
+						: endSpan(span),
+				);
+			} else if (tracing.error) {
 				failSpan(span, tracing.error.thrown, ExceptionLayers.Output);
 			} else if (tracing.refused !== undefined) {
 				refuseSpan(span, tracing.refused);
 			} else endSpan(span);
 			return result;
 		};
+		const handle =
+			operation.parts === undefined
+				? traced
+				: async (request: HttpRequest): Promise<HttpResult> => {
+						const result = await traced(request);
+						return { ...result, headers: variesOnAccept(result.headers) };
+					};
 		return Object.freeze({ operation, method, path, parameters, handle });
 	});
 

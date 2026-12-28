@@ -383,7 +383,7 @@ type RequiredKeys<Schemas> = keyof Omit<
  * same), but from the value of each field. `Result` is a parameter so that no
  * alias names the object.
  */
-type CollectionValue<
+export type CollectionValue<
 	Properties extends IBlueprintCollection,
 	Mode extends FieldMode,
 	Schemas = { [Key in keyof Properties]: FieldSchema<Properties[Key], Mode> },

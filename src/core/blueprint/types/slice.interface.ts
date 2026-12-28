@@ -9,10 +9,10 @@ import type {
 	AnyBlueprintList,
 	AnyOptionalRecord,
 	AnyRecordClass,
-	BlueprintData,
+	CollectionValue,
+	IBlueprintCollection,
 	BlueprintField,
 	IBlueprint,
-	IBlueprintCollection,
 	IBlueprintList,
 	OptionalRecord,
 } from "./blueprint.interface";
@@ -165,7 +165,7 @@ export type SlicedValue<Value, Mask> = Value extends readonly (infer Item)[]
 				};
 				toJSON(): unknown;
 			}
-		? SlicedValue<BlueprintData<Properties>, Mask>
+		? SlicedValue<CollectionValue<Properties, "data">, Mask>
 		: Value extends { toJSON(): infer Json }
 			? SlicedValue<Json, Mask>
 			: Value extends object

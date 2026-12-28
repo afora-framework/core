@@ -15,7 +15,7 @@ See [Localized fields](localized.md).
 
 - **Without `versioned`, two updates of different languages of one value at once may lose one:** the standard update reads the value, merges and stores it whole. Declare the entity `versioned`. See [Localized fields](localized.md).
 - **Code of your own and the steps `update` and `patch` replace the value,** every language included. Only the standard `update` merges. See [Localized fields](localized.md).
-- **Only `?lang=`, `Accept-Language` and `clientOf` give one language.** Server-sent streams, WebSocket and MCP give every language. See [Localized fields](localized.md).
+- **Only `?lang=`, `Accept-Language` and `clientOf` give one language.** Server-sent streams, answers in parts sent as a stream, WebSocket and MCP give every language. See [Localized fields](localized.md).
 - **A query reads one language by a path only in `where`, `orderBy` and `indexes`,** with no fallback. The `where` and `orderBy` of a standard use case and of a step, `findManyBy<Key>`, the keys of `aggregate` and full-text search take keys. See [Localized fields](localized.md).
 - **`startsWith` and `contains` on a path take `exact: true`.** See [Localized fields](localized.md#query).
 - **`app.migrate` adds no index on a language to a table that exists,** as it adds no other index there. See [Localized fields](localized.md#query).
@@ -115,6 +115,15 @@ See [Localized fields](localized.md).
 - **No `access` asks for a second factor, and there are no passkeys.** The second factor is asked at sign-in. See [A second factor](auth.md#a-second-factor).
 - **`mcpTools` has no `auth.check`, `auth.team` or idempotency key.** Check the token and give the `tenants` in an `authenticator`. See [Checking the token on each request](auth.md#checking-the-token-on-each-request) and [Teams](teams.md).
 
+## Answers in parts
+
+- **AWS Lambda gives the whole answer.** `@afora/lambda` sends no part: the client gets the response once the use case returns. See [Answers in parts](parts.md).
+- **An abandoned generator runs to its next yield.** After an abort the call rejects at once, but what is being awaited is not cut: pass `this.signal` to it. See [Stop a call](parts.md#stop-a-call).
+- **The events of an aborted call wait for its generator.** They are delivered once it settles, so one that never settles never delivers them, and a process that ends before loses them. A subscription to an event such a command declares it may raise is refused. See [Stop a call](parts.md#stop-a-call).
+- **On Workers a WebSocket has no backpressure,** since the socket does not say how much it still holds. See [`@afora/ws`](../packages/ws/README.md).
+- **`new X().execute()` is typed as a generator** for a use case written as one, but resolves with the response. See [Declare it](parts.md#declare-it).
+- **A stream is not resumed.** A client that loses it calls again, which runs the use case again. `parts` cannot be `idempotent`. See [Over HTTP](parts.md#over-http).
+
 ## Outputs, clients and tools
 
 - **A property with code of its own has no client validator.** With a `preHandle`, `afterHandle` or `parse` written by hand, the server alone validates it. A client validator does not check `unique` either. See [Validators for a client](client-validators.md).
@@ -185,7 +194,7 @@ Of [`@afora/payments/plans`](plans-and-seats.md):
 - **`afora env` lists what the spec declares,** not what hand-written code reads from `process.env`. See [Variables](recipes/container.md#variables).
 - **An upload straight to the storage is one request of at most 5 GiB,** with no parts and no resuming, and nothing checks that the bytes are of the type announced. See [Uploads from the browser](storage.md#uploads-from-the-browser).
 - **`@afora/cache` shares nothing between processes beyond the store.** Each process may call `produce` for the same miss, a `delete` in one does not stop a value another is producing, and there is no invalidation by tag or pattern and no limit on the size of a value it stores. The HTTP form of Redis is not tested against Upstash itself. See [Cache](cache.md).
-- **`@afora/ai` ships no adapter for a provider,** and a step of `afora.json` cannot give a model an `output` blueprint: write that use case by hand. See [Language models](ai.md#in-aforajson).
+- **`@afora/ai` has an adapter for Anthropic only,** tested against exchanges written from the documentation of its API and never against the service. It sends no `thinking`, effort, cache breakpoints, images or documents, gives no `cost`, and sends without `strict` a tool whose schema it cannot reduce. Without a stream, the `fetch` of Node and Bun gives up on an answer at about 5 minutes, whatever `timeoutMs` says. See [Anthropic](ai.md#anthropic). And a step of `afora.json` cannot give a model an `output` blueprint: write that use case by hand. See [Language models](ai.md#in-aforajson).
 - **The span of a call to a model is a child of the use case that asked for the service first,** not of a use case nested in it that calls later. See [Traces and errors](ai.md#traces-and-errors).
 - **A limit per caller of `@afora/ai` is held by one process** unless the instances share a `budget`, and no shared store ships: several instances each count on their own. See [Limits per caller](ai.md#limits-per-caller).
 - **A limit of tokens smaller than what one request reserves,** its estimated input plus `maxTokens`, refuses every call. See [Limits per caller](ai.md#limits-per-caller).

@@ -58,6 +58,14 @@ export interface ServiceScope {
 	 */
 	readonly requestId?: string;
 	/**
+	 * The `signal` of the call, the one `this.signal` of its use cases gives,
+	 * for a service to abort its own work. An application always gives it; a
+	 * scope made by hand may leave it out.
+	 *
+	 * @experimental
+	 */
+	readonly signal?: AbortSignal;
+	/**
 	 * Starts a span that is a child of the span of the call, that of the use
 	 * case that asked for the service first. Absent when nothing traces. Its attributes are strings, numbers and booleans;
 	 * anything else is dropped. One left open ends with the call. It never

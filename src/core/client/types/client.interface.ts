@@ -1,4 +1,8 @@
 import type {
+	BlueprintValue,
+	IBlueprintCollection,
+} from "../../blueprint/types/blueprint.interface";
+import type {
 	AnyContract,
 	ContractInput,
 	ContractResponse,
@@ -211,6 +215,41 @@ export type LiveCallOf<Contract extends AnyContract> = [Contract] extends [
 		}
 	: unknown;
 
+/**
+ * What `parts` of a call gives: the parts as they arrive, to iterate once,
+ * and the response, once there is one.
+ *
+ * @experimental
+ */
+export type PartsAnswer<Part, Result> = AsyncIterable<Part> & {
+	readonly result: Promise<Result>;
+};
+
+/**
+ * What the function of a contract with `parts` also has.
+ * @internal
+ */
+export type PartsCallOf<Contract extends AnyContract> = [Contract] extends [
+	{
+		readonly parts: {
+			readonly properties: infer Properties extends IBlueprintCollection;
+		};
+	},
+]
+	? {
+			readonly parts: (
+				...call: Parameters<ClientCall<Contract>> extends [
+					(infer Input)?,
+					unknown?,
+				]
+					? object extends ContractInput<Contract>
+						? [input?: Input, options?: LiveCallOptions]
+						: [input: Input, options?: LiveCallOptions]
+					: never
+			) => PartsAnswer<BlueprintValue<Properties>, ClientResult<Contract>>;
+		}
+	: unknown;
+
 /** @internal */
 export type LiveCallOptions = Pick<ClientCallOptions, "signal">;
 
@@ -224,7 +263,8 @@ export type ClientOf<
 	>,
 > = {
 	readonly [Key in keyof Contracts]: ClientCall<Contracts[Key]> &
-		LiveCallOf<Contracts[Key]>;
+		LiveCallOf<Contracts[Key]> &
+		PartsCallOf<Contracts[Key]>;
 };
 
 /**

@@ -5,7 +5,9 @@ import { join } from "node:path";
 const SRC = join(import.meta.dir, "..", "src");
 
 test("the entries load without a runtime module or an SDK (#370)", async () => {
-	const files = readdirSync(SRC).filter((file) => file.endsWith(".ts"));
+	const files = readdirSync(SRC, { recursive: true, encoding: "utf8" }).filter(
+		(file) => file.endsWith(".ts"),
+	);
 	const offenders: string[] = [];
 	for (const file of files) {
 		const code = readFileSync(join(SRC, file), "utf8")

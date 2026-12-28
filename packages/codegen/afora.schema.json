@@ -2636,6 +2636,33 @@
 									],
 									"description": "A blueprint by name (\"RegisterInput\") or declared in place ({ \"fields\": {...} })."
 								},
+								"parts": {
+									"anyOf": [
+										{
+											"type": "string",
+											"pattern": "^[A-Z][A-Za-z0-9]*$",
+											"description": "The name of a declared blueprint."
+										},
+										{
+											"type": "object",
+											"required": ["fields"],
+											"properties": {
+												"fields": {
+													"type": "object",
+													"patternProperties": {
+														"^[A-Za-z_$][A-Za-z0-9_$]*$": {
+															"$ref": "#/$defs/Field"
+														}
+													},
+													"additionalProperties": false,
+													"description": "Fields by key."
+												}
+											},
+											"additionalProperties": false
+										}
+									],
+									"description": "What each part of an answer given in parts must be, yielded by async *execute() (docs/parts.md). Experimental."
+								},
 								"dependencies": {
 									"type": "object",
 									"patternProperties": {

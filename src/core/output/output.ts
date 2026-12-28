@@ -191,6 +191,22 @@ function withDeliveryOf(
 		: ({ ...run, [CurrentDeliveryKey]: delivery } as KeyedRunOptions);
 }
 
+/** `run` with the `onPart` and the `signal` of `options`, when the caller gives them. */
+function withPartsOf(
+	run: KeyedRunOptions,
+	options: OperationCallOptions | undefined,
+): KeyedRunOptions {
+	if (options?.onPart === undefined && options?.signal === undefined)
+		return run;
+	const { onPart, signal, onAbandoned } = options;
+	return {
+		...run,
+		...(onPart === undefined ? {} : { onPart }),
+		...(signal === undefined ? {} : { signal }),
+		...(onAbandoned === undefined ? {} : { onAbandoned }),
+	} as KeyedRunOptions;
+}
+
 /** `run` with the span the command is a child of, when there is one. */
 function withSpanOf(
 	run: KeyedRunOptions,
@@ -382,6 +398,7 @@ function operationsOfCommand(
 			...(limits === undefined ? {} : { limits }),
 			...(live === undefined ? {} : { live }),
 			...(UseCase.idempotent ? { idempotent: true } : {}),
+			...(UseCase.parts === undefined ? {} : { parts: UseCase.parts }),
 			...(isVersionedUseCase(UseCase) ? { versioned: true } : {}),
 			...(useCaseOriginOf(UseCase)?.postOnly ? { postOnly: true } : {}),
 			meta: Object.freeze({}),
@@ -402,12 +419,15 @@ function operationsOfCommand(
 							return run(
 								name,
 								input,
-								withSpanOf(
-									withDeliveryOf(
-										withOrigin(call.options, options, isAudited, call.tenant),
-										options,
+								withPartsOf(
+									withSpanOf(
+										withDeliveryOf(
+											withOrigin(call.options, options, isAudited, call.tenant),
+											options,
+										),
+										span,
 									),
-									span,
+									options,
 								),
 							);
 						}
@@ -422,16 +442,19 @@ function operationsOfCommand(
 							return run(
 								name,
 								input,
-								withSpanOf(
-									withDeliveryOf(
-										withOrigin(
-											options && { context: options.context },
+								withPartsOf(
+									withSpanOf(
+										withDeliveryOf(
+											withOrigin(
+												options && { context: options.context },
+												options,
+												isAudited,
+											),
 											options,
-											isAudited,
 										),
-										options,
+										span,
 									),
-									span,
+									options,
 								),
 							);
 						},
@@ -551,9 +574,22 @@ function transformed(
 								input: unknown,
 								options?: OperationCallOptions,
 							) {
+								// What it passes on as a part is masked by `parts` too.
+								const { parts } = operation;
+								const onPart = options?.onPart;
 								return respondedWith(
 									operation.response,
-									await invoke.call(this, input, options),
+									await invoke.call(
+										this,
+										input,
+										parts === undefined || onPart === undefined
+											? options
+											: {
+													...options,
+													onPart: (part: unknown) =>
+														onPart(respondedWith(parts, part)),
+												},
+									),
 								);
 							},
 						});

@@ -57,7 +57,7 @@ An operation served over HTTP whose response has a localized field takes `?lang=
 - A `lang` that is not a well-formed tag, or has more than 35 characters or 8 subtags, is a 400, answered before authentication.
 - With the output option `languages: { negotiate: true }`, `Accept-Language` is read too, when there is no `lang`, and the answer has `Vary: Accept-Language`. It is off by default: a browser always sends the header. Its first 20 ranges, within 1,000 characters, are read, and a tag past those bounds is skipped.
 - An operation whose input already has a key `lang` keeps `?lang` for it; `negotiate` still works.
-- Without any of these, the response has every language. Server-sent streams, WebSocket and MCP always give every language.
+- Without any of these, the response has every language. Server-sent streams, an [answer in parts](parts.md) sent as a stream (its result included), WebSocket and MCP always give every language.
 
 In the [OpenAPI document](openapi.md), each localized field of such a response is `oneOf` its object or its value in one language, beside the `lang` parameter and the `Content-Language` header. A record that holds one is written inline there.
 

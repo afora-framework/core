@@ -864,6 +864,10 @@ Since 27.2.0-beta.5 (#669), the sessions of `login`, `refresh` and `logout` foll
 
 It does not cover `attempts`, `verified`, `device` and `factors` of `login`, `sessions` of `changePassword`, `passwordResetFinish` and `emailLinkFinish`, the plugin `sessionDevice`, `sessionList`, `sessionRevoke` and `sessionRevokeAll`, nor `auth.check`: all of them are experimental.
 
+## Answers in parts
+
+Since 27.2.0-beta.7 (#675), the `parts` of a use case and of a contract, `onPart` and `signal` of a call, `CallAborted`, `InvalidUseCasePart`, the types `CommandPartsOption`, `AbstractPartsUseCase` and `PartsUseCaseConstructor`, and `api.Name.parts` of a client are **experimental**, although they come from the stable entries. See [Answers in parts](parts.md).
+
 ## `@afora/core/experimental`
 
 Every export of the entry (#305), with the condition its `// promote when:` comment states in `src/experimental.ts`. None is covered by the compatibility policy.

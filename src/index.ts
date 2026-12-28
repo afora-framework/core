@@ -135,6 +135,7 @@ export type {
 	CommandOf,
 	CommandOperation,
 	CommandOptions,
+	CommandPartsOption,
 	CommandReplaceOption,
 	CommandResponse,
 	CommandSettings,
@@ -529,6 +530,7 @@ export type {
 	TraceStatus,
 } from "./core/tracing/tracing";
 export { memoryTracer } from "./core/tracing/tracing";
+export { CallAborted } from "./core/use-case/call-aborted";
 export { Access, Route } from "./core/use-case/decorators";
 export {
 	IncompatibleUseCasePlugin,
@@ -623,11 +625,13 @@ export type {
 	RouteSettings,
 } from "./core/use-case/types/route.interface";
 export type {
+	AbstractPartsUseCase,
 	AnyExceptionClass,
 	AnyUseCaseClass,
 	DependencyFunctions,
 	DependencyOf,
 	DependencyOverrides,
+	PartsUseCaseConstructor,
 	ReplacementOf,
 	StepsUseCaseConstructor,
 	UseCaseCollection,

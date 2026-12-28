@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `useCases.<Name>.parts`, experimental: validated, generated, extracted back and written to the client (#675).
 - `languages` and `{ "localized": ... }`, experimental: validated, generated (`localized.ts`), extracted back and written into the client; an index may name a path as `title.pt` (#677).
 
 ## 27.2.0-beta.6 — 2026-12-27

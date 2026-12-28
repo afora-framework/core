@@ -2039,6 +2039,11 @@ const GenericUseCaseDeclaration = Type.Object(
 	},
 );
 
+const UseCaseParts = Type.Union(BlueprintRef.anyOf, {
+	description:
+		"What each part of an answer given in parts must be, yielded by async *execute() (docs/parts.md). Experimental.",
+});
+
 const WrittenUseCaseDeclaration = Type.Object(
 	{
 		description: Type.Optional(Type.String()),
@@ -2063,6 +2068,7 @@ const WrittenUseCaseDeclaration = Type.Object(
 				'A blueprint, or a list written as a field: "Article[]", { "type": "Article", "list": { "maxItems": 50 } } or { "fields": {...}, "list": true }. The use case then answers an array.',
 		}),
 		context: Type.Optional(BlueprintRef),
+		parts: Type.Optional(UseCaseParts),
 		dependencies: Type.Optional(
 			Type.Record(Type.String({ pattern: KEY }), Type.String(), {
 				description:
