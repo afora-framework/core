@@ -8,6 +8,7 @@
 			"@afora/core/experimental": ["../../src/experimental.ts"],
 			"@afora/core/testing": ["../../src/testing/index.ts"],
 			"@afora/drizzle": ["../drizzle/src/index.ts"],
+			"@afora/hono": ["../hono/src/index.ts"],
 			"@afora/content": ["./src/index.ts"]
 		}
 	},
