@@ -55,6 +55,7 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 
 ## `@afora/rag`
 
+- **The contract kits check the port, not the service:** nothing of speed, of what is kept after a restart, of calls at once or of the meaning a model finds. See [Checking your own store or embedder](rag.md#checking-your-own-store-or-embedder).
 - **No model ships with it.** Give your own `Embedder`; `fakeEmbedder` is for tests and knows nothing of meaning. See [Retrieval](rag.md).
 - **Nothing indexes for you,** and the retriever reads its `chunks` once, when it is made. Write the vectors to the store yourself, and make a new retriever for new chunks. See [Retrieval](rag.md).
 - **`inMemoryVectorStore` compares every item and keeps nothing** when the process stops. See [Retrieval](rag.md).

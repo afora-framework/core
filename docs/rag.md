@@ -78,6 +78,28 @@ A `Chunk` has an `id`, a `kind`, a `name`, a `text` and `refs`, the ids of the c
 - **`reranker`** is given the fused hits before the cut to `limit`, and may only reorder or drop them. A chunk it drops does not come back through `expand`.
 - **`expand: 1`** adds the chunks that the hits refer to, one level, after them: `via: "ref"`, score 0, at most `limit` more.
 
+## Checking your own store or embedder
+
+`@afora/rag/testing` has two contract kits, which take the functions of your test runner (`{ describe, it, expect }`, so `bun:test`, vitest and jest fit), then what is under test, then options. They are experimental like the rest of the package; a case added later is listed in the CHANGELOG, since it can fail a store or an embedder that passed before.
+
+```ts
+import { describe, expect, it } from "bun:test";
+import { inMemoryVectorStore } from "@afora/rag/experimental";
+import {
+	embedderContract,
+	fakeEmbedder,
+	vectorStoreContract,
+} from "@afora/rag/testing";
+
+// your own store and embedder in place of these two
+vectorStoreContract({ describe, it, expect }, () => inMemoryVectorStore());
+embedderContract({ describe, it, expect }, () => fakeEmbedder());
+```
+
+**`vectorStoreContract(runner, makeStore, { name? })`.** `makeStore` gives a new, empty store that takes vectors of 3 dimensions and shares nothing with the ones it gave before; over a database, give each a table or namespace of its own. It checks identity, `claim` and `clear`, replacement on `upsert`, order by similarity and then by id, scores that are higher for what is closer, `limit`, the filter and that it comes before the limit, `remove`, the refusal of a wrong length or a number that is not finite, and the metadata as written. The vectors have length 1, so cosine, dot product and distance agree on the order. It compares scores with one another, never with a number.
+
+**`embedderContract(runner, makeEmbedder, { name?, tolerance? })`.** It checks `name` and `dimensions`, that the same text gives the same vector, the order of a batch, that a batch gives what one text at a time gives, `[]` for `[]`, a finite vector for the empty string and that the texts given are left as they were. `tolerance` is the cosine distance two vectors of one text may be apart, 0.001 by default. With a real model, each run calls it.
+
 ## Filters
 
 A `filter` is equality on metadata, and nothing more: every key must match; a key that is missing matches nothing; against a list, the value matches when the list contains it. It is applied before the limit.

@@ -18,8 +18,10 @@ To start one, `afora new package <name> --kind provider|sink|service|property|fo
 | Property | A value with its own rules ([recipe](recipes/custom-property.md)) | `propertyOf` | `@afora/core` | `propertyContract` | none |
 | Service | A client of a system outside the application ([Services](use-cases.md#services)) | `serviceOf`, `remoteServiceOf` | `@afora/core` | `serviceContract` | `services` |
 | Formula, experimental | Keys, methods, use cases and routes an entity gets by naming it ([Formulas](formulas.md)) | `formulaOf`, `formulaCatalogOf` | `@afora/core/experimental` | `formulaContract` | `formulas` |
+| Vector store, experimental | Keeps the vectors of an index ([Retrieval](rag.md)) | none | `VectorStore` from `@afora/rag/experimental`; the kit from `@afora/rag/testing` | `vectorStoreContract` | none |
+| Embedder, experimental | Turns texts into vectors ([Retrieval](rag.md)) | none | `Embedder` from `@afora/rag/experimental`; the kit from `@afora/rag/testing` | `embedderContract` | none |
 
-- **Kits** are exported by `@afora/core/testing`. They take the functions of your test runner (`{ describe, it, expect }`), so `bun:test`, vitest and jest fit ([Testing](testing.md)). All but one take them first: `httpProviderContract(name, settings, runner)` takes them last.
+- **Kits** are exported by `@afora/core/testing`, those of a vector store and an embedder by `@afora/rag/testing`. They take the functions of your test runner (`{ describe, it, expect }`), so `bun:test`, vitest and jest fit ([Testing](testing.md)). All but one take them first: `httpProviderContract(name, settings, runner)` takes them last.
 - **A kit gains cases in a minor release**, listed in the CHANGELOG, so run it in CI and not only once.
 - **No catalog key** means the package is code only: the application imports it. A spec reaches `providers`, `stages`, `policies`, `services` and `formulas` by name, through the catalog ([afora.json](afora-json.md#catalogs-providers-stages-event-policies-and-services)).
 - **The tiers** are in [API tiers](api-tiers.md#deciding-a-tier): what a package imports is stable, adapters or testing, all inside the contract, except for a formula: `/experimental` may change in any release, so its package accepts one minor of the core.
