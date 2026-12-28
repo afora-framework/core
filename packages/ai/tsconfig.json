@@ -8,6 +8,7 @@
 			"@afora/core/experimental": ["../../src/experimental.ts"],
 			"@afora/core/testing": ["../../src/testing/index.ts"],
 			"@afora/ai": ["./src/index.ts"],
+			"@afora/ai/anthropic": ["./src/anthropic.ts"],
 			"@afora/ai/testing": ["./src/testing.ts"]
 		}
 	},
