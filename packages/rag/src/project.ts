@@ -3,7 +3,7 @@ type Declarations = Readonly<Record<string, object>>;
 
 /**
  * What `chunksOf` reads of a project. What `app.describe()` gives fits it, and
- * so does what `projectDescriptionOf` of `@afora/codegen` reads from an
+ * so does what `chunksOfSpec` of `@afora/codegen/chunks` reads from an
  * `afora.json`. Every section is optional, and what a chunk does not say is
  * not read.
  */

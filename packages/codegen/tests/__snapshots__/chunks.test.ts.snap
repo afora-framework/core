@@ -1,0 +1,843 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`chunksOfSpec keeps the chunks of examples/team (#396) 1`] = `
+[
+  {
+    "id": "entity:Account",
+    "kind": "entity",
+    "name": "Account",
+    "refs": [],
+    "text": 
+"name: Account
+sensitive keys: provenEmail
+field email: email, unique
+field provenEmail: email, sensitive"
+,
+  },
+  {
+    "id": "entity:Document",
+    "kind": "entity",
+    "name": "Document",
+    "refs": [],
+    "text": 
+"name: Document
+field body: text
+field teamId: id
+field title: text"
+,
+  },
+  {
+    "id": "entity:Invitation",
+    "kind": "entity",
+    "name": "Invitation",
+    "refs": [],
+    "text": 
+"name: Invitation
+plugin: teamInvitation"
+,
+  },
+  {
+    "id": "entity:Member",
+    "kind": "entity",
+    "name": "Member",
+    "refs": [],
+    "text": 
+"name: Member
+plugin: teamMember"
+,
+  },
+  {
+    "id": "entity:ProgramKey",
+    "kind": "entity",
+    "name": "ProgramKey",
+    "refs": [],
+    "text": 
+"name: ProgramKey
+plugin: apiKey
+field name: text
+field teamId: id"
+,
+  },
+  {
+    "id": "entity:Session",
+    "kind": "entity",
+    "name": "Session",
+    "refs": [],
+    "text": 
+"name: Session
+plugin: session"
+,
+  },
+  {
+    "id": "entity:SignInLink",
+    "kind": "entity",
+    "name": "SignInLink",
+    "refs": [],
+    "text": 
+"name: SignInLink
+plugin: emailLink"
+,
+  },
+  {
+    "id": "entity:Workspace",
+    "kind": "entity",
+    "name": "Workspace",
+    "refs": [],
+    "text": 
+"name: Workspace
+field title: text"
+,
+  },
+  {
+    "id": "repository:Accounts",
+    "kind": "repository",
+    "name": "Accounts",
+    "refs": [
+      "entity:Account",
+    ],
+    "text": 
+"name: Accounts
+entity: Account
+actions: findById, findByEmail, create"
+,
+  },
+  {
+    "id": "repository:AllKeys",
+    "kind": "repository",
+    "name": "AllKeys",
+    "refs": [
+      "entity:ProgramKey",
+    ],
+    "text": 
+"name: AllKeys
+entity: ProgramKey
+actions: findById"
+,
+  },
+  {
+    "id": "repository:Documents",
+    "kind": "repository",
+    "name": "Documents",
+    "refs": [
+      "entity:Document",
+    ],
+    "text": 
+"name: Documents
+entity: Document
+actions: findById, create, delete, findPage
+scope: teamId from workspaceId"
+,
+  },
+  {
+    "id": "repository:Invitations",
+    "kind": "repository",
+    "name": "Invitations",
+    "refs": [
+      "entity:Invitation",
+    ],
+    "text": 
+"name: Invitations
+entity: Invitation
+actions: findById, create, update, delete, findMany, findCursor"
+,
+  },
+  {
+    "id": "repository:Keys",
+    "kind": "repository",
+    "name": "Keys",
+    "refs": [
+      "entity:ProgramKey",
+    ],
+    "text": 
+"name: Keys
+entity: ProgramKey
+actions: findById, create, update, findMany, findPage
+scope: teamId from workspaceId"
+,
+  },
+  {
+    "id": "repository:Links",
+    "kind": "repository",
+    "name": "Links",
+    "refs": [
+      "entity:SignInLink",
+    ],
+    "text": 
+"name: Links
+entity: SignInLink
+actions: findByDigest, findByEmail, create, update"
+,
+  },
+  {
+    "id": "repository:Members",
+    "kind": "repository",
+    "name": "Members",
+    "refs": [
+      "entity:Member",
+    ],
+    "text": 
+"name: Members
+entity: Member
+actions: create, update, delete, count, findMany, findPage"
+,
+  },
+  {
+    "id": "repository:OpenInvitations",
+    "kind": "repository",
+    "name": "OpenInvitations",
+    "refs": [
+      "entity:Invitation",
+    ],
+    "text": 
+"name: OpenInvitations
+entity: Invitation
+actions: findById, delete, findPage
+scope: teamId from workspaceId"
+,
+  },
+  {
+    "id": "repository:Roster",
+    "kind": "repository",
+    "name": "Roster",
+    "refs": [
+      "entity:Member",
+    ],
+    "text": 
+"name: Roster
+entity: Member
+actions: findPage
+scope: teamId from workspaceId"
+,
+  },
+  {
+    "id": "repository:Sessions",
+    "kind": "repository",
+    "name": "Sessions",
+    "refs": [
+      "entity:Session",
+    ],
+    "text": 
+"name: Sessions
+entity: Session
+actions: findById, create, delete, increment"
+,
+  },
+  {
+    "id": "repository:Workspaces",
+    "kind": "repository",
+    "name": "Workspaces",
+    "refs": [
+      "entity:Workspace",
+    ],
+    "text": 
+"name: Workspaces
+entity: Workspace
+actions: findById, create, findMany"
+,
+  },
+  {
+    "id": "useCase:ChangeRole",
+    "kind": "useCase",
+    "name": "ChangeRole",
+    "refs": [
+      "entity:Workspace",
+      "repository:Workspaces",
+    ],
+    "text": 
+"name: ChangeRole
+route: POST /members/role
+generic: teamRole
+repository: Workspaces
+options: team
+dependency Workspaces: repository Workspaces
+access context: userId"
+,
+  },
+  {
+    "id": "useCase:CreateKey",
+    "kind": "useCase",
+    "name": "CreateKey",
+    "refs": [
+      "entity:ProgramKey",
+      "repository:Keys",
+    ],
+    "text": 
+"name: CreateKey
+route: POST /keys
+generic: apiKeyCreate
+repository: Keys
+options: team, scopes, prefix, maxLife
+dependency Keys: repository Keys
+access scopes: keys:manage
+access tenant: workspaceId
+access context: userId"
+,
+  },
+  {
+    "id": "useCase:CreateWorkspace",
+    "kind": "useCase",
+    "name": "CreateWorkspace",
+    "refs": [
+      "entity:Workspace",
+      "repository:Workspaces",
+    ],
+    "text": 
+"name: CreateWorkspace
+route: POST /workspaces
+generic: teamCreate
+repository: Workspaces
+options: team
+dependency Workspaces: repository Workspaces
+access context: userId"
+,
+  },
+  {
+    "id": "useCase:DeleteDocument",
+    "kind": "useCase",
+    "name": "DeleteDocument",
+    "refs": [
+      "entity:Document",
+      "exception:DocumentNotFound",
+      "repository:Documents",
+    ],
+    "text": 
+"name: DeleteDocument
+route: DELETE /documents/{id}
+generic: delete
+repository: Documents
+options: errors
+dependency Documents: repository Documents
+error: DocumentNotFound
+access scopes: documents:write
+access tenant: workspaceId"
+,
+  },
+  {
+    "id": "useCase:FinishSignIn",
+    "kind": "useCase",
+    "name": "FinishSignIn",
+    "refs": [
+      "entity:Account",
+      "entity:Session",
+      "entity:SignInLink",
+      "repository:Accounts",
+      "repository:Links",
+      "repository:Sessions",
+    ],
+    "text": 
+"name: FinishSignIn
+route: POST /sign-in/finish
+generic: emailLinkFinish
+repository: Accounts
+options: links, verified, create, token, sessions
+dependency Accounts: repository Accounts
+dependency Links: repository Links
+dependency Sessions: repository Sessions"
+,
+  },
+  {
+    "id": "useCase:Invite",
+    "kind": "useCase",
+    "name": "Invite",
+    "refs": [
+      "entity:Workspace",
+      "job:sendInvitation",
+      "repository:Workspaces",
+    ],
+    "text": 
+"name: Invite
+route: POST /invitations
+generic: teamInvite
+repository: Workspaces
+options: team, job
+dependency Workspaces: repository Workspaces
+dependency sendInvitation: job sendInvitation
+access scopes: members:manage
+access tenant: workspaceId
+access context: userId
+limit: 20 per subject in 1 hours"
+,
+  },
+  {
+    "id": "useCase:Join",
+    "kind": "useCase",
+    "name": "Join",
+    "refs": [
+      "entity:Workspace",
+      "repository:Workspaces",
+    ],
+    "text": 
+"name: Join
+route: POST /join
+generic: teamJoin
+repository: Workspaces
+options: team
+dependency Workspaces: repository Workspaces
+access context: userId"
+,
+  },
+  {
+    "id": "useCase:ListDocuments",
+    "kind": "useCase",
+    "name": "ListDocuments",
+    "refs": [
+      "entity:Document",
+      "repository:Documents",
+    ],
+    "text": 
+"name: ListDocuments
+route: GET /documents
+generic: list
+repository: Documents
+dependency Documents: repository Documents
+access scopes: documents:read
+access tenant: workspaceId"
+,
+  },
+  {
+    "id": "useCase:ListInvitations",
+    "kind": "useCase",
+    "name": "ListInvitations",
+    "refs": [
+      "entity:Invitation",
+      "repository:OpenInvitations",
+    ],
+    "text": 
+"name: ListInvitations
+route: GET /invitations
+generic: list
+repository: OpenInvitations
+dependency OpenInvitations: repository OpenInvitations
+access scopes: members:manage
+access tenant: workspaceId"
+,
+  },
+  {
+    "id": "useCase:ListKeys",
+    "kind": "useCase",
+    "name": "ListKeys",
+    "refs": [
+      "entity:ProgramKey",
+      "repository:Keys",
+    ],
+    "text": 
+"name: ListKeys
+route: GET /keys
+generic: list
+repository: Keys
+dependency Keys: repository Keys
+access scopes: keys:manage
+access tenant: workspaceId"
+,
+  },
+  {
+    "id": "useCase:ListMembers",
+    "kind": "useCase",
+    "name": "ListMembers",
+    "refs": [
+      "entity:Member",
+      "repository:Roster",
+    ],
+    "text": 
+"name: ListMembers
+route: GET /members
+generic: list
+repository: Roster
+dependency Roster: repository Roster
+access scopes: workspace:member
+access tenant: workspaceId"
+,
+  },
+  {
+    "id": "useCase:MyInvitations",
+    "kind": "useCase",
+    "name": "MyInvitations",
+    "refs": [
+      "entity:Workspace",
+      "repository:Workspaces",
+    ],
+    "text": 
+"name: MyInvitations
+route: GET /my-invitations
+generic: teamInvitations
+repository: Workspaces
+options: team, show
+dependency Workspaces: repository Workspaces
+access context: userId"
+,
+  },
+  {
+    "id": "useCase:MyWorkspaces",
+    "kind": "useCase",
+    "name": "MyWorkspaces",
+    "refs": [
+      "entity:Member",
+      "repository:Members",
+    ],
+    "text": 
+"name: MyWorkspaces
+route: GET /my-workspaces
+generic: list
+repository: Members
+options: owner
+dependency Members: repository Members
+access context: userId"
+,
+  },
+  {
+    "id": "useCase:RefreshSignIn",
+    "kind": "useCase",
+    "name": "RefreshSignIn",
+    "refs": [
+      "entity:Account",
+      "entity:Session",
+      "repository:Accounts",
+      "repository:Sessions",
+    ],
+    "text": 
+"name: RefreshSignIn
+route: POST /sign-in/refresh
+generic: refresh
+repository: Accounts
+options: token, sessions
+dependency Accounts: repository Accounts
+dependency Sessions: repository Sessions"
+,
+  },
+  {
+    "id": "useCase:RemoveMember",
+    "kind": "useCase",
+    "name": "RemoveMember",
+    "refs": [
+      "entity:Workspace",
+      "repository:Workspaces",
+    ],
+    "text": 
+"name: RemoveMember
+route: POST /members/removal
+generic: teamRemove
+repository: Workspaces
+options: team
+dependency Workspaces: repository Workspaces
+access context: userId"
+,
+  },
+  {
+    "id": "useCase:RevokeInvitation",
+    "kind": "useCase",
+    "name": "RevokeInvitation",
+    "refs": [
+      "entity:Invitation",
+      "repository:OpenInvitations",
+    ],
+    "text": 
+"name: RevokeInvitation
+route: DELETE /invitations/{id}
+generic: delete
+repository: OpenInvitations
+dependency OpenInvitations: repository OpenInvitations
+access scopes: members:manage
+access tenant: workspaceId"
+,
+  },
+  {
+    "id": "useCase:RevokeKey",
+    "kind": "useCase",
+    "name": "RevokeKey",
+    "refs": [
+      "entity:ProgramKey",
+      "repository:Keys",
+    ],
+    "text": 
+"name: RevokeKey
+route: POST /keys/{id}/revoke
+generic: apiKeyRevoke
+repository: Keys
+dependency Keys: repository Keys
+access scopes: keys:manage
+access tenant: workspaceId"
+,
+  },
+  {
+    "id": "useCase:SendInvitation",
+    "kind": "useCase",
+    "name": "SendInvitation",
+    "refs": [
+      "entity:Workspace",
+      "repository:Workspaces",
+      "service:mail",
+    ],
+    "text": 
+"name: SendInvitation
+generic: teamInviteSend
+repository: Workspaces
+options: team, mail, url, subject, text
+dependency Workspaces: repository Workspaces
+dependency mail: service mail"
+,
+  },
+  {
+    "id": "useCase:SendSignInLink",
+    "kind": "useCase",
+    "name": "SendSignInLink",
+    "refs": [
+      "entity:Account",
+      "entity:SignInLink",
+      "repository:Accounts",
+      "repository:Links",
+      "service:mail",
+    ],
+    "text": 
+"name: SendSignInLink
+generic: emailLinkSend
+repository: Accounts
+options: links, mail, url, verified, signUp
+dependency Accounts: repository Accounts
+dependency Links: repository Links
+dependency mail: service mail"
+,
+  },
+  {
+    "id": "useCase:SignOut",
+    "kind": "useCase",
+    "name": "SignOut",
+    "refs": [
+      "entity:Account",
+      "entity:Session",
+      "repository:Accounts",
+      "repository:Sessions",
+    ],
+    "text": 
+"name: SignOut
+route: POST /sign-out
+generic: logout
+repository: Accounts
+options: sessions
+dependency Accounts: repository Accounts
+dependency Sessions: repository Sessions"
+,
+  },
+  {
+    "id": "useCase:StartSignIn",
+    "kind": "useCase",
+    "name": "StartSignIn",
+    "refs": [
+      "entity:Account",
+      "job:sendSignInLink",
+      "repository:Accounts",
+    ],
+    "text": 
+"name: StartSignIn
+route: POST /sign-in
+generic: emailLinkStart
+repository: Accounts
+options: job, attempts
+dependency Accounts: repository Accounts
+dependency sendSignInLink: job sendSignInLink"
+,
+  },
+  {
+    "id": "useCase:WriteDocument",
+    "kind": "useCase",
+    "name": "WriteDocument",
+    "refs": [
+      "entity:Document",
+      "repository:Documents",
+    ],
+    "text": 
+"name: WriteDocument
+route: POST /documents
+generic: create
+repository: Documents
+dependency Documents: repository Documents
+access scopes: documents:write
+access tenant: workspaceId"
+,
+  },
+  {
+    "id": "command:AccountCommands",
+    "kind": "command",
+    "name": "AccountCommands",
+    "refs": [
+      "useCase:FinishSignIn",
+      "useCase:RefreshSignIn",
+      "useCase:SignOut",
+      "useCase:StartSignIn",
+    ],
+    "text": 
+"name: AccountCommands
+operation finishSignIn: FinishSignIn
+operation refreshSignIn: RefreshSignIn
+operation signOut: SignOut
+operation startSignIn: StartSignIn"
+,
+  },
+  {
+    "id": "command:DocumentCommands",
+    "kind": "command",
+    "name": "DocumentCommands",
+    "refs": [
+      "useCase:DeleteDocument",
+      "useCase:ListDocuments",
+      "useCase:WriteDocument",
+    ],
+    "text": 
+"name: DocumentCommands
+operation deleteDocument: DeleteDocument
+operation listDocuments: ListDocuments
+operation writeDocument: WriteDocument"
+,
+  },
+  {
+    "id": "command:InvitationCommands",
+    "kind": "command",
+    "name": "InvitationCommands",
+    "refs": [
+      "useCase:ListInvitations",
+      "useCase:RevokeInvitation",
+    ],
+    "text": 
+"name: InvitationCommands
+operation listInvitations: ListInvitations
+operation revokeInvitation: RevokeInvitation"
+,
+  },
+  {
+    "id": "command:MemberCommands",
+    "kind": "command",
+    "name": "MemberCommands",
+    "refs": [
+      "useCase:ListMembers",
+      "useCase:MyWorkspaces",
+    ],
+    "text": 
+"name: MemberCommands
+operation listMembers: ListMembers
+operation myWorkspaces: MyWorkspaces"
+,
+  },
+  {
+    "id": "command:ProgramKeyCommands",
+    "kind": "command",
+    "name": "ProgramKeyCommands",
+    "refs": [
+      "useCase:CreateKey",
+      "useCase:ListKeys",
+      "useCase:RevokeKey",
+    ],
+    "text": 
+"name: ProgramKeyCommands
+transaction: true
+operation createKey: CreateKey
+operation listKeys: ListKeys
+operation revokeKey: RevokeKey"
+,
+  },
+  {
+    "id": "command:WorkspaceCommands",
+    "kind": "command",
+    "name": "WorkspaceCommands",
+    "refs": [
+      "useCase:ChangeRole",
+      "useCase:CreateWorkspace",
+      "useCase:Invite",
+      "useCase:Join",
+      "useCase:MyInvitations",
+      "useCase:RemoveMember",
+    ],
+    "text": 
+"name: WorkspaceCommands
+transaction: true
+operation changeRole: ChangeRole
+operation createWorkspace: CreateWorkspace
+operation invite: Invite
+operation join: Join
+operation myInvitations: MyInvitations
+operation removeMember: RemoveMember"
+,
+  },
+  {
+    "id": "output:Api",
+    "kind": "output",
+    "name": "Api",
+    "refs": [
+      "command:AccountCommands",
+      "command:DocumentCommands",
+      "command:InvitationCommands",
+      "command:MemberCommands",
+      "command:ProgramKeyCommands",
+      "command:WorkspaceCommands",
+      "exception:DocumentNotFound",
+      "useCase:ChangeRole",
+      "useCase:CreateKey",
+      "useCase:CreateWorkspace",
+      "useCase:DeleteDocument",
+      "useCase:FinishSignIn",
+      "useCase:Invite",
+      "useCase:Join",
+      "useCase:ListDocuments",
+      "useCase:ListInvitations",
+      "useCase:ListKeys",
+      "useCase:ListMembers",
+      "useCase:MyInvitations",
+      "useCase:MyWorkspaces",
+      "useCase:RefreshSignIn",
+      "useCase:RemoveMember",
+      "useCase:RevokeInvitation",
+      "useCase:RevokeKey",
+      "useCase:SignOut",
+      "useCase:StartSignIn",
+      "useCase:WriteDocument",
+    ],
+    "text": 
+"name: Api
+commands: AccountCommands, DocumentCommands, InvitationCommands, MemberCommands, ProgramKeyCommands, WorkspaceCommands
+access required: true
+stage: sink hono with options auth, context, docs
+status DocumentNotFound: 404"
+,
+  },
+  {
+    "id": "exception:DocumentNotFound",
+    "kind": "exception",
+    "name": "DocumentNotFound",
+    "refs": [],
+    "text": 
+"name: DocumentNotFound
+layer: use-case
+message: Document not found."
+,
+  },
+  {
+    "id": "service:mail",
+    "kind": "service",
+    "name": "mail",
+    "refs": [],
+    "text": "name: mail",
+  },
+  {
+    "id": "job:sendInvitation",
+    "kind": "job",
+    "name": "sendInvitation",
+    "refs": [
+      "useCase:SendInvitation",
+    ],
+    "text": 
+"name: sendInvitation
+run: SendInvitation"
+,
+  },
+  {
+    "id": "job:sendSignInLink",
+    "kind": "job",
+    "name": "sendSignInLink",
+    "refs": [
+      "useCase:SendSignInLink",
+    ],
+    "text": 
+"name: sendSignInLink
+run: SendSignInLink"
+,
+  },
+]
+`;

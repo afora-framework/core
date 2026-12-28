@@ -3,6 +3,9 @@ import { entriesOf, list, record, text } from "./read";
 /** The limits of a schema that are said, each a number or a name. */
 const LIMITS = [
 	"format",
+	// as an `afora.json` writes them
+	"min",
+	"max",
 	"minLength",
 	"maxLength",
 	"minimum",

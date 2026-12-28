@@ -20,6 +20,7 @@
 		"packages/codegen": {
 			"entry": [
 				"src/index.ts",
+				"src/chunks.ts",
 				"src/main.ts",
 				"src/cli.ts",
 				"scripts/*.ts",
