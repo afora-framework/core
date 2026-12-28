@@ -17,6 +17,7 @@ describe("the entries of @afora/rag", () => {
 				"hybridRetriever",
 				"inMemoryVectorStore",
 				"lexicalRanker",
+				"planIndex",
 			],
 		);
 		expect(Object.keys(await import("@afora/rag/testing")).sort()).toEqual([

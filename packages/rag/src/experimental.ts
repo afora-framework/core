@@ -16,6 +16,14 @@ export {
 } from "./exceptions";
 // promote when: with `Retriever`, below.
 export { hybridRetriever } from "./hybrid";
+// promote when: `afora rag index` keeps the index of a project outside this
+// repository, and the format of the file has not changed for one minor release.
+export {
+	type ChunkIndex,
+	type IndexEntry,
+	type IndexPlan,
+	planIndex,
+} from "./index-plan";
 // promote when: with `Retriever`, below.
 export { lexicalRanker } from "./lexical";
 // promote when: with `VectorStore`, below.
