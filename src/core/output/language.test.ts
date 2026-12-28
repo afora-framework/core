@@ -180,6 +180,22 @@ describe("?lang", () => {
 		expect(ran).toBe(before);
 	});
 
+	test("refuses a tag of more than 35 characters or 8 subtags (#677)", async () => {
+		const before = ran;
+		const eight = "en-a1-a2-a3-a4-a5-a6-a7";
+		const long = `en-${"abcdefgh-".repeat(3)}abcde`;
+		for (const lang of [`en${"-aa".repeat(5000)}`, `${eight}-a8`, `${long}x`]) {
+			const answer = await call("/post", { lang });
+			expect(answer.status).toBe(400);
+			expect(answer.json.title).toBe("InvalidLanguage");
+		}
+		expect(ran).toBe(before);
+		expect(long).toHaveLength(35);
+		for (const lang of [eight, long]) {
+			expect((await call("/post", { lang })).status).toBe(200);
+		}
+	});
+
 	test("leaves the key lang of an input to the input (#677)", async () => {
 		const answer = await call("/ask", { lang: "en" });
 		expect(answer.json).toEqual({ asked: "en", t: { pt: "x", en: "y" } });
@@ -223,6 +239,18 @@ describe("languages: { negotiate }", () => {
 		expect(answer.headers["content-language"]).toBe("en");
 		expect(answer.headers.vary).toBe("Accept-Language");
 		expect(answer.headers.etag).not.toBe('"1"');
+	});
+
+	test("skips a tag too long, and reads 20 ranges and 1,000 characters (#677)", async () => {
+		const unread = async (value: string) =>
+			(await call("/post", {}, header(value), negotiate)).json.post.title;
+		expect(await unread(`pt${"-aa".repeat(20)}, en;q=0.5`)).toBe("Hello");
+		expect(await unread(`${"fr, ".repeat(19)}en`)).toBe("Hello");
+		expect(await unread(`${"fr, ".repeat(20)}en`)).toBe("Olá");
+		const padded = (length: number) => `fr;x=${"a".repeat(length - 5)}`;
+		expect(await unread(`${padded(997)},en`)).toBe("Hello");
+		// Cut in the middle, a range says nothing: `en-x1` is not read as `en`.
+		expect(await unread(`${padded(997)},en-x1`)).toBe("Olá");
 	});
 
 	test("lets lang win (#677)", async () => {

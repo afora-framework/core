@@ -54,8 +54,8 @@ Code of your own that calls `change.title(value)` replaces the whole value, as w
 An operation served over HTTP whose response has a localized field takes `?lang=`: each localized field is then the value of that language, else of the first of its fallbacks that has one, else of the default. `Content-Language` lists the languages that were used, so a fallback shows.
 
 - A declared tag is found by the lookup of RFC 4647, so `en-US` finds `en`; a tag that finds none gets the default.
-- A `lang` that is not a well-formed tag is a 400, answered before authentication.
-- With the output option `languages: { negotiate: true }`, `Accept-Language` is read too, when there is no `lang`, and the answer has `Vary: Accept-Language`. It is off by default: a browser always sends the header.
+- A `lang` that is not a well-formed tag, or has more than 35 characters or 8 subtags, is a 400, answered before authentication.
+- With the output option `languages: { negotiate: true }`, `Accept-Language` is read too, when there is no `lang`, and the answer has `Vary: Accept-Language`. It is off by default: a browser always sends the header. Its first 20 ranges, within 1,000 characters, are read, and a tag past those bounds is skipped.
 - An operation whose input already has a key `lang` keeps `?lang` for it; `negotiate` still works.
 - Without any of these, the response has every language. Server-sent streams, WebSocket and MCP always give every language.
 
@@ -122,6 +122,54 @@ In a spec, an index may name a path. The `where` and `orderBy` of a standard use
 ## Change the languages
 
 Adding a language changes no row and needs no `fill`. Removing one is reported by `afora schema check` as a removed key: the value is left out on read, and a backfill deletes it only with `destructive: true`.
+
+## Turn a plain field into a localized one
+
+The stored value changes from one value to an object by language, which is an [`upgrade` step](schema-evolution.md#schemaversion-and-upgrade):
+
+```ts
+import { blueprintBuilderOf, entityOf, Std } from "@afora/core";
+import { localizedPluginOf } from "@afora/core/experimental";
+
+const blueprintOf = blueprintBuilderOf(
+	Std,
+	localizedPluginOf({ default: "pt", others: ["en"] }),
+);
+
+class Article extends entityOf(
+	blueprintOf((ctx) => ({ title: ctx.localizedOf(ctx.text) })),
+	{
+		name: "Article",
+		schemaVersion: 2,
+		upgrade: { 2: (data) => ({ ...data, title: { pt: data.title } }) },
+	},
+) {}
+```
+
+For an optional field, give no object to a row without a value: `...(typeof data.title === "string" && { title: { pt: data.title } })`.
+
+1. Stop the instances that run the old code: they cannot read what the next steps store.
+2. **With `@afora/drizzle`, run SQL first.** The column of a localized field holds JSON, and the backfill cannot read the plain text the old column holds. Turn each value into a JSON string, and add the column of the schema version if the table lacks it. In the table of the new code the column is the JSON one of `drizzleTableOf`. Drop an index over the old column first.
+
+   SQLite, where the column stays `text`:
+
+   <!-- docs:code skip: run on real databases by packages/drizzle/src/localized-convert.test.ts -->
+   ```sql
+   ALTER TABLE "article" ADD COLUMN "schema_version" integer;
+   UPDATE "article" SET "title" = json_quote("title") WHERE "title" IS NOT NULL;
+   ```
+
+   Postgres:
+
+   <!-- docs:code skip: run on real databases by packages/drizzle/src/localized-convert.test.ts -->
+   ```sql
+   ALTER TABLE "article" ADD COLUMN "schema_version" integer;
+   ALTER TABLE "article" ALTER COLUMN "title" TYPE jsonb USING to_jsonb("title");
+   ```
+
+   A store that keeps documents (in memory, `@afora/dynamodb`) needs no step here.
+3. Run the backfill with the new code: `await app.migrate({ mode: "apply" })` ([`app.migrate`](schema-evolution.md#appmigrate)). A read brings an old value up before it, but a query by a path does not find an old row, and on Postgres it fails: end the backfill before the first such query.
+4. Then create the indexes on a language.
 
 ## Limits
 

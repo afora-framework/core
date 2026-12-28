@@ -20,6 +20,8 @@ interface Reading {
 	/** The tags asked for, the preferred one first. */
 	readonly asked: readonly string[];
 	readonly used: Set<string>;
+	/** The language found for each list of declared ones, looked up once. */
+	readonly found: Map<LocalizedInfo, string>;
 }
 
 /**
@@ -49,7 +51,11 @@ function pick(
 	reading: Reading,
 	masked: boolean,
 ): unknown {
-	const language = languageOf(info, reading.asked);
+	let language = reading.found.get(info);
+	if (language === undefined) {
+		language = languageOf(info, reading.asked);
+		reading.found.set(info, language);
+	}
 	const fallback = Object.hasOwn(info.fallback, language)
 		? (info.fallback[language] as readonly string[])
 		: [];
@@ -153,6 +159,7 @@ export function inLanguage(
 	const reading: Reading = {
 		asked: typeof lang === "string" ? [lang] : lang,
 		used: new Set(),
+		found: new Map(),
 	};
 	return { value: read(field, value, reading, false), used: [...reading.used] };
 }

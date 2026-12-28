@@ -6,6 +6,7 @@ import { localizedPluginOf } from "../../std/localized";
 import { propertyOf } from "../property/property";
 import { blueprintBuilderOf } from "./blueprint";
 import { inLanguage } from "./in-language";
+import { listOf } from "./list";
 
 const I18n = localizedPluginOf({
 	default: "pt",
@@ -73,6 +74,28 @@ describe("inLanguage", () => {
 			used: ["en"],
 		});
 		expect(inLanguage(Box, { title: { pt: "p" } }, "es").used).toEqual(["pt"]);
+	});
+
+	test("looks the language up once per call, not once per value (#677)", () => {
+		const Rows = listOf(
+			blueprintOf((ctx) => ({
+				title: ctx.localizedOf(ctx.text),
+				body: ctx.localizedOf(ctx.text),
+			})),
+		);
+		const rows = Array.from({ length: 50 }, () => ({
+			title: { pt: "p", en: "e" },
+			body: { pt: "p" },
+		}));
+		let lookups = 0;
+		const asked = new Proxy(["en"], {
+			get(tags, key) {
+				if (key === Symbol.iterator) lookups++;
+				return Reflect.get(tags, key);
+			},
+		});
+		expect(inLanguage(Rows, rows, asked).used).toEqual(["en", "pt"]);
+		expect(lookups).toBe(1);
 	});
 
 	test("matches a tag by lookup, and takes the default without a match (#677)", () => {

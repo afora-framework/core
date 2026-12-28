@@ -15,11 +15,17 @@ import type { OperationDescriptor } from "./types/output.interface";
 /** The query key that asks for one language. */
 const KEY = "lang";
 
-/** A well-formed language tag: a language and its subtags. */
-const TAG = /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/;
+/** A well-formed language tag: a language and at most 7 other subtags. */
+const TAG = /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8}){0,7}$/;
 
-/** The most ranges of an `Accept-Language` that are read. */
-const MAX_RANGES = 16;
+/** The longest tag read: the work and the `ETag` of an answer grow with it. */
+const MAX_TAG = 35;
+
+/** The most ranges and characters of an `Accept-Language` that are read. */
+const MAX_RANGES = 20;
+const MAX_HEADER = 1000;
+
+const isTag = (tag: string): boolean => tag.length <= MAX_TAG && TAG.test(tag);
 
 /** Why `languages` is not a valid option, naming it `where.languages`. */
 export function languagesOptionIssue(
@@ -43,8 +49,10 @@ export function languagesOptionIssue(
  * written. What is not a tag (`*` too) or weighs nothing is left out.
  */
 function rangesOf(header: string): string[] {
-	return header
-		.split(",")
+	const parts = header.slice(0, MAX_HEADER + 1).split(",");
+	// A range the limit cuts short is not read.
+	if (header.length > MAX_HEADER) parts.pop();
+	return parts
 		.slice(0, MAX_RANGES)
 		.map((part) => {
 			const [tag = "", ...parameters] = part.split(";");
@@ -56,7 +64,7 @@ function rangesOf(header: string): string[] {
 				quality: weight === undefined ? 1 : Number(weight.slice(2)),
 			};
 		})
-		.filter(({ tag, quality }) => TAG.test(tag) && quality > 0)
+		.filter(({ tag, quality }) => isTag(tag) && quality > 0)
 		.sort((one, other) => other.quality - one.quality)
 		.map(({ tag }) => tag);
 }
@@ -143,7 +151,7 @@ export function inLanguagesOf<Trace extends { refused?: string }>(
 		const query = asks ? request.query() : undefined;
 		if (query && Object.hasOwn(query, KEY) && query[KEY] !== undefined) {
 			const lang = query[KEY];
-			if (!TAG.test(lang)) {
+			if (!isTag(lang)) {
 				if (tracing) tracing.refused = "InvalidLanguage";
 				return problem(
 					{
