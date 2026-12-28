@@ -11,10 +11,22 @@ const job = workflow
 
 test("a job of its own runs the kit with the model cached by its revision (#398)", () => {
 	expect(job).toContain(`${DEFAULT_REVISION}`);
-	expect(job).toContain("actions/cache@");
 	expect(job).toContain("tests/model.test.ts");
-	// its name says that it may not run the kit, and it says so when it does not
-	expect(job).toMatch(/name: .*kit skipped.*download/);
-	expect(job).toContain("::warning");
-	expect(job).toContain("could not be downloaded");
+});
+
+test("a failed download fails the job, and only a checked model is cached (#398)", () => {
+	// the action that saves whatever a job that ends well holds
+	expect(job).not.toContain("actions/cache@");
+	expect(job).not.toContain("continue-on-error");
+	expect(job).not.toContain("kit skipped");
+	const [restore, download, save] = [
+		"actions/cache/restore@",
+		"src/bin.ts download",
+		"actions/cache/save@",
+	].map((part) => job.indexOf(part)) as [number, number, number];
+	// saved after the step that checks the hashes, which stops the job if it fails
+	expect(restore).toBeGreaterThan(0);
+	expect(download).toBeGreaterThan(restore);
+	expect(save).toBeGreaterThan(download);
+	expect(job).toContain("steps.cache.outputs.cache-hit != 'true'");
 });

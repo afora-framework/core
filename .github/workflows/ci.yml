@@ -305,10 +305,10 @@ jobs:
   embed-model:
     # embedderContract against localEmbedder with its real model, about 135 MB
     # kept in the cache of Actions under its revision. Every other job runs
-    # without the model and without Transformers.js. A download that fails
-    # skips the kit with a warning; a file of the wrong hash fails the job.
-    # Not run when release.yml calls this workflow.
-    name: Local embedder, real model (kit skipped with a warning if the download fails)
+    # without the model and without Transformers.js. A download that fails, or
+    # a file of the wrong hash, fails the job and caches nothing. Not run when
+    # release.yml calls this workflow.
+    name: Local embedder, real model
     if: github.workflow == 'CI'
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -328,28 +328,22 @@ jobs:
           mkdir -p node_modules/@huggingface
           ln -s "$PWD/model/node_modules/@huggingface/transformers" node_modules/@huggingface/transformers
         working-directory: packages/embed-local
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cache
         with:
           path: ~/.cache/afora/models
           key: embed-model-761b726dd34fb83930e26aab4e9ac3899aa1fa78
-      # nothing is asked of the network when the cache holds the files
+      # checks the hashes; nothing is asked of the network when the cache holds
+      # the files
       - name: Download the model
-        id: model
         working-directory: packages/embed-local
-        run: |
-          if output="$(bun src/bin.ts download 2>&1)"; then
-            echo "$output"
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          elif grep -q "could not be downloaded" <<< "$output"; then
-            echo "$output"
-            echo "::warning title=Embedder kit NOT run::The model could not be downloaded, so embedderContract did not run."
-            echo "**embedderContract did NOT run:** the model could not be downloaded." >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "$output"
-            exit 1
-          fi
+        run: bun src/bin.ts download
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: ~/.cache/afora/models
+          key: embed-model-761b726dd34fb83930e26aab4e9ac3899aa1fa78
       - name: embedderContract against localEmbedder and the real model
-        if: steps.model.outputs.ready == 'true'
         working-directory: packages/embed-local
         run: AFORA_EMBED_MODEL_DIR="$HOME/.cache/afora/models" bun test tests/model.test.ts
 
