@@ -30,6 +30,10 @@ export function illustratedApp(
 	processor: ImageProcessor = memoryImageProcessor(),
 	storage = memoryStorage(),
 	{ clock, memory } = world(),
+	rows: {
+		readonly deletion?: "soft";
+		readonly expires?: { readonly after: { readonly days: number } };
+	} = {},
 ) {
 	// Transactions that hold no one back, as those of a database server: the
 	// memory one runs one at a time, so nothing would happen during a job.
@@ -57,12 +61,14 @@ export function illustratedApp(
 		{
 			name: "Post",
 			change: ["title", "cover"],
+			...(rows.expires && { expires: rows.expires }),
 			formulas: [ImageFormulas.context.illustrated({ image: "cover" })],
 		},
 	) {}
 	const Posts = repositoryOf({
 		entity: Post,
-		actions: ["findById", "patch", "create", "update", "delete"],
+		actions: ["findById", "findMany", "patch", "create", "update", "delete"],
+		...(rows.deletion && { deletion: rows.deletion }),
 	});
 	const access = { public: true } as const;
 	const Blog = commandOf({
@@ -76,6 +82,7 @@ export function illustratedApp(
 				get: access,
 				delete: access,
 				setImage: access,
+				removeImage: access,
 			},
 		}),
 		transaction: true,

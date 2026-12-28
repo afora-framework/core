@@ -151,6 +151,24 @@ describe("setImage over HTTP", () => {
 		});
 	});
 
+	test("lets the owner alone take the image away (#678)", async () => {
+		const id = await create();
+		await send(id, ANA, photo());
+		const remove = async (user: string | undefined) =>
+			api.request(`/albums/${id}/image`, {
+				method: "DELETE",
+				headers: await headersOf(user),
+			});
+		expect((await remove(undefined)).status).toBe(401);
+		expect((await remove(BIA)).status).toBe(404);
+		const response = await remove(ANA);
+		expect(response.status).toBe(200);
+		expect(await response.json()).not.toHaveProperty("item.cover");
+		await app.deliveries.drain();
+		await app.deliveries.drain();
+		expect((await app.repositories.Albums.findById(id))?.cover).toBeUndefined();
+	});
+
 	test("answers 422 for a file that is not an image it takes (#678)", async () => {
 		const id = await create();
 		const before = storage.keys();

@@ -28,6 +28,8 @@ import type { ImageProcessor } from "./processor";
 /** The events of an illustrated entity, which its subscriptions listen to. */
 export const STORED = "illustratedStored";
 export const READY = "illustratedReady";
+export const REPLACED = "illustratedReplaced";
+export const DELETED = "illustratedDeleted";
 
 /** The attempts of a delivery: after the last, nothing runs the job again. */
 const ATTEMPTS = 10;
@@ -99,6 +101,7 @@ function settingsOf(target: Target, options: Options) {
 		row?.toJSON()[key] as ImageValue | undefined;
 	return {
 		key,
+		target: target.entity,
 		declaration,
 		entity,
 		/** The key of the entity in a response, as in the standard use cases. */
@@ -196,8 +199,9 @@ async function swap(
 	settings: Settings,
 	rows: Rows,
 	id: unknown,
-	next: ImageValue,
+	next: ImageValue | undefined,
 ): Promise<Row> {
+	const replaced = eventOf(REPLACED, settings.target);
 	for (let attempt = 0; attempt < SWAPS; attempt++) {
 		const row = await rows.findById(id);
 		if (row === undefined) {
@@ -206,9 +210,13 @@ async function swap(
 				details: { id },
 			} as never);
 		}
+		// Raised on the row as it was read, which holds the image to remove. A
+		// write that fails leaves the event, and the job reads what the row holds.
+		if (settings.imageIn(row) !== undefined) raise(row, replaced);
 		const saved = await rows.patch(
 			row,
-			{ [settings.key]: next },
+			// null clears the key
+			{ [settings.key]: next ?? null },
 			{ where: { [settings.key]: settings.imageIn(row) } },
 		);
 		if (saved !== undefined) return saved;
@@ -296,6 +304,38 @@ export const setImage = useCasePluginOf("setImage", {
 					fn: (row: Row) => raise(row, stored),
 					args: ["$saved"],
 				},
+				{ return: { [settings.as]: "$saved" } },
+			],
+		} as unknown as UseCaseCompilation;
+	},
+});
+
+export const removeImage = useCasePluginOf("removeImage", {
+	description:
+		"Takes the image of the entity of an id away; its objects are removed by a job after the commit. Experimental.",
+	requires: { actions: ["findById", "patch"] },
+	compile: (target, options) => {
+		const settings = settingsOf(target, options);
+		const owner = context(target, options);
+		const remove = async (id: unknown, run: Run) => {
+			const { repository } = run.dependencies;
+			const row = await repository.findById(id);
+			return row === undefined || settings.imageIn(row) === undefined
+				? row
+				: swap(settings, repository, id, undefined);
+		};
+		return {
+			...metaOf(settings, options, "RemoveImage"),
+			blueprint: blueprintOf(() => ({ id: target.field("id").field })),
+			response: blueprintOf(() => ({ [settings.as]: target.entity })),
+			...owner.settings,
+			dependencies: { repository: target.repository },
+			errors: [UseCaseEntityNotFound],
+			steps: [
+				{ find: "repository.findById", args: ["$input.id"], as: "item" },
+				{ ensure: "exists", value: "$item", error: UseCaseEntityNotFound },
+				...owner.steps,
+				{ run: "remove", fn: remove, args: ["$item.id"], as: "saved" },
 				{ return: { [settings.as]: "$saved" } },
 			],
 		} as unknown as UseCaseCompilation;

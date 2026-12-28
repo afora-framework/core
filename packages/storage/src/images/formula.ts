@@ -6,9 +6,12 @@ import {
 	InvalidFormulaOption,
 } from "@afora/core/experimental";
 import {
+	DELETED,
 	discardImage,
 	makeImageVariants,
 	READY,
+	REPLACED,
+	removeImage,
 	STORED,
 	setImage,
 } from "./use-cases";
@@ -66,13 +69,24 @@ export const illustrated = formulaOf("illustrated", {
 		return {
 			operations: { create: omit, update: omit, register: omit },
 			events: (entity: FormulaEntity) => ({
-				emits: [eventOf(STORED, entity), eventOf(READY, entity)],
+				emits: [
+					eventOf(STORED, entity),
+					eventOf(READY, entity),
+					eventOf(REPLACED, entity),
+				],
+				onDelete: eventOf(DELETED, entity),
 			}),
 			useCases: {
 				setImage: {
 					plugin: setImage,
 					options: { ...image, ...guard?.options },
 					route: { method: "post", path: "/{id}/image" },
+					...(guard && { access: guard.access }),
+				},
+				removeImage: {
+					plugin: removeImage,
+					options: { ...image, ...guard?.options },
+					route: { method: "delete", path: "/{id}/image" },
 					...(guard && { access: guard.access }),
 				},
 				makeImageVariants: {
@@ -89,6 +103,8 @@ export const illustrated = formulaOf("illustrated", {
 			subscriptions: {
 				makeOnStored: onEvent(STORED, "makeImageVariants", key),
 				discardOnReady: onEvent(READY, "discardImage", key),
+				discardOnReplaced: onEvent(REPLACED, "discardImage", key),
+				discardOnDeleted: onEvent(DELETED, "discardImage", key),
 			},
 		} as const;
 	},
