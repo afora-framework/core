@@ -231,7 +231,7 @@ describe("a formula the chat does not know is refused on a thread", () => {
 			"a job",
 			formulaOf("swept", {
 				useCases: { sweep: { plugin: Index } },
-				jobs: { sweeping: { every: { hours: 1 }, run: "sweep" } },
+				jobs: { sweeping: { run: "sweep" } },
 			}),
 		],
 		[
