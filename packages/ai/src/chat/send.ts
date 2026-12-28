@@ -77,6 +77,8 @@ export const messageSend = useCasePluginOf("messageSend", {
 				const held = await hold(dependencies.threads, threadId, userId, () => ({
 					lastMessageAt: new Date().toISOString(),
 				}));
+				let said = "";
+				let keep: (() => Promise<void>) | undefined;
 				try {
 					// Read again under the mark: what a call before this one left.
 					const thread = await ownThreadOf(
@@ -127,17 +129,26 @@ export const messageSend = useCasePluginOf("messageSend", {
 						...(system === undefined ? {} : { system: system() }),
 						signal,
 					});
-					let said = "";
+					const reply = (complete: boolean) =>
+						({
+							role: "assistant",
+							text: said.slice(0, MAX_TEXT),
+							status:
+								complete && said.length <= MAX_TEXT ? "complete" : "incomplete",
+						}) as const;
+					keep = async () => {
+						if (said !== "") await store(reply(false));
+					};
 					for await (const part of call) {
 						if (part.type !== "text") continue;
 						said += part.text;
 						yield { text: part.text };
 					}
 					const { usage } = await call.answer;
+					// From here the answer is stored whole, or not at all.
+					keep = undefined;
 					const answer = await store({
-						role: "assistant",
-						text: said.slice(0, MAX_TEXT),
-						status: said.length > MAX_TEXT ? "incomplete" : "complete",
+						...reply(true),
 						usage: {
 							inputTokens: usage.inputTokens,
 							outputTokens: usage.outputTokens,
@@ -145,6 +156,10 @@ export const messageSend = useCasePluginOf("messageSend", {
 					});
 					return { item: messageView(answer) };
 				} finally {
+					// A failure, an abort or a part that was not taken: what arrived is
+					// kept, by a write that takes no signal. One that fails does not
+					// take the place of the error of the call.
+					await keep?.().catch(() => {});
 					await held.release();
 				}
 			},

@@ -203,6 +203,8 @@ A thread is its owner's: every use case reads and writes it by its id, the `user
 
 `messageSend` takes `{ threadId, text }`, stores the message, asks the model and answers in [parts](parts.md) `{ text }`, then with the stored answer. It is not in a transaction, so a command with `transaction: true` refuses it. A thread answers one message at a time: another one is a `ThreadBusy`, a 409. The mark that holds a thread expires after two minutes unless renewed, so a process that dies frees it.
 
+When the model fails, the call is aborted, the client leaves or `onPart` throws, the text that arrived is stored as an `incomplete` message, which the history of the next call marks as cut. Nothing is stored when nothing arrived.
+
 | Option | What it is |
 | --- | --- |
 | `model` | Required: an alias of the service `model`. |

@@ -61,6 +61,9 @@ interface Applied {
 		readonly Lines: any;
 	};
 	migrate(options: { mode: "apply" }): Promise<unknown>;
+	start(options: { replace: boolean }): unknown;
+	// biome-ignore lint/suspicious/noExplicitAny: the outputs a test declares
+	readonly outputs: any;
 	// biome-ignore lint/suspicious/noExplicitAny: the description, read by name
 	describe(): any;
 }
@@ -70,7 +73,7 @@ export async function chatOf(
 	provider: IRepositoryProvider = inMemoryProvider(),
 	model: ModelService = fakeModel(() => ({ text: "An answer." })),
 	options: Partial<Parameters<typeof message>[0]> = {},
-	more: Readonly<Record<string, unknown>> = {},
+	more: (Chat: AnyCommand) => Readonly<Record<string, unknown>> = () => ({}),
 ) {
 	class Line extends entityOf(
 		blueprintOf(() => ({ thread: Thread })),
@@ -103,7 +106,7 @@ export async function chatOf(
 		entities: { Thread, Line },
 		provider,
 		services: { model: () => model },
-		...more,
+		...more(Chat),
 	} as never) as unknown as Applied;
 	await App.migrate({ mode: "apply" });
 	/** Runs an operation, as `userId` when there is one. */

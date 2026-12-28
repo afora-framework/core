@@ -114,7 +114,7 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 
 ## Threads and messages
 
-- **What arrived of an answer that failed is not stored.** The message of the caller is. See [Threads and messages](ai.md#threads-and-messages).
+- **An answer cut by a failure keeps no `usage`,** and one whose process died is not stored at all. See [Threads and messages](ai.md#threads-and-messages).
 - **A model of `messageSend` has no tools,** and no limit of its own per period. See [Threads and messages](ai.md#threads-and-messages).
 - **A thread written to while `threadList` is paged** moves to the front, and a later page does not have it. See [Threads and messages](ai.md#threads-and-messages).
 - **The standard `delete` of a thread** removes it without the mark, and leaves its messages: use `threadDelete`. See [Threads and messages](ai.md#threads-and-messages).

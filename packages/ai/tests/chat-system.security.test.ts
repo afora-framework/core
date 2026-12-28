@@ -23,24 +23,19 @@ const { message } = ChatFormulas.context;
 async function prompted(model = fakeModel([{ text: "ok" }])) {
 	const log = memoryLogProvider();
 	const spans: unknown[] = [];
-	const chat = await chatOf(
-		undefined,
-		model,
-		{ system: SYSTEM },
-		{
-			log: { level: "debug", providers: [log] },
-			trace: {
-				startSpan: (name: string, attributes: unknown) => {
-					spans.push({ name, attributes });
-					return {
-						setAttributes: (more: unknown) => spans.push(more),
-						end: (more: unknown) => spans.push(more),
-						fail: (error: unknown) => spans.push(String(error)),
-					};
-				},
+	const chat = await chatOf(undefined, model, { system: SYSTEM }, () => ({
+		log: { level: "debug", providers: [log] },
+		trace: {
+			startSpan: (name: string, attributes: unknown) => {
+				spans.push({ name, attributes });
+				return {
+					setAttributes: (more: unknown) => spans.push(more),
+					end: (more: unknown) => spans.push(more),
+					fail: (error: unknown) => spans.push(String(error)),
+				};
 			},
 		},
-	);
+	}));
 	const { item } = await chat.run("threadCreate", {}, "ana");
 	const send = (text: string, call?: object) =>
 		chat.run("messageSend", { threadId: item.id, text }, "ana", call);
