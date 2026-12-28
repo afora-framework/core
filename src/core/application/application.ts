@@ -166,6 +166,7 @@ import {
 import { useCaseLimitsOf } from "../use-case/limits";
 import { useCaseLiveOf } from "../use-case/live";
 import {
+	compiledRunOf,
 	isVersionedUseCase,
 	keepsWrites,
 	keepWrites,
@@ -1867,7 +1868,7 @@ function describeRegistry(
 		const origin = useCaseOriginOf(UseCase);
 		// A class that extends one a plugin made and writes its own `execute`
 		// is no longer what the plugin made.
-		if (!origin || interpretedStepsOf(UseCase) === undefined) return {};
+		if (!origin || compiledRunOf(UseCase) === undefined) return {};
 		const repository = repositories.get(
 			(inspectRepository(origin.repository) as RepositoryInspection).state,
 		);

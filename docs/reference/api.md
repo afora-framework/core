@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 681 exports.
+Tier: stable. 682 exports.
 
 ### AbstractPartsUseCase
 
@@ -1391,7 +1391,7 @@ from, as `(ctx) => ({ create: ctx.create(Posts) })`. Made by
 *interface* · tier: stable · `import type { IUseCasePlugin } from "@afora/core"`
 
 A use case that is made for a repository: its blueprints, dependencies and
-steps follow the entity, the actions and the plugins. Made by
+what it runs follow the entity, the actions and the plugins. Made by
 `useCasePluginOf`.
 
 ### Id
@@ -3940,6 +3940,13 @@ required when the use case declares a context, not accepted otherwise.
 What the `response` of a use case says it gives: the fields of an object
 blueprint, or a list made by `listOf` (e.g. `listOf(Article)`).
 
+### UseCasePartsCompilation
+
+*interface* · tier: stable · `import type { UseCasePartsCompilation } from "@afora/core"`
+
+The declaration of a plugin that answers in parts: what `useCaseOf` takes,
+with `parts`, and the `stream` that is its `execute` in place of `steps`.
+
 ### UseCasePluginDescriptor
 
 *interface* · tier: stable · `import type { UseCasePluginDescriptor } from "@afora/core"`
@@ -5563,7 +5570,8 @@ const { message } = await new Greet({ name: "Ana" }).execute();
 
 A use case that is made for a repository. `settings.compile` gets what is
 known of the repository and its entity (`UseCaseTargetInfo`) and the
-options of the call, and gives the settings of `useCaseOf` with `steps`;
+options of the call, and gives the settings of `useCaseOf` with `steps`,
+or with `parts` and a `stream` that yields them (experimental);
 `settings.requires` lists the actions and record plugins it cannot do
 without. The plugin's `make(repository, options)` gives the class, the
 same for the same repository and equal options.
@@ -5573,7 +5581,8 @@ same for the same repository and equal options.
 repository is accepted and the class is `AnyUseCaseClass`.
 
 Throws `InvalidUseCasePlugin` for a name that is not an identifier, a
-version that is not semantic or a `compile` that is not a function.
+version that is not semantic or a `compile` that is not a function, and
+`make` for a compilation with both `steps` and `stream`, or neither.
 
 ### variantOf
 

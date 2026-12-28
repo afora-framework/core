@@ -3988,6 +3988,9 @@ exports[`exports of the package and their declarations 1`] = `
   "UseCaseOutput": [
     "export type UseCaseOutput = IBlueprintCollection | AnyBlueprintList;",
   ],
+  "UseCasePartsCompilation": [
+    "export interface UseCasePartsCompilation extends Omit<UseCaseSettings<any, any, any, any, any>, "parts"> { readonly parts: AnyBlueprint; stream(input: any, call: { readonly dependencies: any; readonly context: any; readonly signal: AbortSignal; }): AsyncGenerator<unknown, unknown, unknown>; readonly steps?: never; readonly index?: string; readonly versioned?: boolean; readonly postOnly?: boolean; }",
+  ],
   "UseCasePluginDescriptor": [
     "export interface UseCasePluginDescriptor { readonly kind: "use-case-plugin"; readonly name: string; readonly version: string; readonly description?: string; readonly requires: UseCasePluginRequires; }",
   ],
@@ -3998,7 +4001,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type UseCasePluginRequires = Required<Pick<UseCasePluginRequirements, "actions" | "plugins">> & Pick<UseCasePluginRequirements, "reads" | "copies">;",
   ],
   "UseCasePluginSettings": [
-    "export interface UseCasePluginSettings { readonly version?: string; readonly description?: string; readonly requires?: UseCasePluginRequirements; compile(target: UseCaseTargetInfo, options: Readonly<Record<string, unknown>>): UseCaseCompilation; }",
+    "export interface UseCasePluginSettings { readonly version?: string; readonly description?: string; readonly requires?: UseCasePluginRequirements; compile(target: UseCaseTargetInfo, options: Readonly<Record<string, unknown>>): UseCaseCompilation | UseCasePartsCompilation; }",
   ],
   "UseCaseReplacements": [
     "export type UseCaseReplacements<Declarations extends readonly unknown[]> = { readonly [Index in keyof Declarations]: readonly [ declaration: ReplacedDeclaration<Declarations[Index]>, replacement: ReplacementOf<NoInfer<Declarations[Index]>> ]; };",
