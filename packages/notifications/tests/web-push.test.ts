@@ -330,6 +330,17 @@ describe("the subscriptions of push", () => {
 		expect(await app.stored.of("bia", 20)).toEqual([]);
 	});
 
+	it("takes two subscriptions of one new device at once (#372)", async () => {
+		const app = devicesOf();
+		expect(
+			await Promise.all([
+				app.run("pushSubscribe", phone),
+				app.run("pushSubscribe", phone),
+			]),
+		).toEqual([{ ok: true }, { ok: true }]);
+		expect(await app.stored.of("ana", 20)).toHaveLength(1);
+	});
+
 	it("answers with no key and no endpoint (#372)", async () => {
 		const app = devicesOf();
 		const answer = await app.run("pushSubscribe", phone);

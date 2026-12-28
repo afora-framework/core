@@ -65,7 +65,7 @@ export function boxOf({
 			"findMany",
 			"count",
 			"create",
-			"update",
+			"patch",
 			"delete",
 		],
 		scope: { key: "teamId", context: "teamId" },

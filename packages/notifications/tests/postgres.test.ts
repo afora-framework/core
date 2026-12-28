@@ -6,6 +6,7 @@ import { drizzleProvider, drizzleTableOf } from "../../drizzle/src/index";
 import { boxOf } from "./inbox.fixtures";
 import { preferencesOf } from "./preferences.fixtures";
 import { shopOf } from "./send.fixtures";
+import { device, devicesOf, ENDPOINT } from "./web-push.fixtures";
 
 /**
  * What only a server with real transactions shows: these cases run when
@@ -18,6 +19,7 @@ const IDENTITY = `id text PRIMARY KEY, "createdAt" text, "updatedAt" text, "dele
 const TABLES: Readonly<Record<string, string>> = {
 	delivery: `${IDENTITY}, version integer NOT NULL, kind text NOT NULL, queue text NOT NULL, target text NOT NULL, status text NOT NULL, "dueAt" text NOT NULL, attempts integer NOT NULL, payload jsonb NOT NULL, key text UNIQUE, next text, "claimedBy" text, "lastError" text`,
 	preference: `${IDENTITY}, owner text NOT NULL, notification text NOT NULL, channel text NOT NULL, enabled boolean NOT NULL, choice text NOT NULL UNIQUE`,
+	device: `${IDENTITY}, owner text NOT NULL, endpoint text NOT NULL UNIQUE, p256dh text NOT NULL, auth text NOT NULL`,
 	notice: `${IDENTITY}, "teamId" text NOT NULL, owner text NOT NULL, notification text NOT NULL, title text NOT NULL, text text NOT NULL, link text, "readAt" text, "archivedAt" text, unread boolean NOT NULL, archived boolean NOT NULL, delivery text NOT NULL, UNIQUE ("teamId", delivery)`,
 };
 
@@ -107,5 +109,47 @@ describe.skipIf(url === undefined)("notifications on a Postgres server", () => {
 		]);
 		expect((await first.run("inbox", {})).items).toHaveLength(1);
 		expect((await second.run("inbox", {}, "bia")).items).toHaveLength(1);
+	});
+
+	it("loses neither a read nor an archive made at once (#372)", async () => {
+		const { Entity } = boxOf();
+		const provider = providerOf({
+			Delivery: table(Delivery, "delivery"),
+			Notice: table(Entity, "notice"),
+		});
+		const box = boxOf({ provider });
+		const lost: string[] = [];
+		for (const other of ["readAll", "read"]) {
+			for (let round = 0; round < 15; round++) {
+				await client.unsafe(`TRUNCATE ${schema}.notice, ${schema}.delivery`);
+				await box.mention("ana", `p${round}`);
+				const [{ id }] = (await box.run("inbox", {})).items;
+				await Promise.all([
+					box.run(other, other === "read" ? { id } : {}),
+					box.run("archive", { id }),
+				]);
+				const [row] = await client.unsafe(
+					`SELECT archived, unread FROM ${schema}.notice`,
+				);
+				if (!row.archived) lost.push(`${other}: archive`);
+				if (row.unread) lost.push(`${other}: read`);
+			}
+		}
+		expect(lost).toEqual([]);
+	}, 60_000);
+
+	it("takes two subscriptions of one device at once, in a transaction or not (#372)", async () => {
+		const { Entity } = devicesOf();
+		const provider = providerOf({ Device: table(Entity, "device") });
+		const phone = device(ENDPOINT).subscription;
+		for (const transaction of [false, true]) {
+			await client.unsafe(`TRUNCATE ${schema}.device`);
+			const app = devicesOf(undefined, { provider, transaction });
+			const kept = await Promise.all(
+				Array.from({ length: 6 }, () => app.run("pushSubscribe", phone)),
+			);
+			expect(kept).toEqual(Array.from({ length: 6 }, () => ({ ok: true })));
+			expect(await app.stored.of("ana", 20)).toHaveLength(1);
+		}
 	});
 });

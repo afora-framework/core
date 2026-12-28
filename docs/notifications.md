@@ -135,7 +135,7 @@ const notifier = notifierOf(OrderShipped, { preferences: Preferences });
 
 ## The box in the application
 
-The formula `inbox` is a box of notices for each owner. `inboxList` (paged, newest first), `inboxUnread`, `inboxRead`, `inboxReadAll` and `inboxArchive` act on the box of the caller only; a notice of another is a 404. `inboxList` and `inboxUnread` are [live queries](real-time.md).
+The formula `inbox` is a box of notices for each owner; its repository takes `patch`, so that two calls at once lose nothing. `inboxList` (paged, newest first), `inboxUnread`, `inboxRead`, `inboxReadAll` and `inboxArchive` act on the box of the caller only; a notice of another is a 404. `inboxList` and `inboxUnread` are [live queries](real-time.md).
 
 The box is written by a job of its own, which runs as an operation of a command, so that its events reach the live queries:
 
@@ -153,7 +153,7 @@ class Notice extends entityOf(blueprintOf(() => ({})), {
 }) {}
 const Notices = repositoryOf({
 	entity: Notice,
-	actions: ["findById", "findByDelivery", "findPage", "findMany", "count", "create", "update"],
+	actions: ["findById", "findByDelivery", "findPage", "findMany", "count", "create", "patch"],
 });
 -->
 ```ts

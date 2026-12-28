@@ -113,7 +113,10 @@ export function pushService() {
 export const ENDPOINT = "https://fcm.googleapis.com/fcm/send/abc123";
 
 /** An application where each caller subscribes their devices. */
-export function devicesOf(logger?: { write(entry: unknown): void }) {
+export function devicesOf(
+	logger?: { write(entry: unknown): void },
+	on: { provider?: unknown; transaction?: boolean } = {},
+) {
 	class Device extends entityOf(
 		blueprintOf(() => ({})),
 		{
@@ -135,6 +138,7 @@ export function devicesOf(logger?: { write(entry: unknown): void }) {
 	});
 	const Phone = commandOf({
 		name: "Phone",
+		...(on.transaction ? { transaction: true } : {}),
 		context: blueprintOf((ctx) => ({ userId: ctx.string })),
 		useCases: resourceOf(Devices, {
 			path: "/devices",
@@ -143,7 +147,7 @@ export function devicesOf(logger?: { write(entry: unknown): void }) {
 	});
 	const app = applicationOf({
 		name: "phones",
-		provider: inMemoryProvider(),
+		provider: (on.provider ?? inMemoryProvider()) as never,
 		entities: { Device },
 		repositories: { Devices },
 		commands: { Phone },
@@ -151,6 +155,7 @@ export function devicesOf(logger?: { write(entry: unknown): void }) {
 		// biome-ignore lint/suspicious/noExplicitAny: an application made as never
 	} as never) as any;
 	return {
+		Entity: Device,
 		run: (name: string, input: unknown, userId = "ana") =>
 			app.commands.Phone.run(name, input, {
 				context: { userId },

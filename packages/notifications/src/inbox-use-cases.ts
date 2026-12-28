@@ -36,8 +36,6 @@ interface Row {
 	readonly link?: string;
 	readonly readAt?: string;
 	readonly createdAt: string;
-	markRead(): void;
-	putAway(): void;
 }
 
 interface Box {
@@ -50,8 +48,19 @@ interface Box {
 	}>;
 	findMany(query: object): Promise<readonly Row[]>;
 	count(query: object): Promise<number>;
-	update(row: Row): Promise<unknown>;
+	/**
+	 * Stores `set` alone, when the row still matches `where`, in one write: two
+	 * calls that change different keys of a notice both count.
+	 */
+	patch(
+		id: string,
+		set: Readonly<Record<string, unknown>>,
+		options: { readonly where: Readonly<Record<string, unknown>> },
+	): Promise<Row | undefined>;
 }
+
+/** What marking a notice read stores. */
+const read = () => ({ unread: false, readAt: new Date().toISOString() });
 
 interface Run {
 	readonly dependencies: Readonly<Record<string, unknown>>;
@@ -174,19 +183,24 @@ export const inboxUnread = ofBox(
 	},
 );
 
-/** A use case that changes one notice of the caller. */
+/**
+ * A use case that changes one notice of the caller: `change` gives the keys it
+ * stores, and `unchanged` the value of the one that says it still has to.
+ */
 const changing = (
 	name: string,
 	description: string,
-	change: (row: Row) => void,
+	unchanged: Readonly<Record<string, boolean>>,
+	change: () => Readonly<Record<string, unknown>>,
 ) =>
-	ofBox(name, description, ["findById", "update"], () => {
+	ofBox(name, description, ["findById", "patch"], () => {
 		const apply = async (id: string, owner: string, run: Run) => {
 			const box = boxOf(run);
-			const row = ownedBy(await box.findById(id), owner, name);
-			change(row);
-			await box.update(row);
-			return shown(row);
+			const written = await box.patch(id, change(), {
+				where: { owner, ...unchanged },
+			});
+			// Nothing written: done already, or no notice of this caller.
+			return shown(written ?? ownedBy(await box.findById(id), owner, name));
 		};
 		return {
 			blueprint: blueprintOf((ctx) => ({ id: ctx.string })),
@@ -207,21 +221,23 @@ const changing = (
 export const inboxRead = changing(
 	"inboxRead",
 	"Marks a notice of the box of the caller as read.",
-	(row) => row.markRead(),
+	{ unread: true },
+	read,
 );
 
 /** Takes a notice of the caller out of the box. */
 export const inboxArchive = changing(
 	"inboxArchive",
 	"Takes a notice out of the box of the caller.",
-	(row) => row.putAway(),
+	{ archived: false },
+	() => ({ archived: true, archivedAt: new Date().toISOString() }),
 );
 
 /** Marks every unread notice of the caller as read, `MOST` at a time. */
 export const inboxReadAll = ofBox(
 	"inboxReadAll",
 	`Marks the unread notices of the box of the caller as read, ${MOST} at a time.`,
-	["findMany", "update"],
+	["findMany", "patch"],
 	() => {
 		const readAll = async (owner: string, run: Run) => {
 			const box = boxOf(run);
@@ -229,11 +245,14 @@ export const inboxReadAll = ofBox(
 				where: { owner, archived: false, unread: true },
 				limit: MOST,
 			});
+			let marked = 0;
 			for (const row of rows) {
-				row.markRead();
-				await box.update(row);
+				const written = await box.patch(row.id, read(), {
+					where: { owner, unread: true },
+				});
+				if (written) marked++;
 			}
-			return rows.length;
+			return marked;
 		};
 		return {
 			blueprint: fields(() => ({})),

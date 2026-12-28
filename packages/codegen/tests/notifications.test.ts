@@ -49,7 +49,7 @@ const spec = {
 				"findMany",
 				"count",
 				"create",
-				"update",
+				"patch",
 			],
 		},
 		Preferences: {

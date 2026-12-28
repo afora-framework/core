@@ -471,7 +471,7 @@
 						"description": "Marks the unread notices of the box of the caller as read, 500 at a time.",
 						"actions": [
 							"findMany",
-							"update"
+							"patch"
 						],
 						"plugins": [
 							"inboxItem"
@@ -483,7 +483,7 @@
 						"description": "Marks a notice of the box of the caller as read.",
 						"actions": [
 							"findById",
-							"update"
+							"patch"
 						],
 						"plugins": [
 							"inboxItem"
@@ -495,7 +495,7 @@
 						"description": "Takes a notice out of the box of the caller.",
 						"actions": [
 							"findById",
-							"update"
+							"patch"
 						],
 						"plugins": [
 							"inboxItem"
