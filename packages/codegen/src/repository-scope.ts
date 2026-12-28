@@ -256,6 +256,10 @@ function scopeContextOf(
 			}
 			next = stringsIn(decl.spec.relations);
 		} else if (decl.kind === "useCase") {
+			const { contextKey } = decl;
+			if (contextKey !== undefined && !required.has(contextKey)) {
+				required.set(contextKey, from);
+			}
 			next = dependenciesOf(decl, scope);
 		}
 		for (const name of next) visit(scope.decls.get(name), from);

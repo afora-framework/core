@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `afora_project` shows the notifications of a project with the names of their channels, and the schema of `afora.json` has `notifications`, `notificationChannels` and `recipients` (#372).
 - **`afora_search`,** experimental: ranks the declarations of the project and the documentation of the installed version against a query, by words or, with `--embedder` (and `--vector-store`), by words and meaning, with an index under `.afora/rag` (#399). `@afora/rag` is a new dependency.
 - `afora_search` stays by words unless `--embedder` is given: over 40 questions about the docs the hybrid found fewer of the answering pages in the first five (29 against 33) (#401).
 - `afora_project` shows what an output of `sitemap` or `feed` serves and the listings it reads, the documents an HTTP sink serves by the options `sitemap` and `feed`, and the schema of `afora.json` has both sinks (#679).

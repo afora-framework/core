@@ -35,6 +35,7 @@ import { describedJobs, jobDependencyOf } from "./jobs";
 import type { Field, VariantTarget } from "./model";
 import { withLists } from "./nested-steps";
 import { canonicalField, compactSpec } from "./normalize";
+import { describedNotifications } from "./notifications";
 import { isOAuth } from "./oauth";
 import { isPasswordReset } from "./password-reset";
 import { canonicalPresentation } from "./presentation";
@@ -597,6 +598,55 @@ function importFor(
  * of the catalog and its options. With the catalog given, a `use` it does
  * not list is an `ExtractionError`: the spec would not validate.
  */
+/** `description` without `jobs`, which something else writes. */
+const withoutJobs = (
+	description: ApplicationDescription,
+	jobs: ReadonlySet<string>,
+): ApplicationDescription =>
+	description.jobs === undefined
+		? description
+		: {
+				...description,
+				jobs: Object.fromEntries(
+					Object.entries(description.jobs).filter(([name]) => !jobs.has(name)),
+				),
+			};
+
+/**
+ * `notificationChannels`, as the options its factory was made with give it,
+ * and `recipients`, imported.
+ */
+function notificationServicesOf(
+	description: ApplicationDescription,
+	options: ExtractOptions,
+): Json {
+	const channels = description.services?.notificationChannels;
+	const recipients = description.services?.recipients;
+	if (channels !== undefined && channels.kind !== "catalog") {
+		throw new ExtractionError(
+			'The service "notificationChannels" was written by hand, so it cannot be described: make it by serviceFactoryOf, or write the notifications in TypeScript.',
+		);
+	}
+	return {
+		...(channels === undefined || Object.keys(channels.options).length === 0
+			? {}
+			: {
+					notificationChannels: JSON.parse(JSON.stringify(channels.options)),
+				}),
+		...(recipients === undefined
+			? {}
+			: {
+					recipients: {
+						import: importFor(
+							options.imports,
+							"services.recipients",
+							'The service "recipients" was written by hand, so it',
+						),
+					},
+				}),
+	};
+}
+
 function catalogServiceSpec(
 	key: string,
 	service: { readonly use: string; readonly options: object },
@@ -749,6 +799,7 @@ export function extractSpec(
 	if (typeof keys === "string") throw new ExtractionError(keys);
 	const log = audit && auditSpecOf(description, audit);
 	if (typeof log === "string") throw new ExtractionError(log);
+	const noticed = describedNotifications(description);
 	// What a formula or its resource gives is written as them.
 	const given = resourceUseCasesOf(description);
 	const own = <Value extends { readonly from: string }>(
@@ -1076,7 +1127,12 @@ export function extractSpec(
 			? {}
 			: { live: { topics: [...value.live.topics] } }),
 	});
-	const described = entries(description.useCases, (value, name) => {
+	const written = Object.fromEntries(
+		Object.entries(description.useCases).filter(
+			([name]) => !noticed.useCases.has(name),
+		),
+	);
+	const described = entries(written, (value, name) => {
 		// A standard use case is given back as it was asked for, not as its steps.
 		// One made by a plugin of another catalog cannot be named in a spec:
 		// it is described by its steps, as a use case written by hand.
@@ -1363,6 +1419,12 @@ export function extractSpec(
 	const services = Object.fromEntries(
 		Object.entries(description.services ?? {})
 			.filter(([, { from }]) => from === description.name)
+			// Written back as top-level keys of their own.
+			.filter(
+				([key]) =>
+					noticed.useCases.size === 0 ||
+					(key !== "notificationChannels" && key !== "recipients"),
+			)
 			.map(([key, service]) => [
 				key,
 				service.kind === "catalog"
@@ -1418,7 +1480,7 @@ export function extractSpec(
 		...(keys === undefined ? {} : { idempotency: keys }),
 		...(log === undefined ? {} : { audit: log }),
 		...describedJobs(
-			withQueueBackends(description, (name) =>
+			withQueueBackends(withoutJobs(description, noticed.jobs), (name) =>
 				importFor(
 					options.imports,
 					`queues.${name}.backend`,
@@ -1427,6 +1489,12 @@ export function extractSpec(
 			),
 		),
 		...describedSchedules(description),
+		...(noticed.useCases.size === 0
+			? {}
+			: {
+					notifications: noticed.notifications,
+					...notificationServicesOf(description, options),
+				}),
 		...describedFlags(extraction),
 		...describedTeams(description),
 		...(subscriptions.length > 0

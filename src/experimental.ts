@@ -577,6 +577,11 @@ export {
 	type AccessChange,
 	accessChangesOf,
 } from "./core/use-case/access-change";
+// promote when: with `declareAs`, the shape of what it takes.
+export type { UseCaseDeclared } from "./core/use-case/declared";
+// promote when: a second package declares its use cases with it, and what
+// `describe` gives has not changed for one minor release.
+export { declareAs } from "./core/use-case/declared";
 // promote when: an application has kept its log for one minor release without a
 // change to the stored shape.
 export {

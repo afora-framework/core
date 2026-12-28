@@ -50,6 +50,7 @@ import {
 	parseFields,
 	targetOf,
 } from "./model";
+import { checkNotifications } from "./notifications";
 import { checkOutput, checkStageCatalog, stageEntries } from "./output";
 import { checkPartsTransaction } from "./parts";
 import { checkPatchAction } from "./patch-step";
@@ -148,6 +149,9 @@ const TOP_LEVEL_KEYS = [
 	"schedules",
 	"flags",
 	"teams",
+	"notifications",
+	"notificationChannels",
+	"recipients",
 	"subscriptions",
 	"services",
 	"remotes",
@@ -1896,6 +1900,7 @@ function check(
 	};
 	checkPresentations(own, scope, issues);
 	checkFlags(input, scope, checkInline, issues);
+	checkNotifications(input, scope, issues);
 	checkRetrieval(own, scope, issues);
 	checkContent(own, scope, issues);
 	for (const decl of own) {
