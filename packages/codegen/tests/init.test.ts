@@ -53,6 +53,22 @@ const init = (dir: string, ...args: string[]) =>
 
 const SERVER = { command: "bunx", args: ["@afora/mcp", "--project", "."] };
 
+describe("afora-codegen init and .gitignore", () => {
+	test("suggests .afora/ until .gitignore has it, and leaves the file as it is (#399)", async () => {
+		const dir = await temp();
+		expect((await init(dir, "--agent", "claude")).output).toContain(
+			"add .afora/ to .gitignore",
+		);
+		expect(Object.keys(await tree(dir))).not.toContain(".gitignore");
+		for (const line of [".afora", ".afora/", "/.afora/rag/"]) {
+			await writeFile(join(dir, ".gitignore"), `node_modules\n${line}\n`);
+			expect((await init(dir, "--agent", "claude")).output).not.toContain(
+				"to .gitignore",
+			);
+		}
+	});
+});
+
 describe("afora-codegen init --agent (#309)", () => {
 	test("claude in an empty project writes the MCP entry, the instructions and the script; a second run changes nothing (#309)", async () => {
 		const dir = await temp();

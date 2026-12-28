@@ -7,7 +7,9 @@
 			"@afora/core/client": ["../../src/client.ts"],
 			"@afora/core/experimental": ["../../src/experimental.ts"],
 			"@afora/core/testing": ["../../src/testing/index.ts"],
-			"@afora/codegen": ["../codegen/src/index.ts"]
+			"@afora/codegen": ["../codegen/src/index.ts"],
+			"@afora/codegen/chunks": ["../codegen/src/chunks.ts"],
+			"@afora/rag/experimental": ["../rag/src/experimental.ts"]
 		}
 	},
 	"include": ["src", "scripts", "tests"],

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `init` suggests `.afora/` for `.gitignore`, and leaves the file as it is (#399).
 - A sensitive option of a formula is `{ "env": "NAME" }` in a spec: a literal is refused, `afora env` lists the variable, and extraction refuses a value given in code (#676).
 - A route takes `cache: "no-store"`; formulas over an entity with localized fields are read, and one with options is called though none are given (#657).
 - `validateSpec` reports what `@afora/content` refuses as the application loads: a sensitive or encrypted key on an entry with revisions, its hard delete, and a tree that is not `versioned` (#657).

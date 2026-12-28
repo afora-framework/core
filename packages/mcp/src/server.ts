@@ -20,6 +20,7 @@ import { ToolError } from "./extract";
 import { guideOf } from "./guide";
 import { instructionsOf } from "./instructions";
 import { servePrompts } from "./prompts";
+import { retrievalOf } from "./search-models";
 import { openProject, type Project } from "./spec-file";
 import { renderResult } from "./text-result";
 import { toolsOf } from "./tools";
@@ -39,6 +40,15 @@ export interface ServerOptions {
 	readonly services?: readonly ServiceCatalogEntry[];
 	/** The formulas of packages an entity may list, as `formulaEntriesOf` gives them; those of `@afora/core` are built in. @experimental */
 	readonly formulas?: readonly FormulaCatalogEntry[];
+	/**
+	 * A module, by its path from the project, that gives the embedder of
+	 * `@afora/rag` `afora_search` ranks by meaning with: by default, or as
+	 * `embedder`, an object or a function that gives one. Without it the search
+	 * ranks by words. @experimental
+	 */
+	readonly embedder?: string;
+	/** The same for the vector store of the index of the project (`vectorStore`); it needs `embedder`. @experimental */
+	readonly vectorStore?: string;
 	/**
 	 * Whether the catalogs the packages of the project declare in the
 	 * `"afora"` field of their package.json are read (again on each call),
@@ -86,8 +96,11 @@ const RESOURCES = [
 ] as const;
 
 /** The project of `options`, opened: what `createServer` and `authoringTools` work on. */
-export function projectOf(options: ServerOptions): Promise<Project> {
-	return openProject(
+export async function projectOf(options: ServerOptions): Promise<Project> {
+	if (options.vectorStore !== undefined && options.embedder === undefined) {
+		throw new Error("--vector-store keeps vectors: give --embedder too.");
+	}
+	const project = await openProject(
 		options.project ?? process.cwd(),
 		options.app,
 		options.providers,
@@ -97,6 +110,8 @@ export function projectOf(options: ServerOptions): Promise<Project> {
 		options.discover ?? true,
 		options.formulas,
 	);
+	const retrieval = retrievalOf(project.root, options);
+	return retrieval ? { ...project, retrieval } : project;
 }
 
 /**
@@ -124,6 +139,9 @@ export async function createServer(
 			name: tool.name,
 			description: tool.description,
 			inputSchema: tool.inputSchema as { type: "object" },
+			...(tool.outputSchema
+				? { outputSchema: tool.outputSchema as { type: "object" } }
+				: {}),
 			annotations: {
 				readOnlyHint: tool.readOnly,
 				destructiveHint: false,
@@ -153,6 +171,9 @@ export async function createServer(
 				);
 				return {
 					content: [{ type: "text", text: renderResult(result) }],
+					...(tool.outputSchema
+						? { structuredContent: result as Record<string, unknown> }
+						: {}),
 				};
 			} catch (error) {
 				const message =

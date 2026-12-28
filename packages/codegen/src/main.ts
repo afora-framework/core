@@ -928,6 +928,13 @@ async function init(args: string[]): Promise<number> {
 			`${action === "unchanged" ? "unchanged" : action === "create" ? "created" : "updated"} ${path}`,
 		),
 	);
+	const gitignore = resolve(root, ".gitignore");
+	const ignored = existsSync(gitignore) ? readFileSync(gitignore, "utf8") : "";
+	if (!/^\/?\.afora(\/(rag\/?)?)?\*{0,2}\s*$/m.test(ignored)) {
+		say(
+			"suggestion: add .afora/ to .gitignore (afora keeps its search indexes there)",
+		);
+	}
 	return 0;
 }
 
