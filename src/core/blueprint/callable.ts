@@ -25,7 +25,9 @@ export function callableOf(
 	const callable = new Proxy(Property, {
 		// Through `with`, which a property such as `Url` overrides.
 		apply: (target, _this, [options]: [PropertyOptions<never>?]) =>
-			(target as unknown as Refinable).with((options ?? {}) as PropertyOptions<never>),
+			(target as unknown as Refinable).with(
+				(options ?? {}) as PropertyOptions<never>,
+			),
 	});
 	targets.set(callable, Property);
 	return callable;

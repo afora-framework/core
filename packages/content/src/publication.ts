@@ -10,6 +10,12 @@ import {
 } from "@afora/core";
 import { useCaseTargetOf } from "@afora/core/experimental";
 import {
+	type Languages,
+	languagesOf,
+	openLanguages,
+	publicValues,
+} from "./languages";
+import {
 	AUTHOR,
 	type Declared,
 	type Entry,
@@ -31,14 +37,37 @@ const PublishedView = fields(() => ({
 	number: inputs.number,
 	values: JsonProperty,
 	publishedAt: StringProperty,
+	/** The languages it is published in, with `translated`. */
+	languages: optionalOf(listOf(StringProperty)),
 }));
 
-const publicOf = (revision: Revision) => ({
-	entryId: revision.entry.id,
-	number: revision.number,
-	values: revision.values,
-	publishedAt: revision.publishedAt as string,
-});
+const publicOf = (revision: Revision, languages?: Languages, lang?: string) => {
+	const open = languages && openLanguages(languages, revision.publishedIn);
+	return {
+		entryId: revision.entry.id,
+		number: revision.number,
+		values:
+			languages && open
+				? publicValues(languages, revision.values, open, lang)
+				: revision.values,
+		publishedAt: revision.publishedAt as string,
+		...(open && { languages: open }),
+	};
+};
+
+/** The languages of the entry, when its revisions have `translated`. */
+function translationOf(
+	target: Target,
+	{ entry, declared }: ReturnType<typeof entryOf>,
+): Languages | undefined {
+	return target.fields.some(({ plugin }) => plugin === "translated")
+		? languagesOf(entry, declared, target.unavailable)
+		: undefined;
+}
+
+/** `?lang=`, on an entity with `translated` alone. */
+const langOf = (languages: Languages | undefined) =>
+	languages && { lang: optionalOf(inputs.lang) };
 
 interface Entries {
 	update(entry: Entry): Promise<Entry>;
@@ -234,13 +263,18 @@ export const published = useCasePluginOf("published", {
 	description: "The published revision of an entry: what readers read.",
 	requires: { actions: ["findByLiveOf"], plugins: ["revisioned"] },
 	compile: (target, options) => {
-		const { entries } = entryOf(target, []);
-		const get = async (input: { entryId: string }, run: RunOptions) =>
-			publicOf(await liveOf(input.entryId, run));
+		const read = entryOf(target, []);
+		const { entries } = read;
+		const languages = translationOf(target, read);
+		const get = async (
+			input: { entryId: string; lang?: string },
+			run: RunOptions,
+		) => publicOf(await liveOf(input.entryId, run), languages, input.lang);
 		return {
 			...metaOf(target, options, "Published"),
 			blueprint: fields(() => ({
 				entryId: useCaseTargetOf(entries).field("id").field,
+				...langOf(languages),
 			})),
 			response: fields(() => ({ item: PublishedView })),
 			dependencies: { repository: target.repository },
@@ -258,9 +292,9 @@ export const publishedList = useCasePluginOf("publishedList", {
 	description: "The published revisions, the last published first, by page.",
 	requires: { actions: ["findPage"], plugins: ["revisioned"] },
 	compile: (target, options) => {
-		entryOf(target, []);
+		const languages = translationOf(target, entryOf(target, []));
 		const page = async (
-			input: { limit?: number; offset?: number },
+			input: { limit?: number; offset?: number; lang?: string },
 			run: RunOptions,
 		) => {
 			const found = await revisionsOf(run).findPage({
@@ -270,13 +304,17 @@ export const publishedList = useCasePluginOf("publishedList", {
 				limit: input.limit ?? 20,
 				offset: input.offset ?? 0,
 			});
-			return { ...found, items: found.items.map(publicOf) };
+			return {
+				...found,
+				items: found.items.map((one) => publicOf(one, languages, input.lang)),
+			};
 		};
 		return {
 			...metaOf(target, options, "PublishedList"),
 			blueprint: fields(() => ({
 				limit: optionalOf(inputs.limit),
 				offset: optionalOf(inputs.offset),
+				...langOf(languages),
 			})),
 			response: fields(() => ({
 				items: listOf(PublishedView),

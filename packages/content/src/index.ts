@@ -17,13 +17,21 @@ import {
 	revert,
 	unpublishRevision,
 } from "./publication";
-import { REVISION_KEYS, Revisioned, SCHEDULE_KEYS, Scheduled } from "./records";
+import {
+	REVISION_KEYS,
+	Revisioned,
+	SCHEDULE_KEYS,
+	Scheduled,
+	TRANSLATION_KEYS,
+	Translated,
+} from "./records";
 
 export { TREE_KEYS, Tree, TreeRecord } from "./tree-records";
 
 import { move, reorder } from "./move";
 import { revise, revision, revisions } from "./revisions";
 import { schedule, scheduledPublish, scheduledUnpublish } from "./schedule";
+import { missing, publishLanguage, unpublishLanguage } from "./translated";
 import { byPath, children, removePage } from "./tree";
 import { TREE_KEYS, Tree } from "./tree-records";
 
@@ -34,13 +42,18 @@ export {
 	SCHEDULE_KEYS,
 	Scheduled,
 	ScheduledRecord,
+	TRANSLATION_KEYS,
+	Translated,
+	TranslatedRecord,
 } from "./records";
 export {
 	byPath,
 	children,
+	missing,
 	move,
 	published,
 	publishedList,
+	publishLanguage,
 	publishRevision,
 	removePage,
 	reorder,
@@ -51,6 +64,7 @@ export {
 	schedule,
 	scheduledPublish,
 	scheduledUnpublish,
+	unpublishLanguage,
 	unpublishRevision,
 };
 
@@ -156,6 +170,35 @@ export const scheduled = formulaOf("scheduled", {
 	},
 } as const);
 
+/** The languages of a revision published one by one. */
+export const translated = formulaOf("translated", {
+	version: "1.0.0",
+	description:
+		"The languages of the localized keys published one by one, the fallback among the published ones.",
+	requires: { plugins: ["revisioned"] },
+	plugins: [Translated],
+	// A create that took them would publish a language nobody did.
+	keeps: ["create"],
+	useCases: {
+		publishLanguage: {
+			plugin: publishLanguage,
+			route: { method: "post", path: "/{entryId}/languages/publish" },
+			access: SCOPES,
+		},
+		unpublishLanguage: {
+			plugin: unpublishLanguage,
+			route: { method: "post", path: "/{entryId}/languages/unpublish" },
+			access: SCOPES,
+		},
+		missing: {
+			plugin: missing,
+			route: { method: "get", path: "/missing" },
+			access: SCOPES,
+		},
+	},
+	operations: { create: { omit: TRANSLATION_KEYS } },
+} as const);
+
 /** A tree of pages: a parent, an order and a path of each. */
 export const tree = formulaOf("tree", {
 	version: "1.0.0",
@@ -215,7 +258,12 @@ export const tree = formulaOf("tree", {
  * `formulas: [ContentFormulas.context.revisioned]`. After a change, run
  * `bun run catalog`, which writes it in the package.json as data.
  */
-export const ContentFormulas = formulaCatalogOf(revisioned, scheduled, tree);
+export const ContentFormulas = formulaCatalogOf(
+	revisioned,
+	scheduled,
+	translated,
+	tree,
+);
 
 /**
  * The same formulas as data, for the `--formulas` flag of codegen: what the

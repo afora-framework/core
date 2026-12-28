@@ -65,3 +65,24 @@ export class ScheduledRecord extends recordOf(
 export const Scheduled = recordPluginOf("scheduled", ScheduledRecord, {
 	description: "When a revision is published and when it is unpublished.",
 });
+
+/** The keys `translated` adds, which only its use cases write. */
+export const TRANSLATION_KEYS = ["publishedIn"] as const;
+
+/** What `translated` adds: the languages a revision is published in. */
+export class TranslatedRecord extends recordOf(
+	blueprintOf((ctx) => ({
+		/** Besides the default language, which goes with the revision. */
+		publishedIn: ctx.optionalOf(ctx.listOf(ctx.string)),
+	})),
+) {
+	/** Publishes these languages besides the default. */
+	speak(languages: readonly string[]): this {
+		return this.set("publishedIn", [...languages]);
+	}
+}
+
+/** The published languages of a revision. */
+export const Translated = recordPluginOf("translated", TranslatedRecord, {
+	description: "The languages a revision is published in, besides the default.",
+});

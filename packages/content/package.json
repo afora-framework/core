@@ -440,6 +440,126 @@
 				}
 			},
 			{
+				"name": "translated",
+				"module": "@afora/content",
+				"export": "ContentFormulas",
+				"version": "1.0.0",
+				"description": "The languages of the localized keys published one by one, the fallback among the published ones.",
+				"requires": {
+					"plugins": [
+						"revisioned"
+					]
+				},
+				"keeps": [
+					"create"
+				],
+				"recordPlugins": [
+					{
+						"name": "translated",
+						"version": "1.0.0",
+						"description": "The languages a revision is published in, besides the default.",
+						"fields": {
+							"publishedIn": {
+								"type": "string",
+								"list": true,
+								"optional": true
+							}
+						},
+						"members": [
+							"speak"
+						]
+					}
+				],
+				"useCasePlugins": [
+					{
+						"name": "publishLanguage",
+						"version": "1.0.0",
+						"description": "Publishes one language of the published revision of an entry and of its latest, or of the revision of a number.",
+						"actions": [
+							"findByLiveOf",
+							"findByNumberKey",
+							"findMany",
+							"update"
+						],
+						"plugins": [
+							"revisioned",
+							"translated"
+						]
+					},
+					{
+						"name": "unpublishLanguage",
+						"version": "1.0.0",
+						"description": "Takes one language off the published revision of an entry and its latest, or off the revision of a number.",
+						"actions": [
+							"findByLiveOf",
+							"findByNumberKey",
+							"findMany",
+							"update"
+						],
+						"plugins": [
+							"revisioned",
+							"translated"
+						]
+					},
+					{
+						"name": "missing",
+						"version": "1.0.0",
+						"description": "By page, the entries, and for each the declared languages its localized keys have no value in.",
+						"plugins": [
+							"revisioned",
+							"translated"
+						]
+					}
+				],
+				"gives": {
+					"useCases": {
+						"publishLanguage": {
+							"plugin": "publishLanguage",
+							"route": {
+								"method": "post",
+								"path": "/{entryId}/languages/publish"
+							},
+							"access": {
+								"scopes": [
+									"content:write"
+								]
+							}
+						},
+						"unpublishLanguage": {
+							"plugin": "unpublishLanguage",
+							"route": {
+								"method": "post",
+								"path": "/{entryId}/languages/unpublish"
+							},
+							"access": {
+								"scopes": [
+									"content:write"
+								]
+							}
+						},
+						"missing": {
+							"plugin": "missing",
+							"route": {
+								"method": "get",
+								"path": "/missing"
+							},
+							"access": {
+								"scopes": [
+									"content:write"
+								]
+							}
+						}
+					},
+					"operations": {
+						"create": {
+							"omit": [
+								"publishedIn"
+							]
+						}
+					}
+				}
+			},
+			{
 				"name": "tree",
 				"module": "@afora/content",
 				"export": "ContentFormulas",

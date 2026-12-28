@@ -34,6 +34,9 @@ export interface Revision {
 	readonly publishAt?: string | undefined;
 	readonly unpublishAt?: string | undefined;
 	plan(publishAt?: string, unpublishAt?: string): Revision;
+	/** Present on an entity with `translated`: the languages published besides the default. */
+	readonly publishedIn?: readonly string[] | undefined;
+	speak(languages: readonly string[]): Revision;
 	/** Methods of `revisioned`. */
 	goLive(entryId: string, at: string): Revision;
 	retire(): Revision;
@@ -70,6 +73,8 @@ export const RevisionView = fields(() => ({
 	/** When it is to be published, and unpublished, with `scheduled`. */
 	publishAt: optionalOf(StringProperty),
 	unpublishAt: optionalOf(StringProperty),
+	/** The languages published besides the default, with `translated`. */
+	publishedIn: optionalOf(listOf(StringProperty)),
 }));
 
 export const viewOf = (revision: Revision) => ({
@@ -89,6 +94,9 @@ export const viewOf = (revision: Revision) => ({
 	...(revision.unpublishAt === undefined
 		? {}
 		: { unpublishAt: revision.unpublishAt }),
+	...(revision.publishedIn === undefined
+		? {}
+		: { publishedIn: revision.publishedIn }),
 });
 
 /** What the use cases know of the entity that revisions are of. */
@@ -141,9 +149,13 @@ export function entryOf(target: Target, actions: readonly string[]) {
 }
 
 export type Declared = ReturnType<typeof entryOf>["declared"];
+export type ReturnedEntry = ReturnType<typeof entryOf>["entry"];
 
 /** The values of an entry that a revision keeps: an entity it holds by its id. */
-function valuesOf(declared: Declared, item: Entry): Record<string, unknown> {
+export function valuesOf(
+	declared: Declared,
+	item: Entry,
+): Record<string, unknown> {
 	const idOf = (value: unknown) => (value as Entry | undefined)?.id;
 	return JSON.parse(
 		JSON.stringify(
@@ -181,6 +193,10 @@ export async function record(
 		numberKey: `${item.id}:${number}`,
 		values: valuesOf(declared, item),
 		...(author === undefined ? {} : { author }),
+		// The languages published stay with what comes after.
+		...(latest?.publishedIn === undefined
+			? {}
+			: { publishedIn: latest.publishedIn }),
 	});
 }
 

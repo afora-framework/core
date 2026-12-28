@@ -14,6 +14,8 @@ export const inputs = blueprintOf((ctx) => ({
 	offset: ctx.integer({ min: 0 }),
 	/** An instant with its offset: one without is refused. */
 	instant: ctx.dateTime,
+	/** A tag, as `?lang=` of a response: one that matches none reads the default. */
+	lang: ctx.string({ max: 35 }),
 })).properties;
 
 /** What `compile` of a use case plugin gets of its repository. */

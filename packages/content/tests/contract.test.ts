@@ -2,12 +2,15 @@ import { describe, expect, it, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+	blueprintBuilderOf,
 	blueprintOf,
 	entityOf,
 	inMemoryProvider,
 	optionalOf,
 	repositoryOf,
+	Std,
 } from "@afora/core";
+import { localizedPluginOf } from "@afora/core/experimental";
 import { formulaContract } from "@afora/core/testing";
 import { ContentFormulas, formulas, Revisioned } from "../src/index";
 
@@ -15,6 +18,19 @@ const root = join(import.meta.dir, "..");
 const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 
 const provider = inMemoryProvider();
+const localized = blueprintBuilderOf(
+	Std,
+	localizedPluginOf({ default: "pt", others: ["en"] }),
+);
+class Note extends entityOf(
+	localized((ctx) => ({ title: ctx.localizedOf(ctx.text) })),
+	{ name: "Note", change: ["title"] },
+) {}
+const Notes = repositoryOf({
+	entity: Note,
+	provider,
+	actions: ["findById", "findPage", "update"],
+});
 class Post extends entityOf(
 	blueprintOf((ctx) => ({ title: ctx.text })),
 	{ name: "Post", change: ["title"] },
@@ -60,6 +76,27 @@ formulaContract({ describe, it, expect }, ContentFormulas, {
 					entity,
 					provider,
 					relations: [Posts],
+					actions: [
+						"findByNumberKey",
+						"findByLiveOf",
+						"findMany",
+						"findPage",
+						"create",
+						"update",
+					] as never,
+				}),
+		},
+		translated: {
+			entity: (formulas: never) =>
+				entityOf(
+					blueprintOf(() => ({ entry: optionalOf(Note) })),
+					{ name: "NoteRevision", plugins: [Revisioned], formulas },
+				),
+			repository: (entity: never) =>
+				repositoryOf({
+					entity,
+					provider,
+					relations: [Notes],
 					actions: [
 						"findByNumberKey",
 						"findByLiveOf",

@@ -15,6 +15,14 @@ import { isBlueprintVariant, variantNameOf, variantOfValue } from "./variant";
 
 type Obj = Readonly<Record<string, unknown>>;
 
+/** What a walk puts in the place of each localized value it finds. */
+type Visit = (
+	info: LocalizedInfo,
+	values: Obj,
+	masked: boolean,
+	path: string,
+) => unknown;
+
 /** The languages the values of one call were read in, and what was asked. */
 interface Reading {
 	/** The tags asked for, the preferred one first. */
@@ -76,52 +84,52 @@ function plainOf(value: object): Obj {
 		: (value as Obj);
 }
 
-function readBlueprint(
+function walkBlueprint(
 	blueprint: AnyBlueprint,
 	value: unknown,
-	reading: Reading,
+	visit: Visit,
 	masked: boolean,
+	path: string,
 ): unknown {
 	if (typeof value !== "object" || value === null) return value;
 	const plain = plainOf(value);
 	const info = localizedInfoOf(blueprint);
 	if (info) {
 		const property = blueprint.properties[info.default] as BlueprintField;
-		return pick(
-			info,
-			plain,
-			reading,
-			masked || isMarked(property, "sensitive"),
-		);
+		return visit(info, plain, masked || isMarked(property, "sensitive"), path);
 	}
 	const sensitive = sensitiveKeysOf(blueprint);
 	return Object.fromEntries(
 		Object.entries(plain).map(([key, item]) => [
 			key,
 			Object.hasOwn(blueprint.properties, key)
-				? read(
+				? walk(
 						blueprint.properties[key] as BlueprintField,
 						item,
-						reading,
+						visit,
 						masked || sensitive.includes(key),
+						path === "" ? key : `${path}.${key}`,
 					)
 				: item,
 		]),
 	);
 }
 
-function read(
+function walk(
 	field: BlueprintField,
 	value: unknown,
-	reading: Reading,
+	visit: Visit,
 	masked: boolean,
+	path: string,
 ): unknown {
 	if (value === undefined || value === null) return value;
 	const cleared = clearedFieldOf(field);
-	if (cleared !== undefined) return read(cleared, value, reading, masked);
+	if (cleared !== undefined) {
+		return walk(cleared, value, visit, masked, path);
+	}
 	if (isBlueprintList(field)) {
 		return Array.isArray(value)
-			? value.map((item) => read(field.item, item, reading, masked))
+			? value.map((item) => walk(field.item, item, visit, masked, path))
 			: value;
 	}
 	if (isBlueprintVariant(field)) {
@@ -131,15 +139,39 @@ function read(
 				? value
 				: { [field.key]: name, ...plainOf(value as object) };
 		const variant = variantOfValue(field, plain);
-		return variant ? readBlueprint(variant, plain, reading, masked) : value;
+		return variant ? walkBlueprint(variant, plain, visit, masked, path) : value;
 	}
 	const record = recordFieldOf(field)?.record;
 	if (record) {
-		return readBlueprint(record.blueprint, value, reading, masked);
+		return walkBlueprint(record.blueprint, value, visit, masked, path);
 	}
 	return isBlueprint(field)
-		? readBlueprint(field, value, reading, masked)
+		? walkBlueprint(field, value, visit, masked, path)
 		: value;
+}
+
+/**
+ * `value`, of `field`, with what `visit` gives in the place of every localized
+ * value, at any depth: it is told the languages of the field, the value by
+ * language and the keys that lead to it, as `seo.title` (the items of a list
+ * share the path of the list). `value` is not changed.
+ */
+export function mapLocalized(
+	field: BlueprintField,
+	value: unknown,
+	visit: (
+		info: LocalizedInfo,
+		values: Readonly<Record<string, unknown>>,
+		path: string,
+	) => unknown,
+): unknown {
+	return walk(
+		field,
+		value,
+		(info, values, _masked, path) => visit(info, values, path),
+		false,
+		"",
+	);
 }
 
 /**
@@ -161,5 +193,12 @@ export function inLanguage(
 		used: new Set(),
 		found: new Map(),
 	};
-	return { value: read(field, value, reading, false), used: [...reading.used] };
+	const read = walk(
+		field,
+		value,
+		(info, values, masked) => pick(info, values, reading, masked),
+		false,
+		"",
+	);
+	return { value: read, used: [...reading.used] };
 }

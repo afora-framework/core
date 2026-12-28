@@ -9,10 +9,10 @@ import type {
 	AnyBlueprintList,
 	AnyOptionalRecord,
 	AnyRecordClass,
-	CollectionValue,
-	IBlueprintCollection,
 	BlueprintField,
+	CollectionValue,
 	IBlueprint,
+	IBlueprintCollection,
 	IBlueprintList,
 	OptionalRecord,
 } from "./blueprint.interface";
