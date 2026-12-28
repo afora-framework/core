@@ -75,7 +75,11 @@ function pageOf(
 				args: [
 					{
 						where: "$where",
-						orderBy: [{ key: "createdAt", direction: "desc" }],
+						// the ids count up within a millisecond: the later one first
+						orderBy: [
+							{ key: "createdAt", direction: "desc" },
+							{ key: "id", direction: "desc" },
+						],
 						limit: "$input.limit",
 						after: "$input.after",
 					},

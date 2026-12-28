@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 27.2.0-beta.7 — 2026-12-28
 
 - A formula of a package that takes options, listed by its name alone, is generated as a call (`name({})`): it was generated as the bare factory, which threw `InvalidFormula` when the application loaded (#372).
 - `notifications`, `notificationChannels` and `recipients`, experimental: validated (`invalid_notification`, `literal_secret`), generated (`notifications.ts`) and extracted back (#372).

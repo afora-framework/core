@@ -1,6 +1,6 @@
 {
 	"name": "@afora/rag",
-	"version": "27.2.0-beta.6",
+	"version": "27.2.0-beta.7",
 	"description": "Retrieval for afora: ports for an embedder, a vector store and a reranker, an in-memory vector store, a retriever that fuses a lexical and a vector ranking, and a fake embedder for tests. Experimental.",
 	"keywords": [
 		"afora",
@@ -198,7 +198,7 @@
 		"typebox": "^1.4.3"
 	},
 	"peerDependencies": {
-		"@afora/core": ">=27.2.0-beta.6",
+		"@afora/core": ">=27.2.0-beta.7",
 		"typebox": "^1"
 	}
 }

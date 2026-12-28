@@ -170,6 +170,8 @@ Two [standard use cases](std-use-cases.md) read the log, the last entry first, a
 - `ctx.auditOf(AuditEntries, { entity: Post, access })`: the history of one entity. Input `{ id, limit?, after? }`.
 - `ctx.auditLog(AuditEntries, { access })`: every entry. Input `{ principal?, entity?, operation?, action?, createdAt?, limit?, after? }`, where `createdAt` takes `gt`, `gte`, `lt` and `lte`. In a query string: `GET /audit?entity=Post&createdAt.gte=2027-01-01T00:00:00Z`.
 
+Both give the entries the last first, by `createdAt` and then by `id`: of two written in the same millisecond, the later one comes first, with the ids afora gives.
+
 `after` takes the `next` of the page before. `limit` goes up to `maxLimit`, 100 by default.
 
 **Access to the log is access to the values.** An entry shows every key of the entity that is not sensitive, also those the operations of a caller leave out. So `access` is required in both, and a public one is refused, as in any other standard use case over a repository of `AuditEntry`. Give the log a scope of its own, held by those who may read the whole entity. To show less, write a use case that reads `AuditEntries` and answers only some keys.

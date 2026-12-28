@@ -1,5 +1,5 @@
 import type { AnyBlueprint } from "@afora/core";
-import { type Meter, meterOf } from "./budget";
+import { Admitted, type Meter, meterOf } from "./budget";
 import {
 	InvalidModelDeclaration,
 	ModelAborted,
@@ -560,12 +560,16 @@ export function modelOf<Alias extends string, Entry = unknown>(
 						received.push(part);
 						wake();
 					};
+					const admitted = (
+						options as { readonly [Admitted]?: () => Promise<void> }
+					)[Admitted];
+					const metered = await meter();
 					return await loopOf<Entry, string>({
 						request: { ...request, signal },
 						offered,
 						retries: 0,
 						turns: options.limits?.turns ?? TURNS,
-						meter: await meter(),
+						meter: (asked, send) => metered(asked, send, admitted),
 						ask: (asked) =>
 							streamed(asked, (text) => push({ type: "text", text })),
 						read: asText,

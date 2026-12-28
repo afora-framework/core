@@ -145,7 +145,7 @@ console.log((await planIndex({ chunks, index, embedder })).embed.length); // 0
 
 ## Adapters that run on your machine
 
-Two packages implement the ports with no API key, both experimental.
+Two packages implement the ports with no API key. `ollamaEmbedder` was tested against a local fake server, not against Ollama.
 
 | Package                                                        | What it gives                                                                                                                          |
 | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
@@ -193,11 +193,11 @@ The MCP server of the project has `afora_search`, which searches the chunks of t
 
 The last row says little: that `search` looks for its term as literal text, and each whole question was given to it, not a word of it.
 
-The rule, written before the first run, made the hybrid the default only if it found at least 4 more than ranking by words, so it is not: `--embedder` is there for whoever wants to try it, on their own project. The sample is small, 40 questions in English over the documentation alone, and they wait for the review of the maintainer of afora. The model, `Xenova/multilingual-e5-small`, is small and runs on the machine. The numbers say nothing of a larger model or of the chunks of a project. The questions, the method and every rank are in [`bench/rag`](../bench/rag/README.md).
+The rule, written before the first run, made the hybrid the default only if it found at least 4 more than ranking by words, so it is not: `--embedder` is there for whoever wants to try it, on their own project. The sample is small, 40 questions in English over the documentation alone, which the maintainer of afora has not reviewed yet. The model, `Xenova/multilingual-e5-small`, is small and runs on the machine. The numbers say nothing of a larger model or of the chunks of a project. The questions, the method and every rank are in [`bench/rag`](../bench/rag/README.md).
 
 ## Checking your own store or embedder
 
-`@afora/rag/testing` has two contract kits, which take the functions of your test runner (`{ describe, it, expect }`, so `bun:test`, vitest and jest fit), then what is under test, then options. They are experimental like the rest of the package; a case added later is listed in the CHANGELOG, since it can fail a store or an embedder that passed before.
+`@afora/rag/testing` has two contract kits, which take the functions of your test runner (`{ describe, it, expect }`, so `bun:test`, vitest and jest fit), then what is under test, then options. A case added later is listed in the CHANGELOG, since it can fail a store or an embedder that passed before.
 
 ```ts
 import { describe, expect, it } from "bun:test";
@@ -279,7 +279,7 @@ class Sources extends useCaseOf({
 
 The application names three services: `embedder`, `vectorStore` and `retrieval: retrievalSearch()`, which tells the retriever who calls. The command that writes the entity has `transaction: true` and the application has a `delivery`, since the index is kept by [subscriptions](jobs.md) to the events of the entity. A factory of a service runs in each call, so it gives the same store every time.
 
-**Options.** `text` are the keys searched, of text; `filters`, the keys a search may be kept within, of text, boolean or integer. A sensitive or unknown key, or one of another kind, in either is refused: by the validator, and in TypeScript when the entity is declared, at run time, since the compiler does not check the keys.  A filter named `entity`, `row`, `owner` or `tenant` is refused: the index keeps those names.
+**Options.** `text` are the keys searched, of text; `filters`, the keys a search may be kept within, of text, boolean or integer. A sensitive or unknown key, or one of another kind, in either is refused: by the validator, and in TypeScript when the entity is declared, at run time, since the compiler does not check the keys. A filter named `entity`, `row`, `owner` or `tenant` is refused: the index keeps those names.
 
 **The retriever.** Its input is `query` (1 to 2,000 characters), `limit` (8, from 1 to 50) and `filters`, which takes the keys the formula declares; another is an input issue that names them. It answers `{ items: [{ entity, score }] }`, the best first. It has a route only if you give one.
 
@@ -347,7 +347,7 @@ With the package installed, the formula and the retriever are named in the file.
 
 ## Security of the retriever
 
-- **Who calls comes from the call.** The principal and the tenant are those of the request, never of the input. A caller the access does not let in is answered 401 or 403 before anything is embedded, also when the retriever is a dependency of another use case.
+- **Who calls comes from the call.** The principal and the tenant are those of the request, never of the input. A caller without the identity, the scopes, the tenant or the verified email the access asks is answered 401 or 403 before anything is embedded, also when the retriever is a dependency of another use case. `access.flag` is not asked there: a [flag](flags.md#a-flag-that-opens-an-operation) is asked by an output, so it holds when the retriever is the operation called, and a use case that depends on it declares the flag in its own `access`.
 - **One filter.** The owner, the tenant and your filters are one filter given to the store, and your filters cannot name the first two.
 - **Read again.** Each hit is read from the repository, in the scope of the call, and dropped when the caller does not own it or a filter no longer holds. An index that is behind does not show a row that changed hands.
 - **`ownable`.** A caller finds what they own, unless `owner: false` or a public access says otherwise.

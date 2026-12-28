@@ -610,6 +610,32 @@ function failingOn(
 }
 
 describe("reading the log", () => {
+	test("entries of one millisecond come the later first, page by page too (#367)", async () => {
+		const { app } = notes({ clock: manualClock("2027-01-01T00:00:00Z") });
+		const { json } = await call(app, "Desk.add", {
+			body: { title: "a", votes: 1 },
+		});
+		const id = json.item.id as string;
+		for (const title of ["b", "c"]) {
+			await call(app, "Desk.edit", { params: { id }, body: { title } });
+		}
+		const titles: unknown[] = [];
+		let after: string | undefined;
+		do {
+			const { json: page } = await call(app, "Desk.history", {
+				params: { id },
+				query: { limit: "1", ...(after ? { after } : {}) },
+			});
+			for (const { changes } of page.items) {
+				titles.push(
+					changes.find(({ key }: { key: string }) => key === "title")?.after,
+				);
+			}
+			after = page.next;
+		} while (after);
+		expect(titles).toEqual(["c", "b", "a"]);
+	});
+
 	test("auditOf gives the history of one entity in pages, and auditLog what its filters say (#367)", async () => {
 		const clock = manualClock("2027-01-01T00:00:00Z");
 		const { app } = notes({ clock });

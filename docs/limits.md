@@ -173,7 +173,7 @@ Experimental. See [Sitemap and feed](feeds.md).
 - **`list` cannot hold back what is not published, nor ask for one tag.** Write a use case of your own for the listing. See [`publishable`, `archivable` and `taggable`](formulas.md#publishable-archivable-and-taggable).
 - **`create` takes `tags`** though not `publishedAt` or `archivedAt`. When tags decide who sees something, write `create` by hand with `omit: ["tags"]`. See [`publishable`, `archivable` and `taggable`](formulas.md#publishable-archivable-and-taggable).
 - **`ownable` guards changes, not reads.** `get` and `list` stay open to whoever may call them: give them an access of their own when reads are private. See [`ownable`](formulas.md#ownable).
-- **`ownable` takes no formula that does not carry the owner,** those of `@afora/store`, `@afora/content` and the billing and meters of `@afora/payments` included, and `carriesOwner` is the word of the formula, which afora does not check. See [`ownable`](formulas.md#ownable).
+- **`ownable` takes no formula that does not carry the owner,** among them `sellable`, `stocked`, `cart` and `orderable` of `@afora/store`, `revisioned` of `@afora/content`, and `billable` and `metered` of `@afora/payments`. `carriesOwner` is the word of the formula, which afora does not check. See [`ownable`](formulas.md#ownable).
 - **A formula of a package is data for an `afora.json`.** One made with `give`, or with an option that is a function, works in TypeScript only. The options of a use case plugin of a package are not checked by `afora check`, only when the application loads. What its use cases do is the word of the package: the access it tells is written in your code, and the rest is code to read. See [A package of formulas](writing-a-package.md#a-package-of-formulas).
 - **Two packages cannot give a formula, or a plugin, of one name** to the same `afora.json`. See [Catalogs](cli.md#catalogs).
 - **What replaces a part of a formula is compared by what it declares.** Route, access, input and answer are held to those of the part; what its code does is yours to review. The types of the operation in TypeScript stay those of the part. `afora check` does not read an imported class: the application refuses it as it loads. See [Replacing a part](formulas.md#replacing-a-part).
@@ -208,7 +208,7 @@ Of [images](images.md):
 - **A delete that overlaps a replace can leave the new images.** A delete that read the row, then waits while the replacement is made and finished, removes only what it read. The job cannot see a delete that is not committed. See [Removal](images.md#removal).
 - **A decoded image takes memory:** up to about 1 GB of peak for one upload of 24 million pixels. See [Memory](images.md#memory).
 - **New variants are not made for old images.** See [Declaring an image](images.md#declaring-an-image).
-- **The routes of the job** (`makeImageVariants` and `discardImage`) are served as any operation is, and refuse every call that is not a delivery, as `reindex` of `retrievable` does. See [Images](images.md).
+- **The job use cases of `illustrated` and `retrievable` appear as routes** (`makeImageVariants`, `discardImage` and `reindex`): they are served as any operation is, and answer 404 to every call that is not a delivery. See [Images](images.md) and [Retrieval](rag.md).
 - **The formula is TypeScript only:** an `afora.json` cannot say it. See [Images](images.md).
 
 ## The store
@@ -233,6 +233,8 @@ Of [`@afora/content`](content.md):
 - **It needs a provider that holds rows while it writes:** memory and `@afora/drizzle`, not `@afora/dynamodb`. See [Content](content.md).
 - **A plain `update` of an entry stores no revision.** Only `revise` and `revert` do. See [Revisions](content.md#revisions).
 - **A revision has the keys the entry declares, not those its formulas add,** such as tags. See [Revisions](content.md#revisions).
+- **A key a formula alone writes has one version,** the image of `illustrated` included: replacing it changes the published page at once. See [Revisions](content.md#revisions).
+- **A tree and revisions are not of one entity.** See [A tree of pages](content.md#a-tree-of-pages).
 - **Publishing an older revision answers the languages that revision was published with.** See [Languages](content.md#languages).
 - **An entry that has revisions is not deleted for good,** and an `ownable` one, or one with a sensitive key or that `expires`, takes no revisions. See [Revisions](content.md#revisions).
 - **A preview link cannot be taken back before it ends,** changing its secret ends all of them, and the token is in the URL. See [Preview links](content.md#preview-links).

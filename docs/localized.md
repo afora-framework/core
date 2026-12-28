@@ -1,6 +1,6 @@
 # Localized fields
 
-Experimental ([API tiers](api-tiers.md)). A localized field has one value for each language: a title in Portuguese and in English. It is a nested object with one key per language, so validation, masking, storage and schemas treat it as one.
+For an application that keeps the same content in more than one language. A localized field has one value for each language: a title in Portuguese and in English. It is a nested object with one key per language, so validation, masking, storage and schemas treat it as one. It is experimental ([API tiers](api-tiers.md)).
 
 ## Declare
 

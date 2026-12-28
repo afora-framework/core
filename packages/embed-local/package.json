@@ -1,6 +1,6 @@
 {
 	"name": "@afora/embed-local",
-	"version": "27.2.0-beta.6",
+	"version": "27.2.0-beta.7",
 	"description": "Embedders for @afora/rag that run on your machine: a small multilingual model with Transformers.js, downloaded when you ask, and one for Ollama. Experimental.",
 	"keywords": [
 		"afora",
@@ -147,8 +147,8 @@
 		"typebox": "^1.4.3"
 	},
 	"peerDependencies": {
-		"@afora/core": ">=27.2.0-beta.6",
-		"@afora/rag": ">=27.2.0-beta.6",
+		"@afora/core": ">=27.2.0-beta.7",
+		"@afora/rag": ">=27.2.0-beta.7",
 		"@huggingface/transformers": "^4.3.2",
 		"typebox": "^1"
 	},

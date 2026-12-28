@@ -36,6 +36,23 @@ export const uploadKeyOf = (directory: string): string =>
 export const imageKeyOf = (directory: string, file: string): string =>
 	`images/${directory}/${file}`;
 
+/** The parts of `key`, when it is a storage key of `prefix` and `count` parts. */
+const partsOf = (key: unknown, prefix: string, count: number) => {
+	if (!isStorageKey(key)) return;
+	const parts = key.split("/");
+	return parts.length === count && parts[0] === prefix ? parts : undefined;
+};
+
+/** `images/<entity>/<id>/<random>/` of a key shaped as one `imageKeyOf` gives. */
+export const addressedDirectoryOf = (key: unknown): string | undefined => {
+	const parts = partsOf(key, "images", 5);
+	return parts && `${parts.slice(0, -1).join("/")}/`;
+};
+
+/** Whether `key` is shaped as one `uploadKeyOf` gives. */
+export const isUploadKey = (key: unknown): boolean =>
+	partsOf(key, "uploads", 4) !== undefined;
+
 /**
  * The `<entity>/<id>/<random>` of a key of an image of that row, or
  * `undefined` for any other key: nothing is read or removed by a key that was

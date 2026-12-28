@@ -1,6 +1,6 @@
 {
 	"name": "@afora/vector-sqlite",
-	"version": "27.2.0-beta.6",
+	"version": "27.2.0-beta.7",
 	"description": "A vector store on SQLite for @afora/rag, with the sqlite-vec extension: exact search inside the filter, on Bun and Node. Experimental.",
 	"keywords": [
 		"afora",
@@ -94,8 +94,8 @@
 		"typebox": "^1.4.3"
 	},
 	"peerDependencies": {
-		"@afora/core": ">=27.2.0-beta.6",
-		"@afora/rag": ">=27.2.0-beta.6",
+		"@afora/core": ">=27.2.0-beta.7",
+		"@afora/rag": ">=27.2.0-beta.7",
 		"sqlite-vec": "^0.1.9",
 		"typebox": "^1"
 	},

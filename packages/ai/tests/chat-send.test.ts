@@ -1,6 +1,11 @@
 import { describe, expect, jest, setSystemTime, test } from "bun:test";
+import { outputOf } from "@afora/core";
 import { statusOf } from "@afora/core/adapters";
-import type { ModelMessage } from "../src/index";
+import {
+	ModelLimitReached,
+	type ModelMessage,
+	memoryModelBudget,
+} from "../src/index";
 import { fakeModel } from "../src/testing";
 import { chatOf, databases } from "./chat.fixtures";
 
@@ -291,5 +296,89 @@ describe.each(databases)("messageSend in $name", ({ make }) => {
 			expect(statusOf(error)).toBe(400);
 		}
 		expect(await stored()).toEqual([]);
+	});
+
+	const limited = () =>
+		fakeModel([{ text: "One." }, { text: "Two." }], {
+			limits: {
+				calls: { max: 1, per: "subject", window: { hours: 1 } },
+			},
+			budget: memoryModelBudget(),
+			scope: { principal: { subject: "ana", scopes: [] }, context: {} },
+		});
+
+	test("a message the limit of the model refuses is not stored (#676)", async () => {
+		const model = limited();
+		const { send, stored, thread } = await started(model);
+		await send("first");
+		for (const text of ["again", "again"]) {
+			await expect(send(text)).rejects.toBeInstanceOf(ModelLimitReached);
+		}
+		expect((await stored()).map((each: { text: string }) => each.text)).toEqual(
+			["first", "One."],
+		);
+		expect(model.requests).toHaveLength(1);
+		expect((await thread()).busyUntil).toBe("1970-01-01T00:00:00.000Z");
+	});
+
+	test("the message is stored before the provider is asked (#676)", async () => {
+		let atRequest: string[] = [];
+		const model = fakeModel(async () => {
+			atRequest = (await chat.stored()).map(
+				(each: { text: string }) => each.text,
+			);
+			return { error: new Error("down") };
+		});
+		const chat = await started(model);
+		await expect(chat.send("one")).rejects.toThrow();
+		expect(atRequest).toEqual(["one"]);
+		expect(
+			(await chat.stored()).map((each: { text: string }) => each.text),
+		).toEqual(["one"]);
+	});
+
+	// a service of the application may be written by hand: it says nothing of limits
+	test("a model service of your own keeps the message, also when it fails (#676)", async () => {
+		const failing = {
+			...fakeModel([]),
+			stream: () => {
+				const answer = Promise.reject(new Error("down"));
+				answer.catch(() => {});
+				return {
+					answer,
+					[Symbol.asyncIterator]: () => ({ next: () => answer }),
+				};
+			},
+		} as never as ReturnType<typeof fakeModel>;
+		const { send, stored } = await started(failing);
+		await expect(send("one")).rejects.toThrow();
+		expect((await stored()).map((each: { text: string }) => each.text)).toEqual(
+			["one"],
+		);
+	});
+
+	// parts take no idempotency: the client reads the thread before it sends again
+	test("the same Idempotency-Key sent twice stores the message twice (#676)", async () => {
+		const { App, id, stored } = await started(
+			fakeModel([{ text: "One." }, { text: "Two." }]),
+		);
+		const { operations } = outputOf({
+			name: "Api",
+			commands: [App.commands.Chat],
+		});
+		const send = operations.find((each) => each.name === "messageSend");
+		expect(send?.idempotent).toBeFalsy();
+		for (let times = 0; times < 2; times++) {
+			await send?.invoke(
+				{ threadId: id, text: "hello" },
+				{
+					principal: { subject: "ana", scopes: [] },
+					idempotencyKey: "one-key",
+				},
+			);
+		}
+		expect((await stored()).map((each: { text: string }) => each.text)).toEqual(
+			["hello", "One.", "hello", "Two."],
+		);
 	});
 });

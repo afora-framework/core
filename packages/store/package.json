@@ -1,6 +1,6 @@
 {
 	"name": "@afora/store",
-	"version": "27.2.0-beta.6",
+	"version": "27.2.0-beta.7",
 	"description": "A store for afora as formulas: products with a price and stock, carts, orders and their payment, with stock reserved atomically and totals computed on the server.",
 	"keywords": [
 		"afora",
@@ -939,8 +939,8 @@
 		"drizzle-orm": "0.45.4"
 	},
 	"peerDependencies": {
-		"@afora/core": ">=27.2.0-beta.6",
-		"@afora/payments": ">=27.2.0-beta.6",
+		"@afora/core": ">=27.2.0-beta.7",
+		"@afora/payments": ">=27.2.0-beta.7",
 		"typebox": "^1"
 	}
 }

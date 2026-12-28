@@ -9204,7 +9204,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export declare function jobOf<const UseCase extends AnyUseCaseClass>(name: string, useCase: UseCase): JobReference<UseCase>;",
   ],
   "joinedFormulaOptions": [
-    "export declare function joinedFormulaOptions(parts: readonly { readonly kind: string; readonly name: string; readonly value: unknown; readonly origin: { readonly formula: string; }; readonly kept?: boolean; }[], operation: "create" | "list", given: Readonly<Record<string, unknown>>, takes: readonly string[]): { readonly options: Readonly<Record<string, unknown>>; readonly problem?: string; };",
+    "export declare function joinedFormulaOptions(parts: readonly { readonly kind: string; readonly name: string; readonly value: unknown; readonly origin: { readonly formula: string; }; readonly kept?: boolean; }[], operation: "create" | "update" | "list", given: Readonly<Record<string, unknown>>, takes: readonly string[]): { readonly options: Readonly<Record<string, unknown>>; readonly problem?: string; };",
   ],
   "joinedPresentedKeys": [
     "export declare function joinedPresentedKeys(first: PresentedKeys, then: PresentedKeys): PresentedKeys;",

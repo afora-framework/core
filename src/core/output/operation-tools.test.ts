@@ -72,3 +72,36 @@ describe("operationToolsOf", () => {
 		).toThrow("mine tool name");
 	});
 });
+
+describe("operationToolsOf and a caller that leaves", () => {
+	test("the signal of the call reaches the use case that runs", async () => {
+		let seen: AbortSignal | undefined;
+		class Wait extends useCaseOf({
+			name: "Wait",
+			blueprint: blueprintOf((ctx) => ({ ms: ctx.number })),
+			response: blueprintOf((ctx) => ({ stopped: ctx.boolean })),
+		}) {
+			override async execute() {
+				seen = this.signal;
+				await Bun.sleep(this.input.ms);
+				return { stopped: this.signal.aborted };
+			}
+		}
+		const { call } = operationToolsOf(
+			outputOf({
+				name: "Waits",
+				commands: [commandOf({ name: "Waits", useCases: { wait: Wait } })],
+			}).operations,
+		);
+		const leave = new AbortController();
+		const answer = call(
+			"waits_wait",
+			{ ms: 50 },
+			{ principal: null, signal: leave.signal },
+		);
+		await Bun.sleep(10);
+		leave.abort();
+		expect(await answer).toEqual({ value: { stopped: true } });
+		expect(seen?.aborted).toBe(true);
+	});
+});

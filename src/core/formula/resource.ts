@@ -222,7 +222,7 @@ export function joinedFormulaOptions(
 		readonly origin: { readonly formula: string };
 		readonly kept?: boolean;
 	}[],
-	operation: "create" | "list",
+	operation: "create" | "update" | "list",
 	given: Readonly<Record<string, unknown>>,
 	takes: readonly string[],
 ): {

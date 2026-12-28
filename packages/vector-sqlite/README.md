@@ -1,6 +1,6 @@
 # @afora/vector-sqlite
 
-A vector store on SQLite for [`@afora/rag`](https://github.com/afora-framework/core/tree/main/packages/rag#readme), with the [`sqlite-vec`](https://github.com/asg017/sqlite-vec) extension. **Experimental:** the port it implements, `VectorStore`, is in `@afora/rag/experimental`, and both may change in any release.
+A vector store on SQLite for [`@afora/rag`](https://github.com/afora-framework/core/tree/main/packages/rag#readme), with the [`sqlite-vec`](https://github.com/asg017/sqlite-vec) extension: for an application that keeps its vectors in a file, with no server to run. **Experimental:** the port it implements, `VectorStore`, is in `@afora/rag/experimental`, and both may change in any release.
 
 ```bash
 bun add @afora/core @afora/rag @afora/vector-sqlite sqlite-vec
@@ -27,7 +27,7 @@ It passes `vectorStoreContract` of `@afora/rag/testing`. The file is made on the
 
 ## In an `afora.json`
 
-The catalog of `@afora/vector-sqlite/std` (also the `"afora"` field of the package.json) names `sqliteVectorStore` as services, with their options as JSON:
+The catalog of `@afora/vector-sqlite/std` (also the `"afora"` field of the package.json) names `sqliteVectorStore` as a service, with its options as JSON:
 
 ```json afora:services
 "vectors": { "use": "sqliteVectorStore", "options": { "path": "vectors.db" } }

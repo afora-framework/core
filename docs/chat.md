@@ -1,6 +1,6 @@
 # Threads and messages
 
-Experimental. `ChatFormulas`, from `@afora/ai/chat`, has two formulas: `conversation`, on the entity of your threads, and `message`, on an entity with the key `thread` of that one.
+For an application with a chat of its own: threads and messages are your entities, each thread belongs to its owner, and a new message is answered by a model that reads the history. `ChatFormulas`, from `@afora/ai/chat`, has two formulas: `conversation`, on the entity of your threads, and `message`, on an entity with the key `thread` of that one. It is experimental, and was not tested against a model of a provider.
 
 ```ts
 import { ChatFormulas } from "@afora/ai/chat";
@@ -33,13 +33,19 @@ Neither the repository of the threads nor that of the messages may delete softly
 
 ## Sending a message
 
-`messageSend` takes `{ threadId, text }`, stores the message, asks the model and answers in [parts](parts.md) `{ text }` or `{ tool }`, then with the stored answer. It is not in a transaction, so a command with `transaction: true` refuses it. A thread answers one message at a time: another one is a `ThreadBusy`, a 409. The mark that holds a thread expires after two minutes unless renewed, so a process that dies frees it. A call that lost its mark that way, and still answers, stores its answer at the next free place of the thread.
+`messageSend` takes `{ threadId, text }`, asks the limit of the model, stores the message, asks the model and answers in [parts](parts.md) `{ text }` or `{ tool }`, then with the stored answer. It is not in a transaction, so a command with `transaction: true` refuses it. A thread answers one message at a time: another one is a `ThreadBusy`, a 409. The mark that holds a thread expires after two minutes unless renewed, so a process that dies frees it. A call that lost its mark that way, and still answers, stores its answer at the next free place of the thread.
 
 ## What is kept when an answer fails
 
 A stored answer has at most 32,000 characters, as an input: a longer one is cut between characters and marked `incomplete`, though every part of it was sent.
 
 When the model fails, the call is aborted, the client leaves or `onPart` throws, the text that arrived is stored as an `incomplete` message, which the history of the next call marks as cut. Nothing is stored when nothing arrived and no tool ran; when tools ran and no text arrived, the message has an empty text and their names.
+
+The message of the caller is stored once the [limits of the model](ai.md) let it through, before the provider is asked: a `ModelLimitReached`, a 429, stores nothing. A `ModelService` you wrote yourself is not asked so: the message is stored when the first part arrives, or when the call fails with anything but `ModelLimitReached`.
+
+### Sending again after a lost connection
+
+A client that loses the answer does not know whether the message was stored. It may have been, with an `incomplete` answer after it. `messageSend` answers in parts, so it is not [`idempotent`](idempotency.md) and an `Idempotency-Key` does nothing: the same request sent twice stores the message twice. Before sending again, read `threadMessages`, the newest first, and send only when the message is not there. A retry made at once may be a `ThreadBusy`, while the first call still ends.
 
 ## Options
 
@@ -132,4 +138,4 @@ The formulas are `conversation` and `message`, and `system` is the variable of t
 
 ## Testing
 
-A model is a service, so a test puts [`fakeModel`](ai.md#testing) in its place and needs no network. The formula was not tested against a model of a provider.
+A model is a service, so a test puts [`fakeModel`](ai.md#testing) in its place and needs no network.

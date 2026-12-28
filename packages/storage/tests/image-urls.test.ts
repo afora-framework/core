@@ -170,6 +170,53 @@ describe("imageUrls", () => {
 		expect(after?.variants).toEqual(before?.variants as never);
 	});
 
+	test("addresses only what is under images/, in the directory of the value's key (#678)", async () => {
+		const elsewhere = [
+			"invoices/other/secret.pdf",
+			"uploads/Post/1/abc",
+			"images/Post/2/abc/thumb.webp",
+			"images/Post/1/other/thumb.webp",
+			"images/Post/1/abc/deeper/thumb.webp",
+			"images/Post/1/abc/../thumb.webp",
+		];
+		for (const key of elsewhere) {
+			const forged: ImageValue = {
+				...ready,
+				variants: {
+					"thumb.webp": { key, width: 10, height: 10, bytes: 1 },
+				},
+			};
+			for (const publicUrl of [undefined, "https://cdn.test"]) {
+				const urls = await imageUrls(forged, {
+					field: Cover,
+					storage,
+					...(publicUrl && { publicUrl }),
+				});
+				expect(urls?.variants.thumb?.webp).toEqual({ width: 10, height: 10 });
+			}
+		}
+	});
+
+	test("gives no address for a value whose key is no image of this module, serveOriginal or not (#678)", async () => {
+		for (const key of [
+			"invoices/other/secret.pdf",
+			"images/secret.pdf",
+			"uploads/secret.pdf",
+			"uploads/a/b/c/secret.pdf",
+		]) {
+			const urls = await imageUrls(
+				{ ...ready, key },
+				{
+					field: Cover,
+					storage,
+					serveOriginal: true,
+					publicUrl: "https://cdn.test",
+				},
+			);
+			expect(JSON.stringify(urls)).not.toContain("http");
+		}
+	});
+
 	test("refuses a field that is no image (#678)", async () => {
 		await expect(
 			imageUrls(ready, { field: class {} as never, storage }),

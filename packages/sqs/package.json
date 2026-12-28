@@ -1,6 +1,6 @@
 {
 	"name": "@afora/sqs",
-	"version": "27.2.0-beta.6",
+	"version": "27.2.0-beta.7",
 	"description": "Runs the jobs of an afora application on Amazon SQS: a queue backend over fetch, signed with SigV4, with no AWS SDK.",
 	"keywords": [
 		"afora",
@@ -93,7 +93,7 @@
 		"typebox": "^1.4.3"
 	},
 	"peerDependencies": {
-		"@afora/core": ">=27.2.0-beta.6",
+		"@afora/core": ">=27.2.0-beta.7",
 		"typebox": "^1"
 	}
 }

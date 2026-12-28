@@ -143,7 +143,7 @@ A side is 1 to 4096 pixels. No variant is larger than the upload. A variant or a
 | `POST /posts/{id}/image` | `setImage`: a multipart body with the part `file`; it answers `{ item }`, the image pending |
 | `DELETE /posts/{id}/image` | `removeImage`: the key has no value from then on                                         |
 
-`create` and `update` refuse the key, so only these write it. JPEG, PNG, WebP and AVIF are taken. A file of another type, or with more bytes or pixels than declared, is a 400 with an issue at `file` (`InvalidImage`) and nothing is stored or decoded: the type and the size are read from the bytes of the file, not from what the client says. A file declared as an image whose first bytes are not of it is refused before, by the output, with a 400 too (`InvalidFileContent`). `maxBytes` is looked at once the body is read: limit the size of a request in the server or the proxy (see [uploads](outputs.md)).
+`create` and `update` refuse the key, so only these write it. So do `revise` and `addPage` of [content](content.md#revisions): no revision holds the image, and **replacing it changes a published page at once.** JPEG, PNG, WebP and AVIF are taken. A file of another type, or with more bytes or pixels than declared, is a 400 with an issue at `file` (`InvalidImage`) and nothing is stored or decoded: the type and the size are read from the bytes of the file, not from what the client says. A file declared as an image whose first bytes are not of it is refused before, by the output, with a 400 too (`InvalidFileContent`). `maxBytes` is looked at once the body is read: limit the size of a request in the server or the proxy (see [uploads](outputs.md)).
 
 ## The job and the states
 
@@ -177,6 +177,8 @@ app.start(); // runs the jobs
 `imageUrls` gives the addresses of an image and of its variants, to answer with, as `ReadPost` above does. The value of the field holds keys, the one of the upload among them while pending, and every operation that answers the entity answers them (`setImage`, `removeImage`, and `get` or `list` of a resource): where readers should not see keys, answer a response of your own.
 
 A signed address lasts what the storage says, 15 minutes by default, or `expiresIn` seconds. With `publicUrl`, the address of a public bucket or of a server of your own, what is under `images/` is addressed as `<publicUrl>/<key>`, unsigned; an upload never is. `localStorage` gives no address of its own, so it gives sizes alone unless there is a `publicUrl`.
+
+An address is given only for what this package wrote: the key of the value, and variants under `images/`, in the same directory as it. Any other key gets the size alone, or nothing.
 
 While the image is not ready there are no addresses, only the sizes the variants will have: the upload still holds its metadata. `serveOriginal: true` gives the address of the upload in each place meanwhile (and after a failure). **That shows whoever reads the answer the metadata of the file, the place a photo was taken included.** A storage that gives no address, such as `memoryStorage`, gives sizes alone.
 
