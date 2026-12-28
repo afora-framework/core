@@ -10,20 +10,14 @@ import {
 } from "@afora/core";
 import { sensitivePathOf, useCaseTargetOf } from "@afora/core/experimental";
 import { REVISION_KEYS } from "./records";
-import {
-	fields,
-	inputs,
-	metaOf,
-	type RunOptions,
-	type Target,
-} from "./shared";
+import { fields, inputs, metaOf, type RunOptions, type Target } from "./shared";
 
-interface Entry {
+export interface Entry {
 	readonly id: string;
 	readonly [key: string]: unknown;
 }
 
-interface Revision {
+export interface Revision {
 	readonly id: string;
 	readonly entry: Entry;
 	readonly number: number;
@@ -32,10 +26,15 @@ interface Revision {
 	readonly liveOf?: string | undefined;
 	readonly publishedAt?: string | undefined;
 	readonly createdAt: string;
+	/** Methods of `revisioned`. */
+	goLive(entryId: string, at: string): Revision;
+	retire(): Revision;
 }
 
 interface Revisions {
 	create(input: object): Promise<Revision>;
+	update(revision: Revision): Promise<Revision>;
+	findByLiveOf(entryId: string): Promise<Revision | undefined>;
 	findByNumberKey(key: string): Promise<Revision | undefined>;
 	findMany(query: object): Promise<readonly Revision[]>;
 	findPage(query: object): Promise<{
@@ -46,11 +45,11 @@ interface Revisions {
 	}>;
 }
 
-const revisionsOf = ({ dependencies }: RunOptions): Revisions =>
+export const revisionsOf = ({ dependencies }: RunOptions): Revisions =>
 	dependencies.repository as Revisions;
 
 /** A revision as the use cases of an editor answer it: its entry by id, never the entry. */
-const RevisionView = fields(() => ({
+export const RevisionView = fields(() => ({
 	id: StringProperty,
 	entryId: StringProperty,
 	number: inputs.number,
@@ -62,7 +61,7 @@ const RevisionView = fields(() => ({
 	createdAt: StringProperty,
 }));
 
-const viewOf = (revision: Revision) => ({
+export const viewOf = (revision: Revision) => ({
 	id: revision.id,
 	entryId: revision.entry.id,
 	number: revision.number,
@@ -76,7 +75,7 @@ const viewOf = (revision: Revision) => ({
 });
 
 /** What the use cases know of the entity that revisions are of. */
-function entryOf(target: Target, actions: readonly string[]) {
+export function entryOf(target: Target, actions: readonly string[]) {
 	const open = REVISION_KEYS.filter((key) => target.changeKeys.includes(key));
 	if (open.length > 0) {
 		target.unavailable(
@@ -112,7 +111,7 @@ function entryOf(target: Target, actions: readonly string[]) {
 	return { entries, entry, declared };
 }
 
-type Declared = ReturnType<typeof entryOf>["declared"];
+export type Declared = ReturnType<typeof entryOf>["declared"];
 
 /** The values of an entry that a revision keeps: an entity it holds by its id. */
 function valuesOf(declared: Declared, item: Entry): Record<string, unknown> {
@@ -134,7 +133,7 @@ function valuesOf(declared: Declared, item: Entry): Record<string, unknown> {
 }
 
 /** Stores `item` as the next revision of its entry, whose row the call holds. */
-async function record(
+export async function record(
 	declared: Declared,
 	item: Entry,
 	author: string | undefined,
@@ -157,7 +156,7 @@ async function record(
 }
 
 /** Loads the entry of `$input.entryId` and holds it, so that two calls number one after the other. */
-const holding = [
+export const holding = [
 	{
 		find: "entries.findById",
 		args: ["$input.entryId"],
@@ -168,7 +167,7 @@ const holding = [
 ] as const;
 
 /** The context key of the author: absent for a caller the access does not name. */
-const AUTHOR = fields(() => ({ userId: optionalOf(StringProperty) }));
+export const AUTHOR = fields(() => ({ userId: optionalOf(StringProperty) }));
 
 /** Changes the entry and keeps what it became as a new revision. */
 export const revise = useCasePluginOf("revise", {
@@ -219,7 +218,7 @@ export const revise = useCasePluginOf("revise", {
 	},
 });
 
-const userIdOf = (context: object | undefined): string | undefined =>
+export const userIdOf = (context: object | undefined): string | undefined =>
 	(context as { userId?: string } | undefined)?.userId;
 
 interface UpdateClass {
@@ -275,7 +274,7 @@ export const revisions = useCasePluginOf("revisions", {
 });
 
 /** The revision of a number of an entry, or a 404. */
-async function find(
+export async function find(
 	entryId: string,
 	number: number,
 	run: RunOptions,

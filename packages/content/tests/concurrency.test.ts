@@ -25,5 +25,23 @@ for (const database of databases) {
 				6, 5, 4, 3, 2, 1,
 			]);
 		});
+
+		test("publications at once leave one revision live (#657)", async () => {
+			const blog = await opened(database);
+			const entryId = await postOf(blog);
+			for (const title of ["a", "b", "c", "d"]) {
+				await blog.run("revise", { entryId, title });
+			}
+			await Promise.all(
+				[1, 2, 3, 4, 3, 2].map((number) =>
+					blog.run("publish", { entryId, number }),
+				),
+			);
+			const { items } = await blog.run("revisions", { entryId });
+			expect(items.filter((item: { live: boolean }) => item.live)).toHaveLength(
+				1,
+			);
+			expect((await blog.run("publishedList")).total).toBe(1);
+		});
 	});
 }

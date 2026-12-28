@@ -127,6 +127,67 @@
 						"plugins": [
 							"revisioned"
 						]
+					},
+					{
+						"name": "revert",
+						"version": "1.0.0",
+						"description": "Gives an entry the values of one of its revisions, and stores that as its next revision.",
+						"actions": [
+							"create",
+							"findByNumberKey",
+							"findMany"
+						],
+						"plugins": [
+							"revisioned"
+						]
+					},
+					{
+						"name": "publishRevision",
+						"version": "1.0.0",
+						"description": "Publishes the latest revision of an entry, or the one of a number, in place of the one published.",
+						"actions": [
+							"findByLiveOf",
+							"findByNumberKey",
+							"findMany",
+							"update"
+						],
+						"plugins": [
+							"revisioned"
+						]
+					},
+					{
+						"name": "unpublishRevision",
+						"version": "1.0.0",
+						"description": "Takes the published revision of an entry off the public answer.",
+						"actions": [
+							"findByLiveOf",
+							"update"
+						],
+						"plugins": [
+							"revisioned"
+						]
+					},
+					{
+						"name": "published",
+						"version": "1.0.0",
+						"description": "The published revision of an entry: what readers read.",
+						"actions": [
+							"findByLiveOf"
+						],
+						"plugins": [
+							"revisioned"
+						]
+					},
+					{
+						"name": "publishedList",
+						"version": "1.0.0",
+						"description": "The published revisions, the last published first, by page.",
+						"actions": [
+							"findPage"
+						],
+						"plugins": [
+							"revisioned"
+						]
 					}
 				],
 				"gives": {
@@ -168,6 +229,59 @@
 								"scopes": [
 									"content:write"
 								]
+							}
+						},
+						"revert": {
+							"plugin": "revert",
+							"route": {
+								"method": "post",
+								"path": "/{entryId}/revert"
+							},
+							"access": {
+								"scopes": [
+									"content:write"
+								],
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"publish": {
+							"plugin": "publishRevision",
+							"route": {
+								"method": "post",
+								"path": "/{entryId}/publish"
+							},
+							"access": {
+								"scopes": [
+									"content:write"
+								]
+							}
+						},
+						"unpublish": {
+							"plugin": "unpublishRevision",
+							"route": {
+								"method": "post",
+								"path": "/{entryId}/unpublish"
+							},
+							"access": {
+								"scopes": [
+									"content:write"
+								]
+							}
+						},
+						"published": {
+							"plugin": "published",
+							"route": {
+								"method": "get",
+								"path": "/{entryId}/published"
+							}
+						},
+						"publishedList": {
+							"plugin": "publishedList",
+							"route": {
+								"method": "get",
+								"path": "/published"
 							}
 						}
 					},

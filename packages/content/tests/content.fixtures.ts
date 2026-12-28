@@ -40,10 +40,14 @@ class PostRevision extends entityOf(
 export const entities = { Post, PostRevision };
 
 /** A blog over `provider`. */
-export function blogOf(provider: IRepositoryProvider = inMemoryProvider()) {
+export function blogOf(
+	provider: IRepositoryProvider = inMemoryProvider(),
+	deletion: "hard" | "soft" = "hard",
+) {
 	const clock = manualClock();
 	const Posts = repositoryOf({
 		entity: Post,
+		deletion,
 		actions: ["findById", "findMany", "create", "update", "delete"],
 	});
 	const Revisions = repositoryOf({
@@ -76,6 +80,10 @@ export function blogOf(provider: IRepositoryProvider = inMemoryProvider()) {
 			...resourceOf(Revisions, {
 				path: "/revisions",
 				actions: [],
+				access: {
+					published: { public: true },
+					publishedList: { public: true },
+				},
 			})(ctx),
 		}),
 	});

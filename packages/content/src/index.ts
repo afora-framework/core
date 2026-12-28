@@ -8,11 +8,27 @@ import {
 	formulaEntriesOf,
 	formulaOf,
 } from "@afora/core/experimental";
+import {
+	published,
+	publishedList,
+	publishRevision,
+	revert,
+	unpublishRevision,
+} from "./publication";
 import { REVISION_KEYS, Revisioned } from "./records";
 import { revise, revision, revisions } from "./revisions";
 
 export { REVISION_KEYS, Revisioned, RevisionedRecord } from "./records";
-export { revise, revision, revisions };
+export {
+	published,
+	publishedList,
+	publishRevision,
+	revert,
+	revise,
+	revision,
+	revisions,
+	unpublishRevision,
+};
 
 const SCOPES = { scopes: ["content:write"] };
 /** Who writes: the access of an editor, with the caller as the author. */
@@ -42,6 +58,30 @@ export const revisioned = formulaOf("revisioned", {
 			plugin: revision,
 			route: { method: "get", path: "/{entryId}/revisions/{number}" },
 			access: SCOPES,
+		},
+		revert: {
+			plugin: revert,
+			route: { method: "post", path: "/{entryId}/revert" },
+			access: AUTHOR,
+		},
+		publish: {
+			plugin: publishRevision,
+			route: { method: "post", path: "/{entryId}/publish" },
+			access: SCOPES,
+		},
+		unpublish: {
+			plugin: unpublishRevision,
+			route: { method: "post", path: "/{entryId}/unpublish" },
+			access: SCOPES,
+		},
+		// The only two a resource may open to anyone, and it has to say so.
+		published: {
+			plugin: published,
+			route: { method: "get", path: "/{entryId}/published" },
+		},
+		publishedList: {
+			plugin: publishedList,
+			route: { method: "get", path: "/published" },
 		},
 	},
 	operations: { create: { omit: REVISION_KEYS } },

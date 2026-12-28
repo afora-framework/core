@@ -49,7 +49,14 @@ function declare(
 			transaction: true,
 			context: blueprintOf((ctx) => ({ tenantId: ctx.text })),
 			useCases: (ctx) =>
-				resourceOf(Revisions, { path: "/r", actions: [] })(ctx),
+				resourceOf(Revisions, {
+					path: "/r",
+					actions: [],
+					access: {
+						published: { public: true },
+						publishedList: { public: true },
+					},
+				} as never)(ctx),
 		});
 }
 
