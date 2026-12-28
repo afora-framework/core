@@ -25,6 +25,7 @@ import type {
 import { deliveryWriterOf } from "../delivery/write";
 import { formulaOfDeclaration } from "../formula/application";
 import { frozenJson, type JsonValue } from "../json";
+import { flagGateOf } from "../output/access";
 import { safeIssuesOf } from "../output/safe-issues";
 import type { Issue } from "../parse/types/parse.interface";
 import { sensitivePathOf } from "../record/sensitive";
@@ -37,6 +38,7 @@ import {
 	CallerSpanKey,
 	CurrentDeliveryKey,
 	type ExecutionScope,
+	FlagsKey,
 	ScopeKey,
 } from "../use-case/scope";
 import { locksOf } from "../use-case/steps/locks";
@@ -995,6 +997,15 @@ export function jobRunnerOf(settings: JobRunnerSettings): JobRunner {
 			);
 		}
 		const { operation } = job;
+		// A job runs as no principal: its `access.flag` is read for none, and a
+		// flag that is off fails the attempt.
+		const gate = flagGateOf(
+			job.name,
+			settings.boundUseCase(job.useCase),
+			operation?.command.context,
+		);
+		const flags =
+			gate === undefined ? undefined : await gate(undefined, context);
 		if (operation !== undefined) {
 			await settings.boundCommand(operation.command).run(
 				operation.name,
@@ -1003,6 +1014,7 @@ export function jobRunnerOf(settings: JobRunnerSettings): JobRunner {
 					...(context === undefined ? {} : { context }),
 					[CurrentDeliveryKey]: delivery,
 					[CallerSpanKey]: span,
+					[FlagsKey]: flags,
 				} as never,
 			);
 			return;
@@ -1011,6 +1023,7 @@ export function jobRunnerOf(settings: JobRunnerSettings): JobRunner {
 		const scope: ExecutionScope = {
 			providers: new Map(),
 			delivery,
+			...(flags === undefined ? {} : { flags }),
 			...(span === undefined ? {} : { span }),
 		};
 		await new Bound(payload, { context, [ScopeKey]: scope }).execute();

@@ -5,6 +5,7 @@
 ### What behaves differently from beta 6
 
 - **`signal` is a new member of a use case,** so a property or method of that name in a subclass of yours now clashes with it: rename it (#675).
+- **`flags` is a new member of a use case that declares flags,** and a refusal of `access` may have `details.reason: "flag"` for the server: a `switch` over the reasons has one more case (#373).
 
 ### Language models
 
@@ -43,6 +44,13 @@
 - **Localized fields,** experimental: `localizedPluginOf` and `ctx.localizedOf` declare one value per language, the standard `update` changes the languages it is given, `?lang=` (and `Accept-Language`, with `languages.negotiate`) answers in one, and `where`, `orderBy` and `indexes` take a path as `title.pt`. See [Localized fields](docs/localized.md) (#677).
 - **OpenAPI says both shapes of such a response,** and `clientOf` takes `lang` and types the answer in one language (#677).
 - **`afora.json` declares them** with `languages` and `{ "localized": ... }` (#677).
+
+### Feature flags
+
+- **`flagOf` declares a value read per call from rules,** experimental (#373): `flags` and `flagProvider` of an application, `this.flags` and `$flags`, rules by subject, scope, tenant, claim and percent, `inMemoryFlags`, `repositoryFlags` and `flagProviderContract`. See [Feature flags](docs/flags.md).
+- **`access: { flag }` opens an operation only while the flag is on,** with the same 403 as any other refusal, and a 503 (`FlagUnavailable`) when the flag or its saved rules cannot be read. `accessChangesOf` counts losing it as weaker.
+- **An HTTP output serves the values of the visible flags at `<contracts path>/flags`,** per caller and never cached; a flag that is not visible appears in nothing a client reads.
+- **`flags` is in `afora.json`,** in `describe()` and in `afora_project`.
 
 ## 27.2.0-beta.6 — 2026-12-27
 

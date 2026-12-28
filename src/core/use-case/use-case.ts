@@ -47,6 +47,13 @@ import {
 } from "../exception/exception";
 import { guard } from "../exception/guard";
 import {
+	ApplicationFlagsKey,
+	engineOf,
+	type FlagsHeld,
+	type FlagsHolder,
+} from "../flags/key";
+import type { AnyFlag, FlagValues } from "../flags/types/flags.interface";
+import {
 	clock,
 	elapsed,
 	type ILogger,
@@ -180,7 +187,11 @@ import { executeSteps } from "./steps/run";
 import type { CheckedSteps } from "./steps/types/check.interface";
 import type { UseCaseStep } from "./steps/types/steps.interface";
 import { validateSteps } from "./steps/validate";
-import { missingScopeContext, tenantAccessIssue } from "./tenant";
+import {
+	missingScopeContext,
+	scopeContextKeysOf,
+	tenantAccessIssue,
+} from "./tenant";
 import type { AccessDeclaration } from "./types/access.interface";
 import type { UseCaseLimit } from "./types/limits.interface";
 import type { LiveDeclaration } from "./types/live.interface";
@@ -207,6 +218,8 @@ export interface AnyUseCaseClass {
 	readonly idempotent: boolean;
 	/** What each part it yields must be, if it answers in parts. @experimental */
 	readonly parts: AnyBlueprint | undefined;
+	/** The flags it reads in `this.flags`, if it declares some. @experimental */
+	readonly flags?: readonly AnyFlag[] | undefined;
 	new (
 		// biome-ignore lint/suspicious/noExplicitAny: heterogeneous concrete UseCase constructors
 		input: any,
@@ -424,6 +437,7 @@ export interface UseCaseSettings<
 	Dependencies extends UseCaseCollection,
 	Context extends IBlueprintCollection | undefined = undefined,
 	Parts extends IBlueprintCollection | undefined = undefined,
+	Flags extends readonly AnyFlag[] = readonly AnyFlag[],
 > {
 	readonly name: string;
 	readonly blueprint: IBlueprint<Input>;
@@ -500,6 +514,14 @@ export interface UseCaseSettings<
 	 * @experimental
 	 */
 	readonly parts?: IBlueprint<Exclude<Parts, undefined>>;
+	/**
+	 * The flags it reads, made by `flagOf`: each is evaluated for the caller
+	 * before `execute`, once per call, and read as `this.flags.<name>`, or
+	 * `$flags.<name>` in a step.
+	 *
+	 * @experimental
+	 */
+	readonly flags?: Flags;
 }
 
 /** `UseCaseSettings` with the `steps` that are its `execute`. */
@@ -530,7 +552,8 @@ export interface UseCaseDeclaration<
 	Steps extends readonly UseCaseStep<Dependencies>[] | undefined = undefined,
 	Strict extends boolean = false,
 	Parts extends IBlueprintCollection | undefined = undefined,
-> extends UseCaseSettings<Input, Output, Dependencies, Context, Parts> {
+	Flags extends readonly AnyFlag[] = readonly [],
+> extends UseCaseSettings<Input, Output, Dependencies, Context, Parts, Flags> {
 	/**
 	 * What the use case does, as data (see `UseCaseStep`), which makes the
 	 * class concrete: validated here, interpreted by its `execute`, and
@@ -545,7 +568,8 @@ export interface UseCaseDeclaration<
 				NoInfer<Input>,
 				NoInfer<Context>,
 				NoInfer<Dependencies>,
-				NoInfer<Output>
+				NoInfer<Output>,
+				NoInfer<Flags>
 			>
 		: Steps;
 	/**
@@ -571,8 +595,11 @@ export interface UseCaseImplementation<
 	Context extends IBlueprintCollection | undefined = undefined,
 	Steps extends readonly UseCaseStep<Dependencies>[] | undefined = undefined,
 	Strict extends boolean = false,
+	Flags extends readonly AnyFlag[] = readonly [],
 > {
 	readonly dependencies?: Dependencies;
+	/** The flags it reads, as the `flags` setting of `useCaseOf`. @experimental */
+	readonly flags?: Flags;
 	/** What the caller supplies with each call, e.g. the user and the request; validated by this blueprint. */
 	readonly context?: IBlueprint<Exclude<Context, undefined>>;
 	/** Who may call the use case through an output, as the `access` setting of `useCaseOf`. */
@@ -590,7 +617,8 @@ export interface UseCaseImplementation<
 				NoInfer<Input>,
 				NoInfer<Context>,
 				NoInfer<Dependencies>,
-				NoInfer<Output>
+				NoInfer<Output>,
+				NoInfer<Flags>
 			>
 		: Steps;
 	/** Checks the steps at compile time, as the `strictSteps` setting of `useCaseOf`. */
@@ -632,12 +660,15 @@ export const InvalidUseCaseDependencies = exceptionOf({
 });
 
 interface RuntimeDeclaration extends Declaration {
+	readonly flags?: readonly AnyFlag[] | undefined;
 	readonly parts?: AnyBlueprint | undefined;
 	readonly useCaseName: string;
 	readonly context: AnyBlueprint | undefined;
 	readonly steps?: unknown;
 }
 interface ExecutionState {
+	/** The values of the flags it declares, once `execute` read them. */
+	flags?: Readonly<Record<string, unknown>>;
 	/** The execution that called this one as a dependency. */
 	caller?: ExecutionState;
 	/** The signal of the outermost execution, when the call gave none. */
@@ -1453,6 +1484,51 @@ function serviceOfCall(
 	return value;
 }
 
+/**
+ * Gives the call the flags it evaluates, once: those an `access.flag` already
+ * read, else its own, from the provider of the application. Every use case the call
+ * runs reads them, so a flag has one value in it.
+ */
+function holdFlags(state: ExecutionState, declaration: RuntimeDeclaration) {
+	if (state.scope?.flags !== undefined) return;
+	const application = (state.owner as FlagsHolder)[ApplicationFlagsKey];
+	const engine = engineOf(
+		declaration.flags?.[0] ??
+			(application && Object.values(application.flags)[0]),
+	);
+	if (engine === undefined) return;
+	const origin = state.scope?.origin;
+	const [key, ...others] = scopeContextKeysOf(declaration.dependencies);
+	state.scope = {
+		...state.scope,
+		providers: state.scope?.providers ?? new Map(),
+		flags: engine.hold(application?.provider, {
+			principal: origin?.principal,
+			tenant:
+				origin?.tenant?.value ??
+				(key !== undefined && others.length === 0
+					? (state.context as Record<string, unknown> | undefined)?.[key]
+					: undefined),
+		}),
+	};
+}
+
+/** The value of each of `flags` for the call of `state`, by name. */
+async function flagValuesOf(
+	state: ExecutionState,
+	flags: readonly AnyFlag[],
+): Promise<Readonly<Record<string, unknown>>> {
+	const held = state.scope?.flags as FlagsHeld;
+	const values = await Promise.all(
+		flags.map((flag) => held.read(flag, loggerOfCall(state))),
+	);
+	return Object.freeze(
+		Object.fromEntries(
+			flags.map((flag, index) => [flag.name, values[index]?.value]),
+		),
+	);
+}
+
 /** Whether `value` can replace `dependency` in `execute`. */
 function isOverrideOf(dependency: UseCaseDependency, value: unknown): boolean {
 	if (isService(dependency)) return value !== undefined;
@@ -1710,6 +1786,13 @@ export abstract class AbstractUseCase<
 			configurable: false,
 		});
 
+		if (declaration.flags !== undefined) {
+			Object.defineProperty(this, "flags", {
+				get: () => states.get(this)?.flags,
+				enumerable: true,
+			});
+		}
+
 		const implementation = this.execute;
 		if (typeof implementation !== "function") {
 			throw new InvalidUseCaseDeclaration({
@@ -1833,6 +1916,7 @@ export abstract class AbstractUseCase<
 					context: state.scope?.context ?? state.context,
 				};
 			}
+			holdFlags(state, declaration);
 			// The outermost use case of a call ends the spans its services
 			// left open: it marks the values of the services under `""`.
 			const made = state.scope?.services as Map<string, unknown> | undefined;
@@ -2004,6 +2088,9 @@ export abstract class AbstractUseCase<
 								) ?? made);
 				}
 				state.resolved = Object.freeze(resolved);
+				if (declaration.flags !== undefined) {
+					state.flags = await flagValuesOf(state, declaration.flags);
+				}
 				if (declaration.steps !== undefined) {
 					setAtomic(state.resolved as object, (key) => {
 						return atomicFor(
@@ -2302,6 +2389,21 @@ export type StepsUseCaseConstructor<
 	}) &
 	UseCaseStatics<Input, Output, Dependencies, Context>;
 
+/** `Class` whose instances have `this.flags`, when the use case declares flags. */
+export type WithFlags<Class, Flags extends readonly AnyFlag[]> = [
+	Flags,
+] extends [readonly []]
+	? Class
+	: Class &
+			// A mixin takes `any[]`, so that its instance type joins that of the class.
+			(abstract new (
+				// biome-ignore lint/suspicious/noExplicitAny: the signature of a mixin
+				...args: any[]
+			) => {
+				/** The flags of the call, evaluated before `execute`. */
+				readonly flags: FlagValues<Flags>;
+			});
+
 /**
  * Declares an operation. With `steps` the class is concrete: its `execute`
  * interprets them. Without, it is abstract: extend it and implement an async
@@ -2336,6 +2438,7 @@ export function useCaseOf<
 		| undefined = undefined,
 	Strict extends boolean = false,
 	Parts extends IBlueprintCollection | undefined = undefined,
+	const Flags extends readonly AnyFlag[] = readonly [],
 >(
 	settings: UseCaseDeclaration<
 		Input,
@@ -2344,13 +2447,17 @@ export function useCaseOf<
 		Context,
 		Steps,
 		Strict,
-		Parts
+		Parts,
+		Flags
 	>,
-): [Steps] extends [undefined]
-	? [Parts] extends [IBlueprintCollection]
-		? PartsUseCaseConstructor<Input, Output, Dependencies, Context, Parts>
-		: UseCaseConstructor<Input, Output, Dependencies, Context>
-	: StepsUseCaseConstructor<Input, Output, Dependencies, Context>;
+): WithFlags<
+	[Steps] extends [undefined]
+		? [Parts] extends [IBlueprintCollection]
+			? PartsUseCaseConstructor<Input, Output, Dependencies, Context, Parts>
+			: UseCaseConstructor<Input, Output, Dependencies, Context>
+		: StepsUseCaseConstructor<Input, Output, Dependencies, Context>,
+	Flags
+>;
 export function useCaseOf(
 	settings: Parameters<typeof declareUseCase>[0],
 ): unknown {
@@ -2391,14 +2498,26 @@ export function implementationOf<
 	Parts extends IBlueprintCollection,
 	const Dependencies extends UseCaseCollection = Record<never, never>,
 	Context extends IBlueprintCollection | undefined = undefined,
+	const Flags extends readonly AnyFlag[] = readonly [],
 >(
 	contract: UseCaseContract<Input, Output, RouteDeclaration | undefined> & {
 		readonly parts: IBlueprint<Parts>;
 	},
-	settings?: UseCaseImplementation<Input, Output, Dependencies, Context> & {
+	settings?: UseCaseImplementation<
+		Input,
+		Output,
+		Dependencies,
+		Context,
+		undefined,
+		false,
+		Flags
+	> & {
 		readonly steps?: undefined;
 	},
-): PartsUseCaseConstructor<Input, Output, Dependencies, Context, Parts>;
+): WithFlags<
+	PartsUseCaseConstructor<Input, Output, Dependencies, Context, Parts>,
+	Flags
+>;
 export function implementationOf<
 	Input extends IBlueprintCollection,
 	Output extends UseCaseOutput,
@@ -2408,6 +2527,7 @@ export function implementationOf<
 		| readonly UseCaseStep<NoInfer<Dependencies>>[]
 		| undefined = undefined,
 	Strict extends boolean = false,
+	const Flags extends readonly AnyFlag[] = readonly [],
 >(
 	contract: UseCaseContract<Input, Output, RouteDeclaration | undefined>,
 	settings?: UseCaseImplementation<
@@ -2416,11 +2536,15 @@ export function implementationOf<
 		Dependencies,
 		Context,
 		Steps,
-		Strict
+		Strict,
+		Flags
 	>,
-): [Steps] extends [undefined]
-	? UseCaseConstructor<Input, Output, Dependencies, Context>
-	: StepsUseCaseConstructor<Input, Output, Dependencies, Context>;
+): WithFlags<
+	[Steps] extends [undefined]
+		? UseCaseConstructor<Input, Output, Dependencies, Context>
+		: StepsUseCaseConstructor<Input, Output, Dependencies, Context>,
+	Flags
+>;
 export function implementationOf(
 	contract: unknown,
 	settings: unknown = {},
@@ -2577,12 +2701,27 @@ function declareUseCase(
 		const declared = routeDeclarationOf(settings.route, blueprint, response);
 		route = typeof declared === "string" ? invalidSetting(declared) : declared;
 	}
+	const { flags } = settings;
+	if (
+		flags !== undefined &&
+		(!Array.isArray(flags) ||
+			!flags.every((flag) => engineOf(flag) !== undefined) ||
+			new Set(flags.map((flag) => flag.name)).size !== flags.length)
+	) {
+		invalidSetting(
+			"Expected flags to be a list of flags made by flagOf, each name once.",
+		);
+	}
 	let access: AccessDeclaration | undefined;
 	if (settings.access !== undefined) {
 		const declared = accessDeclarationOf(settings.access, blueprint);
 		access = typeof declared === "string" ? invalidSetting(declared) : declared;
 		const tenant = tenantAccessIssue(access, dependencies);
 		if (tenant !== undefined) invalidSetting(tenant);
+		const asked = flags?.find((flag) => flag.name === access?.flag);
+		if (asked && typeof asked.default !== "boolean") {
+			invalidSetting("Expected access.flag to name a boolean flag.");
+		}
 	}
 	let limits: readonly UseCaseLimit[] | undefined;
 	if (settings.limits !== undefined) {
@@ -2619,7 +2758,7 @@ function declareUseCase(
 			: declaredParts;
 	if (settings.steps !== undefined) {
 		validateSteps(
-			{ name, blueprint, context, dependencies, errors, access },
+			{ name, blueprint, context, dependencies, errors, access, flags },
 			settings.steps,
 		);
 	}
@@ -2648,6 +2787,7 @@ function declareUseCase(
 		static readonly access = access;
 		static readonly idempotent = idempotent;
 		static readonly parts = parts;
+		static readonly flags = flags && Object.freeze([...flags]);
 		static run(input: unknown = {}, options?: unknown): Promise<unknown> {
 			// biome-ignore lint/complexity/noThisInStatic: the class it is called on, a subclass
 			return runUseCase(this as unknown as AnyUseCaseClass, input, options);

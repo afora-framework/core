@@ -319,6 +319,12 @@ export const fastify = sinkOf<FastifyInstance, FastifyOptions, FastifyHooks>({
 					send(reply, served.handle(requestOf(request, reply))),
 				);
 			}
+			const { flags } = table;
+			if (flags) {
+				scope.get(flags.path, async (request, reply) =>
+					send(reply, await flags.handle(requestOf(request, reply))),
+				);
+			}
 			// The streams of the stages before this one, such as `sse`.
 			for (const stream of table.streams ?? []) {
 				scope.get(stream.path, async (request, reply) =>

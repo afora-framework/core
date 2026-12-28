@@ -245,6 +245,11 @@ export const hono = sinkOf<Hono, HonoOptions, HonoHooks>({
 				app.get(served.path, (c) => send(served.handle(requestOf(c))));
 		}
 
+		const { flags } = table;
+		if (flags) {
+			app.get(flags.path, (c) => flags.handle(requestOf(c)).then(send));
+		}
+
 		// The streams of the stages before this one, such as `sse`.
 		for (const stream of table.streams ?? []) {
 			app.get(stream.path, (c) => stream.handle(requestOf(c)).then(send));

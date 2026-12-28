@@ -897,6 +897,11 @@ function responsesOf(
 		if ((access.scopes?.length ?? 0) > 0 || access.owner) names.set(403, []);
 		if (access.verified) names.set(403, ["EmailNotVerified"]);
 	}
+	// The flag is never named: it may be one no client is told of.
+	if (access?.flag !== undefined) {
+		if (!names.has(403)) names.set(403, []);
+		names.set(503, []);
+	}
 	if (limitsForbid(operation) && !names.has(403)) names.set(403, []);
 	if (operation.versioned) names.set(409, []);
 	if (operation.idempotent) {

@@ -383,9 +383,10 @@ export type {
 // examples, the packages and the docs, and covered by a stable export. See
 // "Moved before 27.0" in `docs/api-tiers.md`.
 
+// promote when: with `flagOf`, how `describe` gives a flag.
+export type { FlagDescription } from "./core/application/types/application.interface";
 // promote when: with `localizedPluginOf`, the client of contracts that answer localized fields.
 export type { LocalizedClientOf } from "./core/client/types/client.interface";
-
 // promote when: with `Delivery`, what the engine raises and reads.
 export { InvalidDeliveryRequest } from "./core/delivery/engine-exceptions";
 // promote when: with `Delivery`, what the engine raises and reads.
@@ -420,6 +421,39 @@ export type {
 // still change; `app.describe()` is the stable read of `versioned` and `expires`.
 // promote when: a stable signature needs to name it.
 export type { EntityStorageSettings } from "./core/entity/types/entity.interface";
+// promote when: with the `flags` of an application, how a flag is declared and
+// its rules are checked have not changed for one minor release.
+// promote when: with `flagOf`, what rules that do not pass a flag are refused with.
+export {
+	InvalidFlagDeclaration,
+	InvalidFlagRules,
+} from "./core/flags/exceptions";
+// promote when: with `InvalidFlagDeclaration`, what `flags` of an application takes.
+export { flagOf } from "./core/flags/flag";
+// promote when: with `FlagProvider`, once an application has kept its rules
+// through one for one minor release.
+export { inMemoryFlags, repositoryFlags } from "./core/flags/providers";
+// promote when: with `flagOf`, the shape of a rule set.
+export { ruleSetOf } from "./core/flags/rules";
+// promote when: with `flagOf`.
+// promote when: with `inMemoryFlags`.
+export type {
+	AnyFlag,
+	Flag,
+	FlagClaimValue,
+	FlagCondition,
+	FlagInputOf,
+	FlagProvider,
+	FlagRule,
+	FlagRuleSet,
+	FlagRulesRepository,
+	FlagStore,
+	FlagValueOf,
+	FlagValues,
+} from "./core/flags/types/flags.interface";
+// promote when: with `access.flag`, what a call is refused with when its flag
+// cannot be read.
+export { FlagUnavailable } from "./core/output/exceptions";
 // promote when: with `presentationIssuesOf`, the keys it checks against.
 export type {
 	PresentationIssue,

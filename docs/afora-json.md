@@ -536,6 +536,10 @@ The sink `messages` (experimental) runs an operation for each message another sy
 
 `input` is the same for every run, and has to hold what the use case of the job requires (`missing_schedule_input`). Its keys are checked here, and its values only when the application is declared: `{ "days": "x" }` for an integer passes `validateSpec`, and `applicationOf` refuses it. `every` goes from one minute to 365 days, and an expression that never happens is refused (`invalid_schedule`). A schedule may name a job of a spec this one extends. Nothing ticks unless the [deliveries run](schedules.md#running).
 
+## Flags
+
+`flags` (experimental) declares values read per call from rules ([Feature flags](flags.md#in-an-aforajson)): each has a `field`, a `default` and optionally `visible`. A use case lists the ones it reads in `flags` and reads them as `$flags.<name>`; `access.flag` names a boolean one that has to be on.
+
 ## Teams
 
 `teams` (experimental) says who is in a tenant and with which role, for the standard use cases of a team, which name one in the option `team` ([Teams](teams.md#in-an-aforajson)). A team names its three repositories, the context key that says the team of a call, the scopes of each role, the one that owns and the scope that manages the members:
@@ -1498,7 +1502,7 @@ A class usually extends the generated `<Name>Base`, and then it declares what th
 - **What is compared:** `route`, `access`, `input`, `response`, `context`, `errors`, `idempotent`, `parts`, `limits` and `live`. A difference throws `InvalidApplicationDeclaration`, which names the use case and the keys that differ. `afora-codegen check` and `generate` read the spec alone, so they do not tell it.
 - **A class that extends its base passes** with no work, unless it overrides one of those keys, with a static member or with `@Route` or `@Access`. Declare the key in the spec instead.
 - **Any other class is compared by what it means.** The order of keys, scopes, errors and limits, the unit of a window, a default that is written out, the name of a property and its documentation make no difference. The constraints and the options of a property do (`"hosts": "public"`), and so do whether it is optional, sensitive or unique and the code that handles its value. A record, an entity and an exception must be the same class.
-- **What is not compared:** the `name` of the class and what documents it (`description`, `tags`, `deprecated`, `presentation`), and how it does its work (`dependencies`, `steps`, `strictSteps`). A `select` by `tags` in an output reads the tags of the class, so keep them the same where one chooses what is served.
+- **What is not compared:** the `name` of the class and what documents it (`description`, `tags`, `deprecated`, `presentation`), and how it does its work (`dependencies`, `flags`, `steps`, `strictSteps`). A `select` by `tags` in an output reads the tags of the class, so keep them the same where one chooses what is served.
 
 ## Entities with methods
 

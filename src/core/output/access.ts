@@ -2,7 +2,19 @@ import type {
 	AnyBlueprint,
 	BlueprintField,
 } from "../blueprint/types/blueprint.interface";
+import {
+	ApplicationFlagsKey,
+	engineOf,
+	type FlagsHeld,
+	type FlagsHolder,
+} from "../flags/key";
+import { resolveLogger } from "../logger/logger";
 import { parseField } from "../parse/parse";
+import {
+	ApplicationRuntimeKey,
+	type RuntimeHolder,
+	withApplicationRuntime,
+} from "../runtime-scope";
 import {
 	holdsScope,
 	isPrincipal,
@@ -11,14 +23,19 @@ import {
 } from "../use-case/access";
 import { EmailNotVerified } from "../use-case/exceptions";
 import type { CheckedTenant } from "../use-case/scope";
-import { tenantAccessIssue } from "../use-case/tenant";
+import { scopeContextKeysOf, tenantAccessIssue } from "../use-case/tenant";
 import type {
 	AccessDeclaration,
 	Principal,
 } from "../use-case/types/access.interface";
-import type { UseCaseCollection } from "../use-case/use-case";
+import type { AnyUseCaseClass, UseCaseCollection } from "../use-case/use-case";
 import { coerceTextValues } from "./coerce";
-import { Forbidden, InvalidOutputStage, Unauthenticated } from "./exceptions";
+import {
+	FlagUnavailable,
+	Forbidden,
+	InvalidOutputStage,
+	Unauthenticated,
+} from "./exceptions";
 import type { OperationCallOptions } from "./types/output.interface";
 
 /** The `invoke` of the operations whose use case asks who calls, as the output made them. */
@@ -90,14 +107,85 @@ function tenantReaderOf(
 			? [blueprint.properties[key] as BlueprintField]
 			: [],
 	);
-	return (given) => {
-		let value: unknown = Object.hasOwn(given, key) ? given[key] : undefined;
-		for (const field of fields) {
-			if (value === undefined || value === null) break;
-			const parsed = parseField(field, value, [key], id);
-			value = parsed.issues === undefined ? parsed.value : undefined;
+	return (given) => ({ key, value: handledValue(fields, given, key, id) });
+}
+
+/**
+ * The value of `key` in the context `given`, as the use case gets it: through
+ * each of `fields` in turn; `undefined` when one refuses it.
+ */
+function handledValue(
+	fields: readonly BlueprintField[],
+	given: Readonly<Record<string, unknown>>,
+	key: string,
+	source: string,
+): unknown {
+	let value: unknown = Object.hasOwn(given, key) ? given[key] : undefined;
+	for (const field of fields) {
+		if (value === undefined || value === null) break;
+		const parsed = parseField(field, value, [key], source);
+		value = parsed.issues === undefined ? parsed.value : undefined;
+	}
+	return value;
+}
+
+/**
+ * The gate of `access.flag` of the operation `id`, made once, or `undefined`
+ * without one. It reads the flag for the caller and gives the flags of the
+ * call, which its use cases read too. It fails closed: `FlagUnavailable`
+ * when the flag is not one of the use case or of its application, its
+ * provider fails or its rules cannot be read, and `Forbidden` when it is not on.
+ */
+export function flagGateOf(
+	id: string,
+	UseCase: AnyUseCaseClass,
+	ofCommand?: AnyBlueprint,
+):
+	| ((
+			principal: Principal | null | undefined,
+			context: unknown,
+			tenant?: CheckedTenant,
+	  ) => Promise<FlagsHeld>)
+	| undefined {
+	const name = UseCase.access?.flag;
+	if (name === undefined) return undefined;
+	const own = UseCase.flags?.find((flag) => flag.name === name);
+	const [key, ...others] = scopeContextKeysOf(UseCase.dependencies);
+	const fields = [ofCommand, UseCase.context].flatMap((blueprint) =>
+		key !== undefined && blueprint && Object.hasOwn(blueprint.properties, key)
+			? [blueprint.properties[key] as BlueprintField]
+			: [],
+	);
+	return async (principal, context, tenant) => {
+		const application = (UseCase as FlagsHolder)[ApplicationFlagsKey];
+		const flag =
+			own ??
+			(application && Object.hasOwn(application.flags, name)
+				? application.flags[name]
+				: undefined);
+		const engine = engineOf(flag);
+		if (!flag || !engine) throw new FlagUnavailable({ source: id });
+		const held = engine.hold(application?.provider, {
+			principal,
+			tenant:
+				tenant?.value ??
+				(key !== undefined &&
+				others.length === 0 &&
+				typeof context === "object" &&
+				context !== null
+					? handledValue(fields, context as Record<string, unknown>, key, id)
+					: undefined),
+		});
+		const read = () => held.read(flag, resolveLogger(undefined, UseCase));
+		const runtime = (UseCase as RuntimeHolder)[ApplicationRuntimeKey];
+		const { value, failed } = await (runtime === undefined
+			? read()
+			: withApplicationRuntime(runtime, read));
+		if (failed) throw new FlagUnavailable({ source: id });
+		if (value !== true) {
+			throw new Forbidden({ source: id, details: { reason: "flag" } });
 		}
-		return { key, value };
+		return held;
 	};
 }
 

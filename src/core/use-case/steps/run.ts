@@ -12,6 +12,7 @@ import type { StepExpression } from "./types/expression.interface";
 interface Host {
 	readonly input: unknown;
 	readonly context: unknown;
+	readonly flags?: unknown;
 	readonly constructor: {
 		readonly useCaseName: string;
 		readonly dependencies?: Readonly<Record<string, unknown>>;
@@ -53,6 +54,8 @@ export async function executeSteps(
 				return followPath(now, path);
 			}
 			const named = bound(root);
+			if (root === "flags" && named === undefined)
+				return followPath(this.flags, path);
 			// A name a step binds before wins, as a use case may call a delivery of its own.
 			if (root === "delivery" && named === undefined)
 				return followPath(host?.delivery, path);

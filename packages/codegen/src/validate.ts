@@ -19,6 +19,7 @@ import {
 import { checkEntityEvents } from "./entity-events";
 import { checkEntityExpires } from "./entity-expires";
 import { checkEntitySchema } from "./entity-schema";
+import { checkFlags } from "./flags";
 import { checkDeliveries } from "./formula-declarations";
 import { installedFormulas, resumeFormulasOf } from "./formula-installed";
 import { withFormulaIssues } from "./formulas";
@@ -143,6 +144,7 @@ const TOP_LEVEL_KEYS = [
 	"queues",
 	"jobs",
 	"schedules",
+	"flags",
 	"teams",
 	"subscriptions",
 	"services",
@@ -1890,6 +1892,7 @@ function check(
 		return fields;
 	};
 	checkPresentations(own, scope, issues);
+	checkFlags(input, scope, checkInline, issues);
 	checkRetrieval(own, scope, issues);
 	for (const decl of own) {
 		switch (decl.kind) {
