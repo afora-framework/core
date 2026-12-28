@@ -101,7 +101,7 @@ describe("the objects of an image", () => {
 		expect(storage.keys()).toEqual(made);
 	});
 
-	test("of a row soft deleted before its job ran: the upload is kept (#678)", async () => {
+	test("of a row soft deleted before its job ran: the job waits for it to be restored (#678)", async () => {
 		const storage = memoryStorage();
 		const blog = illustratedApp(undefined, storage, world(), {
 			deletion: "soft",
@@ -110,8 +110,62 @@ describe("the objects of an image", () => {
 		await blog.setImage(id);
 		const kept = storage.keys();
 		await blog.run("delete", { id });
-		await blog.settle();
+		expect((await blog.drain()).failed).toBe(1);
 		expect(storage.keys()).toEqual(kept);
+		await blog.app.repositories.Posts.restore(id);
+		blog.later();
+		await blog.settle();
+		expect((await blog.coverOf(id))?.state).toBe("ready");
+		expect(storage.keys()).toHaveLength(5);
+	});
+
+	test("of a row soft deleted while its job ran, then restored: ready (#678)", async () => {
+		const storage = memoryStorage();
+		const inner = memoryImageProcessor();
+		let during: (() => Promise<unknown>) | undefined;
+		const blog = illustratedApp(
+			{
+				process: async (bytes, options) => {
+					const work = during;
+					during = undefined;
+					await work?.();
+					return inner.process(bytes, options);
+				},
+			},
+			storage,
+			world(),
+			{ deletion: "soft" },
+		);
+		const id = await blog.create();
+		await blog.setImage(id);
+		during = () => blog.run("delete", { id });
+		// Past the last attempt: it is never marked done while it is pending.
+		for (let attempt = 1; attempt <= 9; attempt++) {
+			await blog.drain();
+			blog.later();
+		}
+		await blog.app.repositories.Posts.restore(id);
+		await blog.settle();
+		expect((await blog.coverOf(id))?.state).toBe("ready");
+		expect(storage.keys()).toHaveLength(5);
+	});
+
+	test("of a row never restored: the delivery fails, and is not done (#678)", async () => {
+		const storage = memoryStorage();
+		const blog = illustratedApp(undefined, storage, world(), {
+			deletion: "soft",
+		});
+		const id = await blog.create();
+		await blog.setImage(id);
+		await blog.run("delete", { id });
+		let failed = 0;
+		for (let attempt = 1; attempt <= 11; attempt++) {
+			const drained = await blog.drain();
+			failed += drained.failed + (drained.dead ?? 0);
+			blog.later();
+		}
+		expect(failed).toBe(10);
+		expect(storage.keys()).toHaveLength(1);
 	});
 
 	// The core raises nothing when a row expires: see limits.md.

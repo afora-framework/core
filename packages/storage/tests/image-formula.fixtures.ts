@@ -73,7 +73,15 @@ export function illustratedApp(
 	) {}
 	const Posts = repositoryOf({
 		entity: Post,
-		actions: ["findById", "findMany", "patch", "create", "update", "delete"],
+		actions: [
+			"findById",
+			"findMany",
+			"patch",
+			"create",
+			"update",
+			"delete",
+			...(rows.deletion ? (["restore"] as const) : []),
+		],
 		...(rows.deletion && { deletion: rows.deletion }),
 	});
 	const access = { public: true } as const;

@@ -458,8 +458,6 @@ export const makeImageVariants = useCasePluginOf("makeImageVariants", {
 			const directory = await settings.directoryIn(image, id);
 			if (directory === undefined) return {};
 			const row = await settings.read(repository, id);
-			// A deleted row keeps its objects: it may be restored.
-			if (row?.isDeleted) return {};
 			const value = settings.imageIn(row);
 			if (
 				value === undefined ||
@@ -470,6 +468,14 @@ export const makeImageVariants = useCasePluginOf("makeImageVariants", {
 				return {};
 			}
 			if (value.state !== "pending") return {};
+			// A soft deleted row takes no write, and may be restored: the
+			// delivery fails, to be tried again, and is never done while pending.
+			if (row?.isDeleted) {
+				throw new RepositoryConcurrencyConflict({
+					source: "makeImageVariants",
+					details: { id },
+				} as never);
+			}
 			try {
 				const saved = await make(
 					settings,
@@ -486,6 +492,13 @@ export const makeImageVariants = useCasePluginOf("makeImageVariants", {
 					{ [key]: { ...value, state: "failed" } },
 					{ where: { [key]: value } },
 				);
+				// deleted while the job ran: see above
+				if (
+					failed === undefined &&
+					(await settings.read(repository, id))?.isDeleted
+				) {
+					throw error;
+				}
 				if (failed !== undefined) {
 					await removeAll(
 						storage,
