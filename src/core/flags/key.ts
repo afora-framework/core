@@ -36,6 +36,8 @@ export const FlagEngineKey: unique symbol = Symbol("afora.flag.engine");
 export interface ApplicationFlags {
 	readonly flags: Readonly<Record<string, AnyFlag>>;
 	readonly provider: FlagProvider | undefined;
+	/** The application that declares each flag, for `describe()`. */
+	readonly from: Readonly<Record<string, string>>;
 }
 
 export const ApplicationFlagsKey: unique symbol = Symbol(

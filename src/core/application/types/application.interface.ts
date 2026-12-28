@@ -1008,6 +1008,17 @@ export interface UseCaseDependencyDescription {
 	readonly ref: string;
 }
 
+/** A flag of an application, as `describe()` gives it. @experimental */
+export interface FlagDescription {
+	/** The application that declares it. */
+	readonly from: string;
+	/** What its value is. */
+	readonly field: FieldDescription;
+	readonly default: unknown;
+	/** Present when a client may be told of it. */
+	readonly visible?: true;
+}
+
 /** A use case: its metadata, fields and what it depends on. */
 export interface UseCaseDescription {
 	readonly from: string;
@@ -1022,6 +1033,8 @@ export interface UseCaseDescription {
 	readonly presentation?: UseCasePresentation;
 	/** Who may call it, from the `access` setting or `@Access`. */
 	readonly access?: AccessDeclaration;
+	/** The names of the flags it reads, from the `flags` setting. @experimental */
+	readonly flags?: readonly string[];
 	/** How many times it may be called, from the `limits` setting. */
 	readonly limits?: readonly UseCaseLimit[];
 	/**
@@ -1244,6 +1257,13 @@ export interface ApplicationDescription {
 	readonly jobs?: Readonly<Record<string, JobDescription>>;
 	/** Its schedules (inherited ones included), by name; present only when it has some. */
 	readonly schedules?: Readonly<Record<string, ScheduleDescription>>;
+	/**
+	 * Its flags (inherited ones included), by name; present only when it has
+	 * some.
+	 *
+	 * @experimental
+	 */
+	readonly flags?: Readonly<Record<string, FlagDescription>>;
 	/**
 	 * The teams of its standard use cases (inherited ones included), by name;
 	 * present only when it has some.

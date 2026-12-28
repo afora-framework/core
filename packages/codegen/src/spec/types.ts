@@ -986,11 +986,31 @@ export interface RouteSpec {
 	readonly body?: boolean;
 }
 
+/**
+ * A flag of the application: the `flagOf` of its name.
+ *
+ * @experimental
+ */
+export interface FlagSpec {
+	/** What its value is: any field. */
+	readonly field: FieldSpec;
+	/** Its value when no rule gives one. */
+	readonly default: unknown;
+	/** Whether a client may be told of it. */
+	readonly visible?: boolean;
+}
+
 /** Who may call a use case: the `access` of `useCaseOf`. */
 export type AccessSpec =
-	| { readonly public: true }
+	| {
+			readonly public: true;
+			/** A boolean flag of `flags` that must be on for the caller. Experimental. */
+			readonly flag?: string;
+	  }
 	| {
 			readonly public?: false;
+			/** A boolean flag of `flags` that must be on for the caller. Experimental. */
+			readonly flag?: string;
 			readonly scopes?: readonly string[];
 			readonly owner?: { readonly input: string; readonly claim?: string };
 			readonly context?: Readonly<Record<string, string>>;
@@ -1041,6 +1061,8 @@ export interface UseCaseSpec {
 	readonly parts?: BlueprintRefSpec;
 	/** Key -> name of a use case, repository or environment, of a service (a key of `services`), `"Logger"` or `"CurrentDelivery"`. */
 	readonly dependencies?: Readonly<Record<string, string>>;
+	/** The flags it reads, in `this.flags` or `$flags.<name>`. Experimental. */
+	readonly flags?: readonly string[];
 	/** Declared exceptions or core exceptions (by class name) a caller should expect. */
 	readonly errors?: readonly string[];
 	/**
@@ -1394,6 +1416,8 @@ export interface Spec {
 	readonly queues?: Readonly<Record<string, QueueSpec>>;
 	readonly jobs?: Readonly<Record<string, JobSpec>>;
 	readonly schedules?: Readonly<Record<string, ScheduleSpec>>;
+	/** The flags of the application (`applicationOf({ flags })`), by camelCase name. Experimental. */
+	readonly flags?: Readonly<Record<string, FlagSpec>>;
 	/** The teams that the standard use cases `team*` name, by PascalCase name. */
 	readonly teams?: Readonly<Record<string, TeamSpec>>;
 	/** The operations that run when an event is raised (`applicationOf({ subscriptions })`), by name; they need `delivery`. */

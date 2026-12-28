@@ -684,6 +684,27 @@ function describedOperations(
 	};
 }
 
+/** The flags the application declares itself, as the spec writes them. */
+function describedFlags(extraction: Extraction): { flags?: Json } {
+	const { description } = extraction;
+	const own = Object.entries(description.flags ?? {}).filter(
+		([, flag]) => flag.from === description.name,
+	);
+	if (own.length === 0) return {};
+	return {
+		flags: Object.fromEntries(
+			own.map(([name, flag]) => [
+				name,
+				{
+					field: canonicalField(extraction.field(flag.field)),
+					default: structuredClone(flag.default),
+					...(flag.visible ? { visible: true } : {}),
+				},
+			]),
+		),
+	};
+}
+
 /**
  * The `afora.json` of an application: the inverse of `generate`. Only the
  * declarations the application registered itself are included; those it
@@ -1017,6 +1038,7 @@ export function extractSpec(
 	const routing = (value: {
 		readonly route?: unknown;
 		readonly access?: unknown;
+		readonly flags?: readonly string[];
 		readonly idempotent?: true;
 		readonly limits?: unknown;
 		readonly live?: {
@@ -1030,6 +1052,7 @@ export function extractSpec(
 		...(value.access === undefined
 			? {}
 			: { access: structuredClone(value.access) }),
+		...(value.flags === undefined ? {} : { flags: [...value.flags] }),
 		...(value.idempotent ? { idempotent: true } : {}),
 		...(value.limits === undefined
 			? {}
@@ -1391,6 +1414,7 @@ export function extractSpec(
 			),
 		),
 		...describedSchedules(description),
+		...describedFlags(extraction),
 		...describedTeams(description),
 		...(subscriptions.length > 0
 			? { subscriptions: Object.fromEntries(subscriptions) }

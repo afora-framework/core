@@ -383,9 +383,10 @@ export type {
 // examples, the packages and the docs, and covered by a stable export. See
 // "Moved before 27.0" in `docs/api-tiers.md`.
 
+// promote when: with `flagOf`, how `describe` gives a flag.
+export type { FlagDescription } from "./core/application/types/application.interface";
 // promote when: with `localizedPluginOf`, the client of contracts that answer localized fields.
 export type { LocalizedClientOf } from "./core/client/types/client.interface";
-
 // promote when: with `Delivery`, what the engine raises and reads.
 export { InvalidDeliveryRequest } from "./core/delivery/engine-exceptions";
 // promote when: with `Delivery`, what the engine raises and reads.

@@ -738,6 +738,10 @@ function flagsOf(
 		{},
 		...before.map((one) => one?.flags),
 	);
+	const from: Record<string, string> = Object.assign(
+		{},
+		...before.map((one) => one?.from),
+	);
 	const own = settings.flags ?? {};
 	if (typeof own !== "object" || Array.isArray(own)) {
 		invalid(name, "Expected `flags` to be an object of flags by name.");
@@ -750,6 +754,7 @@ function flagsOf(
 			);
 		}
 		flags[key] = flag as AnyFlag;
+		from[key] = name;
 	}
 	const provider =
 		(settings.flagProvider as FlagProvider | undefined) ??
@@ -785,7 +790,7 @@ function flagsOf(
 	}
 	return Object.keys(flags).length === 0 && provider === undefined
 		? undefined
-		: Object.freeze({ flags: Object.freeze(flags), provider });
+		: Object.freeze({ flags: Object.freeze(flags), provider, from });
 }
 
 /**
@@ -1795,6 +1800,7 @@ function describeRegistry(
 	audit: ApplicationAudit | undefined,
 	jobs: ApplicationJobs,
 	schedules: ApplicationSchedules,
+	flags: ApplicationFlags | undefined,
 ): ApplicationDescription {
 	const scope: Scope = {
 		properties: referencesOf(registry, "properties"),
@@ -2095,6 +2101,21 @@ function describeRegistry(
 		...(audit === undefined ? {} : { audit: auditDescriptionOf(audit) }),
 		...jobsDescriptionOf(jobs),
 		...schedulesDescriptionOf(schedules),
+		...(flags === undefined || Object.keys(flags.flags).length === 0
+			? {}
+			: {
+					flags: Object.fromEntries(
+						Object.values(flags.flags).map((flag) => [
+							flag.name,
+							{
+								from: flags.from[flag.name] as string,
+								field: fieldDescriptionOf(flag.field, scope),
+								default: JSON.parse(JSON.stringify(flag.default)),
+								...(flag.visible ? { visible: true as const } : {}),
+							},
+						]),
+					),
+				}),
 		...teamsDescriptionOf(teamsIn(registry.useCases.values()), repositories),
 		...(Object.keys(services).length === 0
 			? {}
@@ -2194,6 +2215,9 @@ function describeRegistry(
 				...presentationEntryOf<UseCasePresentation>(UseCase),
 				...(UseCase.route === undefined ? {} : { route: UseCase.route }),
 				...(UseCase.access === undefined ? {} : { access: UseCase.access }),
+				...(UseCase.flags === undefined
+					? {}
+					: { flags: UseCase.flags.map((flag) => flag.name) }),
 				...(limits === undefined ? {} : { limits }),
 				...describeLive(UseCase),
 				...(UseCase.idempotent ? { idempotent: true } : {}),
@@ -3778,6 +3802,7 @@ export function applicationOf<
 				audit,
 				jobs,
 				schedules,
+				declaredFlags,
 			),
 		get started() {
 			return started;
