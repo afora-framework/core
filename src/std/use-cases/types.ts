@@ -743,12 +743,12 @@ type Changed<Field extends BlueprintField> =
 	MayBeAbsent<Field> extends true ? ClearableField<Field> : Optional<Field>;
 
 /** The input of `update`: the id, and each change key that is not sensitive, optional; `null` clears one the entity may lack. */
-type UpdateInput<Repository> = {
+type UpdateInput<Repository, Omitted = never> = {
 	readonly [Key in
 		| "id"
 		| Exclude<
 				ChangeKey<Repository>,
-				SensitiveKey<Repository>
+				SensitiveKey<Repository> | Omitted
 		  > as Key extends "id"
 		? Key
 		: HoldsEntity<Props<Repository>[Key]> extends true
@@ -919,6 +919,7 @@ export type UpdateMaker = <
 	Repository extends AnyRepository,
 	const Options extends StdEntityOptions<Repository> &
 		Pick<StdCreateOptions<Repository>, "relations"> = None,
+	const Omitted extends KeyOf<Repository> = never,
 	const Owner = undefined,
 	const Dependencies extends UseCaseCollection = None,
 >(
@@ -926,8 +927,8 @@ export type UpdateMaker = <
 	options?: Options &
 		Hookable<
 			Repository,
-			Expected<Repository, UpdateInput<Repository>>,
-			never,
+			Expected<Repository, UpdateInput<Repository, Omitted>>,
+			Omitted,
 			None,
 			Owner,
 			Dependencies,
@@ -936,7 +937,7 @@ export type UpdateMaker = <
 ) => EntityUseCase<
 	Repository,
 	Options,
-	Expected<Repository, UpdateInput<Repository>>,
+	Expected<Repository, UpdateInput<Repository, Omitted>>,
 	Dependencies
 >;
 

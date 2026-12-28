@@ -47,11 +47,14 @@ function inputOf(app: Describable, operation: string, threadId: string) {
 		name.toLowerCase().startsWith(operation.toLowerCase()),
 	)?.[1] as { input: Record<string, unknown> };
 	return Object.fromEntries(
-		Object.keys(described.input).map((key) => {
-			if (key === "threadId") return [key, threadId];
-			if (!(key in VALUES)) throw new Error(`no value for "${key}"`);
-			return [key, VALUES[key]];
-		}),
+		// A page is the first one, of the default size.
+		Object.keys(described.input)
+			.filter((key) => key !== "limit" && key !== "after")
+			.map((key) => {
+				if (key === "threadId") return [key, threadId];
+				if (!(key in VALUES)) throw new Error(`no value for "${key}"`);
+				return [key, VALUES[key]];
+			}),
 	);
 }
 
@@ -198,7 +201,7 @@ function tenants(of: {
 	const Rooms = repositoryOf({
 		entity: Room,
 		...(of.threads === undefined ? {} : { scope: of.threads as typeof scope }),
-		actions: ["findMany", "create", "patchMany", "deleteMany"],
+		actions: ["findMany", "findCursor", "create", "patchMany", "deleteMany"],
 	});
 	const Notes = repositoryOf({
 		entity: Note,
@@ -206,7 +209,7 @@ function tenants(of: {
 			? {}
 			: { scope: of.messages as typeof scope }),
 		relations: [Rooms],
-		actions: ["findMany", "create", "deleteMany"],
+		actions: ["findMany", "findCursor", "create", "deleteMany"],
 	});
 	const Chat = commandOf({
 		name: "Chat",
@@ -332,4 +335,43 @@ test("the standard operations over a thread are for its owner only (#676)", asyn
 	const mine = await run("get", { id }, "ana");
 	expect(JSON.stringify(mine)).toContain(String(id));
 	expect(JSON.stringify(mine)).not.toContain('"ana"');
+});
+
+test("no input of the standard create and update takes a key the formulas keep (#676)", () => {
+	class Talk extends entityOf(
+		blueprintOf(() => ({})),
+		{ name: "Talk", formulas: [ChatFormulas.context.conversation] },
+	) {}
+	const Talks = repositoryOf({
+		entity: Talk,
+		actions: ["findById", "create", "update"],
+	});
+	const App = applicationOf({
+		name: "kept",
+		commands: {
+			Talks: commandOf({
+				name: "Talks",
+				useCases: resourceOf(Talks, {
+					path: "/talks",
+					actions: ["create", "update"],
+				}),
+			}),
+		},
+		repositories: { Talks },
+		entities: { Talk },
+		provider: inMemoryProvider(),
+	});
+	const described = App.describe() as unknown as {
+		readonly useCases: Readonly<Record<string, Declared>>;
+	};
+	const inputs = Object.values(described.useCases).map(({ input }) =>
+		Object.keys(input as object),
+	);
+	expect(inputs).toHaveLength(2);
+	for (const keys of inputs) {
+		expect(keys).toContain("title");
+		for (const kept of ["owner", "busyUntil", "lastMessageAt", "summary"]) {
+			expect(keys).not.toContain(kept);
+		}
+	}
 });

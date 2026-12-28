@@ -283,6 +283,13 @@
 								"context": {
 									"userId": "subject"
 								}
+							},
+							"omit": [
+								"summary"
+							],
+							"values": {
+								"lastMessageAt": "1970-01-01T00:00:00.000Z",
+								"busyUntil": "1970-01-01T00:00:00.000Z"
 							}
 						},
 						"get": {
@@ -316,7 +323,12 @@
 								"context": {
 									"userId": "subject"
 								}
-							}
+							},
+							"omit": [
+								"summary",
+								"lastMessageAt",
+								"busyUntil"
+							]
 						},
 						"delete": {
 							"owner": {
@@ -501,7 +513,7 @@
 					{
 						"name": "threadList",
 						"version": "1.0.0",
-						"description": "The last 100 threads of the caller, the last written to first.",
+						"description": "A page of the threads of the caller, the last written to first: { items, limit, next }.",
 						"plugins": [
 							"message"
 						],
@@ -541,7 +553,7 @@
 					{
 						"name": "threadDelete",
 						"version": "1.0.0",
-						"description": "Removes a thread of the caller, with its messages.",
+						"description": "Removes a thread of the caller, with its messages; a 409 while one is being answered.",
 						"actions": [
 							"findMany",
 							"deleteMany"
@@ -554,16 +566,17 @@
 								"thread"
 							],
 							"repository.thread": [
-								"owner"
+								"owner",
+								"busyUntil"
 							]
 						}
 					},
 					{
 						"name": "threadMessages",
 						"version": "1.0.0",
-						"description": "The last 200 messages of a thread of the caller, the oldest first.",
+						"description": "A page of the messages of a thread of the caller, the newest first: { items, limit, next }.",
 						"actions": [
-							"findMany"
+							"findCursor"
 						],
 						"plugins": [
 							"message"
@@ -677,6 +690,28 @@
 									"userId": "subject"
 								}
 							}
+						}
+					},
+					"operations": {
+						"create": {
+							"omit": [
+								"position",
+								"threadPosition",
+								"role",
+								"status",
+								"usage",
+								"tools"
+							]
+						},
+						"update": {
+							"omit": [
+								"position",
+								"threadPosition",
+								"role",
+								"status",
+								"usage",
+								"tools"
+							]
 						}
 					},
 					"indexes": {

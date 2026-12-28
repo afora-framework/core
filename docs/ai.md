@@ -197,6 +197,10 @@ The repository of the messages takes `relations: [Threads]`. Serve it with `reso
 
 A thread is its owner's: every use case reads and writes it by its id, the `userId` of the context and, with `scope`, the tenant. The thread of another user, of another tenant and one that does not exist are the same 404.
 
+`threadList` and `threadMessages` answer `{ items, limit, next }`, the newest first: `limit` is from 1 to 100, 20 by default, and `after` takes the `next` of the page before. The repositories declare `findCursor`. `threadDelete` removes the messages and then the thread; while a message is answered it is a 409, and one that fails can be repeated.
+
+**The standard operations.** The entity of the threads has them for its owner only, and their `create` and `update` take none of `owner`, `summary`, `lastMessageAt` and `busyUntil`; a thread made by `create` sorts as the oldest until a message is sent. Those of the entity of the messages know nothing of the owner: serving them goes around it, and reaches the messages of every caller of the tenant. Serve its repository with `actions: []`. Their `update` leaves out the keys of the chat, and `create` cannot be served, since no input gives the place of a message.
+
 `messageSend` takes `{ threadId, text }`, stores the message, asks the model and answers in [parts](parts.md) `{ text }`, then with the stored answer. It is not in a transaction, so a command with `transaction: true` refuses it. A thread answers one message at a time: another one is a `ThreadBusy`, a 409. The mark that holds a thread expires after two minutes unless renewed, so a process that dies frees it.
 
 | Option | What it is |

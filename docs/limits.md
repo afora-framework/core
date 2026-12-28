@@ -116,9 +116,9 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 
 - **What arrived of an answer that failed is not stored.** The message of the caller is. See [Threads and messages](ai.md#threads-and-messages).
 - **A model of `messageSend` has no tools,** and no limit of its own per period. See [Threads and messages](ai.md#threads-and-messages).
-- **`threadList` gives the last 100 threads and `threadMessages` the last 200 messages,** with no pages. See [Threads and messages](ai.md#threads-and-messages).
-- **`threadDelete` is not atomic,** and does not wait for a message being answered. See [Threads and messages](ai.md#threads-and-messages).
-- **The entity of the messages has no standard operation of its own to guard it:** serve its repository with `actions: []`. See [Threads and messages](ai.md#threads-and-messages).
+- **A thread written to while `threadList` is paged** moves to the front, and a later page does not have it. See [Threads and messages](ai.md#threads-and-messages).
+- **The standard `delete` of a thread** removes it without the mark, and leaves its messages: use `threadDelete`. See [Threads and messages](ai.md#threads-and-messages).
+- **The standard operations of the entity of the messages go around the owner:** serve its repository with `actions: []`. See [Threads and messages](ai.md#threads-and-messages).
 
 ## Outputs, clients and tools
 

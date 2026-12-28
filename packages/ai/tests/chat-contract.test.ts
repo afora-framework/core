@@ -20,7 +20,14 @@ const provider = inMemoryProvider();
 const Threads = repositoryOf({
 	entity: Thread,
 	provider,
-	actions: ["findById", "findMany", "create", "patchMany", "deleteMany"],
+	actions: [
+		"findById",
+		"findMany",
+		"findCursor",
+		"create",
+		"patchMany",
+		"deleteMany",
+	],
 });
 
 formulaContract({ describe, it, expect }, ChatFormulas, {
@@ -45,7 +52,7 @@ formulaContract({ describe, it, expect }, ChatFormulas, {
 					entity: entity as never,
 					provider,
 					relations: [Threads],
-					actions: ["findMany", "create", "deleteMany"] as never,
+					actions: ["findMany", "findCursor", "create", "deleteMany"] as never,
 				}),
 		},
 	},

@@ -13,6 +13,7 @@ import {
 	formulaOption,
 } from "@afora/core/experimental";
 import { CALLER } from "./chat/access";
+import { FREE } from "./chat/mark";
 import { Conversation, Message } from "./chat/records";
 import { messageSend } from "./chat/send";
 import {
@@ -63,10 +64,14 @@ export const conversation = formulaOf("conversation", {
 	},
 	indexes: { byOwner: { where: ["owner"], orderBy: "lastMessageAt" } },
 	operations: {
-		create: OWNED,
+		create: {
+			...OWNED,
+			omit: ["summary"],
+			values: { lastMessageAt: FREE, busyUntil: FREE },
+		},
 		get: OWNED,
 		list: OWNED,
-		update: OWNED,
+		update: { ...OWNED, omit: ["summary", "lastMessageAt", "busyUntil"] },
 		delete: OWNED,
 		restore: OWNED,
 	},
@@ -90,6 +95,16 @@ const History = blueprintOf((ctx) => ({
 	summary: ctx.optional.boolean,
 }));
 
+/** The keys of a message that only the chat writes. */
+const KEPT = [
+	"position",
+	"threadPosition",
+	"role",
+	"status",
+	"usage",
+	"tools",
+] as const;
+
 /** A message of a thread, and the use cases of the threads. */
 export const message = formulaOf("message", {
 	version: "1.0.0",
@@ -103,6 +118,10 @@ export const message = formulaOf("message", {
 	},
 	plugins: [Message],
 	indexes: { byThread: { where: ["thread"], orderBy: "position" } },
+	operations: {
+		create: { omit: [...KEPT] },
+		update: { omit: [...KEPT] },
+	},
 	useCases: {
 		messageSend: {
 			plugin: messageSend,

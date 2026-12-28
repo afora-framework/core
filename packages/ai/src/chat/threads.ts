@@ -6,8 +6,9 @@ import {
 	useCasePluginOf,
 } from "@afora/core";
 import { OWN, ownThread, written } from "./access";
+import { ThreadBusy } from "./exceptions";
+import { FREE, hold, type Threads } from "./mark";
 import { MAX_TITLE } from "./records";
-import { FREE } from "./send";
 import { type Target, tenantOf, threadsOf } from "./target";
 import {
 	messageFields,
@@ -17,10 +18,8 @@ import {
 	threadView,
 } from "./views";
 
-/** The most threads `threadList` gives, the last ones written to first. */
-const MAX_THREADS = 100;
-/** The most messages `threadMessages` gives, the last ones of the thread. */
-const MAX_MESSAGES = 200;
+/** The most a page of `threadList` or `threadMessages` has. */
+const MAX_PAGE = 100;
 /** The most messages one write of `threadDelete` removes. */
 const DELETED = 500;
 
@@ -31,16 +30,24 @@ interface Messages {
 	deleteMany(write: object): Promise<unknown>;
 }
 
+interface Removes {
+	deleteMany(write: object): Promise<unknown>;
+}
+
 interface RunOptions {
 	readonly dependencies: Readonly<Record<string, unknown>>;
 }
 
 /** The inputs of the use cases. */
 const Inputs = blueprintOf((ctx) => ({
+	limit: ctx.optional.integer({ min: 1, max: MAX_PAGE }),
+	after: ctx.optional.string,
 	title: ctx.string({ min: 1, max: MAX_TITLE }),
 	userId: ctx.string({ min: 1 }),
 }));
-const { title, userId } = Inputs.properties;
+const { title, userId, limit, after } = Inputs.properties;
+const next = after;
+const count = blueprintOf((ctx) => ({ value: ctx.integer })).properties.value;
 
 const none = blueprintOf(() => ({}));
 
@@ -70,6 +77,22 @@ const itemOf = (thread: Target) => {
 };
 
 const one = (thread: Row) => ({ item: threadView(thread) });
+
+/** A page of a repository, as `findCursor` gives it. */
+interface Page {
+	readonly items: readonly Row[];
+	readonly limit: number;
+	readonly next?: string | undefined;
+}
+
+/** The answer of a page, each of its items as `view` shows it. */
+const paged =
+	(view: (row: Row) => object) =>
+	({ items, limit: size, next: cursor }: Page) => ({
+		items: items.map(view),
+		limit: size,
+		...(cursor === undefined ? {} : { next: cursor }),
+	});
 
 /** Makes a thread of the caller. */
 export const threadCreate = useCasePluginOf("threadCreate", {
@@ -111,39 +134,40 @@ export const threadCreate = useCasePluginOf("threadCreate", {
 
 /** The threads of the caller. */
 export const threadList = useCasePluginOf("threadList", {
-	description: `The last ${MAX_THREADS} threads of the caller, the last written to first.`,
+	description:
+		"A page of the threads of the caller, the last written to first: { items, limit, next }.",
 	requires: {
 		plugins: ["message"],
 		reads: { "repository.thread": ["owner", "lastMessageAt"] },
 	},
 	compile: (target, options) => {
 		const { base, repository, thread } = chatOf(target, options, "ThreadList", [
-			"findMany",
+			"findCursor",
 		]);
 		const item = threadFields(thread);
 		return {
 			...base,
-			blueprint: none,
-			response: blueprintOf(() => ({ items: listOf(item) })),
+			blueprint: blueprintOf(() => ({ limit, after })),
+			response: blueprintOf(() => ({
+				items: listOf(item),
+				limit: count,
+				next,
+			})),
 			dependencies: { threads: repository },
 			steps: [
 				{
-					find: "threads.findMany",
+					find: "threads.findCursor",
 					args: [
 						{
 							where: { owner: "$context.userId" },
 							orderBy: [{ key: "lastMessageAt", direction: "desc" }],
-							limit: MAX_THREADS,
+							limit: "$input.limit",
+							after: "$input.after",
 						},
 					],
-					as: "found",
+					as: "page",
 				},
-				{
-					run: "view",
-					fn: (found: readonly Row[]) => ({ items: found.map(threadView) }),
-					args: ["$found"],
-					as: "view",
-				},
+				{ run: "view", fn: paged(threadView), args: ["$page"], as: "view" },
 				{ return: "$view" },
 			],
 		};
@@ -181,9 +205,10 @@ export const threadGet = useCasePluginOf("threadGet", {
 
 /** The messages of a thread of the caller. */
 export const threadMessages = useCasePluginOf("threadMessages", {
-	description: `The last ${MAX_MESSAGES} messages of a thread of the caller, the oldest first.`,
+	description:
+		"A page of the messages of a thread of the caller, the newest first: { items, limit, next }.",
 	requires: {
-		actions: ["findMany"],
+		actions: ["findCursor"],
 		plugins: ["message"],
 		reads: {
 			repository: ["thread", "position"],
@@ -191,40 +216,39 @@ export const threadMessages = useCasePluginOf("threadMessages", {
 		},
 	},
 	compile: (target, options) => {
-		const { base, byId, repository } = chatOf(
+		const { base, repository, thread } = chatOf(
 			target,
 			options,
 			"ThreadMessages",
 			["findMany"],
 		);
+		const threadId = thread.field("id").field;
 		const item = messageFields(target);
 		return {
 			...base,
-			blueprint: byId,
-			response: blueprintOf(() => ({ items: listOf(item) })),
+			blueprint: blueprintOf(() => ({ threadId, limit, after })),
+			response: blueprintOf(() => ({
+				items: listOf(item),
+				limit: count,
+				next,
+			})),
 			dependencies: { threads: repository, messages: target.repository },
 			errors: [UseCaseEntityNotFound],
 			steps: [
 				...ownThread,
 				{
-					find: "messages.findMany",
+					find: "messages.findCursor",
 					args: [
 						{
 							where: { thread: "$input.threadId" },
 							orderBy: [{ key: "position", direction: "desc" }],
-							limit: MAX_MESSAGES,
+							limit: "$input.limit",
+							after: "$input.after",
 						},
 					],
-					as: "messages",
+					as: "page",
 				},
-				{
-					run: "view",
-					fn: (messages: readonly Row[]) => ({
-						items: messages.map(messageView).reverse(),
-					}),
-					args: ["$messages"],
-					as: "view",
-				},
+				{ run: "view", fn: paged(messageView), args: ["$page"], as: "view" },
 				{ return: "$view" },
 			],
 		};
@@ -270,19 +294,25 @@ export const threadRename = useCasePluginOf("threadRename", {
 });
 
 /**
- * Removes the messages of a thread, then the thread, so that a failure in
- * between leaves a thread that can be removed again.
+ * Holds the thread, removes its messages in batches and the thread last, so
+ * that a failure in between leaves a thread that can be removed again, and no
+ * message is ever left without one.
  */
 export const threadDelete = useCasePluginOf("threadDelete", {
-	description: "Removes a thread of the caller, with its messages.",
+	description:
+		"Removes a thread of the caller, with its messages; a 409 while one is being answered.",
 	requires: {
 		actions: ["findMany", "deleteMany"],
 		plugins: ["message"],
-		reads: { repository: ["thread"], "repository.thread": ["owner"] },
+		reads: {
+			repository: ["thread"],
+			"repository.thread": ["owner", "busyUntil"],
+		},
 	},
 	compile: (target, options) => {
 		const { base, byId, repository } = chatOf(target, options, "ThreadDelete", [
 			"findMany",
+			"patchMany",
 			"deleteMany",
 		]);
 		return {
@@ -290,28 +320,40 @@ export const threadDelete = useCasePluginOf("threadDelete", {
 			blueprint: byId,
 			response: none,
 			dependencies: { threads: repository, messages: target.repository },
-			errors: [UseCaseEntityNotFound],
+			errors: [UseCaseEntityNotFound, ThreadBusy],
 			steps: [
-				...ownThread,
 				{
-					run: "emptied",
-					fn: async (threadId: unknown, { dependencies }: RunOptions) => {
+					run: "removed",
+					fn: async (
+						threadId: unknown,
+						owner: string,
+						{ dependencies }: RunOptions,
+					) => {
+						const threads = dependencies.threads as Threads & Removes;
 						const messages = dependencies.messages as Messages;
-						for (;;) {
-							const found = await messages.findMany({
-								where: { thread: threadId },
-								limit: DELETED,
+						const held = await hold(threads, threadId, owner);
+						try {
+							for (;;) {
+								const found = await messages.findMany({
+									where: { thread: threadId },
+									limit: DELETED,
+								});
+								if (found.length === 0) break;
+								await messages.deleteMany({
+									where: { id: { in: found.map(({ id }) => id) } },
+									limit: DELETED,
+								});
+							}
+							await threads.deleteMany({
+								where: { id: threadId, owner },
+								limit: 1,
 							});
-							if (found.length === 0) return;
-							await messages.deleteMany({
-								where: { id: { in: found.map(({ id }) => id) } },
-								limit: DELETED,
-							});
+						} finally {
+							await held.release();
 						}
 					},
-					args: ["$input.threadId"],
+					args: ["$input.threadId", "$context.userId"],
 				},
-				{ deleteMany: "threads", where: OWN, limit: 1 },
 				{ return: {} },
 			],
 		};

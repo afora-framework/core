@@ -725,7 +725,14 @@ export const update = useCasePluginOf<"update", UpdateMaker>("update", {
 		"Changes the change keys the input gives, leaving the others as they are, and stores the entity.",
 	requires: { actions: ["findById", "update"] },
 	compile: (target, options) => {
-		checkOptions(target, options, ["as", "owner", "relations", ...HOOKS]);
+		checkOptions(target, options, [
+			"as",
+			"owner",
+			"omit",
+			"relations",
+			...HOOKS,
+		]);
+		const omitted = keysOf(target, options, "omit");
 		const owner = ownerOf(target, options);
 		const hooks = hooksOf(target, options);
 		const notFound = errorOf(
@@ -740,7 +747,8 @@ export const update = useCasePluginOf<"update", UpdateMaker>("update", {
 			// An entity never moves to another tenant.
 			.filter((plan) => plan.key !== target.scope?.key)
 			// An entity is changed by a use case that loads it, written by hand.
-			.filter((plan) => plan.kind !== "entity" && plan.kind !== "entity-list");
+			.filter((plan) => plan.kind !== "entity" && plan.kind !== "entity-list")
+			.filter((plan) => !omitted.includes(plan));
 		// A sensitive key (a password) is changed only with a proof, such as
 		// the current password of `changePassword`, never from a plain input.
 		const plans = changeable.filter((plan) => !plan.sensitive);

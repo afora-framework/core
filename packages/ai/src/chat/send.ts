@@ -14,21 +14,10 @@ import type { ModelService } from "../types";
 import { ownThreadOf } from "./access";
 import { ThreadBusy } from "./exceptions";
 import { type HistoryRule, historyOf, LAST, type Said } from "./history";
+import { hold } from "./mark";
 import { MAX_TEXT } from "./records";
 import { type Target, threadsOf } from "./target";
 import { messageFields, messageView, type Row } from "./views";
-
-/** How long the mark of a call holds a thread, unless the call renews it. */
-const BUSY = 120_000;
-/** How often a call that answers renews its mark. */
-const RENEW = 30_000;
-/** A mark that holds nothing. */
-export const FREE = "1970-01-01T00:00:00.000Z";
-
-interface Threads {
-	findMany(query: object): Promise<readonly Row[]>;
-	patchMany(write: object): Promise<{ readonly count: number }>;
-}
 
 interface Messages {
 	findMany(query: object): Promise<readonly Row[]>;
@@ -40,57 +29,6 @@ interface Options {
 	readonly system?: () => string;
 	readonly history?: HistoryRule;
 	readonly name?: unknown;
-}
-
-const now = (): string => new Date().toISOString();
-
-/**
- * Holds `threadId` for this call, or refuses with `ThreadBusy`, and renews the
- * mark until `release`. Every write of the mark is conditional on the one
- * this call wrote, so it never ends that of another.
- */
-async function hold(
-	threads: Threads,
-	threadId: unknown,
-	owner: string,
-): Promise<{ release(): Promise<void> }> {
-	const until = () => new Date(Date.now() + BUSY).toISOString();
-	const set = async (where: object, values: object): Promise<boolean> =>
-		(
-			await threads.patchMany({
-				where: { id: threadId, owner, ...where },
-				set: values,
-				limit: 1,
-			})
-		).count === 1;
-	let mark = until();
-	const at = now();
-	if (
-		!(await set(
-			{ busyUntil: { lte: at } },
-			{ busyUntil: mark, lastMessageAt: at },
-		))
-	) {
-		throw new ThreadBusy({ source: "messageSend" });
-	}
-	let renewing = Promise.resolve();
-	const timer = setInterval(() => {
-		renewing = renewing.then(async () => {
-			const next = until();
-			// One that fails leaves the mark as it was, to expire by itself.
-			const renewed = await set({ busyUntil: mark }, { busyUntil: next }).catch(
-				() => false,
-			);
-			if (renewed) mark = next;
-		});
-	}, RENEW);
-	return {
-		async release() {
-			clearInterval(timer);
-			await renewing;
-			await set({ busyUntil: mark }, { busyUntil: FREE, lastMessageAt: now() });
-		},
-	};
 }
 
 export const messageSend = useCasePluginOf("messageSend", {
@@ -136,7 +74,9 @@ export const messageSend = useCasePluginOf("messageSend", {
 				const messages = dependencies.messages as Messages;
 				const service = dependencies.model as ModelService;
 				await ownThreadOf(dependencies.threads, threadId, userId);
-				const held = await hold(dependencies.threads, threadId, userId);
+				const held = await hold(dependencies.threads, threadId, userId, () => ({
+					lastMessageAt: new Date().toISOString(),
+				}));
 				try {
 					// Read again under the mark: what a call before this one left.
 					const thread = await ownThreadOf(

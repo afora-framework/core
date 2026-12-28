@@ -37,7 +37,9 @@ describe.each(databases)("messageSend in $name", ({ make }) => {
 			chat.run("messageSend", { threadId: item.id, text }, "ana", call);
 		const thread = () => chat.repositories.Threads.findById(item.id);
 		const stored = async () =>
-			(await chat.run("threadMessages", { threadId: item.id }, "ana")).items;
+			(
+				await chat.run("threadMessages", { threadId: item.id }, "ana")
+			).items.toReversed();
 		return { ...chat, id: item.id as string, send, thread, stored };
 	};
 
@@ -152,6 +154,20 @@ describe.each(databases)("messageSend in $name", ({ make }) => {
 		expect((refused[0] as PromiseRejectedResult).reason.name).toBe(
 			"ThreadBusy",
 		);
+		expect(await stored()).toHaveLength(2);
+	});
+
+	test("removing a thread while it is answered leaves it and its messages (#676)", async () => {
+		const { model, open, asked } = held();
+		const { send, stored, run, id } = await started(model);
+		const call = send("one");
+		await asked;
+		const error = await run("threadDelete", { threadId: id }, "ana").catch(
+			(caught: Error) => caught,
+		);
+		expect((error as Error).name).toBe("ThreadBusy");
+		open();
+		await call;
 		expect(await stored()).toHaveLength(2);
 	});
 

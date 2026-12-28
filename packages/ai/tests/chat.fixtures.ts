@@ -78,12 +78,19 @@ export async function chatOf(
 	) {}
 	const Threads = repositoryOf({
 		entity: Thread,
-		actions: ["findById", "findMany", "create", "patchMany", "deleteMany"],
+		actions: [
+			"findById",
+			"findMany",
+			"findCursor",
+			"create",
+			"patchMany",
+			"deleteMany",
+		],
 	});
 	const Lines = repositoryOf({
 		entity: Line,
 		relations: [Threads],
-		actions: ["findMany", "create", "deleteMany"],
+		actions: ["findMany", "findCursor", "create", "deleteMany"],
 	});
 	const Chat = commandOf({
 		name: "Chat",

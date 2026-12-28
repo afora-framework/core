@@ -2138,7 +2138,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export interface UnsetByPlugins<Key extends string> { readonly register: Unset<Key>; readonly apiKeyCreate: Unset<Key>; }",
   ],
   "(internal) UpdateInput": [
-    "type UpdateInput<Repository> = { readonly [Key in "id" | Exclude<ChangeKey<Repository>, SensitiveKey<Repository>> as Key extends "id" ? Key : HoldsEntity<Props<Repository>[Key]> extends true ? never : Key]: Key extends "id" ? IdField<Repository> : Changed<Props<Repository>[Key]>; };",
+    "type UpdateInput<Repository, Omitted = never> = { readonly [Key in "id" | Exclude<ChangeKey<Repository>, SensitiveKey<Repository> | Omitted> as Key extends "id" ? Key : HoldsEntity<Props<Repository>[Key]> extends true ? never : Key]: Key extends "id" ? IdField<Repository> : Changed<Props<Repository>[Key]>; };",
   ],
   "(internal) UpdatedAt_base": [
     "UpdatedAt_base: DateTimeClass<true>",
@@ -3914,7 +3914,7 @@ exports[`exports of the package and their declarations 1`] = `
     "UnusedUseCaseReplacement: import("../../index.js").DeclaredExceptionClass<{ readonly replacements: readonly string[]; }>",
   ],
   "UpdateMaker": [
-    "export type UpdateMaker = <Repository extends AnyRepository, const Options extends StdEntityOptions<Repository> & Pick<StdCreateOptions<Repository>, "relations"> = None, const Owner = undefined, const Dependencies extends UseCaseCollection = None>(repository: Repository & UseCaseTarget<Repository, "findById" | "update">, options?: Options & Hookable<Repository, Expected<Repository, UpdateInput<Repository>>, never, None, Owner, Dependencies, true>) => EntityUseCase<Repository, Options, Expected<Repository, UpdateInput<Repository>>, Dependencies>;",
+    "export type UpdateMaker = <Repository extends AnyRepository, const Options extends StdEntityOptions<Repository> & Pick<StdCreateOptions<Repository>, "relations"> = None, const Omitted extends KeyOf<Repository> = never, const Owner = undefined, const Dependencies extends UseCaseCollection = None>(repository: Repository & UseCaseTarget<Repository, "findById" | "update">, options?: Options & Hookable<Repository, Expected<Repository, UpdateInput<Repository, Omitted>>, Omitted, None, Owner, Dependencies, true>) => EntityUseCase<Repository, Options, Expected<Repository, UpdateInput<Repository, Omitted>>, Dependencies>;",
   ],
   "UpdatedAt": [
     "export declare class UpdatedAt extends UpdatedAt_base { }",

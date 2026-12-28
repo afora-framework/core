@@ -104,12 +104,12 @@ test("the served contract has nothing of the system prompt (#676)", () => {
 	) {}
 	const Threads = repositoryOf({
 		entity: Thread,
-		actions: ["findMany", "create", "patchMany", "deleteMany"],
+		actions: ["findMany", "findCursor", "create", "patchMany", "deleteMany"],
 	});
 	const Lines = repositoryOf({
 		entity: Line,
 		relations: [Threads],
-		actions: ["findMany", "create", "deleteMany"],
+		actions: ["findMany", "findCursor", "create", "deleteMany"],
 	});
 	const Chat = commandOf({
 		name: "Chat",
@@ -128,7 +128,7 @@ test("the served contract has nothing of the system prompt (#676)", () => {
 test("a command with a transaction refuses messageSend, which answers in parts (#676)", () => {
 	const Threads = repositoryOf({
 		entity: Thread,
-		actions: ["findMany", "create", "patchMany", "deleteMany"],
+		actions: ["findMany", "findCursor", "create", "patchMany", "deleteMany"],
 	});
 	class Line extends entityOf(
 		blueprintOf(() => ({ thread: Thread })),
@@ -137,7 +137,7 @@ test("a command with a transaction refuses messageSend, which answers in parts (
 	const Lines = repositoryOf({
 		entity: Line,
 		relations: [Threads],
-		actions: ["findMany", "create", "deleteMany"],
+		actions: ["findMany", "findCursor", "create", "deleteMany"],
 	});
 	expect(() =>
 		applicationOf({
