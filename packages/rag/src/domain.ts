@@ -1,0 +1,245 @@
+/**
+ * Retrieval over the entities of an application: the formula `retrievable`
+ * keeps each row of an entity in a vector store, as chunks of its texts, in
+ * step with the repository. The application gives the services `embedder` and
+ * `vectorStore`. Experimental.
+ */
+import {
+	blueprintOf,
+	type EventDefinition,
+	eventOf,
+	serviceOf,
+	type UseCaseCompilation,
+	UseCaseEntityNotFound,
+	useCasePluginOf,
+} from "@afora/core";
+import {
+	CurrentDelivery,
+	type FormulaEntity,
+	formulaCatalogOf,
+	formulaOf,
+} from "@afora/core/experimental";
+import {
+	type IndexedEntity,
+	type IndexServices,
+	indexRow,
+	pruneRows,
+	type Rows,
+} from "./domain-index";
+import type { Embedder, VectorStore } from "./types";
+
+/** The rows `rebuild` reads in one call. */
+const PAGE = 100;
+
+/** Names of the metadata of the index: a filter cannot take one. */
+const RESERVED = ["entity", "row", "owner", "tenant"];
+
+type Target = Parameters<Parameters<typeof useCasePluginOf>[1]["compile"]>[0];
+type Options = Readonly<Record<string, unknown>>;
+
+/** What a function of a step gets after its arguments. */
+interface Run {
+	readonly dependencies: Readonly<Record<string, unknown>>;
+}
+
+/** The repository, as `rebuild` pages it. */
+interface Paged extends Rows {
+	findCursor(query: { limit: number; after?: string }): Promise<{
+		readonly items: readonly { readonly id: string }[];
+		readonly next: string | undefined;
+	}>;
+}
+
+const Embedders = serviceOf<Embedder>("embedder");
+const VectorStores = serviceOf<VectorStore>("vectorStore");
+
+/** The settings of both use cases, and what their options say of the index. */
+function settingsOf(
+	target: Target,
+	{ name, text, filters = [], owner, ...rest }: Options,
+	verb: string,
+) {
+	// what follows a change of a row has no context to say the tenant with
+	if ((target.repository as { readonly scope?: unknown }).scope !== undefined) {
+		target.unavailable("retrievable does not take a repository with a scope");
+	}
+	const taken = (filters as readonly string[]).find((key) =>
+		RESERVED.includes(key),
+	);
+	if (taken !== undefined) {
+		target.unavailable(
+			`the filter "${taken}" has a name the index keeps for itself (${RESERVED.join(", ")})`,
+		);
+	}
+	const indexed: IndexedEntity = {
+		entity: target.entityName,
+		text: text as readonly string[],
+		filters: filters as readonly string[],
+		...(owner === undefined ? {} : { owner: owner as string }),
+	};
+	return {
+		indexed,
+		meta: {
+			...rest,
+			name: (name as string | undefined) ?? `${verb}${target.entityName}`,
+		},
+		dependencies: {
+			repository: target.repository,
+			embedder: Embedders,
+			store: VectorStores,
+		},
+	};
+}
+
+const servicesOf = ({ dependencies }: Run): IndexServices => ({
+	embedder: dependencies.embedder as Embedder,
+	store: dependencies.store as VectorStore,
+});
+
+/** Makes the index hold what the row of an id is now. */
+const reindex = useCasePluginOf("retrievableReindex", {
+	description:
+		"Makes the vector store hold what a row of the entity is now, or nothing when it is gone: the run of the subscriptions of retrievable, refused when called otherwise. Experimental.",
+	requires: { actions: ["findById"] },
+	compile: (target, options) => {
+		const { indexed, meta, dependencies } = settingsOf(
+			target,
+			options,
+			"Reindex",
+		);
+		const index = (id: string, run: Run) =>
+			indexRow(
+				run.dependencies.repository as Rows,
+				id,
+				servicesOf(run),
+				indexed,
+			);
+		return {
+			...meta,
+			blueprint: blueprintOf(() => ({ id: target.field("id").field })),
+			response: blueprintOf((ctx) => ({ chunks: ctx.integer })),
+			dependencies: { ...dependencies, delivery: CurrentDelivery },
+			errors: [UseCaseEntityNotFound],
+			steps: [
+				// it calls a paid model: only a delivery asks for it
+				{
+					ensure: "exists",
+					value: "$delivery.id",
+					error: UseCaseEntityNotFound,
+				},
+				{ run: "indexRow", fn: index, args: ["$input.id"], as: "chunks" },
+				{ return: { chunks: "$chunks" } },
+			],
+		} as unknown as UseCaseCompilation;
+	},
+});
+
+/** Indexes the rows again, a page at a time. */
+const rebuild = useCasePluginOf("retrievableRebuild", {
+	description:
+		"Indexes every row of the entity again, a page of 100 in each call: give the next it answers as after until there is none. The last page removes the chunks of rows that are gone. Experimental.",
+	requires: { actions: ["findById", "findCursor"] },
+	compile: (target, options) => {
+		const { indexed, meta, dependencies } = settingsOf(
+			target,
+			options,
+			"Rebuild",
+		);
+		const page = async (after: string | undefined, run: Run) => {
+			const rows = run.dependencies.repository as Paged;
+			const services = servicesOf(run);
+			const { embedder, store } = services;
+			if (after === undefined) {
+				const held = await store.identity();
+				// vectors of another embedder cannot be searched with this one
+				if (
+					held &&
+					(held.embedder !== embedder.name ||
+						held.dimensions !== embedder.dimensions)
+				) {
+					await store.clear();
+				}
+			}
+			const { items, next } = await rows.findCursor({
+				limit: PAGE,
+				...(after === undefined ? {} : { after }),
+			});
+			for (const { id } of items) {
+				await indexRow(rows, id, services, indexed);
+			}
+			if (next === undefined) await pruneRows(rows, services, indexed);
+			return { indexed: items.length, ...(next === undefined ? {} : { next }) };
+		};
+		return {
+			...meta,
+			blueprint: blueprintOf((ctx) => ({ after: ctx.optional.string })),
+			response: blueprintOf((ctx) => ({
+				indexed: ctx.integer,
+				next: ctx.optional.string,
+			})),
+			dependencies,
+			steps: [
+				{ run: "indexPage", fn: page, args: ["$input.after"], as: "page" },
+				{ return: { indexed: "$page.indexed", next: "$page.next" } },
+			],
+		} as unknown as UseCaseCompilation;
+	},
+});
+
+const onEvent = (event: string) => ({
+	on: event,
+	run: "reindex",
+	input: { id: "$event.id" },
+});
+
+/**
+ * Keeps the rows of an entity in a vector store, to be found by meaning: the
+ * texts of `text`, with the values of `filters` to search within. An entity
+ * with the record plugin `ownable` has its owner kept too. Its repository needs
+ * `findById` and, for `rebuild`, `findCursor`, and has no `scope`.
+ */
+const retrievable = formulaOf("retrievable", {
+	description:
+		"Keeps the texts of an entity in a vector store, in step with its rows, to be found by meaning. Experimental.",
+	options: {
+		text: { type: "keys", kinds: ["text"] },
+		filters: {
+			type: "keys",
+			kinds: ["text", "boolean", "integer"],
+			optional: true,
+		},
+	},
+	give: (model, { text, filters }) => {
+		const options = {
+			text,
+			...(filters === undefined ? {} : { filters }),
+			...(model.has("ownable") ? { owner: "ownerId" } : {}),
+		};
+		return {
+			events: (entity: FormulaEntity) => {
+				const event = (name: string): EventDefinition => eventOf(name, entity);
+				return {
+					onCreate: event("retrievableCreated"),
+					onUpdate: event("retrievableUpdated"),
+					onDelete: event("retrievableDeleted"),
+				};
+			},
+			useCases: {
+				reindex: { plugin: reindex, options, access: { public: true } },
+				// who may call it is for the resource to say
+				rebuild: { plugin: rebuild, options },
+			},
+			subscriptions: {
+				indexOnCreated: onEvent("retrievableCreated"),
+				indexOnUpdated: onEvent("retrievableUpdated"),
+				indexOnDeleted: onEvent("retrievableDeleted"),
+			},
+		};
+	},
+});
+
+// promote when: retrieval over entities has been used by an application for one minor
+export const RagFormulas = formulaCatalogOf(retrievable);
+
+// promote when: retrieval over entities has been used by an application for one minor
+export { retrievable };

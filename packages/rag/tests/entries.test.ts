@@ -64,6 +64,7 @@ describe("the entries of @afora/rag", () => {
 				if (
 					!specifier.startsWith(".") &&
 					specifier !== "@afora/core" &&
+					specifier !== "@afora/core/experimental" &&
 					specifier !== "@afora/core/testing"
 				)
 					offenders.push(`${file}: ${specifier}`);

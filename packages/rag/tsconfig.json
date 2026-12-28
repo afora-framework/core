@@ -9,7 +9,8 @@
 			"@afora/core/testing": ["../../src/testing/index.ts"],
 			"@afora/rag": ["./src/index.ts"],
 			"@afora/rag/experimental": ["./src/experimental.ts"],
-			"@afora/rag/testing": ["./src/testing.ts"]
+			"@afora/rag/testing": ["./src/testing.ts"],
+			"@afora/rag/domain": ["./src/domain.ts"]
 		}
 	},
 	"include": ["src", "tests"],
