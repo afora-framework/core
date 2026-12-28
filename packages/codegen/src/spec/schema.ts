@@ -2236,6 +2236,64 @@ const MessagesOptions = Type.Object(
 	{ additionalProperties: false },
 );
 
+const SiteOptions = {
+	origin: Type.String({ description: '"https://site.example".' }),
+	maxAge: Type.Optional(Type.Integer({ minimum: 0, maximum: 3600 })),
+};
+const SiteInput = Type.Optional(Type.Record(Type.String(), Type.Unknown()));
+
+/** The options of the `sitemap` sink; `validateSpec` checks what they mean. */
+const SitemapOptions = Type.Object(
+	{
+		...SiteOptions,
+		path: Type.Optional(Type.String()),
+		entries: Type.Array(
+			Type.Object(
+				{
+					from: Type.String({ description: 'A public listing: "Site.pages".' }),
+					page: Type.String({ description: '"/posts/{slug}", of a row.' }),
+					lastmod: Type.Optional(Type.String()),
+					input: SiteInput,
+					languages: Type.Optional(Type.Array(Type.String(), { minItems: 1 })),
+				},
+				{ additionalProperties: false },
+			),
+		),
+		static: Type.Optional(Type.Array(Type.String())),
+	},
+	{ additionalProperties: false },
+);
+
+const Key = Type.String();
+
+/** The options of the `feed` sink; `validateSpec` checks what they mean. */
+const FeedOptions = Type.Object(
+	{
+		...SiteOptions,
+		path: Type.String(),
+		format: Type.Union([Type.Literal("atom"), Type.Literal("json")]),
+		from: Type.String({ description: 'A public listing: "Site.posts".' }),
+		title: Type.String(),
+		id: Type.Optional(Key),
+		limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
+		input: SiteInput,
+		map: Type.Object(
+			{
+				title: Key,
+				link: Key,
+				updated: Key,
+				id: Type.Optional(Key),
+				summary: Type.Optional(Key),
+				content: Type.Optional(Key),
+				published: Type.Optional(Key),
+				author: Type.Optional(Key),
+			},
+			{ additionalProperties: false, description: "Keys of the row." },
+		),
+	},
+	{ additionalProperties: false },
+);
+
 const PipeEntry = Type.Union(
 	[
 		Type.Object(
@@ -2244,6 +2302,20 @@ const PipeEntry = Type.Union(
 					description: "Runs the messages another system puts in a queue.",
 				}),
 				options: MessagesOptions,
+			},
+			{ additionalProperties: false },
+		),
+		Type.Object(
+			{
+				sink: Type.Literal("sitemap"),
+				options: SitemapOptions,
+			},
+			{ additionalProperties: false },
+		),
+		Type.Object(
+			{
+				sink: Type.Literal("feed"),
+				options: FeedOptions,
 			},
 			{ additionalProperties: false },
 		),

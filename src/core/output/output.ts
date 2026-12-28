@@ -48,7 +48,7 @@ import { OperationUseCaseKey } from "./flag-client";
 import { idempotentRunOf, type KeyedRunOptions } from "./idempotency";
 import { limitGuardOf } from "./limits";
 import { replacedInvoke } from "./problem";
-import { isStage } from "./stage";
+import { checkDeclaredStages, isStage } from "./stage";
 import type {
 	AnyOutput,
 	OperationCallOptions,
@@ -795,6 +795,7 @@ function make(
 			const ops = transformed(name, operations, next, context);
 			checkAccess(name, ops, access, declared);
 			if (last?.kind === "sink") {
+				checkDeclaredStages(next, ops);
 				return builtBy(
 					name,
 					last,
@@ -873,6 +874,7 @@ export function outputOf<const Pipe extends readonly Stage[] = readonly []>(
 			.map(({ id }) => id),
 	);
 	checkAccess(name, operations, access, declared);
+	checkDeclaredStages(stages, operations);
 	return make(
 		name,
 		Object.freeze(flat),

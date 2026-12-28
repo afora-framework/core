@@ -1,0 +1,249 @@
+{
+	"reviewed": false,
+	"questions": [
+		{
+			"id": "p01",
+			"question": "how do i stop my app from booting when DATABASE_URL is missing",
+			"pages": ["docs/environments.md"],
+			"kind": "paraphrase"
+		},
+		{
+			"id": "p02",
+			"question": "customer phone lost signal and they pressed buy twice, how to avoid charging two orders",
+			"pages": ["docs/idempotency.md"],
+			"kind": "paraphrase"
+		},
+		{
+			"id": "p03",
+			"question": "where can i see which person edited a record last tuesday",
+			"pages": ["docs/audit.md"],
+			"kind": "paraphrase"
+		},
+		{
+			"id": "p04",
+			"question": "can people download their data as a spreadsheet",
+			"pages": ["docs/std-use-cases.md"],
+			"kind": "paraphrase"
+		},
+		{
+			"id": "p05",
+			"question": "i want to turn on a new screen for only ten percent of people without deploying again",
+			"pages": ["docs/flags.md"],
+			"kind": "paraphrase"
+		},
+		{
+			"id": "p06",
+			"question": "how do i make a task fire each night at 3am by itself",
+			"pages": ["docs/schedules.md"],
+			"kind": "paraphrase"
+		},
+		{
+			"id": "p07",
+			"question": "my dashboard query is slow, can i keep the result around for a minute instead of computing it again",
+			"pages": ["docs/cache.md"],
+			"kind": "paraphrase"
+		},
+		{
+			"id": "p08",
+			"question": "can the bot reply word by word while it is still thinking",
+			"pages": ["docs/parts.md", "docs/ai.md"],
+			"kind": "paraphrase"
+		},
+		{
+			"id": "p09",
+			"question": "how does my admin panel know what to label each column and which fields to show",
+			"pages": ["docs/presentation.md"],
+			"kind": "paraphrase"
+		},
+		{
+			"id": "p10",
+			"question": "how do i save a user's login secret safely in the database",
+			"pages": ["docs/std-properties.md", "docs/runtime.md"],
+			"kind": "paraphrase"
+		},
+		{
+			"id": "p11",
+			"question": "two people booking the last ticket at the same moment, how to not oversell",
+			"pages": ["docs/repositories.md", "docs/entities.md"],
+			"kind": "paraphrase"
+		},
+		{
+			"id": "p12",
+			"question": "how can i get a swagger file describing my endpoints",
+			"pages": ["docs/openapi.md"],
+			"kind": "paraphrase"
+		},
+		{
+			"id": "p13",
+			"question": "how can i check my code works without setting up postgres",
+			"pages": ["docs/testing.md"],
+			"kind": "paraphrase"
+		},
+		{
+			"id": "p14",
+			"question": "browser form should reject bad input like my backend does, without shipping a big library",
+			"pages": ["docs/client-validators.md"],
+			"kind": "paraphrase"
+		},
+		{
+			"id": "p15",
+			"question": "where do my info and warning messages go in production",
+			"pages": ["docs/logging.md"],
+			"kind": "paraphrase"
+		},
+		{
+			"id": "p16",
+			"question": "i gave a column another name and now old data fails to load, what do i do",
+			"pages": ["docs/schema-evolution.md"],
+			"kind": "paraphrase"
+		},
+		{
+			"id": "p17",
+			"question": "how do i email a welcome note after someone signs up",
+			"pages": ["docs/mail.md"],
+			"kind": "paraphrase"
+		},
+		{
+			"id": "p18",
+			"question": "how can a customers cron script authenticate to my backend with no human logging in",
+			"pages": ["docs/auth.md"],
+			"kind": "paraphrase"
+		},
+		{
+			"id": "p19",
+			"question": "how to push slow work like generating a report out of the web request so it retries if it crashes",
+			"pages": ["docs/jobs.md", "docs/deliveries.md"],
+			"kind": "paraphrase"
+		},
+		{
+			"id": "p20",
+			"question": "where should avatar pictures people give me end up, s3 or a folder on disk?",
+			"pages": ["docs/storage.md"],
+			"kind": "paraphrase"
+		},
+		{
+			"id": "e01",
+			"question": "what does ReservedRecordKey mean",
+			"pages": ["docs/troubleshooting.md"],
+			"kind": "exact"
+		},
+		{
+			"id": "e02",
+			"question": "RepositoryConcurrencyConflict why am i getting it",
+			"pages": [
+				"docs/troubleshooting.md",
+				"docs/entities.md",
+				"docs/repositories.md"
+			],
+			"kind": "exact"
+		},
+		{
+			"id": "e03",
+			"question": "how does ctx.variantOf work",
+			"pages": ["docs/blueprints.md"],
+			"kind": "exact"
+		},
+		{
+			"id": "e04",
+			"question": "localizedPluginOf fallback between languages",
+			"pages": ["docs/localized.md"],
+			"kind": "exact"
+		},
+		{
+			"id": "e05",
+			"question": "what options does propertyOf take",
+			"pages": ["docs/properties.md"],
+			"kind": "exact"
+		},
+		{
+			"id": "e06",
+			"question": "recordOf sensitive option",
+			"pages": ["docs/records.md"],
+			"kind": "exact"
+		},
+		{
+			"id": "e07",
+			"question": "list of safeParse issue codes",
+			"pages": ["docs/troubleshooting.md"],
+			"kind": "exact"
+		},
+		{
+			"id": "e08",
+			"question": "what is ~standard.validate",
+			"pages": ["docs/standard-schema.md"],
+			"kind": "exact"
+		},
+		{
+			"id": "e09",
+			"question": "PasswordHasherRequired in the browser",
+			"pages": ["docs/runtime.md", "docs/troubleshooting.md"],
+			"kind": "exact"
+		},
+		{
+			"id": "e10",
+			"question": "how to use sqsQueue",
+			"pages": ["docs/jobs.md", "docs/queue-messages.md"],
+			"kind": "exact"
+		},
+		{
+			"id": "e11",
+			"question": "paymentRouterOf with several gateways",
+			"pages": ["docs/payments.md"],
+			"kind": "exact"
+		},
+		{
+			"id": "e12",
+			"question": "passwordResetStart how it works",
+			"pages": ["docs/auth.md"],
+			"kind": "exact"
+		},
+		{
+			"id": "e13",
+			"question": "otelTracer setup",
+			"pages": ["docs/tracing.md"],
+			"kind": "exact"
+		},
+		{
+			"id": "e14",
+			"question": "drizzleTableOf with DeliveryIndexes",
+			"pages": ["docs/deliveries.md"],
+			"kind": "exact"
+		},
+		{
+			"id": "e15",
+			"question": "controllerOf bindings in @afora/mvc",
+			"pages": ["docs/views.md"],
+			"kind": "exact"
+		},
+		{
+			"id": "e16",
+			"question": "afora diff --fail-on weaker",
+			"pages": ["docs/cli.md"],
+			"kind": "exact"
+		},
+		{
+			"id": "e17",
+			"question": "teamOf roles and owner",
+			"pages": ["docs/teams.md"],
+			"kind": "exact"
+		},
+		{
+			"id": "e18",
+			"question": "modelOf with my own ModelBackend",
+			"pages": ["docs/ai.md"],
+			"kind": "exact"
+		},
+		{
+			"id": "e19",
+			"question": "subscription on Payment.paid to run another command",
+			"pages": ["docs/subscriptions.md"],
+			"kind": "exact"
+		},
+		{
+			"id": "e20",
+			"question": "exceptionOf and guard with layers",
+			"pages": ["docs/exceptions.md"],
+			"kind": "exact"
+		}
+	]
+}

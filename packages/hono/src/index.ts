@@ -245,6 +245,11 @@ export const hono = sinkOf<Hono, HonoOptions, HonoHooks>({
 				app.get(served.path, (c) => send(served.handle(requestOf(c))));
 		}
 
+		// The sitemap and the feeds of the options, `HEAD` included.
+		for (const { path, handle } of table.documents ?? []) {
+			app.get(path, (c) => handle(requestOf(c)).then(send));
+		}
+
 		const { flags } = table;
 		if (flags) {
 			app.get(flags.path, (c) => flags.handle(requestOf(c)).then(send));

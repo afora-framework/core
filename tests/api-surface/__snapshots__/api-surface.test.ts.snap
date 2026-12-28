@@ -5996,6 +5996,9 @@ exports[`adapters entry (contract) 1`] = `
   "(internal) ServiceValue": [
     "ServiceValue: unique symbol",
   ],
+  "(internal) SiteDocument": [
+    "export interface SiteDocument { readonly path: string; readonly paths: readonly string[]; handle(request?: Pick<HttpRequest, "header" | "method">, path?: string): Promise<HttpResult>; }",
+  ],
   "(internal) Stage": [
     "export type Stage = TransformStage<any> | SinkStage<any, any>;",
   ],
@@ -6246,10 +6249,10 @@ exports[`adapters entry (contract) 1`] = `
     "export interface FormParts { entries(): Iterable<readonly [ string, unknown ]>; }",
   ],
   "HTTP_OPTION_KEYS": [
-    "HTTP_OPTION_KEYS: readonly [ "basePath", "route", "responses", "requestId", "security", "docs", "contracts", "debug", "maxParts", "context", "auth", "webhooks", "languages" ]",
+    "HTTP_OPTION_KEYS: readonly [ "basePath", "route", "responses", "requestId", "security", "docs", "contracts", "debug", "maxParts", "context", "auth", "webhooks", "languages", "sitemap", "feed" ]",
   ],
   "HttpOptions": [
-    "export interface HttpOptions extends RouteOptions { readonly docs?: { readonly path: string; readonly info: OpenAPISinkOptions["info"]; readonly servers?: OpenAPISinkOptions["servers"]; }; readonly contracts?: { readonly path?: string; readonly access?: "public" | "all"; readonly include?: readonly string[]; }; readonly languages?: { readonly negotiate?: boolean; }; readonly debug?: boolean; readonly maxParts?: number; readonly context?: { readonly headers?: { readonly [contextKey: string]: string; }; readonly variables?: { readonly [contextKey: string]: string; }; }; readonly auth?: { readonly jwt?: DescribedJwtOptions & { readonly header?: string; readonly cookie?: string; readonly tenants?: string; }; readonly check?: { readonly repository: string; readonly versionFrom: string; }; readonly apiKey?: { readonly repository: string; readonly header?: string; readonly tenant?: string; }; readonly team?: { readonly repository: string; }; readonly verified?: { readonly repository: string; }; }; readonly webhooks?: { readonly [operationId: string]: WebhookOptions; }; }",
+    "export interface HttpOptions extends RouteOptions { readonly docs?: { readonly path: string; readonly info: OpenAPISinkOptions["info"]; readonly servers?: OpenAPISinkOptions["servers"]; }; readonly contracts?: { readonly path?: string; readonly access?: "public" | "all"; readonly include?: readonly string[]; }; readonly languages?: { readonly negotiate?: boolean; }; readonly debug?: boolean; readonly maxParts?: number; readonly context?: { readonly headers?: { readonly [contextKey: string]: string; }; readonly variables?: { readonly [contextKey: string]: string; }; }; readonly auth?: { readonly jwt?: DescribedJwtOptions & { readonly header?: string; readonly cookie?: string; readonly tenants?: string; }; readonly check?: { readonly repository: string; readonly versionFrom: string; }; readonly apiKey?: { readonly repository: string; readonly header?: string; readonly tenant?: string; }; readonly team?: { readonly repository: string; }; readonly verified?: { readonly repository: string; }; }; readonly webhooks?: { readonly [operationId: string]: WebhookOptions; }; readonly sitemap?: SinkStage<SiteDocument>; readonly feed?: SinkStage<SiteDocument> | readonly SinkStage<SiteDocument>[]; }",
   ],
   "HttpRequest": [
     "export interface HttpRequest { param(name: string): string | undefined; query(): Readonly<Record<string, string | undefined>>; queryAll?(name: string): readonly string[]; readonly method?: string; header(name: string): string | undefined; text(): string | Promise<string>; form?(): Promise<FormParts>; bytes?(): Uint8Array | Promise<Uint8Array>; variable?(name: string): unknown; readonly takesStream?: true; readonly signal?: AbortSignal | undefined; readonly native?: unknown; }",
@@ -6414,7 +6417,7 @@ exports[`adapters entry (contract) 1`] = `
     "export interface RepositorySchema { readonly version: number; readonly key: string; readonly previousNames: readonly string[]; }",
   ],
   "RouteTable": [
-    "export interface RouteTable { readonly routes: readonly CompiledRoute[]; readonly docs?: { readonly path: string; handle(request?: Pick<HttpRequest, "header">): HttpResult; }; readonly contracts?: { readonly path: string; handle(request?: Pick<HttpRequest, "header">): HttpResult; }; readonly flags?: { readonly path: string; handle(request: HttpRequest): Promise<HttpResult>; }; readonly streams?: readonly { readonly path: string; handle(request: HttpRequest): Promise<HttpResult>; }[]; notFound(request?: Pick<HttpRequest, "header">): HttpResult; failure(error: unknown, options?: { readonly operation?: OperationDescriptor; readonly status?: number; readonly request?: Pick<HttpRequest, "header">; }): HttpResult; }",
+    "export interface RouteTable { readonly routes: readonly CompiledRoute[]; readonly docs?: { readonly path: string; handle(request?: Pick<HttpRequest, "header">): HttpResult; }; readonly contracts?: { readonly path: string; handle(request?: Pick<HttpRequest, "header">): HttpResult; }; readonly flags?: { readonly path: string; handle(request: HttpRequest): Promise<HttpResult>; }; readonly streams?: readonly { readonly path: string; handle(request: HttpRequest): Promise<HttpResult>; }[]; readonly documents?: readonly { readonly path: string; handle(request: HttpRequest): Promise<HttpResult>; }[]; notFound(request?: Pick<HttpRequest, "header">): HttpResult; failure(error: unknown, options?: { readonly operation?: OperationDescriptor; readonly status?: number; readonly request?: Pick<HttpRequest, "header">; }): HttpResult; }",
   ],
   "SCHEMA_VERSION_KEY": [
     "SCHEMA_VERSION_KEY = "$v"",
@@ -7132,6 +7135,9 @@ exports[`experimental entry (not contract) 1`] = `
   "(internal) Flat": [
     "type Flat<Value> = { [Key in keyof Value]: Value[Key]; };",
   ],
+  "(internal) FormParts": [
+    "export interface FormParts { entries(): Iterable<readonly [ string, unknown ]>; }",
+  ],
   "(internal) FormulaChange": [
     "export type FormulaChange = "restore" | "publish" | "unpublish" | "archive" | "unarchive" | "tag" | "untag" | "register" | "apiKeyCreate" | "apiKeyRevoke" | "search";",
   ],
@@ -7176,6 +7182,12 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "(internal) HasLocalizedIn": [
     "type HasLocalizedIn<Fields> = true extends { [Key in keyof Fields]: HasLocalized<Fields[Key]>; }[keyof Fields] ? true : false;",
+  ],
+  "(internal) HttpRequest": [
+    "export interface HttpRequest { param(name: string): string | undefined; query(): Readonly<Record<string, string | undefined>>; queryAll?(name: string): readonly string[]; readonly method?: string; header(name: string): string | undefined; text(): string | Promise<string>; form?(): Promise<FormParts>; bytes?(): Uint8Array | Promise<Uint8Array>; variable?(name: string): unknown; readonly takesStream?: true; readonly signal?: AbortSignal | undefined; readonly native?: unknown; }",
+  ],
+  "(internal) HttpResult": [
+    "export interface HttpResult { readonly status: number; readonly headers: Readonly<Record<string, string>>; readonly cookies: readonly string[]; readonly body: string | null; readonly stream?: ReadableStream<Uint8Array>; }",
   ],
   "(internal) IBlueprint": [
     "export interface IBlueprint<Properties extends IBlueprintCollection, Optional extends boolean = false> { readonly [Kind]: "blueprint"; readonly plugins: readonly IBlueprintPlugin[]; readonly properties: Properties; readonly schema: ISchema<BlueprintSchema<Properties>, BlueprintData<Properties>>; readonly optional: Optional; safeParse(value: unknown): ParseResult<OptionalValue<BlueprintValue<Properties>, Optional>>; parse(value: unknown): OptionalValue<BlueprintValue<Properties>, Optional>; readonly "~standard": StandardSchemaV1.Props<Optional extends true ? BlueprintInput<Properties> | undefined : BlueprintInput<Properties>, OptionalValue<BlueprintValue<Properties>, Optional>>; join<const Blueprints extends readonly AnyBlueprint[]>(...blueprints: Blueprints): IBlueprint<JoinedProperties<readonly [ { readonly properties: Properties; }, ...Blueprints ]>>; }",
@@ -8377,6 +8389,12 @@ exports[`experimental entry (not contract) 1`] = `
   "EventStreamFrame": [
     "export interface EventStreamFrame { readonly id?: string; readonly event?: string; readonly data?: string; readonly retry?: number; }",
   ],
+  "FeedOptions": [
+    "export interface FeedOptions { readonly origin: string; readonly path: string; readonly format: "atom" | "json"; readonly from: string; readonly title: string; readonly id?: string; readonly limit?: number; readonly input?: Readonly<Record<string, JsonValue>>; readonly map: { readonly title: FeedValue; readonly link: FeedValue; readonly id?: FeedValue; readonly summary?: FeedValue; readonly content?: FeedValue; readonly published?: FeedValue; readonly updated: FeedValue; readonly author?: FeedValue; }; readonly maxAge?: number; }",
+  ],
+  "FeedValue": [
+    "export type FeedValue = string | ((row: SiteRow) => unknown);",
+  ],
   "FieldPresentation": [
     "export interface FieldPresentation { readonly label?: PresentationText; readonly values?: Readonly<Record<string, PresentationText>>; }",
   ],
@@ -8905,6 +8923,18 @@ exports[`experimental entry (not contract) 1`] = `
   "SearchLanguage": [
     "export type SearchLanguage = "arabic" | "armenian" | "basque" | "catalan" | "danish" | "dutch" | "english" | "finnish" | "french" | "german" | "greek" | "hindi" | "hungarian" | "indonesian" | "irish" | "italian" | "lithuanian" | "nepali" | "norwegian" | "portuguese" | "romanian" | "russian" | "serbian" | "spanish" | "swedish" | "tamil" | "turkish" | "yiddish";",
   ],
+  "SiteDocument": [
+    "export interface SiteDocument { readonly path: string; readonly paths: readonly string[]; handle(request?: Pick<HttpRequest, "header" | "method">, path?: string): Promise<HttpResult>; }",
+  ],
+  "SiteRow": [
+    "export type SiteRow = Readonly<Record<string, unknown>>;",
+  ],
+  "SitemapEntry": [
+    "export interface SitemapEntry { readonly from: string; readonly page: string | ((row: SiteRow) => string | undefined); readonly lastmod?: string; readonly input?: Readonly<Record<string, JsonValue>>; readonly languages?: readonly string[]; }",
+  ],
+  "SitemapOptions": [
+    "export interface SitemapOptions { readonly origin: string; readonly path?: string; readonly entries: readonly SitemapEntry[]; readonly static?: readonly string[]; readonly maxAge?: number; }",
+  ],
   "SliceMask": [
     "export type SliceMask<Properties> = { readonly [Key in keyof Properties]?: true | FieldMask<Properties[Key]>; };",
   ],
@@ -9128,6 +9158,9 @@ exports[`experimental entry (not contract) 1`] = `
   "eventStreamFrame": [
     "export declare function eventStreamFrame({ id, event, data, retry, }: EventStreamFrame): string;",
   ],
+  "feed": [
+    "feed: (options: FeedOptions) => SinkStage<SiteDocument>",
+  ],
   "flagOf": [
     "export declare function flagOf<const Name extends string, Field extends BlueprintField>(settings: FlagSettings<Name, Field>): Flag<Name, Field>;",
   ],
@@ -9253,6 +9286,9 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "sensitivePathOf": [
     "export declare function sensitivePathOf(blueprint: AnyBlueprint, only?: readonly string[]): string | undefined;",
+  ],
+  "sitemap": [
+    "sitemap: (options: SitemapOptions) => SinkStage<SiteDocument>",
   ],
   "sliceOf": [
     "sliceOf: { <const Blueprint extends AnyBlueprint, const Selector>(blueprint: Blueprint, selector: ExactMask<Selector, SliceMask<PropertiesOf<Blueprint>>>): NoInfer<SlicedBlueprint<PropertiesOf<Blueprint>, Selector>>; <const Blueprint extends AnyBlueprint, const Selector extends AnyBlueprint | AnyRecordClass>(blueprint: Blueprint, selector: MaskOf<Selector> extends SliceMask<PropertiesOf<Blueprint>> ? Selector : never): NoInfer<SlicedBlueprint<PropertiesOf<Blueprint>, MaskOf<Selector>>>; }",
@@ -10437,6 +10473,9 @@ exports[`testing entry (contract) 1`] = `
   "(internal) FlagStore": [
     "export interface FlagStore extends FlagProvider { save(flag: AnyFlag, rules: unknown, options?: { readonly tenant?: string | number; }): Promise<void>; }",
   ],
+  "(internal) FormParts": [
+    "export interface FormParts { entries(): Iterable<readonly [ string, unknown ]>; }",
+  ],
   "(internal) FormulaChange": [
     "export type FormulaChange = "restore" | "publish" | "unpublish" | "archive" | "unarchive" | "tag" | "untag" | "register" | "apiKeyCreate" | "apiKeyRevoke" | "search";",
   ],
@@ -10504,7 +10543,13 @@ exports[`testing entry (contract) 1`] = `
     "export interface FormulaUseCase { readonly plugin: AnyUseCasePlugin | string; readonly options?: Readonly<Record<string, unknown>>; readonly route?: RouteSettings; readonly access?: AccessDeclaration; }",
   ],
   "(internal) HttpOptions": [
-    "export interface HttpOptions extends RouteOptions { readonly docs?: { readonly path: string; readonly info: OpenAPISinkOptions["info"]; readonly servers?: OpenAPISinkOptions["servers"]; }; readonly contracts?: { readonly path?: string; readonly access?: "public" | "all"; readonly include?: readonly string[]; }; readonly languages?: { readonly negotiate?: boolean; }; readonly debug?: boolean; readonly maxParts?: number; readonly context?: { readonly headers?: { readonly [contextKey: string]: string; }; readonly variables?: { readonly [contextKey: string]: string; }; }; readonly auth?: { readonly jwt?: DescribedJwtOptions & { readonly header?: string; readonly cookie?: string; readonly tenants?: string; }; readonly check?: { readonly repository: string; readonly versionFrom: string; }; readonly apiKey?: { readonly repository: string; readonly header?: string; readonly tenant?: string; }; readonly team?: { readonly repository: string; }; readonly verified?: { readonly repository: string; }; }; readonly webhooks?: { readonly [operationId: string]: WebhookOptions; }; }",
+    "export interface HttpOptions extends RouteOptions { readonly docs?: { readonly path: string; readonly info: OpenAPISinkOptions["info"]; readonly servers?: OpenAPISinkOptions["servers"]; }; readonly contracts?: { readonly path?: string; readonly access?: "public" | "all"; readonly include?: readonly string[]; }; readonly languages?: { readonly negotiate?: boolean; }; readonly debug?: boolean; readonly maxParts?: number; readonly context?: { readonly headers?: { readonly [contextKey: string]: string; }; readonly variables?: { readonly [contextKey: string]: string; }; }; readonly auth?: { readonly jwt?: DescribedJwtOptions & { readonly header?: string; readonly cookie?: string; readonly tenants?: string; }; readonly check?: { readonly repository: string; readonly versionFrom: string; }; readonly apiKey?: { readonly repository: string; readonly header?: string; readonly tenant?: string; }; readonly team?: { readonly repository: string; }; readonly verified?: { readonly repository: string; }; }; readonly webhooks?: { readonly [operationId: string]: WebhookOptions; }; readonly sitemap?: SinkStage<SiteDocument>; readonly feed?: SinkStage<SiteDocument> | readonly SinkStage<SiteDocument>[]; }",
+  ],
+  "(internal) HttpRequest": [
+    "export interface HttpRequest { param(name: string): string | undefined; query(): Readonly<Record<string, string | undefined>>; queryAll?(name: string): readonly string[]; readonly method?: string; header(name: string): string | undefined; text(): string | Promise<string>; form?(): Promise<FormParts>; bytes?(): Uint8Array | Promise<Uint8Array>; variable?(name: string): unknown; readonly takesStream?: true; readonly signal?: AbortSignal | undefined; readonly native?: unknown; }",
+  ],
+  "(internal) HttpResult": [
+    "export interface HttpResult { readonly status: number; readonly headers: Readonly<Record<string, string>>; readonly cookies: readonly string[]; readonly body: string | null; readonly stream?: ReadableStream<Uint8Array>; }",
   ],
   "(internal) IApplication": [
     "export interface IApplication<Name extends string, Collections extends ApplicationCollections, Services extends ServiceFactories = ServiceFactories, Jobs = unknown, Schedules = unknown> { readonly [Kind]: "application"; readonly [ApplicationServiceTypes]?: Services; readonly name: Name; readonly extends: readonly AnyApplication[]; readonly provider: IRepositoryProvider | undefined; readonly logger: ILogger; readonly context: ApplicationContext; readonly properties: Collections["properties"]; readonly blueprints: Collections["blueprints"]; readonly records: Collections["records"]; readonly entities: Collections["entities"]; readonly environments: Collections["environments"]; readonly repositories: Collections["repositories"]; readonly useCases: Collections["useCases"]; readonly commands: Collections["commands"]; readonly outputs: Collections["outputs"]; readonly exceptions: Collections["exceptions"]; repository<Repository extends AnyRepository>(repository: Repository): Repository; useCase<UseCase extends AnyUseCaseClass>(useCase: UseCase): UseCase; run<UseCase extends AnyUseCaseClass, const Declarations extends readonly unknown[] = [ ]>(useCase: UseCase, ...args: ApplicationRunArgs<UseCase, Declarations>): Promise<UseCaseResponse<UseCase>>; command<Command extends AnyCommand>(command: Command): Command; output<Output extends AnyOutput>(output: Output): Output; extend<const Others extends readonly AnyApplication[]>(...others: Others): IApplication<Name, MergedCollections<Collections, Others>, Services & InheritedServices<Others>, Jobs & InheritedJobs<Others>, Schedules & InheritedSchedules<Others>>; with(replacements: ApplicationReplacementSettings<Collections>, options?: ApplicationReplacementOptions<Collections>): IApplication<Name, Collections, Services, Jobs, Schedules>; describe(): ApplicationDescription; start(options?: ApplicationStartOptions): Promise<IApplication<Name, Collections, Services, Jobs, Schedules>>; readonly deliveries: DeliveryEngine; readonly queues: QueueConsumer; readonly jobs: Jobs; readonly schedules: Schedules; stop(): Promise<void>; migrate(options: SchemaMigrationOptions): Promise<SchemaMigrationReport>; get<Environment extends AnyEnvironment>(environment: Environment): EnvironmentValue<Environment>; get<Command extends AnyCommand>(command: Command): Command; get<Output extends AnyOutput>(output: Output): Output; get<UseCase extends AnyUseCaseClass>(useCase: UseCase): UseCase; get<Repository extends AnyRepository>(repository: Repository): Repository; get(provider: ProviderSlot): IRepositoryProvider; readonly started: boolean; }",
@@ -11188,6 +11233,9 @@ exports[`testing entry (contract) 1`] = `
   ],
   "(internal) SinkStage": [
     "export interface SinkStage<Result = unknown, Options extends object = StageOptions> { readonly kind: "sink"; readonly name?: string; readonly options?: Options; build(operations: readonly OperationDescriptor[], context: StageContext): Result; }",
+  ],
+  "(internal) SiteDocument": [
+    "export interface SiteDocument { readonly path: string; readonly paths: readonly string[]; handle(request?: Pick<HttpRequest, "header" | "method">, path?: string): Promise<HttpResult>; }",
   ],
   "(internal) Stage": [
     "export type Stage = TransformStage<any> | SinkStage<any, any>;",
@@ -14687,6 +14735,194 @@ exports[`afora.json schema 1`] = `
                       "sink": {
                         "const": "messages",
                         "description": "Runs the messages another system puts in a queue.",
+                        "type": "string",
+                      },
+                    },
+                    "required": [
+                      "sink",
+                      "options",
+                    ],
+                    "type": "object",
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "options": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "entries": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "from": {
+                                  "description": "A public listing: "Site.pages".",
+                                  "type": "string",
+                                },
+                                "input": {
+                                  "patternProperties": {
+                                    "^.*$": {},
+                                  },
+                                  "type": "object",
+                                },
+                                "languages": {
+                                  "items": {
+                                    "type": "string",
+                                  },
+                                  "minItems": 1,
+                                  "type": "array",
+                                },
+                                "lastmod": {
+                                  "type": "string",
+                                },
+                                "page": {
+                                  "description": ""/posts/{slug}", of a row.",
+                                  "type": "string",
+                                },
+                              },
+                              "required": [
+                                "from",
+                                "page",
+                              ],
+                              "type": "object",
+                            },
+                            "type": "array",
+                          },
+                          "maxAge": {
+                            "maximum": 3600,
+                            "minimum": 0,
+                            "type": "integer",
+                          },
+                          "origin": {
+                            "description": ""https://site.example".",
+                            "type": "string",
+                          },
+                          "path": {
+                            "type": "string",
+                          },
+                          "static": {
+                            "items": {
+                              "type": "string",
+                            },
+                            "type": "array",
+                          },
+                        },
+                        "required": [
+                          "origin",
+                          "entries",
+                        ],
+                        "type": "object",
+                      },
+                      "sink": {
+                        "const": "sitemap",
+                        "type": "string",
+                      },
+                    },
+                    "required": [
+                      "sink",
+                      "options",
+                    ],
+                    "type": "object",
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "options": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "format": {
+                            "anyOf": [
+                              {
+                                "const": "atom",
+                                "type": "string",
+                              },
+                              {
+                                "const": "json",
+                                "type": "string",
+                              },
+                            ],
+                          },
+                          "from": {
+                            "description": "A public listing: "Site.posts".",
+                            "type": "string",
+                          },
+                          "id": {
+                            "type": "string",
+                          },
+                          "input": {
+                            "patternProperties": {
+                              "^.*$": {},
+                            },
+                            "type": "object",
+                          },
+                          "limit": {
+                            "maximum": 100,
+                            "minimum": 1,
+                            "type": "integer",
+                          },
+                          "map": {
+                            "additionalProperties": false,
+                            "description": "Keys of the row.",
+                            "properties": {
+                              "author": {
+                                "type": "string",
+                              },
+                              "content": {
+                                "type": "string",
+                              },
+                              "id": {
+                                "type": "string",
+                              },
+                              "link": {
+                                "type": "string",
+                              },
+                              "published": {
+                                "type": "string",
+                              },
+                              "summary": {
+                                "type": "string",
+                              },
+                              "title": {
+                                "type": "string",
+                              },
+                              "updated": {
+                                "type": "string",
+                              },
+                            },
+                            "required": [
+                              "title",
+                              "link",
+                              "updated",
+                            ],
+                            "type": "object",
+                          },
+                          "maxAge": {
+                            "maximum": 3600,
+                            "minimum": 0,
+                            "type": "integer",
+                          },
+                          "origin": {
+                            "description": ""https://site.example".",
+                            "type": "string",
+                          },
+                          "path": {
+                            "type": "string",
+                          },
+                          "title": {
+                            "type": "string",
+                          },
+                        },
+                        "required": [
+                          "origin",
+                          "path",
+                          "format",
+                          "from",
+                          "title",
+                          "map",
+                        ],
+                        "type": "object",
+                      },
+                      "sink": {
+                        "const": "feed",
                         "type": "string",
                       },
                     },

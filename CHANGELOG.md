@@ -28,6 +28,7 @@
 - `@afora/rag/domain` (experimental): the formula `retrievable` indexes the rows of an entity by events, and `retrieverOf` finds them for a query, limited to what the caller may read, by owner and tenant. Both can be named in an `afora.json`. See [Retrieval over entities](docs/rag.md#retrieval-over-entities) (#402, #403).
 - A subscription of a formula may say `tenant: true`: it runs in the tenant the event holds (#402).
 - **`afora_search`, a tool of the MCP server,** experimental: searches the declarations of the project and the documentation of the installed version, by words, and by meaning too with `--embedder` and `--vector-store`, on the index of `afora rag index`. When it cannot use the model it answers by words and says why (#399). See [search by meaning](packages/mcp/README.md#search-by-meaning).
+- **`afora_search` ranks by words unless you give `--embedder`,** and `bun run bench:rag` is why: over 40 questions about the docs, words put the answering page among the first five for 33, the hybrid with the local model for 29. See [Search from an agent](docs/rag.md#search-from-an-agent) (#401).
 - `afora init` and `afora-codegen init` suggest `.afora/` for `.gitignore` (#399).
 
 ### Answers in parts
@@ -63,6 +64,10 @@
 
 - **`describe()` tells what a package declared a use case as** (`UseCaseDescription.declared`: a kind, a name and data), set with `declareAs` of `@afora/core/experimental` (#372).
 - **`@afora/notifications`, a new package (experimental).** One notice declared with `notificationOf` and sent over mail (`@afora/mail`), a box in the application with live queries, web push (Web Crypto, VAPID) and SMS as an interface: no template reads a sensitive key, receivers choose what they get, and the outbox sends after the commit, retrying each channel on its own. [docs/notifications.md](docs/notifications.md) (#372).
+
+### Sites
+
+- **A sitemap and a feed are sinks of an output,** experimental: `sitemap` and `feed`, from `@afora/core/experimental`, read the public listings as a caller with no principal, give addresses from a declared origin, divide a large sitemap with an index, and answer with `ETag`, `Last-Modified` and `304` (#679). `StdStages` and `afora.json` have both, and `hono`, `express`, `fastify` and `elysia` serve them by the options `sitemap` and `feed` (`HttpOptions`). See [Sitemap and feed](docs/feeds.md).
 
 ## 27.2.0-beta.6 — 2026-12-27
 
