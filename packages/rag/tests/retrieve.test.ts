@@ -323,6 +323,21 @@ describe("retrieverOf", () => {
 		expect((await app.ask("ana", { limit: 2 })).value.items).toHaveLength(2);
 	});
 
+	test("gives the limit past many hits dropped on reading (#403)", async () => {
+		const app = appOf();
+		const gone: string[] = [];
+		for (let at = 0; at < 100; at++) {
+			gone.push(await app.add(`refunds ${at}`));
+		}
+		await app.add("other words here");
+		await app.add("more of another thing");
+		// not drained: the index stays behind
+		for (const id of gone) {
+			await app.app.commands.Content.run("delete", { id });
+		}
+		expect((await app.ask("ana", { limit: 2 })).value.items).toHaveLength(2);
+	});
+
 	test("gives a tenant only its own rows (#403)", async () => {
 		const app = appOf({}, true);
 		await app.add("refunds here", "ana", "live", "s1");
