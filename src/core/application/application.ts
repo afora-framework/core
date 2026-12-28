@@ -173,6 +173,7 @@ import {
 	checkTracer,
 	type ITracer,
 } from "../tracing/tracing";
+import { declaredOf } from "../use-case/declared";
 import { useCaseLimitsOf } from "../use-case/limits";
 import { useCaseLiveOf } from "../use-case/live";
 import {
@@ -2003,6 +2004,12 @@ function describeRegistry(
 		const derived = derivedLive.get(UseCase.useCaseName);
 		return derived === undefined ? {} : { live: { ...derived, derived: true } };
 	};
+	const describeDeclared = (
+		UseCase: AnyUseCaseClass,
+	): Pick<UseCaseDescription, "declared"> => {
+		const declared = declaredOf(UseCase);
+		return declared === undefined ? {} : { declared };
+	};
 	const describeProbe = (
 		UseCase: AnyUseCaseClass,
 	): { probe?: NonNullable<UseCaseDescription["probe"]> } => {
@@ -2295,6 +2302,7 @@ function describeRegistry(
 				implementation: describeImplementation(UseCase),
 				...describeGeneric(UseCase),
 				...describeProbe(UseCase),
+				...describeDeclared(UseCase),
 				...originOf(UseCase),
 			};
 		}),

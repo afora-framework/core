@@ -61,6 +61,11 @@
 - **An HTTP output serves the values of the visible flags at `<contracts path>/flags`,** per caller and never cached; a flag that is not visible appears in nothing a client reads.
 - **`flags` is in `afora.json`,** in `describe()` and in `afora_project`.
 
+### Notifications
+
+- **`describe()` tells what a package declared a use case as** (`UseCaseDescription.declared`: a kind, a name and data), set with `declareAs` of `@afora/core/experimental` (#372).
+- **`@afora/notifications`, a new package (experimental).** One notice declared with `notificationOf` and sent over mail (`@afora/mail`), a box in the application with live queries, web push (Web Crypto, VAPID) and SMS as an interface: no template reads a sensitive key, receivers choose what they get, and the outbox sends after the commit, retrying each channel on its own. [docs/notifications.md](docs/notifications.md) (#372).
+
 ### Sites
 
 - **A sitemap and a feed are sinks of an output,** experimental: `sitemap` and `feed`, from `@afora/core/experimental`, read the public listings as a caller with no principal, give addresses from a declared origin, divide a large sitemap with an index, and answer with `ETag`, `Last-Modified` and `304` (#679). `StdStages` and `afora.json` have both, and `hono`, `express`, `fastify` and `elysia` serve them by the options `sitemap` and `feed` (`HttpOptions`). See [Sitemap and feed](docs/feeds.md).

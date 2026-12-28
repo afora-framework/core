@@ -303,6 +303,24 @@
         "@afora/core": ">=27.2.0-beta.6",
       },
     },
+    "packages/notifications": {
+      "name": "@afora/notifications",
+      "version": "27.2.0-beta.6",
+      "devDependencies": {
+        "@afora/mail": "workspace:*",
+        "@types/bun": "^1.4.4",
+        "drizzle-orm": "0.45.4",
+        "typebox": "^1.4.3",
+      },
+      "peerDependencies": {
+        "@afora/core": ">=27.2.0-beta.6 <27.3.0",
+        "@afora/mail": ">=27.2.0-beta.6",
+        "typebox": "^1",
+      },
+      "optionalPeers": [
+        "@afora/mail",
+      ],
+    },
     "packages/otel": {
       "name": "@afora/otel",
       "version": "27.2.0-beta.6",
@@ -455,6 +473,8 @@
     "@afora/mcp": ["@afora/mcp@workspace:packages/mcp"],
 
     "@afora/mvc": ["@afora/mvc@workspace:packages/mvc"],
+
+    "@afora/notifications": ["@afora/notifications@workspace:packages/notifications"],
 
     "@afora/otel": ["@afora/otel@workspace:packages/otel"],
 

@@ -584,6 +584,206 @@
 			},
 			"description": "Flags by name: { \"newCheckout\": { \"field\": \"boolean\", \"default\": false, \"visible\": true } }. A visible flag is told to clients. Experimental."
 		},
+		"notifications": {
+			"type": "object",
+			"patternProperties": {
+				"^[a-z][A-Za-z0-9]*$": {
+					"type": "object",
+					"required": ["blueprint", "channels"],
+					"properties": {
+						"blueprint": {
+							"type": "string",
+							"pattern": "^[A-Z][A-Za-z0-9]*$"
+						},
+						"channels": {
+							"type": "object",
+							"properties": {
+								"mail": {
+									"type": "object",
+									"required": ["subject", "text"],
+									"properties": {
+										"subject": {
+											"type": "string"
+										},
+										"text": {
+											"type": "string"
+										},
+										"html": {
+											"type": "string"
+										}
+									},
+									"additionalProperties": false
+								},
+								"inApp": {
+									"type": "object",
+									"required": ["title", "text"],
+									"properties": {
+										"title": {
+											"type": "string"
+										},
+										"text": {
+											"type": "string"
+										},
+										"link": {
+											"type": "string"
+										}
+									},
+									"additionalProperties": false
+								},
+								"push": {
+									"type": "object",
+									"required": ["title", "body"],
+									"properties": {
+										"title": {
+											"type": "string"
+										},
+										"body": {
+											"type": "string"
+										},
+										"link": {
+											"type": "string"
+										}
+									},
+									"additionalProperties": false
+								},
+								"sms": {
+									"type": "object",
+									"required": ["text"],
+									"properties": {
+										"text": {
+											"type": "string"
+										}
+									},
+									"additionalProperties": false
+								}
+							},
+							"additionalProperties": false
+						},
+						"mutable": {
+							"type": "boolean"
+						},
+						"defaults": {
+							"type": "object",
+							"patternProperties": {
+								"^.*$": {
+									"type": "boolean"
+								}
+							}
+						},
+						"preferences": {
+							"type": "string"
+						},
+						"inbox": {
+							"type": "object",
+							"required": ["repository", "operation"],
+							"properties": {
+								"repository": {
+									"type": "string"
+								},
+								"operation": {
+									"type": "string"
+								}
+							},
+							"additionalProperties": false,
+							"description": "operation: \"Command.op\" of Box<Name>."
+						},
+						"tenant": {
+							"type": "string"
+						}
+					},
+					"additionalProperties": false
+				}
+			},
+			"description": "Notices by name, strings with {{key}}; Notify<Name> is a dependency. Experimental."
+		},
+		"notificationChannels": {
+			"type": "object",
+			"properties": {
+				"mail": {
+					"type": "object",
+					"required": ["service"],
+					"properties": {
+						"service": {
+							"type": "string"
+						},
+						"from": {
+							"type": "string"
+						}
+					},
+					"additionalProperties": false
+				},
+				"push": {
+					"type": "object",
+					"required": ["vapid", "subscriptions"],
+					"properties": {
+						"vapid": {
+							"type": "object",
+							"required": ["publicKey", "privateKey", "subject"],
+							"properties": {
+								"publicKey": {
+									"type": "object",
+									"required": ["env"],
+									"properties": {
+										"env": {
+											"type": "string"
+										}
+									},
+									"additionalProperties": false
+								},
+								"privateKey": {
+									"type": "object",
+									"required": ["env"],
+									"properties": {
+										"env": {
+											"type": "string"
+										}
+									},
+									"additionalProperties": false
+								},
+								"subject": {
+									"type": "string"
+								}
+							},
+							"additionalProperties": false
+						},
+						"subscriptions": {
+							"type": "string"
+						},
+						"hosts": {
+							"type": "array",
+							"items": {
+								"type": "string"
+							}
+						}
+					},
+					"additionalProperties": false
+				},
+				"sms": {
+					"type": "object",
+					"required": ["service"],
+					"properties": {
+						"service": {
+							"type": "string"
+						}
+					},
+					"additionalProperties": false
+				}
+			},
+			"additionalProperties": false,
+			"description": "What delivers each channel; keys only by env."
+		},
+		"recipients": {
+			"type": "object",
+			"required": ["import"],
+			"properties": {
+				"import": {
+					"type": "string",
+					"pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
+					"description": "A hand-written export: \"./file.ts#name\" or \"package#name\", relative to the output directory. Never evaluated by the validator."
+				}
+			},
+			"additionalProperties": false
+		},
 		"teams": {
 			"type": "object",
 			"patternProperties": {

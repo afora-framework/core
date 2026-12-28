@@ -158,7 +158,7 @@ interface Inside {
 const insides = new WeakMap<Decl, Inside>();
 
 /** What is below `field`, when it is an object. */
-function insideOf(field: Field, scope: Decls): Inside | undefined {
+export function insideOf(field: Field, scope: Decls): Inside | undefined {
 	if (field.kind === "inline") {
 		return { fields: field.fields, sensitive: new Set() };
 	}

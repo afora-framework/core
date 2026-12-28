@@ -542,6 +542,8 @@ The sink `messages` (experimental) runs an operation for each message another sy
 
 ## Teams
 
+`notifications`, `notificationChannels` and `recipients` (experimental) declare the notices of `@afora/notifications`, what delivers each channel (keys only as `{ "env": "NAME" }`) and where a receiver is ([Notifications](notifications.md#in-aforajson)).
+
 `teams` (experimental) says who is in a tenant and with which role, for the standard use cases of a team, which name one in the option `team` ([Teams](teams.md#in-an-aforajson)). A team names its three repositories, the context key that says the team of a call, the scopes of each role, the one that owns and the scope that manages the members:
 
 ```json
