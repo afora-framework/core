@@ -1,4 +1,13 @@
-import type { Filter, Metadata } from "./types";
+import type { Chunk, Filter, Metadata } from "./types";
+
+/**
+ * What a filter means for a chunk: its metadata, with its `kind` and `name`.
+ *
+ * @internal
+ */
+export function filterableOf({ kind, name, metadata }: Chunk): Metadata {
+	return { ...metadata, kind, name };
+}
 
 /**
  * Whether `metadata` passes `filter`: every key of the filter is there with

@@ -1,4 +1,4 @@
-import { matchesFilter } from "./filter";
+import { filterableOf, matchesFilter } from "./filter";
 import { tokenize } from "./tokens";
 import type { Chunk, Filter, Metadata } from "./types";
 
@@ -42,10 +42,11 @@ export function lexicalIndexOf(
 	// the last chunk of an id is the one kept
 	const byId = new Map(chunks.map((chunk) => [chunk.id, chunk]));
 
-	for (const { id, kind, name, text, metadata } of byId.values()) {
+	for (const chunk of byId.values()) {
+		const { id, name, text } = chunk;
 		const doc: Doc = {
 			id,
-			metadata: { ...metadata, kind, name },
+			metadata: filterableOf(chunk),
 			length: 0,
 		};
 		const counted = new Map<string, Posting>();

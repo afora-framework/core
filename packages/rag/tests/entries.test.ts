@@ -13,6 +13,7 @@ describe("the entries of @afora/rag", () => {
 				"EmbedderMismatch",
 				"InvalidRetrieval",
 				"InvalidVector",
+				"hybridRetriever",
 				"inMemoryVectorStore",
 				"lexicalRanker",
 			],

@@ -12,6 +12,8 @@ export {
 	InvalidVector,
 } from "./exceptions";
 // promote when: with `Retriever`, below.
+export { hybridRetriever } from "./hybrid";
+// promote when: with `Retriever`, below.
 export { lexicalRanker } from "./lexical";
 // promote when: with `VectorStore`, below.
 export { inMemoryVectorStore } from "./memory-store";
