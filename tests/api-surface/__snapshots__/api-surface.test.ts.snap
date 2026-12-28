@@ -1153,7 +1153,7 @@ exports[`exports of the package and their declarations 1`] = `
     "type OptionInput<Spec, Properties> = Spec extends { readonly type: infer Type extends "key" | "keys"; readonly kinds: readonly (infer Kinds extends FormulaKeyKind)[]; } ? Type extends "keys" ? readonly KeyOfKind<Properties, Kinds>[] : KeyOfKind<Properties, Kinds> : OptionValue<Spec>;",
   ],
   "(internal) OptionValue": [
-    "type OptionValue<Spec> = Spec extends { readonly field: infer Field extends BlueprintField; } ? BlueprintInput<{ readonly value: Field; }> extends { readonly value: infer Value; } ? Value : never : Spec extends { readonly type: "keys"; } ? readonly string[] : string;",
+    "type OptionValue<Spec> = Spec extends { readonly field: infer Field extends BlueprintField; } ? BlueprintInput<{ readonly value: Field; }> extends { readonly value: infer Value; } ? Field extends { readonly type: { readonly sensitive: true; }; } ? Value | { readonly env: string; } : Value : never : Spec extends { readonly type: "keys"; } ? readonly string[] : string;",
   ],
   "(internal) Optional": [
     "type Optional<Field> = Field extends AnyPropertyConstructor ? OptionalProperty<Field> : Field extends AnyBlueprintList ? OptionalBlueprintList<Field> : Field extends AnyBlueprint ? OptionalBlueprint<Field> : Field extends AnyRecordClass ? OptionalRecord<Field> : never;",
@@ -7200,7 +7200,7 @@ exports[`experimental entry (not contract) 1`] = `
     "type OptionInput<Spec, Properties> = Spec extends { readonly type: infer Type extends "key" | "keys"; readonly kinds: readonly (infer Kinds extends FormulaKeyKind)[]; } ? Type extends "keys" ? readonly KeyOfKind<Properties, Kinds>[] : KeyOfKind<Properties, Kinds> : OptionValue<Spec>;",
   ],
   "(internal) OptionValue": [
-    "type OptionValue<Spec> = Spec extends { readonly field: infer Field extends BlueprintField; } ? BlueprintInput<{ readonly value: Field; }> extends { readonly value: infer Value; } ? Value : never : Spec extends { readonly type: "keys"; } ? readonly string[] : string;",
+    "type OptionValue<Spec> = Spec extends { readonly field: infer Field extends BlueprintField; } ? BlueprintInput<{ readonly value: Field; }> extends { readonly value: infer Value; } ? Field extends { readonly type: { readonly sensitive: true; }; } ? Value | { readonly env: string; } : Value : never : Spec extends { readonly type: "keys"; } ? readonly string[] : string;",
   ],
   "(internal) OptionalKeys": [
     "type OptionalKeys<Schemas> = { [Key in keyof Schemas]: Schemas[Key] extends OptionalMark ? Schemas[Key] extends TReadonly<Schemas[Key]> ? never : Key : never; }[keyof Schemas];",
