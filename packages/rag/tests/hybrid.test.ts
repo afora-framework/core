@@ -358,3 +358,14 @@ describe("hybridRetriever with a reranker", () => {
 		).toEqual([]);
 	});
 });
+
+describe("hybridRetriever and the port (#398)", () => {
+	test("embeds what is asked as a query (#398)", async () => {
+		const chunks = [chunk("a", "a password")];
+		const embedder = fakeEmbedder();
+		const store = await indexed(embedder, chunks);
+		embedder.calls.length = 0;
+		await hybridRetriever({ embedder, store, chunks }).retrieve("password");
+		expect(embedder.calls).toEqual([{ texts: ["password"], as: "query" }]);
+	});
+});

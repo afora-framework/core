@@ -120,7 +120,7 @@ console.log((await planIndex({ chunks, index, embedder })).embed.length); // 0
 
 | Port          | Methods                                                       |
 | ------------- | ------------------------------------------------------------- |
-| `Embedder`    | `name`, `dimensions`, `embed(texts)`: one vector per text, in order. |
+| `Embedder`    | `name`, `dimensions`, `embed(texts, { as })`: one vector per text, in order. `as` is `"query"` for what is asked and `"document"`, the default, for what is indexed; an embedder may ignore it. |
 | `VectorStore` | `identity`, `claim`, `upsert`, `search`, `remove`, `clear`.   |
 | `Reranker`    | `rerank(query, hits)`.                                        |
 | `Retriever`   | `retrieve(query, { limit?, filter? })`.                       |
@@ -198,7 +198,7 @@ embedderContract({ describe, it, expect }, () => fakeEmbedder());
 
 **`vectorStoreContract(runner, makeStore, { name? })`.** `makeStore` gives a new, empty store that takes vectors of 3 dimensions and shares nothing with the ones it gave before; over a database, give each a table or namespace of its own. It checks identity, `claim` and `clear`, replacement on `upsert`, order by similarity and then by id, scores that are higher for what is closer, `limit`, the filter and that it comes before the limit, `remove`, the refusal of a wrong length or a number that is not finite, and the metadata as written. The vectors have length 1, so cosine, dot product and distance agree on the order. It compares scores with one another, never with a number.
 
-**`embedderContract(runner, makeEmbedder, { name?, tolerance? })`.** It checks `name` and `dimensions`, that the same text gives the same vector, the order of a batch, that a batch gives what one text at a time gives, that a batch of 40, with a repeated text and long ones, keeps one vector per text in its place, `[]` for `[]`, a finite vector for the empty string and that the texts given are left as they were. `tolerance` is the cosine distance two vectors of one text may be apart, 0.001 by default. With a real model, each run calls it.
+**`embedderContract(runner, makeEmbedder, { name?, tolerance? })`.** It checks `name` and `dimensions`, that the same text gives the same vector, the number of dimensions of a query and of a document, that leaving `as` out gives what `as: "document"` gives, the order of a batch, that a batch gives what one text at a time gives, that a batch of 40, with a repeated text and long ones, keeps one vector per text in its place, `[]` for `[]`, a finite vector for the empty string and that the texts given are left as they were. `tolerance` is the cosine distance two vectors of one text may be apart, 0.001 by default. With a real model, each run calls it.
 
 ## Filters
 

@@ -19,6 +19,15 @@ function vectorOf(text: string, dimensions: number): number[] {
 	return length === 0 ? vector : vector.map((value) => value / length);
 }
 
+/** The {@link Embedder} of {@link fakeEmbedder}, which keeps what it was asked. */
+export interface FakeEmbedder extends Embedder {
+	/** The texts of each call of `embed`, and what they were embedded as. */
+	readonly calls: {
+		readonly texts: readonly string[];
+		readonly as: "query" | "document";
+	}[];
+}
+
 /**
  * An embedder for tests, with no model: each word of a text is hashed into one
  * of the dimensions (256 unless told otherwise), and the vector is normalized.
@@ -28,13 +37,18 @@ export function fakeEmbedder({
 	dimensions = 256,
 }: {
 	readonly dimensions?: number;
-} = {}): Embedder {
+} = {}): FakeEmbedder {
 	if (!Number.isInteger(dimensions) || dimensions < 1) {
 		throw new TypeError("fakeEmbedder: dimensions must be a positive integer");
 	}
+	const calls: FakeEmbedder["calls"] = [];
 	return {
 		name: "fake",
 		dimensions,
-		embed: async (texts) => texts.map((text) => vectorOf(text, dimensions)),
+		calls,
+		async embed(texts, { as = "document" } = {}) {
+			calls.push({ texts: [...texts], as });
+			return texts.map((text) => vectorOf(text, dimensions));
+		},
 	};
 }
