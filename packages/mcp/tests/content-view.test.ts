@@ -23,6 +23,7 @@ const spec = {
 				"findByPath",
 				"findMany",
 				"findPage",
+				"create",
 				"update",
 				"delete",
 			],
@@ -49,7 +50,14 @@ test("afora_project shows the use cases a formula of content gives (#657)", () =
 	const { issues, spec: complete } = checkSpec(spec, {}, { formulas });
 	expect(issues).toEqual([]);
 	const view = JSON.stringify(projectViewOfSpec(complete));
-	for (const name of ["move", "reorder", "children", "byPath", "removePage"]) {
+	for (const name of [
+		"addPage",
+		"move",
+		"reorder",
+		"children",
+		"byPath",
+		"removePage",
+	]) {
 		expect(view).toContain(name);
 	}
 });

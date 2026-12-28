@@ -114,7 +114,7 @@ A token that ended, was changed, or is of another entry, entity or tenant gets t
 
 ## A tree of pages
 
-`tree` gives an entity with a `slug` a parent, a position among its siblings, a path (`a/b/c`) and a depth. The entity must be `versioned`, its repository not `deletion: "soft"`, and `slug` out of `change`.
+`tree` gives an entity with a `slug` a parent, a position among its siblings, a path (`a/b/c`) and a depth. The entity must be `versioned`, its repository not `deletion: "soft"` and with the action `create`, and `slug` out of `change`.
 
 | Operation    | Route             | What it does                                                                                                                             |
 | ------------ | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
