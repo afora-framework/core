@@ -18,6 +18,7 @@ import {
 } from "../../src/index";
 import { Delivery, deliveriesOf } from "../../src/std/delivery";
 import { BooleanProperty } from "../../src/std/properties/primitives";
+import { manualClock } from "../../src/testing/index";
 
 // Imported by a path the type check does not follow: the packages are checked
 // with their own settings, where `@afora/core` is this source.
@@ -33,6 +34,9 @@ const fastify = await sinkOf("fastify/src/index.ts", "fastify");
 const hono = await sinkOf("hono/src/index.ts", "hono");
 const mcpTools = await sinkOf("mcp/src/sink.ts", "mcpTools");
 const websocket = await sinkOf("ws/src/index.ts", "websocket");
+const wsHub = (await sinkOf("ws/src/index.ts", "wsHub")) as unknown as () => {
+	publish(topic: string, message: string): void;
+};
 
 const reports = flagOf({
 	name: "secretReports",
@@ -265,7 +269,7 @@ describe.each(Object.keys(SINKS))("access.flag through %s", (sink) => {
 			expect(answer.body.replaceAll(/guarded|open/g, "scoped")).toBe(
 				scoped.body,
 			);
-			expect(answer.body).not.toContain("secretReports");
+			expect(answer.body).not.toMatch(/flag|secretReports/i);
 		}
 		expect(ran).toEqual([]);
 	});
@@ -382,4 +386,97 @@ describe.each([
 		}
 		expect(ran).toHaveLength(runs);
 	});
+});
+
+describe("access.flag of what runs again (#373)", () => {
+	test("a live query ends the next time it is read after the flag goes off (#373)", async () => {
+		const flags = inMemoryFlags();
+		await flags.save(reports, { rules: [{ value: true }] });
+		class List extends useCaseOf({
+			name: "List",
+			blueprint: Empty,
+			response: Done,
+			route: { method: "get", path: "/list" },
+			access: { flag: "secretReports" },
+			live: { topics: ["reports"] },
+		}) {
+			async execute() {
+				return { ran: true };
+			}
+		}
+		const Things = commandOf({ name: "Things", useCases: { list: List } });
+		const app = applicationOf({
+			name: "live-flags",
+			flags: { secretReports: reports },
+			flagProvider: flags,
+			useCases: { List },
+			commands: { Things },
+		});
+		const endpoint = built(
+			app.commands.Things as never,
+			websocket({ live: { everyMs: 10 } }, { authenticator }),
+		) as {
+			session(
+				socket: { send(text: string): void },
+				call: object,
+			): { message(text: string): Promise<void>; close(): void };
+		};
+		const hub = wsHub();
+		const sent: { end?: string }[] = [];
+		const session = endpoint.session(
+			{ send: (text) => sent.push(JSON.parse(text)) },
+			{ hub, values: headersOf("ana") },
+		);
+		closers.push(() => session.close());
+		await session.message(JSON.stringify({ id: 1, live: "Things.list" }));
+		expect(sent).toEqual([{ id: 1, live: "1" } as never]);
+		await flags.save(reports, { rules: [{ value: false }] });
+		hub.publish("reports", "{}");
+		while (!sent.some(({ end }) => end !== undefined)) await Bun.sleep(5);
+		expect(sent.slice(1)).toEqual([{ live: "1", end: "forbidden" } as never]);
+	});
+
+	test.each([
+		["for everyone", [{ value: true }], 1],
+		["for one subject", [{ when: { subjects: ["ana"] }, value: true }], 0],
+		["for a share of subjects", [{ percent: 100, value: true }], 0],
+	] as const)(
+		"a schedule reads a flag on %s as no principal (#373)",
+		async (_, rules, done) => {
+			const ran: string[] = [];
+			const flags = inMemoryFlags();
+			await flags.save(reports, { rules });
+			class Run extends useCaseOf({
+				name: "Run",
+				blueprint: Empty,
+				response: Empty,
+				access: { flag: "secretReports" },
+			}) {
+				async execute() {
+					ran.push("ran");
+					return {};
+				}
+			}
+			const clock = manualClock("2027-03-10T12:00:00.000Z");
+			const Deliveries = deliveriesOf();
+			const app = applicationOf({
+				name: "scheduled-flags",
+				provider: inMemoryProvider(),
+				runtime: { clock },
+				entities: { Delivery },
+				repositories: { Deliveries },
+				useCases: { Run },
+				flags: { secretReports: reports },
+				flagProvider: flags,
+				delivery: { repository: Deliveries },
+				jobs: { run: { run: Run, maxAttempts: 1 } },
+				schedules: { nightly: { job: "run", cron: "0 3 * * *" } },
+			});
+			await app.deliveries.drain();
+			clock.set("2027-03-11T03:00:00Z");
+			const outcome = await app.deliveries.drain();
+			expect(outcome.done).toBe(done);
+			expect(ran).toHaveLength(done);
+		},
+	);
 });

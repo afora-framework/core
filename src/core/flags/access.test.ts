@@ -186,6 +186,9 @@ describe("access.flag", () => {
 			expect(accessChangesOf(before, after)).toEqual([
 				{ effect: "weaker", detail: 'lost the flag requirement "beta"' },
 			]);
+			expect(accessChangesOf(after, before)).toEqual([
+				{ effect: "stronger", detail: 'gained the flag requirement "beta"' },
+			]);
 		}
 	});
 });
