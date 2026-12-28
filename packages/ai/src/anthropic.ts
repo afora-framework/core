@@ -10,6 +10,7 @@ import {
 	anthropicModel,
 } from "./anthropic/model";
 import type { AnthropicModelEntry } from "./anthropic/wire";
+import { COUNT, LIMIT } from "./catalog";
 import type { ModelCallerLimits, ModelService } from "./types";
 
 export type { AnthropicFetch } from "./anthropic/http";
@@ -48,23 +49,6 @@ export function anthropicModelService(
 			}),
 	});
 }
-
-const COUNT = { type: "integer", minimum: 1 };
-const PER = { type: "string", pattern: "^(subject|context\\.[^.]+)$" };
-const LIMIT = {
-	type: "object",
-	additionalProperties: false,
-	required: ["max", "per", "window"],
-	properties: {
-		max: COUNT,
-		per: { anyOf: [PER, { type: "array", items: PER, minItems: 1 }] },
-		window: {
-			type: "object",
-			additionalProperties: false,
-			properties: { days: COUNT, hours: COUNT, minutes: COUNT, seconds: COUNT },
-		},
-	},
-};
 
 /**
  * The service catalog of the package, the `"afora".services` field of its

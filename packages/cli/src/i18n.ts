@@ -31,6 +31,7 @@ interface CommandWords {
 	readonly env: string;
 	readonly init: string;
 	readonly mcp: string;
+	readonly models: string;
 	readonly new: string;
 	readonly dev: string;
 }
@@ -137,6 +138,7 @@ export const en: Messages = {
 		env: "list the environment variables the spec declares",
 		init: "set up an agent for the project",
 		mcp: "serve the project to agents over MCP",
+		models: "check the models of openRouterModel",
 		new: "write a package: provider, sink, service, property or formula",
 		dev: "watch the spec: check, generate and restart",
 	},
@@ -229,6 +231,7 @@ export const pt: Messages = {
 		env: "lista as variáveis de ambiente que a especificação declara",
 		init: "configura um agente para o projeto",
 		mcp: "serve o projeto a agentes via MCP",
+		models: "confere os modelos de openRouterModel",
 		new: "escreve um pacote: provider, sink, service, property ou formula",
 		dev: "vigia a especificação: valida, gera e reinicia",
 	},

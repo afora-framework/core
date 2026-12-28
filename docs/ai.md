@@ -2,7 +2,7 @@
 
 `@afora/ai` calls a language model from a use case. The application names its models (`fast`, `careful`) and a use case asks for one by that name. The whole package is experimental.
 
-One adapter comes with it, for [the models of Anthropic](#anthropic). For another provider you write a `ModelBackend`, which makes one request, and give it to `modelOf`. The loop of tools, the output and the limits are done by `modelOf`, so they are the same for every backend.
+Two adapters come with it, for [the models of Anthropic](#anthropic) and for [OpenRouter](#openrouter), which reaches the models of many providers. For another provider you write a `ModelBackend`, which makes one request, and give it to `modelOf`. The loop of tools, the output and the limits are done by `modelOf`, so they are the same for every backend.
 
 ## The service
 
@@ -147,6 +147,47 @@ It does not send `thinking`, effort, sampling parameters, cache breakpoints, ima
 
 A run against the real service, which is paid, is made by hand: `bun packages/ai/scripts/anthropic-live.ts <model id>`, in a checkout.
 
+## OpenRouter
+
+`openRouterModel`, from `@afora/ai/openrouter`, is a model over the [chat completions API](https://openrouter.ai/docs/api_reference/overview) of OpenRouter, with `fetch` and no SDK. It was tested against exchanges written from the documentation of OpenRouter, not against the service itself.
+
+<!-- docs:code context
+import { openRouterModel } from "@afora/ai/openrouter";
+-->
+```ts
+const model = openRouterModel({
+	models: {
+		fast: { id: "vendor/small", fallback: ["other-vendor/small"] },
+		careful: { id: "vendor/large", maxTokens: 8000 },
+	},
+});
+```
+
+The ids are placeholders: take yours from the [list of models](https://openrouter.ai/models), and check them with [`afora models check`](cli.md#afora-models-check). The key is `apiKey`, or `OPENROUTER_API_KEY` of the environment.
+
+**Which data leaves, and to whom.** The `system`, the messages, the names, descriptions and schemas of the tools and of the output, and the results of the tools go to OpenRouter, and from it to the provider it picks for the model, or for a fallback. Both see them. These options restrict which providers may get a request:
+
+| Option | Sent as | Effect |
+| --- | --- | --- |
+| `dataCollection` | `provider.data_collection` | `"deny"` by default: only providers that do not collect what users send. `"allow"` also takes those that may store it or train on it. |
+| `zdr` | `provider.zdr` | `true`: only endpoints with zero data retention. |
+| `only` | `provider.only` | The only providers allowed. |
+| `ignore` | `provider.ignore` | Providers left out. |
+
+The API's own default is `"allow"`; the adapter's is stricter, and it costs providers: a model served only by providers that collect data has no endpoint left, and its call is `ModelTransportFailed`, while others have fewer endpoints to fall back to. `zdr`, `only` and `ignore` narrow them further. These options speak about the providers; what OpenRouter itself logs is set in the [privacy settings](https://openrouter.ai/settings/privacy) of your account.
+
+**Fallbacks.** The `fallback` ids of an alias are sent after its `id`, in the `models` field, and OpenRouter tries them in order when the ones before fail. `answer.model` and the span say which model answered, and `usage.cost` is what OpenRouter says the request cost. With a provider key of your own registered in OpenRouter, that is what OpenRouter charged, not what the provider did.
+
+**Output.** An `output` blueprint is sent as `response_format` with `json_schema` and `strict: true`, with `oneOf` written as `anyOf`. How it is enforced varies by provider, and a provider with a native strict mode can refuse a schema with optional fields or keys that are not declared, which is `ModelTransportFailed`. The blueprint checks every answer. A request with an output or tools also sends `provider.require_parameters: true`, which leaves out providers that do not take all its parameters. Tools are not sent `strict`: their input is checked by the tool.
+
+**Replies.** A refusal and a filtered answer (`content_filter`) are `ModelRefused`, and a cut answer `ModelAnswerCut`; neither is asked again. Arguments of a tool that are not a JSON object are told to the model as an error result, and the tool does not run. The reasoning that comes with a call of a tool is kept in memory and sent back with its result, by the same `openRouterModel`.
+
+**Transport.** A 429, 502 or 503 is asked again, twice at most, after its `Retry-After`; not when the server says `X-Should-Retry: false` or asks for more than 30 seconds. Nothing else is, and nothing is asked again once an answer started. An error can also arrive under status 200, in the body or in the middle of a stream: it is `ModelTransportFailed`, with the `error_type` of OpenRouter as its code. A stream that ends without a finish reason and `[DONE]` fails. `timeoutMs` (5 minutes by default), `url`, the refusal of redirects and the size limits are as in [Anthropic](#anthropic); `url` is the base before `/v1`.
+
+It does not send sampling parameters, `reasoning`, plugins, server tools, images or documents, and takes no provider order or sort.
+
+A run against the real service, which is paid, is made by hand: `bun packages/ai/scripts/openrouter-live.ts <model id>`, in a checkout.
+
 ## Traces and errors
 
 In a traced application, a model given the `scope` of its service has one span per call, `ai.generate` or `ai.stream`, with `afora.model.provider`, `.alias`, `.id`, `.input_tokens`, `.output_tokens`, `.cost` when the provider gives it, `.end` and `.turns`. A call that fails ends its span with the name of the error beside provider and alias. It is a child of the span of the use case that asked for the service first. Without `scope` there is none. No span, log or error holds a prompt, an answer, the arguments or result of a tool, or a key.
@@ -170,7 +211,29 @@ A model of Anthropic is a service of the catalog of the package (`--services @af
 }
 ```
 
-Its options are `models`, `limits` and `timeoutMs`. Another model is a service written by hand, `"services": { "model": { "import": "./model.ts#model" } }`. A step cannot give a call an `output` blueprint: write that use case by hand, with the blueprint in its code, as in [the example](../packages/ai/README.md). `modelTools` is a stage of an output, `{ "sink": "modelTools", "options": { "include": ["Orders.find"] } }`, found in the `"afora"` field of the package.
+Its options are `models`, `limits` and `timeoutMs`.
+
+A model of OpenRouter is `openRouterModel` (`--services @afora/ai/openrouter`), with the key read from `OPENROUTER_API_KEY`:
+
+```json
+{
+	"services": {
+		"model": {
+			"use": "openRouterModel",
+			"options": {
+				"models": {
+					"fast": { "id": "vendor/small", "fallback": ["other-vendor/small"] }
+				},
+				"dataCollection": "deny"
+			}
+		}
+	}
+}
+```
+
+Its options are `models`, `dataCollection`, `zdr`, `only`, `ignore`, `limits` and `timeoutMs`.
+
+Another model is a service written by hand, `"services": { "model": { "import": "./model.ts#model" } }`. A step cannot give a call an `output` blueprint: write that use case by hand, with the blueprint in its code, as in [the example](../packages/ai/README.md). `modelTools` is a stage of an output, `{ "sink": "modelTools", "options": { "include": ["Orders.find"] } }`, found in the `"afora"` field of the package.
 
 ## Testing
 
