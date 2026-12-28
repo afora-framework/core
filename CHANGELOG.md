@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### What behaves differently from beta 6
+
+- **`signal` is a new member of a use case,** so a property or method of that name in a subclass of yours now clashes with it: rename it (#675).
+
 ### Language models
 
 - **`@afora/ai`, a new package, calls a language model from a use case,** experimental (#370): models by an alias of your own, output checked against a blueprint, `stream`, the operations of an application as tools (`modelTools`, with their `access` and masking), limits per call and per caller, and `fakeModel` and `modelContract` to test. 
@@ -17,6 +21,12 @@
 - **`@afora/rag`,** a new package, experimental: the ports `Embedder`, `VectorStore`, `Reranker` and `Retriever`, `inMemoryVectorStore`, `lexicalRanker` (BM25), `hybridRetriever`, which fuses a ranking by words with one by vectors, and `fakeEmbedder` for tests. A store opened with another embedder is an error that says to rebuild the index. See [Retrieval](docs/rag.md) (#395).
 - **Contract kits for a vector store and an embedder,** experimental: `vectorStoreContract` and `embedderContract` in `@afora/rag/testing` check a store or an embedder of your own against the port. See [the kits](docs/rag.md#checking-your-own-store-or-embedder) (#397).
 - **The declarations of a project as chunks,** experimental: `chunksOf` in `@afora/rag/experimental` reads `app.describe()`, and `chunksOfSpec` in the new entry `@afora/codegen/chunks` reads an `afora.json`. No default, example, environment value or content of a sensitive key is in them. See [Chunks of a project](docs/rag.md#chunks-of-a-project) (#396).
+- **`afora rag index`,** experimental: keeps an index of the chunks of a project, embedding only what changed, with `--dry-run`, `--watch` and `--force`. A change of embedder rebuilds it and says so. See [The index](docs/rag.md#the-index) and [the command](docs/cli.md#afora-rag-index) (#400).
+
+### Answers in parts
+
+- **A use case can answer in parts,** experimental: with `parts`, `execute` may be `async *execute()`. Each part is checked and masked, `command.run` takes `onPart` and `signal`, and an aborted call is a `CallAborted`; the events of what it wrote are delivered once its generator settles. See [Answers in parts](docs/parts.md) (#675).
+- The HTTP sinks send them as server-sent events to a request that asks for `text/event-stream`, and `@afora/ws` under the id of the call. `clientOf` has `api.Name.parts`, the OpenAPI document and the served contracts describe them, and `afora.json` declares them with `useCases.<Name>.parts` (#675).
 
 ## 27.2.0-beta.6 — 2026-12-27
 

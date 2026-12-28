@@ -1,4 +1,5 @@
 import { startedApplication } from "../application/registry";
+import { isAbortedCall } from "../exception/aborted";
 import type { ExceptionLayers } from "../exception/enums/exception-layers";
 import { Exception, UNEXPECTED_ERROR } from "../exception/exception";
 import { InvalidTraceDeclaration } from "./exceptions";
@@ -163,6 +164,10 @@ export function runInSpan<Result>(
 	}
 }
 
+const ABORTED: TraceAttributes = Object.freeze({
+	"afora.outcome": "aborted",
+});
+
 const OK: TraceAttributes = Object.freeze({ "afora.outcome": "ok" });
 
 /** Ends a span that succeeded; `attributes` tell more of how. */
@@ -202,6 +207,11 @@ export function failSpan(
 	layer: ExceptionLayers,
 ): void {
 	if (span === undefined) return;
+	// Whoever called asked to stop: the span ends as what did not fail.
+	if (isAbortedCall(error)) {
+		endSpan(span, ABORTED);
+		return;
+	}
 	const origin = error instanceof Exception ? raisedIn(error) : undefined;
 	const name = origin?.name ?? UNEXPECTED_ERROR;
 	try {

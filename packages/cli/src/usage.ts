@@ -63,6 +63,10 @@ Usage:
   afora models check [afora.json]                    say which model ids of openRouterModel do not
                                                     exist, or lack tools or structured output the
                                                     spec uses (reads the public list of OpenRouter)
+  afora rag index [afora.json | <file.ts>#App] [--embedder module] [--vector-store module] [--dry-run] [--watch] [--force]
+                                                    keep the index of the chunks of the project,
+                                                    embedding only what changed (needs
+                                                    @afora/rag)
   afora new package <name> --kind provider|sink|service|property|formula [--dir path] [--license]
                                                     write a package for afora that builds, passes
                                                     the contract test of its kind and is found by

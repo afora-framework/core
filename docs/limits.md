@@ -57,7 +57,8 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 
 - **The contract kits check the port, not the service:** nothing of speed, of what is kept after a restart, of calls at once or of the meaning a model finds. See [Checking your own store or embedder](rag.md#checking-your-own-store-or-embedder).
 - **No model ships with it.** Give your own `Embedder`; `fakeEmbedder` is for tests and knows nothing of meaning. See [Retrieval](rag.md).
-- **Nothing indexes for you,** and the retriever reads its `chunks` once, when it is made. Write the vectors to the store yourself, and make a new retriever for new chunks. See [Retrieval](rag.md).
+- **The retriever does not read the index.** `afora rag index` writes it; give its chunks and vectors to a store and a retriever yourself, and make a new retriever for new chunks. See [The index](rag.md#the-index).
+- **The index is one JSON file** read and written whole, the file again after each batch of 64. **Rows removed from a store are not noticed** unless it is empty; `--force` fills it again. Ids of another's are looked for among 1,000 rows only. See [The index](rag.md#the-index).
 - **`inMemoryVectorStore` compares every item and keeps nothing** when the process stops. See [Retrieval](rag.md).
 - **Chunks hold what is written as prose or as a name:** descriptions, messages of exceptions, tags, route paths, roles, scopes, names and enum members that are not sensitive. Records and environments have no chunk, and from a spec a standard use case or a view says less than from the code. See [Chunks of a project](rag.md#chunks-of-a-project).
 - **The lexical index is large in memory:** 50,000 chunks of 100 words take about 500 MB and a couple of seconds to index. Queries stay fast. See [Retrieval](rag.md).
@@ -102,6 +103,15 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 - **The signing secret of a stored webhook endpoint is not encrypted.** `WebhookEndpoint` is an entity of afora and takes no `encrypted` yet. Protect that table and its backups as you do other secrets. See [Outgoing webhooks](recipes/outgoing-webhooks.md).
 - **No `access` asks for a second factor, and there are no passkeys.** The second factor is asked at sign-in. See [A second factor](auth.md#a-second-factor).
 - **`mcpTools` has no `auth.check`, `auth.team` or idempotency key.** Check the token and give the `tenants` in an `authenticator`. See [Checking the token on each request](auth.md#checking-the-token-on-each-request) and [Teams](teams.md).
+
+## Answers in parts
+
+- **AWS Lambda gives the whole answer.** `@afora/lambda` sends no part: the client gets the response once the use case returns. See [Answers in parts](parts.md).
+- **An abandoned generator runs to its next yield.** After an abort the call rejects at once, but what is being awaited is not cut: pass `this.signal` to it. See [Stop a call](parts.md#stop-a-call).
+- **The events of an aborted call wait for its generator.** They are delivered once it settles, so one that never settles never delivers them, and a process that ends before loses them. A subscription to an event such a command declares it may raise is refused. See [Stop a call](parts.md#stop-a-call).
+- **On Workers a WebSocket has no backpressure,** since the socket does not say how much it still holds. See [`@afora/ws`](../packages/ws/README.md).
+- **`new X().execute()` is typed as a generator** for a use case written as one, but resolves with the response. See [Declare it](parts.md#declare-it).
+- **A stream is not resumed.** A client that loses it calls again, which runs the use case again. `parts` cannot be `idempotent`. See [Over HTTP](parts.md#over-http).
 
 ## Outputs, clients and tools
 

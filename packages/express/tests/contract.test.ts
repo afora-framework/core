@@ -28,6 +28,7 @@ httpProviderContract(
 			return fetch(`http://127.0.0.1:${port}${url.pathname}${url.search}`, {
 				method: request.method,
 				headers: request.headers,
+				signal: request.signal,
 				...(request.body
 					? { body: new Uint8Array(await request.arrayBuffer()) }
 					: {}),
@@ -36,9 +37,11 @@ httpProviderContract(
 		close: (app) =>
 			new Promise<void>((resolve) => {
 				const server = servers.get(app);
-				if (server) server.close(() => resolve());
-				else resolve();
+				if (!server) return resolve();
+				server.close(() => resolve());
+				server.closeAllConnections();
 			}),
+		streams: true,
 	},
 	{ describe, it, expect },
 );

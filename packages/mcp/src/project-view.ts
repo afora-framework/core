@@ -46,6 +46,8 @@ interface UseCaseFacts {
 	readonly limits?: readonly unknown[];
 	readonly live?: LiveView;
 	readonly input?: readonly string[];
+	/** The keys of each part of an answer given in parts. */
+	readonly parts?: readonly string[];
 	readonly ids?: UseCaseIds;
 	/** Hand-written, depends on no repository, use case or service, and on an environment. */
 	readonly wrapsClient?: true;
@@ -208,6 +210,8 @@ export interface ProjectView {
 		readonly implementation: string;
 		readonly description?: string;
 		readonly input?: readonly string[];
+		/** For a use case that answers in parts: the keys of each one. */
+		readonly parts?: readonly string[];
 		/**
 		 * The ids of its input and response by path (`item.id`, `items[].id`,
 		 * `authorId`), each `"string"` or `"integer"`: the `id` of an entity
@@ -503,6 +507,7 @@ function viewOf(facts: ProjectFacts): ProjectView {
 				implementation: known?.implementation ?? "unknown",
 				...(known?.description ? { description: known.description } : {}),
 				...(known?.input ? { input: known.input } : {}),
+				...(known?.parts ? { parts: known.parts } : {}),
 				ids: known?.ids ?? { input: {}, response: {} },
 				...(known?.route ? { route: known.route } : {}),
 				...(known?.access ? { access: known.access } : {}),
@@ -722,6 +727,15 @@ export function projectViewOfSpec(
 			isObject(value.input) && isObject(value.input.fields)
 				? Object.keys(value.input.fields)
 				: undefined;
+		// Parts name a blueprint or declare it in place.
+		const delta =
+			typeof value.parts === "string"
+				? collection("blueprints")[value.parts]
+				: value.parts;
+		const partFields =
+			isObject(delta) && isObject(delta.fields)
+				? Object.keys(delta.fields)
+				: undefined;
 		const dependencies = isObject(value.dependencies)
 			? Object.values(value.dependencies)
 			: [];
@@ -750,6 +764,7 @@ export function projectViewOfSpec(
 			...(Array.isArray(value.limits) ? { limits: value.limits } : {}),
 			...liveViewOf(value),
 			...(fields ? { input: fields } : {}),
+			...(partFields ? { parts: partFields } : {}),
 			ids: useCaseIdsOf(spec, name),
 		};
 	}
@@ -1027,6 +1042,7 @@ export function projectViewOfDescription(description: unknown): ProjectView {
 			...(Array.isArray(value.limits) ? { limits: value.limits } : {}),
 			...liveViewOf(value),
 			...(isObject(value.input) ? { input: Object.keys(value.input) } : {}),
+			...(isObject(value.parts) ? { parts: Object.keys(value.parts) } : {}),
 			ids: describedUseCaseIdsOf(source, value),
 		};
 	}

@@ -214,6 +214,19 @@ export const COMMANDS: readonly Command[] = [
 		sub: ["check"],
 	},
 	{
+		name: "rag",
+		owner: "cli",
+		flags: {
+			embedder: string,
+			"vector-store": string,
+			"dry-run": boolean,
+			watch: boolean,
+			force: boolean,
+		},
+		args: [1, 2],
+		sub: ["index"],
+	},
+	{
 		name: "new",
 		owner: "cli",
 		flags: { kind: string, dir: string, license: boolean },

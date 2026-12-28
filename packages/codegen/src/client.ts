@@ -227,6 +227,10 @@ class ClientWriter {
 			["blueprint", this.input(spec.input)],
 			["response", response],
 		];
+		// Sent as a response: what a part holds is what the server gives.
+		if (spec.parts !== undefined) {
+			props.push(["parts", this.blueprintRef(spec.parts)]);
+		}
 		const thrown = Array.isArray(spec.errors) ? (spec.errors as string[]) : [];
 		// The server answers it for a use case with `limits`.
 		const errors = [

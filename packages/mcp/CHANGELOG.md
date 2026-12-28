@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `afora_project` shows the keys of each part of a use case that answers in parts (#675).
+
 ## 27.2.0-beta.6 — 2026-12-27
 
 - `afora_catalog` has the use cases of a sign-in with an identity provider and the plugin `identity`, and the guarantees of a write count their sessions, second factor and attempts (#340).

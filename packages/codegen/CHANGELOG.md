@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `useCases.<Name>.parts`, experimental: validated, generated, extracted back and written to the client (#675).
+
 ## 27.2.0-beta.6 — 2026-12-27
 
 - `export`, `exportRun`, `import`, `importRun` and `transferStatus`, experimental: validated, generated and extracted back, with `storage` as a key of `services` (#665).
