@@ -46,6 +46,11 @@ const BUG =
 
 /** How to handle each exported exception, by name. */
 const HANDLING: Record<string, string> = {
+	FlagUnavailable:
+		"An operation behind `access.flag` could not read its flag: check the `flagProvider` and try again.",
+	InvalidFlagDeclaration: DECLARATION,
+	InvalidFlagRules:
+		"Fix the rules before saving them: the issues say which rule and which value do not pass the flag.",
 	ApplicationAlreadyStarted:
 		"Start one application per process, stop the started one first, or pass `start({ replace: true })` (in tests).",
 	ApplicationConflict: DECLARATION,

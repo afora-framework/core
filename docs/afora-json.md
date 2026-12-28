@@ -536,6 +536,10 @@ The sink `messages` (experimental) runs an operation for each message another sy
 
 `input` is the same for every run, and has to hold what the use case of the job requires (`missing_schedule_input`). Its keys are checked here, and its values only when the application is declared: `{ "days": "x" }` for an integer passes `validateSpec`, and `applicationOf` refuses it. `every` goes from one minute to 365 days, and an expression that never happens is refused (`invalid_schedule`). A schedule may name a job of a spec this one extends. Nothing ticks unless the [deliveries run](schedules.md#running).
 
+## Flags
+
+`flags` (experimental) declares values read per call from rules ([Feature flags](flags.md#in-an-aforajson)): each has a `field`, a `default` and optionally `visible`. A use case lists the ones it reads in `flags` and reads them as `$flags.<name>`; `access.flag` names a boolean one that has to be on.
+
 ## Teams
 
 `teams` (experimental) says who is in a tenant and with which role, for the standard use cases of a team, which name one in the option `team` ([Teams](teams.md#in-an-aforajson)). A team names its three repositories, the context key that says the team of a call, the scopes of each role, the one that owns and the scope that manages the members:
