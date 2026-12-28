@@ -1,25 +1,20 @@
 /**
- * `@afora/rag/experimental`: the ports of retrieval and their errors. It may
- * change in any release. Each export says when it is promoted.
+ * `@afora/rag/experimental`: the ports of retrieval, the in-memory vector
+ * store and the errors. It may change in any release. Each comment says when
+ * the exports below it are promoted.
  */
 
-// promote when: an index refused for its embedder is seen in a store outside
-// this package, and the error has not changed for one minor release.
-// promote when: with `VectorStore`, below.
-// promote when: with `Retriever`, below.
+// promote when: the ports below are promoted. `EmbedderMismatch` and
+// `InvalidVector` go with `VectorStore`, `InvalidRetrieval` with `Retriever`.
 export {
 	EmbedderMismatch,
 	InvalidRetrieval,
 	InvalidVector,
 } from "./exceptions";
-// promote when: an embedder over a real model, outside this package, is used
-// with it and the port has not changed for one minor release.
-// promote when: a store over a database, outside this package, keeps the
-// identity and the filter as written here.
-// promote when: with `VectorStore` and `Retriever`.
-// promote when: a retriever is used by another package of afora and the types
-// have not changed for one minor release.
-// promote when: a reranker over a real model is used through it.
+// promote when: with `VectorStore`, below.
+export { inMemoryVectorStore } from "./memory-store";
+// promote when: each port has an implementation outside this package (a real
+// model, a database, a reranker) and has not changed for one minor release.
 export type {
 	Chunk,
 	Embedder,

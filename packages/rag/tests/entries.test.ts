@@ -9,7 +9,12 @@ describe("the entries of @afora/rag", () => {
 	test("load, and `.` exports nothing (#395)", async () => {
 		expect(Object.keys(await import("@afora/rag"))).toEqual([]);
 		expect(Object.keys(await import("@afora/rag/experimental")).sort()).toEqual(
-			["EmbedderMismatch", "InvalidRetrieval", "InvalidVector"],
+			[
+				"EmbedderMismatch",
+				"InvalidRetrieval",
+				"InvalidVector",
+				"inMemoryVectorStore",
+			],
 		);
 		expect(Object.keys(await import("@afora/rag/testing"))).toEqual([
 			"fakeEmbedder",

@@ -29,6 +29,9 @@ export function fakeEmbedder({
 }: {
 	readonly dimensions?: number;
 } = {}): Embedder {
+	if (!Number.isInteger(dimensions) || dimensions < 1) {
+		throw new TypeError("fakeEmbedder: dimensions must be a positive integer");
+	}
 	return {
 		name: "fake",
 		dimensions,

@@ -1,7 +1,7 @@
 {
 	"name": "@afora/rag",
 	"version": "27.2.0-beta.6",
-	"description": "Retrieval for afora: ports for an embedder, a vector store and a reranker, and a fake embedder for tests. Experimental.",
+	"description": "Retrieval for afora: ports for an embedder, a vector store and a reranker, an in-memory vector store and a fake embedder for tests. Experimental.",
 	"keywords": [
 		"afora",
 		"afora-tool",

@@ -53,4 +53,10 @@ describe("fakeEmbedder", () => {
 		const unrelated = await embedOne("invoice totals by month");
 		expect(dot(query, shared)).toBeGreaterThan(dot(query, unrelated));
 	});
+
+	test("refuses dimensions that are not a positive integer (#395)", () => {
+		for (const dimensions of [0, -1, 1.5, Number.NaN, Infinity]) {
+			expect(() => fakeEmbedder({ dimensions })).toThrow(TypeError);
+		}
+	});
 });
