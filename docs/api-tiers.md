@@ -1023,6 +1023,12 @@ Every export of the entry (#305), with the condition its `// promote when:` comm
 | `LocalizedProperties` | type | The keys of a localized field. | With `localizedPluginOf`. |
 | `LocalizedPathOf` | type | The keys a query reads in one language, `title.pt`. | With `localizedPluginOf`. |
 | `LocalizedClientOf` | type | What `clientOf` returns: `ClientOf`, with `lang` on the calls that answer localized fields. | With `localizedPluginOf`. |
+| `operationToolsOf` | value | The operations as tools, for a sink for models and agents. | `mcpTools` and `modelTools` of `@afora/ai` have served the same tools for one minor release without a change to their options. |
+| `OperationTool` | type | One operation as a tool. | With `operationToolsOf`. |
+| `OperationToolCall` | type | What one call of a tool is made with. | With `operationToolsOf`. |
+| `OperationToolResult` | type | What a call of a tool gives. | With `operationToolsOf`. |
+| `OperationTools` | type | What `operationToolsOf` gives. | With `operationToolsOf`. |
+| `OperationToolsOptions` | type | Options of `operationToolsOf`. | With `operationToolsOf`. |
 
 ## `@afora/core/steps`
 

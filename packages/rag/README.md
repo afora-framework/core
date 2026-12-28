@@ -45,7 +45,13 @@ console.log(hit?.chunk.name); // Password
 
 No model is in the package: `fakeEmbedder` shares words, not meaning, and is for tests. Without `embedder` and `store`, `hybridRetriever({ chunks })` ranks by words alone.
 
+## Chunks of a project
+
+`chunksOf(app.describe())` gives a chunk per declaration, with the chunks it refers to and none of the values of the project; `chunksOfSpec(spec)` of `@afora/codegen/chunks` does the same from an `afora.json`. See [Chunks of a project](../../docs/rag.md#chunks-of-a-project).
+
 ## The ports
+
+A store or an embedder of your own is checked with `vectorStoreContract` and `embedderContract`, from `@afora/rag/testing` (see [the kits](../../docs/rag.md#checking-your-own-store-or-embedder)).
 
 | Port          | What it does                                                           |
 | ------------- | ---------------------------------------------------------------------- |

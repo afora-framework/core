@@ -1,7 +1,6 @@
 import {
 	InvalidOutputStage,
 	type Principal,
-	toOpenAPI,
 	Unauthenticated,
 } from "@afora/core";
 import {
@@ -11,13 +10,12 @@ import {
 	httpOptionsIssue,
 	jwtOf,
 	type OperationDescriptor,
-	outputValueOf,
 	problemOf,
-	responseSchemaOf,
 	sinkOf,
 	stageCatalogOf,
 	statusOf,
 } from "@afora/core/adapters";
+import { type OperationTool, operationToolsOf } from "@afora/core/experimental";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import {
@@ -68,36 +66,13 @@ export interface McpToolsHooks {
 	readonly authenticator?: Authenticator;
 }
 
-/** One MCP tool: what `tools/list` returns for it. */
-export interface McpToolDefinition {
-	readonly name: string;
-	readonly description: string;
-	/** JSON Schema of the operation input: an inline object, with no `$ref`. */
-	readonly inputSchema: {
-		readonly type: "object";
-		readonly [key: string]: unknown;
-	};
-	/**
-	 * JSON Schema of the result (`structuredContent`): the response as sent
-	 * (`responseSchemaOf(operation.response)`), inline. A response made by `listOf` is wrapped as `{ items: [...] }`, as
-	 * MCP asks for an object, and a sensitive key is described as sent: masked
-	 * (`"********"`).
-	 */
-	readonly outputSchema?: {
-		readonly type: "object";
-		readonly [key: string]: unknown;
-	};
-	/** The operation id the tool runs (`"Users.register"`). */
-	readonly operation: string;
-	/**
-	 * Hints for the client, from the route the use case declares: a `get` is
-	 * read-only, a `delete` destructive. Absent without a route.
-	 */
-	readonly annotations?: {
-		readonly readOnlyHint: boolean;
-		readonly destructiveHint: boolean;
-	};
-}
+/**
+ * One MCP tool: what `tools/list` returns for it, and `operation`, the id of
+ * the operation it runs. `inputSchema` is inline; `outputSchema` describes
+ * `structuredContent`, a list wrapped as `{ items }`; `annotations` are the
+ * hints of the route.
+ */
+export interface McpToolDefinition extends OperationTool {}
 
 /**
  * What the host knows about a call. `values` feeds the `context` mapping of
@@ -231,25 +206,6 @@ function validate(options: McpToolsOptions): string | undefined {
 	return undefined;
 }
 
-/** What the access of an operation asks of the caller, for the description of its tool. */
-function accessNote(operation: OperationDescriptor): string | undefined {
-	const access = operation.access;
-	if (!access || access.public === true) return undefined;
-	const scopes = access.scopes ?? [];
-	const caller = access.verified
-		? "an authenticated caller with a verified email"
-		: "an authenticated caller";
-	return scopes.length > 0
-		? `Requires ${caller}${access.verified ? " and" : " with"} the scopes: ${scopes.join(", ")}${access.tenant === undefined ? "" : `, held everywhere or in the tenant of the context key "${access.tenant.context}"`}.`
-		: `Requires ${caller}.`;
-}
-
-const kebab = (text: string) =>
-	text
-		.replace(/([a-z0-9])([A-Z])/g, "$1_$2")
-		.replace(/[^A-Za-z0-9_.-]+/g, "_")
-		.toLowerCase();
-
 const problemResponse = (
 	status: number,
 	title: string,
@@ -265,100 +221,6 @@ const text = (value: unknown, isError?: true): McpToolResult => ({
 	...(isError ? { isError } : {}),
 	content: [{ type: "text", text: JSON.stringify(value) }],
 });
-
-/** What a masked value is, whatever it was (`MASK` of `@afora/core`). */
-const MASK = "********";
-
-/** Annotations kept on a schema whose value is sent masked. */
-const ANNOTATIONS = ["title", "description", "readOnly", "writeOnly"];
-
-/**
- * The schema of a value sent masked: every leaf the string `"********"`,
- * objects, lists and `null` kept, as `maskAll` of the core masks a value.
- */
-function maskedSchemaOf(schema: unknown): Obj {
-	if (!isObject(schema)) return {};
-	const kept: Obj = {};
-	for (const key of ANNOTATIONS) {
-		if (schema[key] !== undefined) kept[key] = schema[key];
-	}
-	const branches = schema.anyOf ?? schema.oneOf;
-	if (Array.isArray(branches)) {
-		// Masked tags no longer tell the branches apart: any of them, not one.
-		return { ...kept, anyOf: branches.map(maskedSchemaOf) };
-	}
-	const type = schema.type;
-	if (Array.isArray(type)) {
-		return {
-			...kept,
-			anyOf: type.map((one) => maskedSchemaOf({ ...schema, type: one })),
-		};
-	}
-	if (type === "null") return { ...kept, type: "null" };
-	if (type === "object" || isObject(schema.properties)) {
-		const properties: Obj = {};
-		for (const [key, value] of Object.entries(
-			(schema.properties as Obj | undefined) ?? {},
-		)) {
-			properties[key] = maskedSchemaOf(value);
-		}
-		return {
-			...kept,
-			type: "object",
-			properties,
-			...(Array.isArray(schema.required) ? { required: schema.required } : {}),
-			...(schema.additionalProperties === false
-				? { additionalProperties: false }
-				: {}),
-		};
-	}
-	if (type === "array") {
-		return {
-			...kept,
-			type: "array",
-			...(schema.items === undefined
-				? {}
-				: { items: maskedSchemaOf(schema.items) }),
-		};
-	}
-	if (
-		type === undefined &&
-		schema.const === undefined &&
-		schema.enum === undefined
-	) {
-		// No type to tell: the value is any, and stays any once masked.
-		return kept;
-	}
-	return { ...kept, type: "string", const: MASK };
-}
-
-/** `schema` with each write-only (sensitive) part described as sent: masked. */
-function sentSchemaOf(schema: unknown): unknown {
-	if (Array.isArray(schema)) return schema.map(sentSchemaOf);
-	if (!isObject(schema)) return schema;
-	if (schema.writeOnly === true) return maskedSchemaOf(schema);
-	const copy: Obj = {};
-	for (const [key, value] of Object.entries(schema)) {
-		copy[key] = sentSchemaOf(value);
-	}
-	return copy;
-}
-
-/** The `outputSchema` of an operation: its response, a list wrapped as `{ items }`. */
-function outputSchemaOf(
-	operation: OperationDescriptor,
-): McpToolDefinition["outputSchema"] {
-	const schema = sentSchemaOf(responseSchemaOf(operation.response)) as Obj;
-	if (schema.type === "array") {
-		return {
-			type: "object",
-			properties: { items: schema },
-			required: ["items"],
-			additionalProperties: false,
-		};
-	}
-	return { ...schema, type: "object" } as McpToolDefinition["outputSchema"];
-}
 
 /** The `structuredContent` of a response value: an object, a list wrapped as `{ items }`. */
 function structuredOf(value: unknown): McpToolResult["structuredContent"] {
@@ -658,96 +520,39 @@ export const mcpTools = sinkOf<McpTools, McpToolsOptions, McpToolsHooks>({
 				},
 			});
 		}
-		const prefix = options.prefix ?? "";
 		const mapping = options.context ?? {};
 		const include = options.include;
-		if (include) {
-			const known = new Set(operations.map((operation) => operation.id));
-			const unknown = include.find((id) => !known.has(id));
-			if (unknown !== undefined) {
-				throw new InvalidOutputStage({
-					source: "mcpTools",
-					details: {
-						reason: `mcpTools.include names "${unknown}", which is not an operation.`,
-					},
-				});
-			}
-		}
-
-		const entries = new Map<
-			string,
-			{ definition: McpToolDefinition; operation: OperationDescriptor }
-		>();
-		for (const operation of operations) {
-			if (include && !include.includes(operation.id)) continue;
-			const name = `${prefix}${kebab(operation.command)}_${kebab(operation.name)}`;
-			if (name.length > 128 || entries.has(name)) {
-				throw new InvalidOutputStage({
-					source: "mcpTools",
-					details: {
-						reason: `mcpTools tool name "${name}" of ${operation.id} is duplicated or longer than 128 characters.`,
-					},
-				});
-			}
-			const schema = toOpenAPI(operation.input, { input: true }) as Obj;
-			const description = [
-				operation.description ?? `${operation.command}.${operation.name}`,
-				operation.deprecated ? "Deprecated." : undefined,
-				accessNote(operation),
-			]
-				.filter(Boolean)
-				.join(" ");
-			entries.set(name, {
-				operation,
-				definition: Object.freeze({
-					name,
-					description,
-					inputSchema: {
-						...schema,
-						type: "object",
-					} as McpToolDefinition["inputSchema"],
-					outputSchema: outputSchemaOf(operation),
-					operation: operation.id,
-					...(operation.route
-						? {
-								annotations: {
-									readOnlyHint: operation.route.method === "get",
-									destructiveHint: operation.route.method === "delete",
-								},
-							}
-						: {}),
-				}),
-			});
-		}
-		const tools = [...entries.values()].map((entry) => entry.definition);
+		const operationTools = operationToolsOf(operations, {
+			statuses: output.statuses,
+			prefix: options.prefix,
+			include,
+			source: "mcpTools",
+		});
+		const tools = operationTools.tools;
+		const byId = new Map(
+			operations.map((operation) => [operation.id, operation]),
+		);
+		const byName = new Map(
+			tools.map((tool) => [tool.name, byId.get(tool.operation)]),
+		);
 
 		const call: McpTools["call"] = async (name, args, extra) => {
-			const entry = entries.get(name);
-			if (!entry) {
-				return text(
-					{
-						type: "urn:afora:exception:NotFound",
-						title: "NotFound",
-						status: 404,
-						detail: `Unknown tool "${name}".`,
-					},
-					true,
-				);
-			}
-			const { operation } = entry;
-			const options_: { context?: unknown; principal?: Principal | null } = {};
-			if (operation.context) {
+			// An unknown name has no operation: the tools answer it with a 404.
+			const operation = byName.get(name);
+			let given: unknown;
+			if (operation?.context) {
 				const raw: Record<string, string | undefined> = {};
 				for (const key of Object.keys(operation.context.properties)) {
 					const source = mapping[key];
 					raw[key] = source === undefined ? undefined : extra?.values?.[source];
 				}
-				options_.context = coerceTextValues(operation.context, raw);
+				given = coerceTextValues(operation.context, raw);
 			}
-			try {
-				if (operation.access && operation.access.public !== true) {
-					const values = extra?.values ?? {};
-					options_.principal =
+			let principal: Principal | null | undefined;
+			if (operation?.access && operation.access.public !== true) {
+				const values = extra?.values ?? {};
+				try {
+					principal =
 						extra?.principal !== undefined
 							? extra.principal
 							: authenticator
@@ -758,20 +563,27 @@ export const mcpTools = sinkOf<McpTools, McpToolsOptions, McpToolsHooks>({
 										native: extra,
 									})
 								: null;
+				} catch (error) {
+					const status = statusOf(error, operation, output.statuses);
+					return text(
+						problemOf(error, {
+							status,
+							statuses: output.statuses,
+							operation,
+						}),
+						true,
+					);
 				}
-				const response = await operation.invoke(args ?? {}, options_);
-				const value = outputValueOf(response) ?? null;
-				const structuredContent = structuredOf(value);
-				return structuredContent === undefined
-					? text(value)
-					: { ...text(value), structuredContent };
-			} catch (error) {
-				const status = statusOf(error, operation, output.statuses);
-				return text(
-					problemOf(error, { status, statuses: output.statuses, operation }),
-					true,
-				);
 			}
+			const result = await operationTools.call(name, args, {
+				principal,
+				context: given,
+			});
+			if ("problem" in result) return text(result.problem, true);
+			const structuredContent = structuredOf(result.value);
+			return structuredContent === undefined
+				? text(result.value)
+				: { ...text(result.value), structuredContent };
 		};
 
 		const context: ServeContext = {

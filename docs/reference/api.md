@@ -7222,7 +7222,8 @@ unless `debug` is set. `current` is the stored entity, masked, when the
 standard update, delete or restore the operation invokes expected another
 version of it (not one of its dependencies, nor a repository call written
 by hand), unless a transform replaced the `invoke` of `operation`. `code`
-and `retryAfter` are those of a `UseCaseLimitReached`.
+and `retryAfter` are those of a `UseCaseLimitReached`, and `retryAfter`
+that of the `ModelLimitReached` of `@afora/ai`.
 
 ### propertyLineageOf
 
@@ -7403,7 +7404,8 @@ name; 400 for invalid input or context (and any exception whose
 `InvalidCommandEnvironment`, a 500); 404 for a missing entity or operation; 409 for
 a unique violation, a concurrency conflict, an entity that already exists
 a delete its children restrict or an idempotency key in use; 401 for
-`UseCaseInvalidCredentials` and `Unauthenticated`; 403 for `Forbidden` and `EmailNotVerified`; 429 for `UseCaseLimitReached`; 502 for `IdentityProviderFailed`; 422 for `IdempotencyKeyReused` and a class in `operation.errors`; 500 for the
+`UseCaseInvalidCredentials` and `Unauthenticated`; 403 for `Forbidden` and `EmailNotVerified`; 429 for `UseCaseLimitReached` and the
+`ModelLimitReached` of `@afora/ai`; 502 for `IdentityProviderFailed`; 422 for `IdempotencyKeyReused` and a class in `operation.errors`; 500 for the
 rest, errors that are not exceptions included. Exceptions match by name,
 or by class for `operation.errors`.
 
@@ -7444,7 +7446,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 331 exports.
+Tier: experimental (may change in any release). 337 exports.
 
 ### AbstractProperty
 
@@ -8431,6 +8433,36 @@ The options of the `messages` sink. JSON, so the stage can live in an `afora.jso
 A formula reads the kind of a key that is not known, that of an opaque
 property of a spec: what it gives could differ from what the application
 has. `source` is the entity.
+
+### OperationTool
+
+*interface* · tier: experimental · `import type { OperationTool } from "@afora/core/experimental"`
+
+One operation as a tool a model or a client can call.
+
+### OperationToolCall
+
+*interface* · tier: experimental · `import type { OperationToolCall } from "@afora/core/experimental"`
+
+What one call of a tool is made with: nothing of it is kept.
+
+### OperationToolResult
+
+*type* · tier: experimental · `import type { OperationToolResult } from "@afora/core/experimental"`
+
+The response as sent (sensitive values masked), or the problem of the call.
+
+### OperationTools
+
+*interface* · tier: experimental · `import type { OperationTools } from "@afora/core/experimental"`
+
+The tools of a list of operations.
+
+### OperationToolsOptions
+
+*interface* · tier: experimental · `import type { OperationToolsOptions } from "@afora/core/experimental"`
+
+What {@link operationToolsOf} takes besides the operations.
 
 ### OutboxEventsOptions
 
@@ -9716,6 +9748,18 @@ could differ from what the application has.
 The operation a command has for each of `operations`, those a resource
 gives: itself, or what `names` calls it. A name for none of them, one that
 is not an identifier, and one of two operations are refused with `invalid`.
+
+### operationToolsOf
+
+*function* · tier: experimental · `import { operationToolsOf } from "@afora/core/experimental"`
+
+The operations as tools: what a sink for models and agents serves, such as
+`mcpTools`. A call runs `operation.invoke`, so its input is validated, its
+`access` and limits are checked and its response is masked
+(`outputValueOf`) as over HTTP. An error is its `problemOf`, with the
+status of `statusOf`.
+
+**Throws** {
 
 ### outboxEvents
 

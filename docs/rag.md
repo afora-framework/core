@@ -51,6 +51,36 @@ console.log(hit?.chunk.name); // Password
 
 A `Chunk` has an `id`, a `kind`, a `name`, a `text` and `refs`, the ids of the chunks it refers to; `source` (a file and a line) and `metadata` are optional. Of two chunks with one id, the last is kept.
 
+## Chunks of a project
+
+`chunksOf(description)` gives a chunk per declaration of an application, from what `app.describe()` gives. `chunksOfSpec(spec)`, of `@afora/codegen/chunks`, gives the same kind of chunks from an `afora.json`, with no code generated or run; it takes what `specGraphOf` takes, and `@afora/rag` is an optional peer of `@afora/codegen` that only this entry needs.
+
+```ts
+import { applicationOf, blueprintOf, entityOf } from "@afora/core";
+import { chunksOf } from "@afora/rag/experimental";
+
+const User = entityOf(blueprintOf((ctx) => ({ email: ctx.email })));
+const App = applicationOf({ name: "people", entities: { User } });
+
+console.log(chunksOf(App.describe())[0]?.id); // entity:User
+```
+
+```ts
+import { chunksOfSpec } from "@afora/codegen/chunks";
+
+const chunks = chunksOfSpec(await Bun.file("afora.json").json());
+```
+
+- **One per declaration** of a property, blueprint, entity, repository, use case, command, output, exception, service, job, schedule, subscription and formula. The id is `<kind>:<name>`, and they come by kind, in that order, and then by name. The same project gives the same bytes.
+- **The text** is lines of `key: value`: the fields with their types and rules, what a use case depends on and throws, the verbs of its steps and what they name. The order of the keys of the project changes nothing in it.
+- **A chunk over 4,000 characters is split by section:** `useCase:X`, `useCase:X#input` and so on, each part referring to the first, which keeps the id. A section longer than that is cut between lines, into `#input`, `#input-2`. A `#` in a name is written `%23` in the id, so no two ids collide.
+- **`refs`** are the chunks this one uses, only ids that exist.
+- **A spec says less than the code:** a standard use case or a view is read as written, without the fields and errors the generated code gives it.
+
+**What is left out.** No default, example, demo value, pattern, environment value, option of a service or stage, or operand of a step is read, so none is in a text. A sensitive or encrypted key gives its name, its type and `sensitive`; so does a property that extends a sensitive one or that such a key uses, and every field of a blueprint, record or entity that such a key holds. A key with the name of a sensitive key of any entity is treated the same.
+
+**What goes in as written:** the names of declarations, fields, indexes, events, queues and services of the catalog; descriptions; messages of exceptions; tags; paths of routes; roles, scopes and the names of context keys; limits, schedules and timezones; and the limits and enum members of what is not sensitive. Keep secrets out of all of them, a token in a route path included.
+
 ## The ports
 
 | Port          | Methods                                                       |
@@ -60,7 +90,7 @@ A `Chunk` has an `id`, a `kind`, a `name`, a `text` and `refs`, the ids of the c
 | `Reranker`    | `rerank(query, hits)`.                                        |
 | `Retriever`   | `retrieve(query, { limit?, filter? })`.                       |
 
-**A score is a similarity: the higher, the closer,** and `search` gives the best first. A store that measures distance turns it around before it answers.
+**A score is a similarity: the higher, the closer,** and `search` gives the best first, items of equal score in the order of their ids. A store that measures distance turns it around before it answers.
 
 **A vector store keeps which embedder built it.** The first `claim` of a name and a number of dimensions sets it; the same one again changes nothing, and another throws `EmbedderMismatch`, which says to rebuild the index. `clear` removes everything, the identity too. So an index is never searched with vectors of another model. Vectors are written after `claim`.
 
@@ -77,6 +107,28 @@ A `Chunk` has an `id`, a `kind`, a `name`, a `text` and `refs`, the ids of the c
 - **`limit`** is 8 unless you say otherwise, from 1 to 1000. An empty query or a bad limit throws `InvalidRetrieval`.
 - **`reranker`** is given the fused hits before the cut to `limit`, and may only reorder or drop them. A chunk it drops does not come back through `expand`.
 - **`expand: 1`** adds the chunks that the hits refer to, one level, after them: `via: "ref"`, score 0, at most `limit` more.
+
+## Checking your own store or embedder
+
+`@afora/rag/testing` has two contract kits, which take the functions of your test runner (`{ describe, it, expect }`, so `bun:test`, vitest and jest fit), then what is under test, then options. They are experimental like the rest of the package; a case added later is listed in the CHANGELOG, since it can fail a store or an embedder that passed before.
+
+```ts
+import { describe, expect, it } from "bun:test";
+import { inMemoryVectorStore } from "@afora/rag/experimental";
+import {
+	embedderContract,
+	fakeEmbedder,
+	vectorStoreContract,
+} from "@afora/rag/testing";
+
+// your own store and embedder in place of these two
+vectorStoreContract({ describe, it, expect }, () => inMemoryVectorStore());
+embedderContract({ describe, it, expect }, () => fakeEmbedder());
+```
+
+**`vectorStoreContract(runner, makeStore, { name? })`.** `makeStore` gives a new, empty store that takes vectors of 3 dimensions and shares nothing with the ones it gave before; over a database, give each a table or namespace of its own. It checks identity, `claim` and `clear`, replacement on `upsert`, order by similarity and then by id, scores that are higher for what is closer, `limit`, the filter and that it comes before the limit, `remove`, the refusal of a wrong length or a number that is not finite, and the metadata as written. The vectors have length 1, so cosine, dot product and distance agree on the order. It compares scores with one another, never with a number.
+
+**`embedderContract(runner, makeEmbedder, { name?, tolerance? })`.** It checks `name` and `dimensions`, that the same text gives the same vector, the order of a batch, that a batch gives what one text at a time gives, that a batch of 40, with a repeated text and long ones, keeps one vector per text in its place, `[]` for `[]`, a finite vector for the empty string and that the texts given are left as they were. `tolerance` is the cosine distance two vectors of one text may be apart, 0.001 by default. With a real model, each run calls it.
 
 ## Filters
 
