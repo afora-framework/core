@@ -465,7 +465,8 @@ const SAMPLE_BUDGET = {
 	// Raised with the sink `messages` (#489).
 	// Raised with `relations` of the standard update (27.1.0-rc.4).
 	// Raised with the five use cases of files: export, import and their jobs (#665).
-	leanCallWithCatalog: 6_904,
+	// Raised with the sinks `sitemap` and `feed` (#679).
+	leanCallWithCatalog: 6_908,
 };
 
 describe("the context the server costs an agent on a project that is not empty", async () => {
