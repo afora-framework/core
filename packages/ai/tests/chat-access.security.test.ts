@@ -10,6 +10,7 @@ import {
 } from "@afora/core";
 import { problemOf, statusOf } from "@afora/core/adapters";
 import { ChatFormulas, formulas } from "../src/chat";
+import { fakeModel } from "../src/testing";
 import { chatOf, databases } from "./chat.fixtures";
 
 const { conversation, message } = ChatFormulas.context;
@@ -35,6 +36,8 @@ const HIDDEN = ["owner", "summary", "busyUntil", "threadPosition"];
 const SUMMARY = "a-summary-nobody-reads";
 
 const NOWHERE = "01900000-0000-7000-8000-000000000000";
+
+type Declared = Record<"input" | "response" | "access", unknown>;
 
 type Describable = { describe(): { useCases: Record<string, unknown> } };
 
@@ -140,7 +143,7 @@ describe.each(databases)("access to a thread in $name", ({ make }) => {
 
 	test("every use case asks the subject of the token as the caller (#676)", async () => {
 		const { App } = await prepared();
-		const declared = Object.values(App.describe().useCases);
+		const declared = Object.values<Declared>(App.describe().useCases);
 		expect(declared).toHaveLength(ALL.length);
 		for (const useCase of declared) {
 			expect(useCase.access).toEqual({ context: { userId: "subject" } });
@@ -166,7 +169,7 @@ describe.each(databases)("access to a thread in $name", ({ make }) => {
 
 	test("no use case takes the owner or declares a hidden key in its answer (#676)", async () => {
 		const { App, run } = await prepared();
-		for (const useCase of Object.values(App.describe().useCases)) {
+		for (const useCase of Object.values<Declared>(App.describe().useCases)) {
 			const declared = JSON.stringify([useCase.input, useCase.response]);
 			for (const hidden of HIDDEN) expect(declared).not.toContain(hidden);
 		}
@@ -185,7 +188,7 @@ class Room extends entityOf(
 ) {}
 class Note extends entityOf(
 	blueprintOf((ctx) => ({ orgId: ctx.string, thread: Room })),
-	{ name: "Note", formulas: [message] },
+	{ name: "Note", formulas: [message({ model: "fast" })] },
 ) {}
 
 function tenants(of: {
@@ -219,6 +222,7 @@ function tenants(of: {
 		repositories: { Rooms, Notes },
 		entities: { Room, Note },
 		provider: inMemoryProvider(),
+		services: { model: () => fakeModel(() => ({ text: "An answer." })) },
 	} as never) as unknown as Describable & {
 		commands: { Chat: { run(...args: unknown[]): Promise<never> } };
 	};
@@ -254,6 +258,14 @@ describe("a thread of another tenant", () => {
 			).toBe("Mine");
 		},
 	);
+
+	test("a message is stored in the tenant of its thread (#676)", async () => {
+		const { run } = tenants({ threads: scope, messages: scope });
+		const { item } = await run("a", "threadCreate", {});
+		await run("a", "messageSend", { threadId: item.id, text: "Hi" });
+		const { items } = await run("a", "threadMessages", { threadId: item.id });
+		expect(items).toHaveLength(2);
+	});
 
 	test("repositories whose tenants are not the same are refused (#676)", () => {
 		const message = (of: Parameters<typeof tenants>[0]): string => {

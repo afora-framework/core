@@ -357,6 +357,52 @@
 				"export": "ChatFormulas",
 				"version": "1.0.0",
 				"description": "A message of a thread, by the key thread, with the use cases that read and manage the threads of each caller.",
+				"options": {
+					"model": {
+						"type": "value",
+						"field": "string"
+					},
+					"system": {
+						"type": "value",
+						"field": {
+							"name": "SystemPrompt",
+							"schema": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 32000
+							},
+							"sensitive": true
+						},
+						"optional": true
+					},
+					"history": {
+						"type": "value",
+						"field": {
+							"fields": {
+								"last": {
+									"type": "integer",
+									"optional": true,
+									"with": {
+										"min": 1,
+										"max": 200
+									}
+								},
+								"maxCharacters": {
+									"type": "integer",
+									"optional": true,
+									"with": {
+										"min": 1
+									}
+								},
+								"summary": {
+									"type": "boolean",
+									"optional": true
+								}
+							}
+						},
+						"optional": true
+					}
+				},
 				"requires": {
 					"keys": {
 						"thread": "entity"
@@ -422,6 +468,28 @@
 					}
 				],
 				"useCasePlugins": [
+					{
+						"name": "messageSend",
+						"version": "1.0.0",
+						"description": "Sends a message to a thread of the caller and answers it with the model, in parts.",
+						"actions": [
+							"findMany",
+							"create"
+						],
+						"plugins": [
+							"message"
+						],
+						"reads": {
+							"repository": [
+								"thread",
+								"position"
+							],
+							"repository.thread": [
+								"owner",
+								"busyUntil"
+							]
+						}
+					},
 					{
 						"name": "threadCreate",
 						"version": "1.0.0",
@@ -513,6 +581,29 @@
 				],
 				"gives": {
 					"useCases": {
+						"messageSend": {
+							"plugin": "messageSend",
+							"options": {
+								"model": {
+									"$option": "model"
+								},
+								"system": {
+									"$option": "system"
+								},
+								"history": {
+									"$option": "history"
+								}
+							},
+							"route": {
+								"method": "post",
+								"path": "/{threadId}/messages"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
 						"threadCreate": {
 							"plugin": "threadCreate",
 							"route": {

@@ -112,6 +112,14 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 - **`new X().execute()` is typed as a generator** for a use case written as one, but resolves with the response. See [Declare it](parts.md#declare-it).
 - **A stream is not resumed.** A client that loses it calls again, which runs the use case again. `parts` cannot be `idempotent`. See [Over HTTP](parts.md#over-http).
 
+## Threads and messages
+
+- **What arrived of an answer that failed is not stored.** The message of the caller is. See [Threads and messages](ai.md#threads-and-messages).
+- **A model of `messageSend` has no tools,** and no limit of its own per period. See [Threads and messages](ai.md#threads-and-messages).
+- **`threadList` gives the last 100 threads and `threadMessages` the last 200 messages,** with no pages. See [Threads and messages](ai.md#threads-and-messages).
+- **`threadDelete` is not atomic,** and does not wait for a message being answered. See [Threads and messages](ai.md#threads-and-messages).
+- **The entity of the messages has no standard operation of its own to guard it:** serve its repository with `actions: []`. See [Threads and messages](ai.md#threads-and-messages).
+
 ## Outputs, clients and tools
 
 - **A property with code of its own has no client validator.** With a `preHandle`, `afterHandle` or `parse` written by hand, the server alone validates it. A client validator does not check `unique` either. See [Validators for a client](client-validators.md).

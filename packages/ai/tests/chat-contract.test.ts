@@ -34,6 +34,7 @@ formulaContract({ describe, it, expect }, ChatFormulas, {
 				),
 		},
 		message: {
+			options: { model: "fast" },
 			entity: (formulas) =>
 				entityOf(
 					blueprintOf(() => ({ thread: Thread })),

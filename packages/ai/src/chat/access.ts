@@ -10,6 +10,15 @@ import type { Row } from "./views";
 /** An access that asks for a signed in caller, whose id is `userId` of the context. */
 export const CALLER = { context: { userId: "subject" } } as const;
 
+/** The thread of `id` that is of `owner`, or a 404. */
+export async function ownThreadOf(
+	threads: { findMany(query: object): Promise<readonly Row[]> },
+	id: unknown,
+	owner: string,
+): Promise<Row> {
+	return first(await threads.findMany({ where: { id, owner }, limit: 1 }));
+}
+
 /** The thread of `$input.threadId` that is of the caller, and no other. */
 export const OWN = {
 	id: "$input.threadId",

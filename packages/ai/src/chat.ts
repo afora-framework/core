@@ -4,13 +4,17 @@
  * message of one, by its key `thread`, and gives the use cases that read and
  * manage the threads of each caller. Experimental.
  */
+
+import { blueprintOf, propertyOf, StringProperty } from "@afora/core";
 import {
 	formulaCatalogOf,
 	formulaEntriesOf,
 	formulaOf,
+	formulaOption,
 } from "@afora/core/experimental";
 import { CALLER } from "./chat/access";
 import { Conversation, Message } from "./chat/records";
+import { messageSend } from "./chat/send";
 import {
 	threadCreate,
 	threadDelete,
@@ -20,6 +24,8 @@ import {
 	threadRename,
 } from "./chat/threads";
 
+export { ThreadBusy } from "./chat/exceptions";
+export type { HistoryRule } from "./chat/history";
 export {
 	Conversation,
 	ConversationRecord,
@@ -29,6 +35,7 @@ export {
 	MessageRecord,
 } from "./chat/records";
 export {
+	messageSend,
 	threadCreate,
 	threadDelete,
 	threadGet,
@@ -70,15 +77,43 @@ const route = <const Method extends string, const Path extends string>(
 	path: Path,
 ) => ({ method, path }) as const;
 
+/** The instructions of the model: sensitive, so that `describe()` has none of them. */
+const SystemPrompt = propertyOf({
+	name: "SystemPrompt",
+	schema: StringProperty.with({ min: 1, max: 32_000 }).type.schema.type.Type(),
+	sensitive: true,
+});
+
+const History = blueprintOf((ctx) => ({
+	last: ctx.optional.integer({ min: 1, max: 200 }),
+	maxCharacters: ctx.optional.integer({ min: 1 }),
+	summary: ctx.optional.boolean,
+}));
+
 /** A message of a thread, and the use cases of the threads. */
 export const message = formulaOf("message", {
 	version: "1.0.0",
 	description:
 		"A message of a thread, by the key thread, with the use cases that read and manage the threads of each caller.",
 	requires: { keys: { thread: "entity" } },
+	options: {
+		model: { type: "value", field: StringProperty },
+		system: { type: "value", field: SystemPrompt, optional: true },
+		history: { type: "value", field: History, optional: true },
+	},
 	plugins: [Message],
 	indexes: { byThread: { where: ["thread"], orderBy: "position" } },
 	useCases: {
+		messageSend: {
+			plugin: messageSend,
+			options: {
+				model: formulaOption("model"),
+				system: formulaOption("system"),
+				history: formulaOption("history"),
+			},
+			route: route("post", "/{threadId}/messages"),
+			access: CALLER,
+		},
 		threadCreate: {
 			plugin: threadCreate,
 			route: { ...route("post", ""), status: 201 },

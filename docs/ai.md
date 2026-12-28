@@ -172,6 +172,41 @@ A model of Anthropic is a service of the catalog of the package (`--services @af
 
 Its options are `models`, `limits` and `timeoutMs`. Another model is a service written by hand, `"services": { "model": { "import": "./model.ts#model" } }`. A step cannot give a call an `output` blueprint: write that use case by hand, with the blueprint in its code, as in [the example](../packages/ai/README.md). `modelTools` is a stage of an output, `{ "sink": "modelTools", "options": { "include": ["Orders.find"] } }`, found in the `"afora"` field of the package.
 
+## Threads and messages
+
+Experimental. `ChatFormulas`, from `@afora/ai/chat`, has two formulas: `conversation`, on the entity of your threads, and `message`, on an entity with the key `thread` of that one.
+
+```ts
+import { ChatFormulas } from "@afora/ai/chat";
+import { blueprintOf, entityOf } from "@afora/core";
+
+const { conversation, message } = ChatFormulas.context;
+
+class Thread extends entityOf(
+	blueprintOf(() => ({})),
+	{ name: "Thread", formulas: [conversation] },
+) {}
+
+class Message extends entityOf(
+	blueprintOf(() => ({ thread: Thread })),
+	{ name: "Message", formulas: [message({ model: "fast" })] },
+) {}
+```
+
+The repository of the messages takes `relations: [Threads]`. Serve it with `resourceOf(Messages, { path: "/threads", actions: [] })`: the use cases are `threadCreate`, `threadList`, `threadGet`, `threadRename`, `threadDelete`, `threadMessages` and `messageSend` (`POST /threads/{threadId}/messages`).
+
+A thread is its owner's: every use case reads and writes it by its id, the `userId` of the context and, with `scope`, the tenant. The thread of another user, of another tenant and one that does not exist are the same 404.
+
+`messageSend` takes `{ threadId, text }`, stores the message, asks the model and answers in [parts](parts.md) `{ text }`, then with the stored answer. It is not in a transaction, so a command with `transaction: true` refuses it. A thread answers one message at a time: another one is a `ThreadBusy`, a 409. The mark that holds a thread expires after two minutes unless renewed, so a process that dies frees it.
+
+| Option | What it is |
+| --- | --- |
+| `model` | Required: an alias of the service `model`. |
+| `system` | The instructions of the model. No answer, error, log, trace or `describe()` has them. |
+| `history.last` | How many messages are sent, the new one counted: 20, from 1 to 200. |
+| `history.maxCharacters` | How many characters they may have: 60,000. The oldest are dropped first, and the new message is always sent. |
+| `history.summary` | Sends the `summary` of the thread first. Your own use case writes it: the formula only reads it. |
+
 ## Testing
 
 `fakeModel(script)`, from `@afora/ai/testing`, answers each request from a script and records them in `requests`. It is a backend of `modelOf`, so the loop and the limits are the real ones. `modelContract` runs the shared cases against an adapter.

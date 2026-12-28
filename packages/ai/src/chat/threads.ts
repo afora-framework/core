@@ -7,6 +7,7 @@ import {
 } from "@afora/core";
 import { OWN, ownThread, written } from "./access";
 import { MAX_TITLE } from "./records";
+import { FREE } from "./send";
 import { type Target, tenantOf, threadsOf } from "./target";
 import {
 	messageFields,
@@ -22,8 +23,6 @@ const MAX_THREADS = 100;
 const MAX_MESSAGES = 200;
 /** The most messages one write of `threadDelete` removes. */
 const DELETED = 500;
-/** An instant before any call: a thread that nothing holds. */
-const FREE = "1970-01-01T00:00:00.000Z";
 
 type Options = Readonly<Record<string, unknown>>;
 
