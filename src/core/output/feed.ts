@@ -1,5 +1,6 @@
 /** The `feed` sink: the public rows of a listing, as Atom or JSON Feed. */
 import {
+	type Budget,
 	dateKeyOf,
 	dateOf,
 	isObject,
@@ -230,14 +231,18 @@ const stored = sinkOf<SiteDocument, FeedOptions, Hooks>({
 		if (listing.operation.access === undefined) {
 			warn("output.undeclared_access", { sink: SOURCE, from });
 		}
-		const build = async (): Promise<Map<string, SiteFile>> => {
+		const build = async (budget: Budget): Promise<Map<string, SiteFile>> => {
 			const items: Item[] = [];
+			const written = new Set<string>();
 			let read = 0;
 			let skipped = 0;
-			for await (const row of rowsOf(listing, input, limit)) {
+			for await (const row of rowsOf(listing, input, limit, budget)) {
 				const item = itemOf(row, settings);
 				if (item === undefined) skipped++;
-				else items.push(item);
+				else if (!written.has(item.id)) {
+					written.add(item.id);
+					items.push(item);
+				}
 				if (items.length >= limit || ++read >= MOST_READ) break;
 			}
 			if (skipped > 0) {

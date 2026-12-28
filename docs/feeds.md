@@ -128,7 +128,7 @@ export async function site(request: Request): Promise<Response> {
 The listing is called as a request with no principal: the same coercion, the same `access`, no cookie and no header. Its `limits` do not count these calls, since the document is kept. What it answers is what is listed, so a draft stays out because the listing leaves it out, a soft-deleted row because no query gives it, and a sensitive key is masked as in any answer. Mapping one, in `page`, `lastmod` or `map`, is refused when the output is declared, with the key named: its mask in a public document would be of no use and would say that there is a secret. A function of `page` or `map` is not looked into.
 
 - **Only for anyone.** A listing whose `access` is anything but `{ public: true }` is refused when the output is declared, one behind a [flag](flags.md) included. One with no `access` is refused under `access.required`, and else read, with a warning in the log (`output.undeclared_access`).
-- **Only a listing.** A list, or a page: `{ items, total, limit, offset }`, followed by `offset`, or `{ items, next }`, followed by `after`. The input needs that key. A route that is not a `get` is refused. In an afora.json, `validateSpec` also says when `from` clearly answers one item and not a list.
+- **Only a listing.** A list, or a page: `{ items, total, limit, offset }`, followed by `offset`, or `{ items, next }`, followed by `after`. The input needs that key. A route that is not a `get` is refused. A page may hold fewer rows than asked, or none: an offset goes on by the `limit` of the page, and a cursor while there is a `next`. An address, or an item of a feed by its `id`, is written once. In an afora.json, `validateSpec` also says when `from` clearly answers one item and not a list.
 - **Addresses** start with `origin`, never with a header of the request. `origin` is `https://site.example`, with no path; `http` only for localhost.
 
 ## Sitemap
@@ -143,7 +143,7 @@ The listing is called as a request with no principal: the same coercion, the sam
 | `input` | The input of the listing, besides its paging. |
 | `languages` | One address for each language, each with the others as `xhtml:link` alternates. `page` has `{lang}`, and a localized value of the row is read in it. |
 
-A row whose address has no value is left out, and so is an address of another origin. Past 50,000 addresses or 50 MB, `path` is an index of `/sitemap-1.xml`, `/sitemap-2.xml` and so on, up to 50 files; a site larger than that is a `500`, with the reason in the log.
+A name in braces in `page` must be a key the listing declares, or the output is refused when declared. A row whose address has no value is left out, and so is an address of another origin. Past 50,000 addresses or 50 MB, `path` is an index of `/sitemap-1.xml`, `/sitemap-2.xml` and so on, up to 50 files; a site larger than that is a `500`, with the reason in the log.
 
 ## Feed
 
@@ -156,6 +156,8 @@ Text is escaped for XML, the characters XML 1.0 cannot hold are removed, and hal
 ## Caching
 
 A document is built when it is first asked for and kept in memory for `maxAge` seconds (300 by default, 0 to 3600), one build at a time whoever asks meanwhile. It is sent with `Cache-Control: public, max-age=<maxAge>`, a strong `ETag` (the SHA-256 of its bytes) and, when its rows have dates, `Last-Modified`, the newest of them. A request that has it gets a `304`; `If-None-Match` is read before `If-Modified-Since`.
+
+One build reads at most 2,500,000 rows, what 50 files hold, in at most 50,000 calls and 60 seconds; past any of them it fails, so a listing whose cursor never ends is a `500` and not an endless build. A build that failed is not tried again for 10 seconds: requests in that time get the same `500`.
 
 ## In `afora.json`
 

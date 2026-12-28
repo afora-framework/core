@@ -1,5 +1,10 @@
 /** The `sitemap` sink: the public rows of listings, as the pages of a site. */
+import { isBlueprint } from "../blueprint/is-blueprint";
+import { recordFieldOf } from "../blueprint/record-field";
+import { isBlueprintVariant } from "../blueprint/variant";
+import { isProperty } from "../property/is-property";
 import {
+	type Budget,
 	dateKeyOf,
 	isObject,
 	type Listing,
@@ -36,7 +41,7 @@ const OPEN = `<urlset xmlns="${NAMESPACE}" xmlns:xhtml="http://www.w3.org/1999/x
 const PLAIN = `<urlset xmlns="${NAMESPACE}">\n`;
 const CLOSE = "</urlset>\n";
 
-const PLACEHOLDER = /\{([A-Za-z_][A-Za-z0-9_]*)\}/g;
+const PLACEHOLDER = /\{([^{}]*)\}/g;
 const LANGUAGE = /^[A-Za-z0-9-]{1,35}$/;
 
 const tooLarge = (files: number): Error =>
@@ -107,6 +112,16 @@ interface Source {
 	readonly entry: SitemapEntry;
 }
 
+/** Whether a row may hold `key`, as far as the response tells. */
+function declares(item: unknown, key: string): boolean {
+	const held = recordFieldOf(item)?.record.blueprint ?? item;
+	if (isBlueprint(held)) return Object.hasOwn(held.properties, key);
+	if (isBlueprintVariant(held)) {
+		return Object.values(held.variants).some((one) => declares(one, key));
+	}
+	return !isProperty(held);
+}
+
 function sourcesOf(
 	entries: readonly SitemapEntry[],
 	operations: readonly OperationDescriptor[],
@@ -117,9 +132,17 @@ function sourcesOf(
 		const inPage =
 			typeof page === "string"
 				? [...page.matchAll(PLACEHOLDER)]
-						.map(([, key]) => key)
+						.map(([, key = ""]) => key)
 						.filter((key) => key !== "lang" || !entry.languages)
 				: [];
+		for (const key of inPage) {
+			if (!declares(listing.item, key)) {
+				refuse(
+					SOURCE,
+					`"{${key}}" names a key that "${entry.from}" does not declare.`,
+				);
+			}
+		}
 		refuseSecrets(SOURCE, listing, [...inPage, lastmod]);
 		return { entry, listing };
 	});
@@ -155,10 +178,12 @@ async function addressesOf(
 	{ listing, entry }: Source,
 	origin: string,
 	into: Address[],
+	written: Set<string>,
+	budget: Budget,
 ): Promise<void> {
 	const { page, lastmod, languages, input } = entry;
 	let skipped = 0;
-	for await (const row of rowsOf(listing, input)) {
+	for await (const row of rowsOf(listing, input, 1000, budget)) {
 		const found: (readonly [string, string])[] = [];
 		for (const language of languages ?? [undefined]) {
 			const given =
@@ -171,6 +196,8 @@ async function addressesOf(
 		const modified =
 			lastmod === undefined ? undefined : dateKeyOf(row, lastmod);
 		for (const [, loc] of found) {
+			if (written.has(loc)) continue;
+			written.add(loc);
 			into.push(addressOf(loc, modified, languages ? found : []));
 		}
 		if (into.length > LIMITS.urls * LIMITS.files) {
@@ -197,11 +224,15 @@ interface Settings {
 async function filesOf(
 	{ origin, path, static: fixed }: Settings,
 	sources: readonly Source[],
+	budget: Budget,
 ): Promise<Map<string, SiteFile>> {
-	const addresses = fixed.map((page) =>
-		addressOf((linkOf(page, origin) as URL).href),
+	const written = new Set(
+		fixed.map((page) => (linkOf(page, origin) as URL).href),
 	);
-	for (const source of sources) await addressesOf(source, origin, addresses);
+	const addresses = [...written].map((loc) => addressOf(loc));
+	for (const source of sources) {
+		await addressesOf(source, origin, addresses, written, budget);
+	}
 	const open = sources.some(({ entry }) => entry.languages) ? OPEN : PLAIN;
 	const divided = dividedInto(
 		addresses.map(({ xml }) => xml),
@@ -288,6 +319,12 @@ function settingsOf(options: unknown): Settings {
 				`Expected ${where}.page to be a path such as "/posts/{slug}", or a function.`,
 			);
 		}
+		if (
+			typeof page === "string" &&
+			/[{}]/.test(page.replace(PLACEHOLDER, ""))
+		) {
+			refuse(SOURCE, `${where}.page has a brace with no pair.`);
+		}
 		if (lastmod !== undefined && typeof lastmod !== "string") {
 			refuse(SOURCE, `Expected ${where}.lastmod to be a key of the row.`);
 		}
@@ -361,7 +398,7 @@ const stored = sinkOf<SiteDocument, Stored, Hooks>({
 			],
 			type: "application/xml; charset=utf-8",
 			maxAge,
-			build: () => filesOf(settings, sources),
+			build: (budget) => filesOf(settings, sources, budget),
 		});
 	},
 });

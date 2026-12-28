@@ -102,7 +102,7 @@ describe("sitemap", () => {
 					origin: ORIGIN,
 					entries: [
 						{ from: "Site.pages", page: "/p/{slug}" },
-						{ from: "Site.pages", page: "/x/{nothing}" },
+						{ from: "Site.pages", page: () => undefined },
 					],
 				}),
 			],

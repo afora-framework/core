@@ -5,7 +5,6 @@
  */
 import { isBlueprint } from "../blueprint/is-blueprint";
 import { isBlueprintList } from "../blueprint/list";
-import { sensitivePathOf } from "../record/sensitive";
 import type {
 	AnyBlueprint,
 	BlueprintField,
@@ -13,6 +12,7 @@ import type {
 import { currentTime } from "../clock";
 import { resolveLogger } from "../logger/logger";
 import { parseField } from "../parse/parse";
+import { sensitivePathOf } from "../record/sensitive";
 import { responseJsonOf } from "../use-case/response";
 import { guardedInvoke } from "./access";
 import { coerceTextValues } from "./coerce";
@@ -255,6 +255,27 @@ function pageSizeOf(
 	);
 }
 
+/** What one build may read, of all its listings together. */
+export interface Budget {
+	readonly rows: number;
+	readonly calls: number;
+	/** When the build ends, as `currentTime` tells it. */
+	readonly until?: number;
+	read?: number;
+	called?: number;
+}
+
+/** The rows the 50 files of a sitemap hold, calls enough for them, and the time. */
+const TOP = { rows: 2_500_000, calls: 50_000 };
+const BUILD_MS = 60_000;
+/** How long a build that failed is not tried again. */
+const RETRY_MS = 10_000;
+
+const tooLong = (what: string): Error =>
+	new Error(
+		`The listing did not end within ${what}: does its next page come to an end?`,
+	);
+
 /**
  * The rows of `listing`, in its order, page after page, as a caller with no
  * principal gets them: the same coercion and access, masked as answered, and
@@ -264,20 +285,30 @@ export async function* rowsOf(
 	{ operation, paging }: Listing,
 	given: Readonly<Record<string, unknown>> = {},
 	wanted = 1000,
+	budget: Budget = { ...TOP },
 ): AsyncGenerator<SiteRow> {
 	const limit = Object.hasOwn(given, "limit")
 		? undefined
 		: pageSizeOf(operation, wanted);
-	const first: Record<string, unknown> = {
-		...coerceTextValues(
-			operation.input,
-			given as Readonly<Record<string, string>>,
+	// What is not text is typed already.
+	const texts = Object.fromEntries(
+		Object.entries(given).filter(
+			(entry): entry is [string, string] => typeof entry[1] === "string",
 		),
+	);
+	const first: Record<string, unknown> = {
+		...given,
+		...coerceTextValues(operation.input, texts),
 		...(limit === undefined ? {} : { limit }),
 	};
 	let next: Record<string, unknown> | undefined = first;
 	let offset = typeof first.offset === "number" ? first.offset : 0;
 	while (next !== undefined) {
+		if (budget.until !== undefined && currentTime() >= budget.until) {
+			throw tooLong("the time of a build");
+		}
+		budget.called = (budget.called ?? 0) + 1;
+		if (budget.called > budget.calls) throw tooLong(`${budget.calls} calls`);
 		const answer: unknown = JSON.parse(
 			JSON.stringify(
 				responseJsonOf(
@@ -288,13 +319,21 @@ export async function* rowsOf(
 		const page = isObject(answer) ? answer : undefined;
 		const items = Array.isArray(answer) ? answer : page?.items;
 		if (!Array.isArray(items)) return;
-		for (const item of items) if (isObject(item)) yield item;
+		for (const item of items) {
+			budget.read = (budget.read ?? 0) + 1;
+			if (budget.read > budget.rows) throw tooLong(`${budget.rows} rows`);
+			if (isObject(item)) yield item;
+		}
 		const before = next;
 		next = undefined;
-		if (items.length === 0) return;
 		if (paging === "offset") {
-			offset += items.length;
-			if (offset < Number(page?.total)) next = { ...first, offset };
+			// A page may hold fewer rows than it took: its limit is how far it went.
+			const limit = Number(page?.limit);
+			const step = Number.isInteger(limit) && limit > 0 ? limit : items.length;
+			offset += step;
+			if (step > 0 && offset < Number(page?.total)) {
+				next = { ...first, offset };
+			}
 		} else if (paging === "cursor") {
 			const cursor = page?.next;
 			// A cursor that does not move would be read for ever.
@@ -374,7 +413,8 @@ const problem = (status: number, body: unknown): HttpResult => ({
 
 /**
  * The document `build` gives, by path, kept for `maxAge` seconds and built
- * once at a time, whoever asks meanwhile.
+ * once at a time, whoever asks meanwhile. A build that failed is not tried
+ * again for ten seconds.
  */
 export function siteDocumentOf({
 	source,
@@ -382,6 +422,7 @@ export function siteDocumentOf({
 	paths,
 	type,
 	maxAge,
+	timeout = BUILD_MS,
 	build,
 }: {
 	readonly source: string;
@@ -389,23 +430,54 @@ export function siteDocumentOf({
 	readonly paths: readonly string[];
 	readonly type: string;
 	readonly maxAge: number;
-	readonly build: () => Promise<ReadonlyMap<string, SiteFile>>;
+	readonly timeout?: number;
+	readonly build: (budget: Budget) => Promise<ReadonlyMap<string, SiteFile>>;
 }): SiteDocument {
 	let kept:
 		| { readonly at: number; readonly files: ReadonlyMap<string, Served> }
 		| undefined;
 	let building: Promise<ReadonlyMap<string, Served>> | undefined;
+	let failed: { readonly at: number; readonly error: unknown } | undefined;
+	/** `build`, ended when its time is over, whatever it waits for. */
+	const inTime = async (): Promise<ReadonlyMap<string, SiteFile>> => {
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const over = new Promise<never>((_, reject) => {
+			timer = setTimeout(() => reject(tooLong("the time of a build")), timeout);
+		});
+		try {
+			return await Promise.race([
+				build({ ...TOP, until: currentTime() + timeout }),
+				over,
+			]);
+		} finally {
+			clearTimeout(timer);
+		}
+	};
 	const files = (): Promise<ReadonlyMap<string, Served>> => {
 		if (kept && currentTime() - kept.at < maxAge * 1000) {
 			return Promise.resolve(kept.files);
 		}
+		if (failed && currentTime() - failed.at < RETRY_MS) {
+			return Promise.reject(failed.error);
+		}
 		building ??= (async () => {
-			const built = new Map<string, Served>();
-			for (const [name, file] of await build()) {
-				built.set(name, await servedOf(file, type, maxAge));
+			try {
+				const built = new Map<string, Served>();
+				for (const [name, file] of await inTime()) {
+					built.set(name, await servedOf(file, type, maxAge));
+				}
+				kept = { at: currentTime(), files: built };
+				failed = undefined;
+				return built;
+			} catch (error) {
+				failed = { at: currentTime(), error };
+				resolveLogger(undefined, undefined)?.error("output.site_failed", {
+					sink: source,
+					path,
+					error,
+				});
+				throw error;
 			}
-			kept = { at: currentTime(), files: built };
-			return built;
 		})().finally(() => {
 			building = undefined;
 		});
@@ -419,11 +491,6 @@ export function siteDocumentOf({
 			try {
 				served = (await files()).get(asked);
 			} catch (error) {
-				resolveLogger(undefined, undefined)?.error("output.site_failed", {
-					sink: source,
-					path,
-					error,
-				});
 				return problem(500, problemOf(error, { status: 500 }));
 			}
 			if (served === undefined) {

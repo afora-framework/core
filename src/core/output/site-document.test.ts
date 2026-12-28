@@ -131,6 +131,8 @@ describe("a site document", () => {
 	});
 
 	test("answers a masked 500 when it cannot be built, and tries again (#679)", async () => {
+		const clock = manualClock(0);
+		setClock(clock);
 		const { state, document } = site();
 		state.fails = true;
 		const failed = await document.handle();
@@ -138,6 +140,7 @@ describe("a site document", () => {
 		expect(failed.body).not.toContain("secret-host");
 		expect(failed.headers.etag).toBeUndefined();
 		state.fails = false;
+		clock.advance(10_000);
 		expect((await document.handle()).status).toBe(200);
 	});
 });

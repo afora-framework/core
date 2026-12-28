@@ -151,6 +151,8 @@ See [Localized fields](localized.md).
 Experimental. See [Sitemap and feed](feeds.md).
 
 - **The HTTP sinks do not mount them.** Serve `handle` from your server. See [Serve them](feeds.md#serve-them).
+- **A sitemap is held in memory while it is built and kept,** about 1 kB of the process for each address, so about 200 MB for 200,000. See [Caching](feeds.md#caching).
+- **A build ends at 60 seconds or 50,000 calls,** so a listing too slow or too small in its pages cannot be read whole. See [Caching](feeds.md#caching).
 - **A listing is read with no context,** so one that needs a context, a tenant included, cannot be built: the answer is a `500`. See [What is shown](feeds.md#what-is-shown).
 - **A document is kept in the memory of each process** for `maxAge`, so a row removed or made private may stay in it that long, and each instance builds its own. See [Caching](feeds.md#caching).
 - **`Last-Modified` is the newest date of the rows listed,** which a removed row does not move forward. The `ETag` does change. See [Caching](feeds.md#caching).
