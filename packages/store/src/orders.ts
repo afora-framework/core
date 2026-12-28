@@ -11,7 +11,11 @@ import {
 	UseCaseEntityNotFound,
 	useCasePluginOf,
 } from "@afora/core";
-import { useCaseTargetOf } from "@afora/core/experimental";
+import {
+	formulaPlanOf,
+	joinedFormulaOptions,
+	useCaseTargetOf,
+} from "@afora/core/experimental";
 import type { Payment, PaymentGateway } from "@afora/payments";
 import { Payments } from "@afora/payments";
 import { type OrderableRecord, refused } from "./records";
@@ -106,8 +110,25 @@ const returning =
 		await giveBack(dependencies.products as ProductsRepository, order.lines);
 	};
 
+/** What the formulas of the order keep from its `create`, and what they fill there. */
+function keptFromCreate(target: Target) {
+	const parts = formulaPlanOf(target.entity)?.parts ?? [];
+	const takes = parts.flatMap((part) =>
+		part.kind === "operation" ? Object.keys(part.value) : [],
+	);
+	const { options, problem } = joinedFormulaOptions(parts, "create", {}, takes);
+	if (problem !== undefined) target.unavailable(problem);
+	return {
+		omit: (options.omit ?? []) as readonly string[],
+		values: (options.values ?? {}) as Readonly<Record<string, unknown>>,
+	};
+}
+
 /** The other keys of the order, which whoever places it gives: an address, a note. */
-function askedOf(target: Target) {
+function askedOf(
+	target: Target,
+	{ omit, values }: ReturnType<typeof keptFromCreate>,
+) {
 	return target.fields.filter((plan) => {
 		if (
 			plan.identity ||
@@ -117,6 +138,14 @@ function askedOf(target: Target) {
 			factoryOf(plan.field)?.factory === "sequenceOf"
 		) {
 			return false;
+		}
+		if (Object.hasOwn(values, plan.key)) return false;
+		if (omit.includes(plan.key)) {
+			return plan.optional
+				? false
+				: target.unavailable(
+						`its key "${plan.key}" is required, and a formula keeps it from the input: make it optional`,
+					);
 		}
 		if (plan.plugin === undefined && plan.kind !== "entity" && !plan.convert) {
 			return true;
@@ -236,7 +265,8 @@ export const orderPlace = useCasePluginOf("orderPlace", {
 				);
 			}
 		}
-		const asked = askedOf(target);
+		const kept = keptFromCreate(target);
+		const asked = askedOf(target, kept);
 		return {
 			...metaOf(target, options, "OrderPlace"),
 			context: CALLER,
@@ -275,6 +305,13 @@ export const orderPlace = useCasePluginOf("orderPlace", {
 				{
 					build: target.entity,
 					values: {
+						// As they are, though a text starts with "$".
+						...Object.fromEntries(
+							Object.entries(kept.values).map(([key, value]) => [
+								key,
+								{ literal: value },
+							]),
+						),
 						...tenantOf(target),
 						...Object.fromEntries(
 							asked.map(({ key, input }) => [key, `$input.${input.key}`]),

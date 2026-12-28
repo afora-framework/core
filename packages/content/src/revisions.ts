@@ -15,7 +15,15 @@ import {
 	useCaseTargetOf,
 } from "@afora/core/experimental";
 import { REVISION_KEYS } from "./records";
-import { fields, inputs, metaOf, type RunOptions, type Target } from "./shared";
+import {
+	fields,
+	inputs,
+	metaOf,
+	narrowed,
+	type RunOptions,
+	standardOptionsOf,
+	type Target,
+} from "./shared";
 import { type Read, storedReader } from "./stored";
 
 export interface Entry {
@@ -168,20 +176,40 @@ export function entryOf(target: Target, actions: readonly string[]) {
 		({ identity, plugin, key }) =>
 			!identity && plugin === undefined && key !== entry.scope?.key,
 	);
-	const read = storedReader(entry, declared);
+	// A key a formula keeps out of `update` is written by that formula alone: no
+	// revision holds it, so none publishes it or brings it back.
+	const { omit = [] } = standardOptionsOf(entry, "update");
+	const revised = declared.filter(({ key }) => !omit.includes(key));
+	const kept = declared.filter(({ key }) => omit.includes(key));
+	const read = storedReader(entry, revised);
+	const readKept = storedReader(entry, kept);
+	/** The values of those keys as `item` has them now. */
+	const current = (item: Entry) => readKept(valuesOf(kept, item));
 	const view = (revision: Revision) => viewOf(revision, read);
 	// Said in describe(): a revision has the keys the entry declares itself.
 	const added = entry.fields
 		.filter(({ identity, plugin }) => !identity && plugin !== undefined)
 		.map(({ key }) => `"${key}"`)
 		.join(", ");
+	const written = kept.map(({ key }) => `"${key}"`).join(", ");
+	const notes = [
+		added &&
+			`Keys that formulas add to ${entry.entityName} are not in a revision: ${added}.`,
+		written &&
+			`Keys that a formula alone writes are not in a revision either, and are those of the entry: ${written}.`,
+	].filter(Boolean);
 	const described = (text: string) =>
-		added === ""
-			? {}
-			: {
-					description: `${text} Keys that formulas add to ${entry.entityName} are not in a revision: ${added}.`,
-				};
-	return { entries, entry, declared, read, view, described };
+		notes.length === 0 ? {} : { description: [text, ...notes].join(" ") };
+	return {
+		entries,
+		entry,
+		declared,
+		revised,
+		current,
+		read,
+		view,
+		described,
+	};
 }
 
 export type Declared = ReturnType<typeof entryOf>["declared"];
@@ -259,13 +287,15 @@ export const revise = useCasePluginOf("revise", {
 		plugins: ["revisioned"],
 	},
 	compile: (target, options) => {
-		const { entries, declared, view, described } = entryOf(target, [
+		const { entries, entry, revised, view, described } = entryOf(target, [
 			"findById",
 			"update",
 		]);
 		const meta = metaOf(target, options, "Revise");
-		// The update of the entry itself: its input, its conversions, its rules.
+		// The update of the entry itself: its input, its conversions, its rules,
+		// and what its formulas keep out of it.
 		const Update = StdUseCases.context.update(entries as never, {
+			...standardOptionsOf(entry, "update"),
 			name: `${meta.name}Entry`,
 		}) as unknown as UpdateClass;
 		const { id, ...given } = Update.blueprint.properties;
@@ -277,9 +307,9 @@ export const revise = useCasePluginOf("revise", {
 			const { entryId, ...values } = input;
 			const { item: saved } = await new Update(
 				{ ...values, id: entryId },
-				{ context },
+				{ context: narrowed(Update, context) },
 			).execute({ repository: run.dependencies.entries });
-			return view(await record(declared, saved, userIdOf(context), run));
+			return view(await record(revised, saved, userIdOf(context), run));
 		};
 		return {
 			...meta,
@@ -309,6 +339,7 @@ export const userIdOf = (context: object | undefined): string | undefined =>
 	(context as { userId?: string } | undefined)?.userId;
 
 interface UpdateClass {
+	readonly context?: { readonly properties: object };
 	readonly blueprint: {
 		readonly properties: Readonly<Record<string, unknown>>;
 	};

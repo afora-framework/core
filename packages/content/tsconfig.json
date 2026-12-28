@@ -9,6 +9,9 @@
 			"@afora/core/testing": ["../../src/testing/index.ts"],
 			"@afora/drizzle": ["../drizzle/src/index.ts"],
 			"@afora/hono": ["../hono/src/index.ts"],
+			"@afora/storage": ["../storage/src/index.ts"],
+			"@afora/storage/testing": ["../storage/src/testing.ts"],
+			"@afora/storage/images": ["../storage/src/images.ts"],
 			"@afora/content": ["./src/index.ts"]
 		}
 	},

@@ -2,6 +2,7 @@ import type { BlueprintField } from "@afora/core";
 import { InvalidStorageRequest } from "../exceptions";
 import type { StorageService } from "../types";
 import { declarationOf, type ImageValue } from "./field";
+import { addressedDirectoryOf, isUploadKey } from "./keys";
 import { sizeOf } from "./size";
 
 /** The options of `imageUrls`. */
@@ -46,6 +47,8 @@ export interface ImageUrls {
  * The addresses of an image and of its variants, for an answer. Until the job
  * has rewritten the image, each place has the size it will have and no
  * address: the upload still holds its metadata. `undefined` for no image.
+ * A variant has an address only under `images/`, in the directory of the
+ * value's `key`: a key from anywhere else gets none.
  * The storage is private, or public for `images/` alone. Experimental.
  */
 export async function imageUrls(
@@ -71,7 +74,7 @@ export async function imageUrls(
 		{ width, height }: { readonly width: number; readonly height: number },
 	): Promise<ImageAddress> => {
 		const url =
-			publicUrl !== undefined && key.startsWith("images/")
+			publicUrl !== undefined && addressedDirectoryOf(key) !== undefined
 				? `${publicUrl.replace(/\/+$/, "")}/${key.split("/").map(encodeURIComponent).join("/")}`
 				: await storage.url(
 						key,
@@ -80,7 +83,9 @@ export async function imageUrls(
 		return url === undefined ? { width, height } : { url, width, height };
 	};
 	// An upload is under `uploads/`: only the job writes under `images/`.
-	const shown = serveOriginal || value.key.startsWith("images/");
+	const directory = addressedDirectoryOf(value.key);
+	const shown =
+		directory !== undefined || (serveOriginal && isUploadKey(value.key));
 	const original = shown ? await addressOf(value.key, value) : undefined;
 	const variants: Record<string, Record<string, ImageAddress>> = {};
 	for (const [name, variant] of Object.entries(declaration.variants)) {
@@ -88,7 +93,11 @@ export async function imageUrls(
 		for (const format of declaration.formats) {
 			const made = value.variants[`${name}.${format}`];
 			if (made !== undefined) {
-				formats[format] = await addressOf(made.key, made);
+				formats[format] =
+					directory !== undefined &&
+					addressedDirectoryOf(made.key) === directory
+						? await addressOf(made.key, made)
+						: { width: made.width, height: made.height };
 				continue;
 			}
 			const url = original?.url;

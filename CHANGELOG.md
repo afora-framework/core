@@ -66,6 +66,9 @@ The seventh beta of 27.2 lets a use case call a language model, search by meanin
 
 - **`@afora/content`, a new package, gives content as formulas,** experimental: `revisioned`, `scheduled`, `translated`, `previewable` and `tree`, in `afora.json` too. See [Content](docs/content.md) (#657).
 - **No write of its formulas can be declared public,** and a draft is shown only by a signed link that ends (#657).
+- **`revise` and `addPage` take the keys the standard `update` and `create` of the entity take,** its formulas included, and work for an authenticated caller of a tenant (#657, #677).
+- **A key a formula alone writes, such as the image of `illustrated`, is not part of a revision:** `published` and `preview` read it from the entry, so replacing an image changes the published page at once (#678).
+- **`orderPlace` of `@afora/store` takes from its input no key a formula of the order keeps out of `create`,** and fills the values a formula fills there (#656).
 - **A route takes `cache: "no-store"`,** experimental, sent with every answer of it, refusals included (#657).
 
 ### Data and files

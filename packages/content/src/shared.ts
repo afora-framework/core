@@ -1,5 +1,9 @@
 import { blueprintBuilderOf, blueprintOf } from "@afora/core";
-import type { useCaseTargetOf } from "@afora/core/experimental";
+import {
+	formulaPlanOf,
+	joinedFormulaOptions,
+	type useCaseTargetOf,
+} from "@afora/core/experimental";
 import { LAST } from "./tree-records";
 
 /** A blueprint of the fields given, with no context of properties. */
@@ -60,4 +64,41 @@ export function metaOf(
 		...settings,
 		name: (name as string | undefined) ?? `${verb}${target.entityName}`,
 	} as never as { readonly name: string };
+}
+
+/**
+ * What the formulas of the entity give its standard `create` or `update`, its
+ * `omit` included: the options a resource makes that one with, but for its
+ * access, which a use case that runs it inside has of its own.
+ */
+export function standardOptionsOf(
+	target: Target,
+	operation: "create" | "update",
+): Options & { readonly omit?: readonly string[] } {
+	const parts = formulaPlanOf(target.entity)?.parts ?? [];
+	// Every option is taken: the standard use case refuses one it does not have.
+	const takes = parts.flatMap((part) =>
+		part.kind === "operation" ? Object.keys(part.value) : [],
+	);
+	const { options, problem } = joinedFormulaOptions(
+		parts,
+		operation,
+		{},
+		takes,
+	);
+	if (problem !== undefined) target.unavailable(problem);
+	const { access: _, ...rest } = options;
+	return rest;
+}
+
+/** The keys of `context` that `Child` declares, which is all it takes. */
+export function narrowed(
+	Child: { readonly context?: { readonly properties: object } | undefined },
+	context: object | null | undefined,
+): object {
+	return Object.fromEntries(
+		Object.entries(context ?? {}).filter(([key]) =>
+			Object.hasOwn(Child.context?.properties ?? {}, key),
+		),
+	);
 }

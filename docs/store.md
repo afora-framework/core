@@ -123,7 +123,7 @@ Requires `product`, an entity with `sellable`. A cart keeps which products and h
 
 ## `orderable`
 
-Requires `cart`, an entity with `cart`. Every other key you declare in the order, such as `address`, is asked for when it is placed. A `number` is a [sequence](repositories.md#sequences) you declare.
+Requires `cart`, an entity with `cart`. Every other key you declare in the order, such as `address`, is asked for when it is placed, unless a formula keeps it out of `create` (the image of `illustrated`, for one). A `number` is a [sequence](repositories.md#sequences) you declare.
 
 | Use case       | Route                | Who        | Does                                                                       |
 | -------------- | -------------------- | ---------- | -------------------------------------------------------------------------- |

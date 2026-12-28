@@ -56,7 +56,7 @@ The use cases come with the [resource](std-use-cases.md#a-resource-in-one-line) 
 
 | Operation                    | Route, under the resource                  | What it does                                                                                      |
 | ---------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------- |
-| `revise`                     | `PUT /{entryId}`                           | Updates the entry, as the standard `update` does, and stores what it became as the next revision. |
+| `revise`                     | `PUT /{entryId}`                           | Updates the entry, taking the keys the standard `update` takes, and stores what it became as the next revision. |
 | `revisions`, `revision`      | `GET /{entryId}/revisions`, `.../{number}` | The revisions of an entry, the newest first, or one.                                              |
 | `revert`                     | `POST /{entryId}/revert`                   | Gives the entry the values of an earlier revision, as a new one. A 409 when it cannot give all.   |
 | `publish`, `unpublish`       | `POST /{entryId}/publish`, `/unpublish`    | Makes the latest revision, or the one of `number`, the published one, or takes it off.            |
@@ -65,6 +65,8 @@ The use cases come with the [resource](std-use-cases.md#a-resource-in-one-line) 
 Editing takes the scope `content:write`. `published` and `publishedList` have no default access: a resource has to say who may call them, `{ "public": true }` for a site. They, `preview` and the jobs of a schedule are the only operations of this package that may be public: declaring another one so is refused.
 
 **What a revision holds, and what is read of it.** Keys that formulas add to the entry (`tags` of `taggable`, the date of `publishable`) are not in a revision, so `published`, `preview` and `revert` do not have them; `describe()` lists them. A stored revision is read by the declaration of today: a key or a nested key that is no longer declared, a removed language, and a value its key no longer takes are left out of every answer.
+
+**A key a formula alone writes is not versioned.** The image of [`illustrated`](images.md) is one: a formula keeps it out of `update`, so `revise` does not take it and no revision stores it. `revert` and `publish` leave it as the entry has it, and `published` and `preview` read it from the entry. **So replacing or removing the image changes the published page at once,** with nothing revised nor published.
 
 `revert` writes the keys in `change`. It is a 409 that names the keys when the revision differs from the entry in another one, a reference to an entity included, rather than give half of a revision.
 
@@ -125,7 +127,9 @@ A token that ended, was changed, or is of another entry, entity or tenant gets t
 | `reorder`    | `POST /reorder`   | Orders the pages of one parent by the list of all their ids.                                                                             |
 | `removePage` | `DELETE /{id}`    | Removes a page with none under it, else a 409.                                                                                           |
 
-Make pages with `addPage`: the standard `create` puts one at the root, where its slug may be taken. A slug has no `/` and no control character, and a path is at most 1,024 characters (2,048 bytes of UTF-8). `children` and `byPath` answer the pages as they are edited, so they are not public: for a site, write the use case that answers what it may show. `addPage`, `move`, `reorder`, `removePage` and `delete` are not left out with `without`. `move` and `reorder` are a 409 when the tree changed while they ran: read it and ask again. A resource cannot serve the standard `delete` of a tree, which would leave the pages under one without a parent; a `repository.delete` written by hand does not check it either.
+Make pages with `addPage`: it takes what the standard `create` takes, so no key a formula keeps out of it (`publishedAt` of `publishable`), besides `parent` and `position`. The standard `create` puts a page at the root, where its slug may be taken. A slug has no `/` and no control character, and a path is at most 1,024 characters (2,048 bytes of UTF-8). `children` and `byPath` answer the pages as they are edited, so they are not public: for a site, write the use case that answers what it may show. `addPage`, `move`, `reorder`, `removePage` and `delete` are not left out with `without`. `move` and `reorder` are a 409 when the tree changed while they ran: read it and ask again. A resource cannot serve the standard `delete` of a tree, which would leave the pages under one without a parent; a `repository.delete` written by hand does not check it either.
+
+A tree and revisions are not of one entity: a tree deletes its pages for good, and revisions need the entry kept.
 
 ## In an `afora.json`
 
