@@ -31,6 +31,7 @@ import type {
 	RepositoryData,
 } from "./types/repository.interface";
 import type { ProviderSearch } from "./types/search.interface";
+import { valueAt } from "./value-at";
 import {
 	compareScalars,
 	holdsNul,
@@ -39,7 +40,6 @@ import {
 	plain,
 	sameValue,
 } from "./values";
-import { valueAt } from "./value-at";
 
 export { isMissingValue, sameValue };
 

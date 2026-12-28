@@ -134,8 +134,6 @@ export {
 export { keyOutsideOf } from "./core/repository/many";
 export { offsetTextOf, periodOf } from "./core/repository/period";
 export { providerDescriptionOf } from "./core/repository/provider";
-// The value a row holds for a key, or for one language of it.
-export { valueAt } from "./core/repository/value-at";
 // For providers that filter, order and page rows themselves (document stores):
 // the same rules as `inMemoryProvider`.
 export {
@@ -195,6 +193,8 @@ export type {
 	SchemaPlan,
 } from "./core/repository/types/schema.interface";
 export type { ProviderSearch } from "./core/repository/types/search.interface";
+// The value a row holds for a key, or for one language of it.
+export { valueAt } from "./core/repository/value-at";
 export { Demo } from "./core/symbols/demo";
 export { Kind } from "./core/symbols/kind";
 export {

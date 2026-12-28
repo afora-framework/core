@@ -188,6 +188,11 @@ export const fieldDefinition = Type.Union(
 					'A number create assigns, 1, 2, 3... (ctx.sequence), only in an entity: counted inside each value of the key "per", or in the whole repository with {}, and in each tenant of a scope. No input takes it, and it never changes.',
 			},
 		),
+		Type.Unsafe<object>({
+			type: "object",
+			required: ["localized"],
+			description: 'One per language: { "localized": "text" }.',
+		}),
 		Type.Object(
 			{ fields: FieldsOf, ...Modifiers },
 			{
@@ -2290,6 +2295,9 @@ export const specSchema = Type.Object(
 	{
 		$schema: Type.Optional(Type.String()),
 		version: Type.Literal(1),
+		languages: Type.Optional(
+			Type.Unsafe<object>({ description: '{ "default", "others": [] }' }),
+		),
 		name: Type.Optional(
 			Type.String({ description: "The name of the generated application." }),
 		),

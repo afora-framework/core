@@ -96,7 +96,8 @@ const BUDGET = {
 		// Raised from 26_260 with `presentation` (#368).
 		// Raised with the sink `messages` (#489), beside the parts of a formula an application replaces (#690).
 		// Raised with the five use cases of files: export, import and their jobs (#665).
-		"afora://spec/schema": 26_498,
+		// Raised with `languages` and the localized field (#677).
+		"afora://spec/schema": 26_550,
 		// Raised from 6_100 with the kind `holds` (#363).
 		// Raised from 6_110 with the kind `sequence` (#353).
 		// Raised from 6_180 with the plugin and the three use cases of the email link (#560).

@@ -10,6 +10,9 @@
 			"type": "number",
 			"const": 1
 		},
+		"languages": {
+			"description": "{ \"default\", \"others\": [] }"
+		},
 		"name": {
 			"type": "string",
 			"description": "The name of the generated application."
@@ -3691,6 +3694,11 @@
 					},
 					"additionalProperties": false,
 					"description": "A number create assigns, 1, 2, 3... (ctx.sequence), only in an entity: counted inside each value of the key \"per\", or in the whole repository with {}, and in each tenant of a scope. No input takes it, and it never changes."
+				},
+				{
+					"type": "object",
+					"required": ["localized"],
+					"description": "One per language: { \"localized\": \"text\" }."
 				},
 				{
 					"type": "object",

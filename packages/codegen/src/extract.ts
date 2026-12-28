@@ -215,10 +215,16 @@ function logSpec(
 	};
 }
 
+type LocalizedDescription = NonNullable<
+	Extract<FieldDescription, { readonly fields: unknown }>["localized"]
+>;
+
 class Extraction {
 	readonly opaque = new Map<string, string>();
 	readonly declared: Set<string>;
 	readonly generated: Record<string, Json> = {};
+	/** The languages of the localized fields met: the top-level `languages`. */
+	languages: Json | undefined;
 
 	constructor(
 		readonly description: ApplicationDescription,
@@ -363,6 +369,32 @@ class Extraction {
 		}
 	}
 
+	/** A localized field, whose languages are those of the whole spec. */
+	private localized(
+		info: LocalizedDescription,
+		fields: Readonly<Record<string, FieldDescription>>,
+		optional: boolean,
+	): Field {
+		const languages: Json = {
+			default: info.default,
+			others: [...info.others],
+			...(Object.keys(info.fallback).length > 0
+				? { fallback: structuredClone(info.fallback) as Json }
+				: {}),
+		};
+		if (
+			this.languages !== undefined &&
+			JSON.stringify(this.languages) !== JSON.stringify(languages)
+		) {
+			throw new ExtractionError(
+				'The localized fields have two sets of languages, and a spec has one "languages".',
+			);
+		}
+		this.languages = languages;
+		const of = this.field(fields[info.default] as FieldDescription);
+		return { kind: "localized", optional, of };
+	}
+
 	field(field: FieldDescription): Field {
 		if (field.clearable) {
 			const { clearable, ...cleared } = field;
@@ -397,6 +429,9 @@ class Extraction {
 				};
 			}
 			case "blueprint":
+				if ("fields" in field && field.localized !== undefined) {
+					return this.localized(field.localized, field.fields, field.optional);
+				}
 				return "ref" in field
 					? { kind: "type", type: field.ref, optional: field.optional }
 					: {
@@ -489,6 +524,16 @@ class Extraction {
 					...(field.maxBytes === undefined ? {} : { maxBytes: field.maxBytes }),
 					...(field.name === undefined ? {} : { name: field.name }),
 				},
+				...(field.optional ? { optional: true } : {}),
+			};
+		}
+		if (field.kind === "localized") {
+			const { optional: _, list: __, ...of } = canonicalField(field.of);
+			return {
+				localized:
+					typeof of.type === "string" && Object.keys(of).length === 1
+						? of.type
+						: of,
 				...(field.optional ? { optional: true } : {}),
 			};
 		}
@@ -1358,5 +1403,6 @@ export function extractSpec(
 		...(Object.keys(commands).length > 0 ? { commands } : {}),
 		...(Object.keys(outputs).length > 0 ? { outputs } : {}),
 	};
+	if (extraction.languages !== undefined) spec.languages = extraction.languages;
 	return compactSpec(spec as unknown as Spec);
 }

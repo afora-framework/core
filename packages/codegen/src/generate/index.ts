@@ -27,6 +27,11 @@ import { expansionOf, resourceInCode } from "../formulas";
 import { fieldsOfDecl, orderOf } from "../graph";
 import { IDEMPOTENCY_KEY, IDEMPOTENCY_KEYS } from "../idempotency";
 import { declaredBy, jobNameOf } from "../jobs";
+import {
+	type Languages,
+	LOCALIZED_BLUEPRINT,
+	LOCALIZED_FILE,
+} from "../languages";
 import { messagesOptionsOf } from "../messages";
 import { type Field, parseField, parseFields } from "../model";
 import { listsOf } from "../nested-steps";
@@ -394,6 +399,7 @@ function withOptions(options: unknown): Doc | undefined {
 function evolutionOptions(field: Field): Record<string, unknown> {
 	if (
 		field.kind === "inline" ||
+		field.kind === "localized" ||
 		field.kind === "variant" ||
 		field.kind === "file" ||
 		field.kind === "money" ||
@@ -483,6 +489,10 @@ function itemDoc(field: Field, e: Emitter, ctx: Ctx): Doc {
 			field.per === undefined ? [] : [literal({ per: field.per })],
 		);
 	}
+	if (field.kind === "localized") {
+		ctx.used = true;
+		return call("ctx.localizedOf", [fieldDoc(field.of, e, ctx)]);
+	}
 	if (field.kind === "inline") return blueprintDoc(field.fields, e, false);
 	if (field.kind === "variant") {
 		ctx.used = true;
@@ -567,7 +577,30 @@ function blueprintDoc(
 					hardline,
 					"}",
 				];
-	return [e.use("blueprintOf"), `((${ctx.used ? "ctx" : ""}) => (`, body, "))"];
+	// Only a `ctx` with `localizedOf` builds a localized field.
+	const maker = Object.values(fields).some(({ kind }) => kind === "localized")
+		? e.generated(LOCALIZED_FILE, LOCALIZED_BLUEPRINT)
+		: e.use("blueprintOf");
+	return [maker, `((${ctx.used ? "ctx" : ""}) => (`, body, "))"];
+}
+
+/** The body of `localized.ts`: the plugin of the languages, once, and its `blueprintOf`. */
+function localizedDoc(
+	languages: Languages,
+	builder: string,
+	std: string,
+	[plugin]: readonly [string],
+): Doc {
+	return [
+		"/** The `blueprintOf` of the blueprints with a localized field. */",
+		hardline,
+		`export const ${LOCALIZED_BLUEPRINT} = `,
+		call(builder, [
+			std,
+			callWithObject(plugin, literal({ ...languages } as Json)),
+		]),
+		";",
+	];
 }
 
 // ---------------------------------------------------------------- declarations
@@ -2569,6 +2602,21 @@ export function generate(
 				";",
 			]);
 		}
+	}
+
+	// Written when a module built a localized field.
+	const { languages } = scope;
+	if (
+		languages !== undefined &&
+		[...emitters.values()].some((e) => e.local.has(LOCALIZED_FILE))
+	) {
+		const e = emitterOf(LOCALIZED_FILE);
+		emitters.set(LOCALIZED_FILE, e);
+		bodies.set(LOCALIZED_FILE, [
+			localizedDoc(languages, e.use("blueprintBuilderOf"), e.use("Std"), [
+				e.bind(EXPERIMENTAL, "localizedPluginOf", providers.taken),
+			]),
+		]);
 	}
 
 	const teams = Object.entries(spec.teams ?? {});

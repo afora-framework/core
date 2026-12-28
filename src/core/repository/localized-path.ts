@@ -3,8 +3,9 @@
  * `"title.pt"`. Only for a localized field and a language it was declared
  * with: any other dotted key is a key like any other.
  */
-import { localizedInfoOf } from "../blueprint/localized-info";
+
 import { isBlueprint } from "../blueprint/is-blueprint";
+import { localizedInfoOf } from "../blueprint/localized-info";
 import type {
 	AnyBlueprint,
 	BlueprintField,
@@ -35,9 +36,7 @@ const fieldsOf = (entity: AnyRepositoryEntity) =>
 function localizedOfPath(
 	entity: AnyRepositoryEntity,
 	key: string,
-):
-	| (LocalizedPath & { field: AnyBlueprint; info: LocalizedInfo })
-	| undefined {
+): (LocalizedPath & { field: AnyBlueprint; info: LocalizedInfo }) | undefined {
 	const at = key.indexOf(".");
 	if (at < 0) return undefined;
 	const fields = fieldsOf(entity);

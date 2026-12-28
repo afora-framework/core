@@ -1,10 +1,10 @@
 import { describe, expect, it } from "bun:test";
 import Type from "typebox";
-import { propertyOf } from "../property/property";
-import { localizedPluginOf } from "../../std/localized";
 import { Std } from "../../std/blueprint-plugin";
 import { entityOf } from "../../std/entity";
+import { localizedPluginOf } from "../../std/localized";
 import { blueprintBuilderOf } from "../blueprint/blueprint";
+import { propertyOf } from "../property/property";
 import {
 	InvalidRepositoryDeclaration,
 	InvalidRepositoryQuery,
@@ -52,7 +52,9 @@ const without = () => {
 const reasonOf = async (call: Promise<unknown>): Promise<string> => {
 	const error = await call.catch((thrown: unknown) => thrown);
 	expect(error).toBeInstanceOf(InvalidRepositoryQuery);
-	return String((error as InstanceType<typeof InvalidRepositoryQuery>).details?.reason);
+	return String(
+		(error as InstanceType<typeof InvalidRepositoryQuery>).details?.reason,
+	);
 };
 
 describe("queries over one language of a localized field", () => {

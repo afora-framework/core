@@ -31,11 +31,12 @@ type QueryValue<Entity, Key extends string> = unknown extends Entity
 			: unknown;
 
 /** The languages of `Field`, when it is a localized field. */
-type LanguagesOf<Field> = Field extends IBlueprint<infer Properties, boolean>
-	? [Extract<Properties[keyof Properties], LocalizedDefault>] extends [never]
-		? never
-		: keyof Properties & string
-	: never;
+type LanguagesOf<Field> =
+	Field extends IBlueprint<infer Properties, boolean>
+		? [Extract<Properties[keyof Properties], LocalizedDefault>] extends [never]
+			? never
+			: keyof Properties & string
+		: never;
 
 /**
  * The keys that read one language of a localized field of `Entity`, as
@@ -47,7 +48,8 @@ export type LocalizedPathOf<Entity> = Entity extends {
 	readonly blueprint: IBlueprint<infer Properties>;
 }
 	? {
-			[Key in keyof Properties & string]: `${Key}.${LanguagesOf<Properties[Key]>}`;
+			[Key in keyof Properties &
+				string]: `${Key}.${LanguagesOf<Properties[Key]>}`;
 		}[keyof Properties & string]
 	: never;
 

@@ -155,9 +155,9 @@ import type {
 	ProviderNumberBounds,
 } from "./types/many.interface";
 import type {
+	LocalizedPathOf,
 	ProviderCapabilities,
 	ProviderQuery,
-	LocalizedPathOf,
 	RepositoryIndex,
 	RepositoryOrder,
 	RepositoryPlan,
@@ -922,9 +922,7 @@ function cursorReadOf(self: Internal, query: unknown): CursorRead {
 	for (const { key } of orderBy) {
 		// A cursor carries the values of its order keys, readable by whoever has it.
 		if (
-			context.entity.options.sensitive.includes(
-				baseKeyOf(context.entity, key),
-			)
+			context.entity.options.sensitive.includes(baseKeyOf(context.entity, key))
 		)
 			fail(`"${key}" is sensitive and cannot order a cursor.`);
 	}
