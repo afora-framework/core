@@ -19,6 +19,10 @@ export interface OllamaEmbedderOptions {
 	readonly dimensions: number;
 	/** `http://127.0.0.1:11434` by default. */
 	readonly baseUrl?: string;
+	/** What goes before a text that is asked (`as: "query"`); empty by default. */
+	readonly queryPrefix?: string;
+	/** What goes before a text that is indexed; empty by default. */
+	readonly documentPrefix?: string;
 	/** How long a request may take, 120,000 by default. */
 	readonly timeoutMs?: number;
 }
@@ -69,11 +73,12 @@ async function bodyOf(response: Response): Promise<string> {
 
 /**
  * An embedder over a server of Ollama, one you run. Its `name` is
- * `ollama:<model>`: a model pulled again under the same name is taken for the
- * same one, so rebuild the index after you change it.
+ * `ollama:<model>`, followed by the two prefixes when one is given: a model
+ * pulled again under the same name is taken for the same one, so rebuild the
+ * index after you change it.
  *
- * The texts are sent as they are, 32 to a request, to `<baseUrl>/api/embed`; a
- * redirect is refused.
+ * The texts are sent with their prefix, 32 to a request, to
+ * `<baseUrl>/api/embed`; a redirect is refused.
  *
  * @experimental
  */
@@ -82,6 +87,8 @@ export function ollamaEmbedder({
 	dimensions,
 	baseUrl = DEFAULT_URL,
 	timeoutMs = DEFAULT_TIMEOUT_MS,
+	queryPrefix = "",
+	documentPrefix = "",
 }: OllamaEmbedderOptions): Embedder {
 	if (typeof model !== "string" || !model) {
 		throw invalid("model must be the name of a model");
@@ -92,6 +99,14 @@ export function ollamaEmbedder({
 	if (!positive(timeoutMs)) {
 		throw invalid("timeoutMs must be a positive integer");
 	}
+	if (typeof queryPrefix !== "string" || typeof documentPrefix !== "string") {
+		throw invalid("queryPrefix and documentPrefix must be strings");
+	}
+	const prefixes = { query: queryPrefix, document: documentPrefix };
+	const scheme =
+		queryPrefix || documentPrefix
+			? `:prefixes=${JSON.stringify([queryPrefix, documentPrefix])}`
+			: "";
 	const endpoint = endpointOf(baseUrl);
 
 	async function request(input: string[]): Promise<number[][]> {
@@ -140,12 +155,13 @@ export function ollamaEmbedder({
 	}
 
 	return {
-		name: `ollama:${model}`,
+		name: `ollama:${model}${scheme}`,
 		dimensions,
-		async embed(texts) {
+		async embed(texts, { as = "document" } = {}) {
+			const sent = texts.map((text) => prefixes[as] + text);
 			const vectors: number[][] = [];
-			for (let from = 0; from < texts.length; from += BATCH) {
-				vectors.push(...(await request(texts.slice(from, from + BATCH))));
+			for (let from = 0; from < sent.length; from += BATCH) {
+				vectors.push(...(await request(sent.slice(from, from + BATCH))));
 			}
 			return vectors;
 		},

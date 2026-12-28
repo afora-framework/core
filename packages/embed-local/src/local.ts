@@ -120,9 +120,10 @@ async function load(folder: string): Promise<Extractor> {
  * An embedder that runs a model on the machine, with Transformers.js. The
  * default model is small and multilingual, of 384 dimensions.
  *
- * Its `name` is `<model>@<revision>:q8`, so an index built with another model
- * or revision is refused by the store. An E5 model is given `"query: "` before
- * every text, those of the index and those asked alike; vectors are the mean
+ * Its `name` is `<model>@<revision>:q8`, with `:query-passage` for an E5 model,
+ * so an index built with another model, revision or scheme of prefixes is
+ * refused by the store. An E5 model is given `"query: "` before a text that is
+ * asked (`as: "query"`) and `"passage: "` before the others; vectors are the mean
  * of the tokens, at length 1. The model runs on one text at a time, so a text
  * has the same vector however many are given.
  *
@@ -157,7 +158,10 @@ export function localEmbedder({
 		// absolute: a relative one could be read as an id of the Hub
 		folder: resolve(cacheDir ?? defaultCacheDir(), model, revision),
 	};
-	const prefix = /(^|[-/_])e5([-_]|$)/i.test(model) ? "query: " : "";
+	const e5 = /(^|[-/_])e5([-_]|$)/i.test(model);
+	const prefixes = e5
+		? { query: "query: ", document: "passage: " }
+		: { query: "", document: "" };
 	let dimensions =
 		model === DEFAULT_MODEL && revision === DEFAULT_REVISION
 			? DEFAULT_DIMENSIONS
@@ -185,7 +189,8 @@ export function localEmbedder({
 	}
 
 	return {
-		name: `${model}@${revision}:${DTYPE}`,
+		// the scheme of the prefixes is part of it: other vectors, another index
+		name: `${model}@${revision}:${DTYPE}${e5 ? ":query-passage" : ""}`,
 
 		get dimensions() {
 			if (dimensions === undefined) {
@@ -207,7 +212,7 @@ export function localEmbedder({
 
 		download: () => downloadModel(source),
 
-		async embed(texts) {
+		async embed(texts, { as = "document" } = {}) {
 			if (texts.length === 0) return [];
 			// one load for the calls made at once; a failed one is tried again
 			extractor ??= ready().catch((error: unknown) => {
@@ -219,7 +224,7 @@ export function localEmbedder({
 			// one text to a call: the 8-bit weights scale by what the call holds,
 			// so a text in a batch would get another vector than on its own
 			for (const text of texts) {
-				const output = await run([prefix + text], {
+				const output = await run([prefixes[as] + text], {
 					pooling: "mean",
 					normalize: true,
 				});

@@ -51,7 +51,8 @@ export function ollamaEmbedderService(
 	});
 }
 
-const METHODS = { embed: 1 };
+// the texts, and what they are embedded as
+const METHODS = { embed: [1, 2] as const };
 
 /**
  * The service catalog of the package, the `"afora".services` field of its
@@ -91,6 +92,8 @@ export const services = [
 				model: { type: "string", minLength: 1 },
 				dimensions: { type: "integer", minimum: 1 },
 				baseUrl: { type: "string", pattern: "^https?://" },
+				queryPrefix: { type: "string" },
+				documentPrefix: { type: "string" },
 				timeoutMs: { type: "integer", minimum: 1 },
 			},
 		},

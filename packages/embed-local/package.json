@@ -59,7 +59,10 @@
 				"module": "@afora/embed-local/std",
 				"export": "localEmbedderService",
 				"methods": {
-					"embed": 1
+					"embed": [
+						1,
+						2
+					]
 				},
 				"description": "An embedder that runs a small multilingual model on the machine (experimental). The model is downloaded only with `afora-embed-local download`, or with offline false.",
 				"options": {
@@ -89,7 +92,10 @@
 				"module": "@afora/embed-local/std",
 				"export": "ollamaEmbedderService",
 				"methods": {
-					"embed": 1
+					"embed": [
+						1,
+						2
+					]
 				},
 				"description": "An embedder over a server of Ollama that you run (experimental).",
 				"options": {
@@ -111,6 +117,12 @@
 						"baseUrl": {
 							"type": "string",
 							"pattern": "^https?://"
+						},
+						"queryPrefix": {
+							"type": "string"
+						},
+						"documentPrefix": {
+							"type": "string"
 						},
 						"timeoutMs": {
 							"type": "integer",

@@ -48,7 +48,7 @@ It must have `onnx/model_quantized.onnx`, `config.json`, `tokenizer.json` and `t
 ## How it embeds
 
 - The vector of a text is the mean of its tokens, at length 1. A model that wants another pooling is not supported.
-- **An E5 model gets `"query: "` before every text,** those of the index and those asked alike: the port does not say which is which. The model card asks for `"query: "` and `"passage: "` in retrieval, so results may be a little worse than with both.
+- **An E5 model gets `"query: "` before a text that is asked** (`embed(texts, { as: "query" })`, which the retriever does) **and `"passage: "` before the others,** as its card asks. Its `name` ends in `:query-passage`, so an index made with another scheme is refused. Another model gets its texts as they are.
 - **One text runs at a time.** With 8-bit weights, a text in a batch gets another vector than on its own (a cosine distance of 0.002 to 0.011 in our measure), and this keeps them the same. Measured on an Apple M2 with other work running: about 110 texts per second for texts of 5 to 120 words (batches of 32 gave about 80), and 470 for texts of 10 words (batches gave 830).
 - A text past 512 tokens is cut there.
 
@@ -74,7 +74,9 @@ import { ollamaEmbedder } from "@afora/embed-local/ollama";
 const embedder = ollamaEmbedder({ model: "all-minilm", dimensions: 384 });
 ```
 
-`ollamaEmbedder({ model, dimensions, baseUrl, timeoutMs })`: `dimensions` is that of the model, since a store asks for it before any text; `baseUrl` is `http://127.0.0.1:11434` by default. The texts are sent as they are, 32 to a request, to `<baseUrl>/api/embed`. A redirect is refused, an answer of more than 32 MB is cut off, and any failure is `EmbeddingRequestFailed`. The `name` is `ollama:<model>`: rebuild the index if you pull another model under the same name. It was tested against a local fake server, not against Ollama.
+`ollamaEmbedder({ model, dimensions, baseUrl, queryPrefix, documentPrefix, timeoutMs })`: `dimensions` is that of the model, since a store asks for it before any text; `baseUrl` is `http://127.0.0.1:11434` by default. The texts are sent 32 to a request to `<baseUrl>/api/embed`, with `queryPrefix` before those asked and `documentPrefix` before the others, both empty by default. A redirect is refused, an answer of more than 32 MB is cut off, and any failure is `EmbeddingRequestFailed`. The `name` is `ollama:<model>`, followed by the prefixes when one is given: rebuild the index if you pull another model under the same name. It was tested against a local fake server, not against Ollama.
+
+**With `HTTP_PROXY` set, Bun sends the requests through the proxy, those to `127.0.0.1` too, texts included.** Set `NO_PROXY=127.0.0.1,localhost` (or the host of `baseUrl`) to keep them on the machine.
 
 ## What an install does
 

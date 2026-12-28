@@ -57,11 +57,22 @@ describe.skipIf(real)("localEmbedder, with a model (#398)", () => {
 		});
 	});
 
-	test('puts "query: " before a text for an E5 model, and nothing for another (#398)', async () => {
+	test('puts "passage: " before a document and "query: " before a query, for an E5 model (#398)', async () => {
 		batches.length = 0;
-		await (await downloaded("acme/tiny-e5-small")).embed(["x"]);
-		await (await downloaded("acme/other")).embed(["x"]);
-		expect(batches).toEqual([["query: x"], ["x"]]);
+		const e5 = await downloaded("acme/tiny-e5-small");
+		await e5.embed(["x"]);
+		await e5.embed(["x"], { as: "query" });
+		await e5.embed(["x"], { as: "document" });
+		const other = await downloaded("acme/other");
+		await other.embed(["x"], { as: "query" });
+		await other.embed(["x"]);
+		expect(batches).toEqual([
+			["passage: x"],
+			["query: x"],
+			["passage: x"],
+			["x"],
+			["x"],
+		]);
 	});
 
 	test("downloads on the first use when offline is false (#398)", async () => {

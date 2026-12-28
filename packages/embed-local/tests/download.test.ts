@@ -29,8 +29,12 @@ const folderOf = (cacheDir: string) => join(cacheDir, "acme", "tiny", REVISION);
 describe("localEmbedder, what it is (#398)", () => {
 	test("names the default model, its revision and its weights (#398)", () => {
 		const embedder = localEmbedder();
+		// with the prefix scheme, so that an index of another is refused
 		expect(embedder.name).toBe(
-			"Xenova/multilingual-e5-small@761b726dd34fb83930e26aab4e9ac3899aa1fa78:q8",
+			"Xenova/multilingual-e5-small@761b726dd34fb83930e26aab4e9ac3899aa1fa78:q8:query-passage",
+		);
+		expect(localEmbedder({ model: "acme/tiny", revision: REVISION }).name).toBe(
+			`acme/tiny@${REVISION}:q8`,
 		);
 		expect(embedder.dimensions).toBe(384);
 	});

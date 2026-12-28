@@ -153,3 +153,42 @@ describe("ollamaEmbedder (#398)", () => {
 		}
 	});
 });
+
+describe("ollamaEmbedder, the prefixes (#398)", () => {
+	const made = (more: object = {}) =>
+		ollamaEmbedder({
+			model: "tiny",
+			dimensions: DIMENSIONS,
+			baseUrl,
+			...more,
+		});
+
+	test("sends a text as it is unless a prefix is given (#398)", async () => {
+		asked.length = 0;
+		await made().embed(["x"], { as: "query" });
+		const prefixed = made({ queryPrefix: "q: ", documentPrefix: "d: " });
+		await prefixed.embed(["x"], { as: "query" });
+		await prefixed.embed(["x"]);
+		await made({ queryPrefix: "q: " }).embed(["x"]);
+		expect(asked.map(({ body }) => body.input)).toEqual([
+			["x"],
+			["q: x"],
+			["d: x"],
+			["x"],
+		]);
+	});
+
+	test("names the prefixes, so that an index of others is refused (#398)", () => {
+		expect(made().name).toBe("ollama:tiny");
+		expect(made({ queryPrefix: "", documentPrefix: "" }).name).toBe(
+			"ollama:tiny",
+		);
+		const names = [
+			made({ queryPrefix: "a" }),
+			made({ documentPrefix: "a" }),
+			made({ queryPrefix: "a", documentPrefix: "b" }),
+		].map((embedder) => embedder.name);
+		expect(new Set([...names, "ollama:tiny"]).size).toBe(4);
+		expect(() => made({ queryPrefix: 1 })).toThrow(InvalidEmbedder);
+	});
+});

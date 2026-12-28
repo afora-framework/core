@@ -20,6 +20,10 @@ test("a spec names each embedder with its JSON options, checked and generated (#
 		["localEmbedder", undefined],
 		["localEmbedder", { cacheDir: ".models", offline: false }],
 		["ollamaEmbedder", { model: "all-minilm", dimensions: 384 }],
+		[
+			"ollamaEmbedder",
+			{ model: "m", dimensions: 2, queryPrefix: "q: ", documentPrefix: "" },
+		],
 	] as const) {
 		const given = spec(use, options);
 		expect(validateSpec(given, {}, { services })).toEqual([]);

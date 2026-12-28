@@ -26,8 +26,12 @@ if (cacheDir === undefined) {
 				throw new Error("the network was asked");
 			}) as unknown as typeof fetch;
 			try {
-				const [query, ...others] = await localEmbedder({ cacheDir }).embed([
-					"como guardar a senha de um usuário",
+				const model = localEmbedder({ cacheDir });
+				const [query] = await model.embed(
+					["como guardar a senha de um usuário"],
+					{ as: "query" },
+				);
+				const others = await model.embed([
 					"A password is stored hashed and never logged.",
 					"The invoices of a month are added into one total.",
 				]);
