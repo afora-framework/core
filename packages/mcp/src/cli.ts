@@ -15,8 +15,7 @@ import { createServer, type ServerOptions } from "./server";
 export const USAGE = `afora-mcp: an MCP server (stdio) to build a domain from an afora.json
 (the same server is \`afora mcp\` with @afora/cli)
 
-Usage: afora-mcp [--project <dir>] [--app <file.ts#Export>] [--providers <module>] [--stages <module>] [--policies <module>] [--services <module>] [--formulas <module>] [--no-discover] [--probe]
-                 [--embedder <module>] [--vector-store <module>]
+Usage: afora-mcp [--project <dir>] [--app <file.ts#Export>] [--providers <module>] [--stages <module>] [--policies <module>] [--services <module>] [--formulas <module>] [--no-discover] [--probe] [--embedder <module>] [--vector-store <module>]
 
   --project  the project directory; all writes stay inside it (default: the current directory)
   --app      an application to extract the spec from when the project has no afora.json, e.g. src/app.ts#App

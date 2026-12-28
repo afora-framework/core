@@ -135,6 +135,11 @@ See [Localized fields](localized.md).
 
 - **A property with code of its own has no client validator.** With a `preHandle`, `afterHandle` or `parse` written by hand, the server alone validates it. A client validator does not check `unique` either. See [Validators for a client](client-validators.md).
 - **`afora diff` does not follow code.** What a hand-written `execute` or stage does, enqueues or writes, and what a delete cascades to, are not compared: review those yourself. See [afora diff](cli.md#afora-diff).
+- **`afora_search` builds its index inside the searches,** about 30 seconds in each, so the first ones rank by words; `afora rag index` builds the index of the project beforehand, not that of the docs. A batch of 64 texts is not stopped halfway. See [Search by meaning](../packages/mcp/README.md#search-by-meaning).
+- **It reads the whole index on each call** and ranks it in memory, and with a local model the server takes about 1 GB. See [Search by meaning](../packages/mcp/README.md#search-by-meaning).
+- **The docs indexes of older versions stay** in `.afora/rag` until you delete them. See [Search by meaning](../packages/mcp/README.md#search-by-meaning).
+- **The hits of the project name the file, not the line,** and a section of the docs longer than the model reads is matched by meaning from its start only. See [Search by meaning](../packages/mcp/README.md#search-by-meaning).
+
 
 ## Formulas
 

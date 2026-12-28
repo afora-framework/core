@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `init` suggests `.afora/` for `.gitignore`, and leaves the file as it is (#399).
 - The formula `retrievable` and the use case `retrieve` of `@afora/rag` are validated, generated and extracted back; a subscription of a formula that runs in a tenant gets its context, and the `description` of a use case of a package is extracted only when the spec gave it (#402).
 - `useCases.<Name>.parts`, experimental: validated, generated, extracted back and written to the client (#675).
 - `languages` and `{ "localized": ... }`, experimental: validated, generated (`localized.ts`), extracted back and written into the client; an index may name a path as `title.pt` (#677).
