@@ -59,7 +59,8 @@ function validate(options: ModelToolsOptions): string | undefined {
 /**
  * The tools of a model for the operations listed in `include`, one each, named
  * `{prefix}{command}_{operation}` in snake case. `build()` gives them per
- * caller: `for({ principal, context })`.
+ * caller: `for({ principal, context })`. Each operation gets, of that
+ * `context`, only the keys it declares.
  *
  * A call of a tool is `operation.invoke` with the context and the principal of
  * the caller: its input is validated, its `access` and limits are checked and
@@ -93,6 +94,22 @@ export const modelTools = sinkOf<ModelTools, ModelToolsOptions>({
 				});
 			}
 		}
+		/** The keys of the context each operation declares, by operation id. */
+		const declared = new Map(
+			operations.map(({ id, context }) => [
+				id,
+				Object.keys(context?.properties ?? {}),
+			]),
+		);
+		/** `context` with the keys of `keys` only: a context refuses the others. */
+		const contextFor = (context: unknown, keys: readonly string[]) => {
+			// What is not an object is refused by the operation that declares one.
+			if (keys.length === 0) return undefined;
+			if (!isObject(context)) return context;
+			return Object.fromEntries(
+				keys.filter((key) => key in context).map((key) => [key, context[key]]),
+			);
+		};
 		return Object.freeze({
 			for(caller: ModelToolsCaller) {
 				const principal = caller?.principal;
@@ -110,7 +127,7 @@ export const modelTools = sinkOf<ModelTools, ModelToolsOptions>({
 				}
 				const { context, native } = caller;
 				return Object.freeze(
-					tools.map(({ name, description, inputSchema }) =>
+					tools.map(({ name, description, inputSchema, operation }) =>
 						Object.freeze({
 							name,
 							description,
@@ -118,7 +135,7 @@ export const modelTools = sinkOf<ModelTools, ModelToolsOptions>({
 							async run(input, { signal }) {
 								const result = await call(name, input, {
 									principal,
-									context,
+									context: contextFor(context, declared.get(operation) ?? []),
 									native,
 									signal,
 								});
@@ -142,13 +159,13 @@ export const modelTools = sinkOf<ModelTools, ModelToolsOptions>({
  *
  * @example
  * ```ts
- * import { modelTools, type ModelTools, toolsOf } from "@afora/ai";
+ * import { modelTools, toolsOf } from "@afora/ai";
  *
  * const built = outputOf({
  * 	name: "Assistant",
  * 	commands: [Orders],
  * 	pipe: [modelTools({ include: ["Orders.find"] })],
- * }).build() as ModelTools;
+ * }).build();
  *
  * await model.generate({
  * 	model: "careful",

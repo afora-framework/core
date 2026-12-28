@@ -23,6 +23,16 @@ applicationOf({
 });
 ```
 
+`Model` takes any alias by type, and an alias that is not declared is refused by the call, with `UnknownModel`, not when the application is declared. To have the compiler refuse a misspelled one, declare the service with your aliases and use it in `dependencies` instead:
+
+<!-- docs:code context
+import type { ModelService } from "@afora/ai";
+import { serviceOf } from "@afora/core";
+-->
+```ts
+const Model = serviceOf<ModelService<"fast" | "careful">>("model");
+```
+
 `generate` gives `output` (the text, or the value of a blueprint), `text`, `model` (the id that answered), `usage`, `turns` and `messages`, those the call added.
 
 ## Output that passes a blueprint
@@ -34,7 +44,7 @@ With `output`, the answer is read as JSON and checked against the blueprint. An 
 `modelTools({ include })` is a sink of an output. `include` is required: it lists the operation ids the model may call. `toolsOf` gives the tools of one caller.
 
 <!-- docs:code context
-import { type ModelMessage, type ModelService, type ModelTools, modelTools, toolsOf } from "@afora/ai";
+import { type ModelMessage, type ModelService, modelTools, toolsOf } from "@afora/ai";
 import { type AnyCommand, outputOf, type Principal } from "@afora/core";
 declare const Orders: AnyCommand;
 declare const model: ModelService<"careful">;
@@ -46,7 +56,7 @@ const built = outputOf({
 	name: "Assistant",
 	commands: [Orders],
 	pipe: [modelTools({ include: ["Orders.find"] })],
-}).build() as ModelTools;
+}).build();
 
 await model.generate({
 	model: "careful",
@@ -57,9 +67,11 @@ await model.generate({
 
 - `principal` is required, `null` for an anonymous caller. It and `context` come from your code, never from the model.
 - A call of a tool validates its input, checks `access` and the limits of the use case, and masks its response, as over HTTP. A problem goes back to the model as an error result, and the loop goes on.
+- Each operation gets, of the `context` given to `toolsOf`, only the keys it declares.
 - A result is sent as a tool result, a list as the list, and is cut at 20,000 characters.
 - Calls of one turn run one by one. A tool the model invents gets an error result.
 - `limits.turns` (5 by default, 1 to 50) bounds the requests of a loop, retries included. Past it, `ModelTurnsReached`, and the tools of the last request are not run.
+- `turns` bounds requests, not tools: one reply may ask for at most 32, and a reply with more is `ModelTransportFailed` with the code `too_many_tool_calls`, none of them run.
 - An abort lets no other tool start. A tool that started is waited for, and is not undone.
 
 ## Streams
@@ -96,7 +108,7 @@ const model = (scope: ServiceScope) =>
 - `per` is `"subject"`, `"context.<key>"` or a list of them, counted together. `"subject"` alone is one count for a person in every tenant. A key of the context must be one your application sets: one the caller picks lets them pick the count.
 - Without the value a limit counts by, the call is refused with `Forbidden`.
 - Every request to the provider counts, retries and turns of tools included.
-- Tokens are reserved before a request, its input estimated as a third of its characters plus `maxTokens`, and settled with the usage of the reply. A limit smaller than that reserve refuses every call. Input above the estimate passes a limit by one request at most.
+- Tokens are reserved before a request, its input estimated as one token for each character outside Latin-1 and a third for each other one, plus `maxTokens`, and settled with the usage of the reply. A reply with text or tool calls and 0 output tokens gives nothing back. A limit smaller than that reserve refuses every call. Input above the estimate passes a limit by the difference: of one request when calls run one after another, and of each one in flight when they run in parallel, since all reserve before any settles.
 - A request that was sent and gave no reply, by a transport error or an abort, stays reserved until the window ends.
 - Past a limit, `ModelLimitReached`, a 429 with `Retry-After`. The tools already run are not undone.
 - The counts are in `memoryModelBudget()`, one per process, unless you give a `budget`. Several instances need a shared one, and none ships: implement `ModelBudget` over your store, with `reserve` atomic. Its keys are digests, and two applications that share a budget and a `name` share the counts.

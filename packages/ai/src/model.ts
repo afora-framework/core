@@ -52,6 +52,8 @@ const SOURCE = "modelOf";
 const MAX_TOKENS = 1024;
 const RETRIES = 1;
 const TURNS = 5;
+/** Calls of tools a reply may ask for: more are not a reply to run. */
+const CALLS = 32;
 const RANGES = {
 	maxTokens: [1, Number.MAX_SAFE_INTEGER],
 	retries: [0, 5],
@@ -204,6 +206,7 @@ function callsOf(
 	if (end !== "tools" && toolCalls.length === 0) return [];
 	if (!offered) throw transportFailed("unexpected_tool_calls");
 	if (toolCalls.length === 0) throw transportFailed("invalid_reply");
+	if (toolCalls.length > CALLS) throw transportFailed("too_many_tool_calls");
 	return toolCalls.map(({ id, name, input }) => ({ id, name, input }));
 }
 
@@ -324,8 +327,8 @@ const asText = (text: string) => ({ value: text });
  * may ask, its aliases and its errors are here. An adapter for a provider is
  * a backend.
  *
- * With `tools`, a call is a loop: the model asks for tools, they run one
- * by one, their results go back, until it answers. Each result is sent as a
+ * With `tools`, a call is a loop: the model asks for tools, at most 32 in one
+ * reply (more are `ModelTransportFailed`, and none runs), they run one by one, their results go back, until it answers. Each result is sent as a
  * tool result, cut at 20,000 characters. `limits.turns` bounds the requests of
  * such a loop, 5 by default: past it, `ModelTurnsReached`, and the tools of
  * the last request are not run. An abort lets no other tool start; one that
@@ -342,9 +345,12 @@ const asText = (text: string) => ({ value: text });
  *
  * With `limits`, each request to the provider is counted for the caller the
  * `scope` says: one call, and the tokens of the request (its input estimated
- * as a third of its characters, plus `maxTokens`), settled with the usage of
- * the reply. So input above the estimate passes a limit by one request at
- * most. A request that was sent and gave no reply stays reserved until the
+ * as one token for each character outside Latin-1 and a third for each other
+ * one, plus `maxTokens`), settled with the usage of the reply. A reply with
+ * text or tool calls and no output tokens gives nothing back. Input above the
+ * estimate passes a limit by the difference: of one request when calls run one
+ * after another, and of each one in flight when they run in parallel, since all
+ * reserve before any settles. A request that was sent and gave no reply stays reserved until the
  * window ends. Past a limit, `ModelLimitReached`; the tools already run are
  * not undone. Without the value a limit counts by, `Forbidden`.
  *
@@ -484,8 +490,12 @@ export function modelOf<Alias extends string, Entry = unknown>(
 				});
 				if (step.done) throw transportFailed("no_reply");
 				const part = step.value;
-				if (part && "reply" in part) return checked(part.reply);
-				if (typeof part?.text !== "string") {
+				// `in` throws for what is not an object, and names it in its message.
+				if (typeof part !== "object" || part === null) {
+					throw transportFailed("invalid_reply");
+				}
+				if ("reply" in part) return checked(part.reply);
+				if (typeof part.text !== "string") {
 					throw transportFailed("invalid_reply");
 				}
 				onText(part.text);

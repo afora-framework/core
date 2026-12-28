@@ -26,7 +26,7 @@ const SHORTEST = 1000;
 /** A year with a day to spare, as the `limits` of a use case. */
 const LONGEST = 366 * 86_400_000;
 const SWEEP = 60_000;
-/** Characters of a request taken as one token, before the provider says. */
+/** Latin-1 characters taken as one token, before the provider says. */
 const PER_TOKEN = 3;
 const KINDS = ["calls", "tokens"] as const;
 
@@ -169,16 +169,24 @@ function valuesOf(caller: ModelCaller, path: ModelLimitPer): string[] {
 		: [String(value)];
 }
 
-/** An estimate of the input tokens of `request`, before the provider says. */
+/**
+ * An estimate of the input tokens of `request`, before the provider says.
+ * Other writings, such as CJK, spend about a token each.
+ */
 const inputOf = <Entry>({
 	system,
 	messages,
 	tools,
 	schema,
-}: ModelRequest<Entry>) =>
-	Math.ceil(
-		JSON.stringify([system, messages, tools, schema]).length / PER_TOKEN,
-	);
+}: ModelRequest<Entry>) => {
+	let narrow = 0;
+	let wide = 0;
+	for (const character of JSON.stringify([system, messages, tools, schema])) {
+		if ((character.codePointAt(0) as number) > 0xff) wide++;
+		else narrow++;
+	}
+	return wide + Math.ceil(narrow / PER_TOKEN);
+};
 
 /**
  * Sends one request under the limits of a caller: it reserves before `send`
@@ -293,9 +301,13 @@ export function meterOf(
 			// From here, without a reply, nobody knows what was spent: it stays.
 			const reply = await send();
 			const { inputTokens, outputTokens } = reply.usage;
+			// An answer that cost no output tokens is one whose usage is unknown.
+			const uncounted =
+				outputTokens === 0 && (reply.text !== "" || reply.toolCalls.length > 0);
 			for (const { kind, key, resetsAt, amount } of taken) {
 				if (kind === "tokens") {
-					await settle(key, resetsAt, inputTokens + outputTokens - amount);
+					const delta = inputTokens + outputTokens - amount;
+					await settle(key, resetsAt, uncounted ? Math.max(0, delta) : delta);
 				}
 			}
 			return reply;
