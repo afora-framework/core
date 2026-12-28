@@ -60,3 +60,20 @@ describe("fakeEmbedder", () => {
 		}
 	});
 });
+
+describe("fakeEmbedder, what a text is embedded as (#398)", () => {
+	test("records it, a document when left out, and gives the same vector (#398)", async () => {
+		const fake = fakeEmbedder({ dimensions: 16 });
+		const [plain] = await fake.embed(["a password"]);
+		const [asked] = await fake.embed(["a password"], { as: "query" });
+		const [kept] = await fake.embed(["a password"], { as: "document" });
+		expect(asked).toEqual(plain as number[]);
+		expect(kept).toEqual(plain as number[]);
+		expect(fake.calls).toEqual(
+			(["document", "query", "document"] as const).map((as) => ({
+				texts: ["a password"],
+				as,
+			})),
+		);
+	});
+});

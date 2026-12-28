@@ -447,6 +447,16 @@
 					"type": "reference"
 				},
 				{
+					"title": "@afora/embed-local",
+					"path": "packages/embed-local/README.md",
+					"type": "reference"
+				},
+				{
+					"title": "@afora/vector-sqlite",
+					"path": "packages/vector-sqlite/README.md",
+					"type": "reference"
+				},
+				{
 					"title": "@afora/lambda",
 					"path": "packages/lambda/README.md",
 					"type": "reference"

@@ -16,7 +16,15 @@ export interface Embedder {
 	/** The model id, stored with the index. */
 	readonly name: string;
 	readonly dimensions: number;
-	embed(texts: readonly string[]): Promise<number[][]>;
+	/**
+	 * One vector per text, in order. `as` says whether the texts are asked
+	 * (`"query"`) or indexed (`"document"`, when left out), for a model that
+	 * tells them apart; an embedder may ignore it.
+	 */
+	embed(
+		texts: readonly string[],
+		options?: { readonly as?: "query" | "document" },
+	): Promise<number[][]>;
 }
 
 /** Which embedder the vectors of an index came from. */

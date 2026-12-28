@@ -264,3 +264,29 @@ describe("rebuild", () => {
 		expect(hit?.metadata).toEqual({ entity: "Note", row: "1", owner: "u1" });
 	});
 });
+
+describe("what retrieval tells the embedder (#398)", () => {
+	test("documents for the index and rebuild, a query for a search (#398)", async () => {
+		const fake = fakeEmbedder();
+		const asked: (string | undefined)[] = [];
+		const store = inMemoryVectorStore();
+		const services = {
+			store,
+			embedder: {
+				name: fake.name,
+				dimensions: fake.dimensions,
+				embed: (texts: readonly string[], options?: { as?: string }) => {
+					asked.push(options?.as);
+					return fake.embed(texts);
+				},
+			},
+		};
+		await indexRow(
+			{ findById: async (id) => ({ id, title: "Refunds" }) },
+			"1",
+			services,
+			{ entity: "Article", text: ["title"], filters: [] },
+		);
+		expect(asked).toEqual(["document"]);
+	});
+});
