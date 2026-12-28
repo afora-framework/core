@@ -60,6 +60,9 @@ Usage:
                                                     (without --agent, each client whose files
                                                     are there), then install the packages of
                                                     afora it lacks, unless --no-install
+  afora models check [afora.json]                    say which model ids of openRouterModel do not
+                                                    exist, or lack tools or structured output the
+                                                    spec uses (reads the public list of OpenRouter)
   afora new package <name> --kind provider|sink|service|property|formula [--dir path] [--license]
                                                     write a package for afora that builds, passes
                                                     the contract test of its kind and is found by

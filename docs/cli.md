@@ -1,6 +1,6 @@
 # Command line
 
-`afora`, from `@afora/cli`, is the command line of afora: one binary for every command. It parses the arguments and hands each command to the package that owns it, `@afora/codegen` for the spec and the code, `@afora/mcp` for the MCP server; `new package` and `dev` it runs itself. It is published as ESM with a `node` shebang and runs on Node >= 22 or Bun >= 1.4.4. `@afora/core` and TypeBox are peer dependencies, so install them in the project:
+`afora`, from `@afora/cli`, is the command line of afora: one binary for every command. It parses the arguments and hands each command to the package that owns it, `@afora/codegen` for the spec and the code, `@afora/mcp` for the MCP server; `new package`, `models check` and `dev` it runs itself. It is published as ESM with a `node` shebang and runs on Node >= 22 or Bun >= 1.4.4. `@afora/core` and TypeBox are peer dependencies, so install them in the project:
 
 ```bash
 bun add @afora/core typebox
@@ -110,6 +110,7 @@ afora remove <formula> --from <Entity> [afora.json | <file.ts>#App] [--drop-keys
 afora explain <Entity> [afora.json | <file.ts>#App] [--format text|json] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover] [--import key=./file.ts#name]...
 afora diagram [afora.json | <file.ts>#App] [--view entities|operations|events] [--format mermaid|plantuml] [--out file] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover] [--import key=./file.ts#name]...
 afora init [--agent claude|agents|cursor|codex] [--app <file.ts>#App] [--dry-run] [--force] [--no-install]
+afora models check [afora.json]
 afora new package <name> --kind provider|sink|service|property|formula [--dir path] [--license]
 afora mcp [--project dir] [--app <file.ts>#App] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover]
 afora --version
@@ -468,6 +469,21 @@ bunx @afora/cli init                              # the client is told by its fi
 bunx @afora/cli init --agent codex --dry-run
 bunx afora init --agent claude --app src/domain/application.ts#App
 ```
+
+### afora models check
+
+Checks the model ids that the `openRouterModel` services of a spec declare, fallbacks included, against the [list of models](https://openrouter.ai/docs/api_reference/models) of OpenRouter. It runs when you ask for it, never on start.
+
+```bash
+bunx afora models check                # afora.json of this directory
+bunx afora models check desk.json --json
+```
+
+It reads the spec and what it extends, then makes one request, `GET https://openrouter.ai/api/v1/models`, which needs no key: none is read or sent, and nothing of the spec leaves your machine. A spec with no `openRouterModel` service makes no request.
+
+It reports an id that is not listed (a routing suffix such as `:nitro` or `:floor` is set aside; `:free` is an entry of its own), and, when the spec uses them, an id that does not list `tools` or `structured_outputs`. A step that calls `<service>.generate` or `.stream` with `tools` or `output` asks it of the alias it names; a `modelTools` stage of an output does not name a model, so with one every alias is asked for tools. What only code uses, such as an `output` blueprint of a use case written by hand, is not seen.
+
+It exits `0` when there is no problem, and `1` on one, or when the spec or the list cannot be read. A model declared in code, and not in the spec, is not checked.
 
 ### afora new package
 

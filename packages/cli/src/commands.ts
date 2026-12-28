@@ -207,6 +207,13 @@ export const COMMANDS: readonly Command[] = [
 		args: [0, 0],
 	},
 	{
+		name: "models",
+		owner: "cli",
+		flags: {},
+		args: [1, 2],
+		sub: ["check"],
+	},
+	{
 		name: "new",
 		owner: "cli",
 		flags: { kind: string, dir: string, license: boolean },
