@@ -71,6 +71,8 @@ export const searchable: IFormula<
 > = formulaOf("searchable", {
 	description:
 		"Full-text search over keys of the entity: the index that keeps their words, and the use case that finds the entities that hold those of a text, best first.",
+	// a read, as get and list, with an option `owner` of its own
+	carriesOwner: true,
 	options: {
 		keys: { type: "keys", kinds: ["text", "email"] },
 		language: { type: "value", field: Language, optional: true },

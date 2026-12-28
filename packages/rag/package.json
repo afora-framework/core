@@ -87,6 +87,7 @@
 						"optional": true
 					}
 				},
+				"carriesOwner": true,
 				"useCasePlugins": [
 					{
 						"name": "retrievableReindex",

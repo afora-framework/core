@@ -89,6 +89,7 @@ const SETTINGS = [
 	"description",
 	"plugins",
 	"options",
+	"carriesOwner",
 	"keeps",
 	"requires",
 	"sensitive",
@@ -287,6 +288,10 @@ export function formulaOf<
 	if (give !== undefined && typeof give !== "function") {
 		invalid("give must be a function");
 	}
+	const { carriesOwner } = settings;
+	if (carriesOwner !== undefined && carriesOwner !== true) {
+		invalid("carriesOwner takes true");
+	}
 	const plugins: readonly AnyRecordPlugin[] = settings.plugins ?? [];
 	if (!Array.isArray(plugins) || !plugins.every(isRecordPlugin)) {
 		invalid("plugins must be a list of plugins made by recordPluginOf");
@@ -361,6 +366,7 @@ export function formulaOf<
 		...(description === undefined ? {} : { description }),
 		plugins: Object.freeze([...plugins]),
 		options: Object.freeze({ ...options }),
+		...(carriesOwner === undefined ? {} : { carriesOwner }),
 		keeps,
 		...(protects === undefined ? {} : { protects }),
 		...(requires === undefined

@@ -6,6 +6,8 @@ import type {
 import {
 	type AnyFormula,
 	FormulaRequirementMissing,
+	formulaEntriesOf,
+	formulaOf,
 	formulasOf,
 	InvalidFormula,
 	InvalidFormulaOption,
@@ -20,8 +22,11 @@ import {
 	inMemoryProvider,
 	repositoryOf,
 	resourceOf,
+	StdRecordPlugins,
 	StdUseCases,
 	UseCaseEntityNotFound,
+	useCasePluginOf,
+	viewOf,
 } from "../../index";
 import type { StdFormulasByName } from "./index";
 
@@ -1121,5 +1126,119 @@ describe("a key that a use case of its own sets", () => {
 			),
 		});
 		expect(inputOf(Desk, "create")).toEqual(["title", "publishedAt"]);
+	});
+});
+
+describe("ownable closed to what it does not know (#655)", () => {
+	const Touch = useCasePluginOf("touch", {
+		requires: { actions: ["findById"] },
+		compile: (target) => ({
+			name: `touch${target.entityName}`,
+			blueprint: blueprintOf((ctx) => ({ id: ctx.string })),
+			response: blueprintOf((ctx) => ({ id: ctx.string })),
+			dependencies: { repository: target.repository },
+			steps: [{ return: { id: "$input.id" } }],
+		}),
+	});
+	const touch = {
+		plugin: Touch,
+		route: { method: "post", path: "/touch" },
+	} as const;
+	const declare = (formulas: readonly unknown[]) => () =>
+		entityOf(Fields, {
+			name: "Note",
+			change: ["title"],
+			formulas: [StdFormulas.formulas.ownable, ...formulas] as never,
+		});
+	const reasonOf = (formula: unknown): string => {
+		try {
+			declare([formula])();
+		} catch (error) {
+			expect(error).toBeInstanceOf(InvalidFormula);
+			return (error as InstanceType<typeof InvalidFormula>).details.reason;
+		}
+		throw new Error("declared");
+	};
+
+	test("a use case of another formula is refused (#655)", () => {
+		const reason = reasonOf(formulaOf("touchable", { useCases: { touch } }));
+		expect(reason).toContain('formula "touchable"');
+		expect(reason).toContain('use case "touch"');
+		expect(reason).toContain("ownable");
+	});
+
+	test("so is a view (#655)", () => {
+		const shown = formulaOf("shown", {
+			views: { card: (entity) => viewOf(entity, { title: "$.title" }) },
+		});
+		expect(reasonOf(shown)).toContain('view "card"');
+	});
+
+	test("so are a job and a subscription over a use case that has the owner (#655)", () => {
+		const useCases = { publish: { plugin: "publish" } } as const;
+		const job = formulaOf("nightly", {
+			plugins: [StdRecordPlugins.plugins.publishable],
+			useCases,
+			jobs: { sweep: { run: "publish" } },
+		});
+		expect(reasonOf(job)).toContain('job "sweep"');
+		const subscription = formulaOf("reacting", {
+			plugins: [StdRecordPlugins.plugins.publishable],
+			useCases,
+			subscriptions: {
+				onDone: { on: "done", run: "publish", input: { id: "$event.id" } },
+			},
+		});
+		expect(reasonOf(subscription)).toContain('subscription "onDone"');
+	});
+
+	test("a standard use case under another name is refused (#655)", () => {
+		const retiring = formulaOf("retiring", {
+			plugins: [StdRecordPlugins.plugins.archivable],
+			useCases: { retire: { plugin: "archive" } },
+		});
+		expect(reasonOf(retiring)).toContain('use case "retire"');
+	});
+
+	test("what is left out reaches nothing (#655)", () => {
+		const touchable = formulaOf("touchable", { useCases: { touch } });
+		expect(declare([{ use: touchable, without: ["touch"] }])).not.toThrow();
+	});
+
+	test("a formula that says it carries the owner is taken (#655)", () => {
+		const touchable = formulaOf("touchable", {
+			carriesOwner: true,
+			useCases: { touch },
+		});
+		expect(touchable.carriesOwner).toBe(true);
+		expect(declare([touchable])).not.toThrow();
+	});
+
+	test("data says so too, so that a spec reads it from a package (#655)", () => {
+		const said = formulaOf("touchable", { carriesOwner: true });
+		const [entry] = formulaEntriesOf({ list: [said] }, { export: "Formulas" });
+		expect(entry?.carriesOwner).toBe(true);
+	});
+
+	test("carriesOwner takes only true (#655)", () => {
+		expect(() =>
+			formulaOf("touchable", { carriesOwner: "yes" as never }),
+		).toThrow(InvalidFormula);
+	});
+
+	test("the standard formulas go on working with ownable (#655)", () => {
+		const { publishable, archivable, taggable, softDeletable, searchable } =
+			StdFormulas.context;
+		expect(
+			declare([
+				publishable,
+				archivable,
+				taggable,
+				softDeletable,
+				searchable({ keys: ["title"] }),
+			]),
+		).not.toThrow();
+		const { authenticatable } = StdFormulas.context;
+		expect(declare([authenticatable({ token })])).not.toThrow();
 	});
 });
