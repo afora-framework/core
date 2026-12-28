@@ -1,11 +1,14 @@
 import { fieldLines, rulesOf } from "./field-lines";
 import type { ProjectDescription } from "./project";
 import { byCode, entriesOf, list, record, text, texts } from "./read";
+import { refsOf } from "./refs";
 import { stepLines } from "./step-lines";
 import type { Chunk } from "./types";
 
 /** Past this, a chunk is split by section. */
 const MAX_LENGTH = 4000;
+
+const secretOf = (): boolean => false;
 
 /** A part of a chunk that can be read apart: its name and its lines. */
 type Section = readonly [name: string, lines: readonly string[]];
@@ -15,9 +18,9 @@ interface Declaration {
 	readonly name: string;
 	/** The first is the head, which keeps the id when the chunk is split. */
 	readonly sections: readonly Section[];
+	/** The ids it may refer to. */
+	readonly refs?: readonly string[];
 }
-
-const secretOf = (): boolean => false;
 
 const line = (key: string, value: unknown): string[] => {
 	const said =
@@ -307,15 +310,16 @@ const simple =
 
 /** The sections of a description, in the order their chunks come in. */
 const KINDS = [
-	["properties", property],
-	["blueprints", blueprint],
-	["entities", entity],
-	["repositories", repository],
-	["useCases", useCase],
-	["commands", command],
-	["outputs", output],
+	["properties", "property", property],
+	["blueprints", "blueprint", blueprint],
+	["entities", "entity", entity],
+	["repositories", "repository", repository],
+	["useCases", "useCase", useCase],
+	["commands", "command", command],
+	["outputs", "output", output],
 	[
 		"exceptions",
+		"exception",
 		simple("exception", (own) => [
 			...line("layer", own.layer),
 			...line("message", own.message),
@@ -323,6 +327,7 @@ const KINDS = [
 	],
 	[
 		"services",
+		"service",
 		simple("service", (own) => [
 			...line("catalog", own.use),
 			...listed("options", Object.keys(record(own.options))),
@@ -330,6 +335,7 @@ const KINDS = [
 	],
 	[
 		"jobs",
+		"job",
 		simple("job", (own) => [
 			...line("run", own.run),
 			...line("queue", own.queue),
@@ -338,6 +344,7 @@ const KINDS = [
 	],
 	[
 		"schedules",
+		"schedule",
 		simple("schedule", (own) => [
 			...line("job", own.job),
 			...line("cron", own.cron),
@@ -352,6 +359,7 @@ const KINDS = [
 	],
 	[
 		"subscriptions",
+		"subscription",
 		simple("subscription", (own) => [
 			...line("on", own.on),
 			...line("run", own.run),
@@ -378,21 +386,34 @@ function formulas(entities: unknown): Declaration[] {
 		.map(([name, { version, on }]) => ({
 			kind: "formula",
 			name,
+			refs: on.map((entity) => `entity:${entity}`),
 			sections: [
 				["head", [...line("version", version), ...listed("applied to", on)]],
 			],
 		}));
 }
 
-/** The chunk of a declaration, or its parts when it is too long for one. */
-function chunked({ kind, name, sections }: Declaration): Chunk[] {
+/**
+ * The chunk of a declaration, or its parts when it is too long for one. Of
+ * its refs, those of the `known` chunks stay, sorted and once each.
+ */
+function chunked(
+	{ kind, name, sections, refs = [] }: Declaration,
+	known: ReadonlySet<string>,
+): Chunk[] {
 	const id = `${kind}:${name}`;
-	const chunk = (part: string, lines: readonly string[]): Chunk => ({
+	const chunk = (
+		part: string,
+		lines: readonly string[],
+		referred: readonly string[] = refs,
+	): Chunk => ({
 		id: part,
 		kind,
 		name,
 		text: lines.join("\n"),
-		refs: [],
+		refs: [...new Set(referred)]
+			.filter((ref) => ref !== part && known.has(ref))
+			.sort(byCode),
 	});
 	const named = line("name", name);
 	const whole = chunk(id, [
@@ -407,7 +428,11 @@ function chunked({ kind, name, sections }: Declaration): Chunk[] {
 	return [
 		chunk(id, [...named, ...head[1]]),
 		...parts.map(([section, lines]) =>
-			chunk(`${id}#${section}`, [...named, `section: ${section}`, ...lines]),
+			chunk(
+				`${id}#${section}`,
+				[...named, `section: ${section}`, ...lines],
+				[...refs, id],
+			),
 		),
 	];
 }
@@ -418,10 +443,23 @@ function chunked({ kind, name, sections }: Declaration): Chunk[] {
  * characters is split by section, never inside one.
  */
 export function chunksOf(description: ProjectDescription): Chunk[] {
-	const declarations = KINDS.flatMap(([section, declared]) =>
-		entriesOf(description[section]).map(([name, value]) =>
-			declared(name, value),
+	const references = refsOf(description);
+	const declarations = [
+		...KINDS.flatMap(([section, kind, declared]) =>
+			entriesOf(description[section]).map(
+				([name, value]): Declaration => ({
+					...declared(name, value),
+					refs:
+						kind in references
+							? references[kind as keyof typeof references](record(value))
+							: [],
+				}),
+			),
 		),
+		...formulas(description.entities),
+	];
+	const known = new Set(
+		declarations.map(({ kind, name }) => `${kind}:${name}`),
 	);
-	return [...declarations, ...formulas(description.entities)].flatMap(chunked);
+	return declarations.flatMap((declaration) => chunked(declaration, known));
 }

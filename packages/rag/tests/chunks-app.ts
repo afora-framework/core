@@ -7,13 +7,20 @@ import {
 	entityOf,
 	exceptionOf,
 	outputOf,
+	propertyOf,
 	repositoryOf,
 	serviceOf,
 	useCaseOf,
 } from "@afora/core";
+import { Type } from "typebox";
+
+const Nickname = propertyOf({
+	name: "Nickname",
+	schema: Type.String({ minLength: 3 }),
+});
 
 const User = entityOf(
-	blueprintOf((ctx) => ({ email: ctx.email, name: ctx.string })),
+	blueprintOf((ctx) => ({ email: ctx.email, name: Nickname })),
 	{ unique: ["email"] },
 );
 const Users = repositoryOf({
@@ -49,6 +56,7 @@ const Accounts = commandOf({
 
 export const App = applicationOf({
 	name: "chunks",
+	properties: { Nickname },
 	entities: { User },
 	blueprints: { NewUser },
 	repositories: { Users },

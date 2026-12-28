@@ -120,4 +120,86 @@ describe("chunksOf", () => {
 	test("gives [] for an empty description (#396)", () => {
 		expect(chunksOf({})).toEqual([]);
 	});
+
+	test("leads from a use case to its blueprint, repository, entity, service and exception (#396)", () => {
+		const refs = (id: string) => chunks.find((chunk) => chunk.id === id)?.refs;
+		expect(refs("useCase:CreateUser")).toEqual([
+			"blueprint:NewUser",
+			"entity:User",
+			"exception:EmailTaken",
+			"repository:Users",
+			"service:mail",
+		]);
+		expect(refs("entity:User")).toEqual(["property:Nickname"]);
+		expect(refs("repository:Users")).toEqual(["entity:User"]);
+		expect(refs("command:Accounts")).toEqual(["useCase:CreateUser"]);
+		expect(refs("output:Api")).toEqual([
+			"command:Accounts",
+			"useCase:CreateUser",
+		]);
+	});
+
+	test("has in refs only ids of the project, sorted, once each and never its own (#396)", () => {
+		for (const list of [chunks, chunksOf(long)]) {
+			const ids = new Set(list.map((chunk) => chunk.id));
+			for (const chunk of list) {
+				expect(chunk.refs.filter((ref) => !ids.has(ref))).toEqual([]);
+				expect(chunk.refs).toEqual([...new Set(chunk.refs)].sort());
+				expect(chunk.refs).not.toContain(chunk.id);
+			}
+		}
+	});
+
+	test("drops a dangling reference and invents nothing (#396)", () => {
+		const [only, ...others] = chunksOf({
+			useCases: {
+				Lost: {
+					errors: [{ kind: "exception", ref: "Nowhere" }],
+					dependencies: { a: { kind: "repository", ref: "Gone" } },
+				},
+			},
+		});
+		expect(others).toEqual([]);
+		expect(only?.refs).toEqual([]);
+	});
+
+	test("makes the parts of a long chunk refer to the first (#396)", () => {
+		const parts = chunksOf({
+			...long,
+			exceptions: { No: { layer: "use-case" } },
+			useCases: {
+				Big: {
+					...long.useCases?.Big,
+					errors: [{ kind: "exception", ref: "No" }],
+				},
+			},
+		}).filter((chunk) => chunk.kind === "useCase");
+		expect(parts.map((chunk) => chunk.refs)).toEqual([
+			["exception:No"],
+			["exception:No", "useCase:Big"],
+			["exception:No", "useCase:Big"],
+		]);
+	});
+
+	test("refers to what jobs, schedules and subscriptions run (#396)", () => {
+		const list = chunksOf({
+			useCases: { Send: {} },
+			commands: { Mail: { operations: { send: { ref: "Send" } } } },
+			entities: {
+				User: { formulas: [{ name: "publishable", version: "1.0.0" }] },
+			},
+			jobs: { mail: { run: "Mail.send" } },
+			schedules: { nightly: { job: "mail" } },
+			subscriptions: { welcome: { on: "User.created", run: "Send" } },
+		});
+		expect(
+			Object.fromEntries(list.map((chunk) => [chunk.id, chunk.refs])),
+		).toMatchObject({
+			"entity:User": ["formula:publishable"],
+			"formula:publishable": ["entity:User"],
+			"job:mail": ["command:Mail", "useCase:Send"],
+			"schedule:nightly": ["job:mail"],
+			"subscription:welcome": ["entity:User", "useCase:Send"],
+		});
+	});
 });
