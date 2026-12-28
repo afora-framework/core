@@ -28,7 +28,7 @@ function exportsWithComments(): { line: string; comment: string[] }[] {
 describe("@afora/core/experimental", () => {
 	test("every export has a promote when: comment right above it (#305)", () => {
 		const exports = exportsWithComments();
-		expect(exports.length).toBe(102);
+		expect(exports.length).toBe(103);
 		const missing = exports
 			.filter(
 				({ comment }) =>
@@ -108,6 +108,7 @@ describe("@afora/core/experimental", () => {
 			"InvalidEncryptedKey",
 			"InvalidEncryptionKeys",
 			"InvalidFlagDeclaration",
+			"InvalidFlagRules",
 			"InvalidFormula",
 			"InvalidFormulaOption",
 			"InvalidIdempotencyKey",
@@ -151,6 +152,7 @@ describe("@afora/core/experimental", () => {
 			"formulasOf",
 			"idempotencyContract",
 			"idempotencyKeysOf",
+			"inMemoryFlags",
 			"jobOf",
 			"joinedFormulaOptions",
 			"joinedPresentedKeys",
@@ -173,6 +175,7 @@ describe("@afora/core/experimental", () => {
 			"queueBackendOf",
 			"queueContract",
 			"recentTracer",
+			"repositoryFlags",
 			"ruleSetOf",
 			"scheduleProblemOf",
 			"sensitivePathOf",

@@ -92,3 +92,44 @@ export interface FlagRuleSet<Value = unknown> {
 	readonly salt?: string;
 	readonly rules: readonly FlagRule<Value>[];
 }
+
+/** Where the rules of the flags are read from. @experimental */
+export interface FlagProvider {
+	/**
+	 * The rules of the flag `name` for a tenant: those saved for it, else
+	 * those of every tenant; `undefined` without any.
+	 */
+	rulesOf(
+		name: string,
+		options: { readonly tenant?: string | number },
+	): Promise<FlagRuleSet | undefined>;
+}
+
+/** A provider that also keeps the rules: it refuses a bad rule. @experimental */
+export interface FlagStore extends FlagProvider {
+	/**
+	 * Keeps the rules of `flag`, for one tenant or for every tenant.
+	 *
+	 * @throws {@link InvalidFlagRules} when they do not pass the flag.
+	 */
+	save(
+		flag: AnyFlag,
+		rules: unknown,
+		options?: { readonly tenant?: string | number },
+	): Promise<void>;
+}
+
+/**
+ * What `repositoryFlags` asks of a repository: `findMany`, `create` and
+ * `update` of an entity with a unique text `key` and a JSON `rules`, which it
+ * can change.
+ *
+ * @experimental
+ */
+export interface FlagRulesRepository {
+	// Method parameters typed `never`, so that the repository of any entity fits.
+	readonly entity: unknown;
+	findMany(query: never): Promise<readonly unknown[]>;
+	create(entity: never): Promise<unknown>;
+	update(entity: never): Promise<unknown>;
+}

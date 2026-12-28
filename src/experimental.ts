@@ -419,20 +419,31 @@ export type {
 export type { EntityStorageSettings } from "./core/entity/types/entity.interface";
 // promote when: with the `flags` of an application, how a flag is declared and
 // its rules are checked have not changed for one minor release.
-export { InvalidFlagDeclaration } from "./core/flags/exceptions";
+// promote when: with `flagOf`, what rules that do not pass a flag are refused with.
+export {
+	InvalidFlagDeclaration,
+	InvalidFlagRules,
+} from "./core/flags/exceptions";
 // promote when: with `InvalidFlagDeclaration`, what `flags` of an application takes.
 export { flagOf } from "./core/flags/flag";
+// promote when: with `FlagProvider`, once an application has kept its rules
+// through one for one minor release.
+export { inMemoryFlags, repositoryFlags } from "./core/flags/providers";
 // promote when: with `flagOf`, the shape of a rule set.
 export { ruleSetOf } from "./core/flags/rules";
 // promote when: with `flagOf`.
+// promote when: with `inMemoryFlags`.
 export type {
 	AnyFlag,
 	Flag,
 	FlagClaimValue,
 	FlagCondition,
 	FlagInputOf,
+	FlagProvider,
 	FlagRule,
 	FlagRuleSet,
+	FlagRulesRepository,
+	FlagStore,
 	FlagValueOf,
 } from "./core/flags/types/flags.interface";
 // promote when: with `presentationIssuesOf`, the keys it checks against.
