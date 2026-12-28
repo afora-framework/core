@@ -103,7 +103,7 @@ The services are named `storage` and `imageProcessor`. The job runs when the [de
 | `variants`  | 1 to 10, by name. Each has a `width`, a `height` if it fits a box, and `fit`, `"inside"` by default |
 | `formats`   | 1 to 3 of `"webp"`, `"avif"`, `"jpeg"` and `"png"`: every variant is made in each                 |
 | `maxBytes`  | The most bytes of an upload, 10 MB by default                                                     |
-| `maxPixels` | The most pixels of an upload, 40,000,000 by default                                               |
+| `maxPixels` | The most pixels of an upload, 24,000,000 by default                                               |
 
 A side is 1 to 4096 pixels. No variant is larger than the upload. `inside` keeps the proportions and fits the box; `cover` fills it and cuts what is left over; `contain` fits and pads, with nothing where the format has transparency and with white in JPEG.
 

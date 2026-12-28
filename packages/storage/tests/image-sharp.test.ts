@@ -114,6 +114,35 @@ describe("sharpImageProcessor", () => {
 		}
 	}, 60_000);
 
+	test("works on one image at a time in the process, whoever asks (#678)", async () => {
+		const source = await flat(2000, 2000).png().toBuffer();
+		let most = 0;
+		const watch = setInterval(() => {
+			most = Math.max(most, sharp.counters().process);
+		}, 1);
+		try {
+			const two = [sharpImageProcessor(), sharpImageProcessor()];
+			await Promise.all(
+				[0, 1, 2, 3, 4].map((n) =>
+					(two[n % 2] as typeof processor).process(source, asked),
+				),
+			);
+		} finally {
+			clearInterval(watch);
+		}
+		expect(most).toBe(1);
+	});
+
+	test("goes on after an image that is refused (#678)", async () => {
+		const source = await flat(4, 4).png().toBuffer();
+		const [bad, good] = await Promise.allSettled([
+			processor.process(new Uint8Array([1, 2, 3]), asked),
+			processor.process(source, asked),
+		]);
+		expect(bad.status).toBe("rejected");
+		expect(good.status).toBe("fulfilled");
+	});
+
 	test("writes no EXIF, XMP, IPTC or colour profile of the source (#678)", async () => {
 		const source = await flat(30, 20)
 			.withExif({

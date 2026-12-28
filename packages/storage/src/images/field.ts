@@ -29,7 +29,7 @@ export interface ImageOptions {
 	readonly formats: readonly ImageFormat[];
 	/** The largest upload, in bytes: 10,000,000 by default. */
 	readonly maxBytes?: number;
-	/** The most pixels of an upload, width times height: 40,000,000 by default. */
+	/** The most pixels of an upload, width times height: 24,000,000 by default. */
 	readonly maxPixels?: number;
 }
 
@@ -147,7 +147,7 @@ function declare(options: ImageOptions): ImageDeclaration {
 	}
 	const {
 		maxBytes = 10_000_000,
-		maxPixels = 40_000_000,
+		maxPixels = 24_000_000,
 	}: { maxBytes?: unknown; maxPixels?: unknown } = given;
 	return Object.freeze({
 		variants: Object.freeze(

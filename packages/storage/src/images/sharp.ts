@@ -40,6 +40,18 @@ interface Sharp {
 // Not a literal where it is imported, so that no bundler follows it.
 const SHARP: string = "sharp";
 
+/**
+ * The image in work, in the whole process: a decoded image takes hundreds of
+ * megabytes, so the next one waits for it.
+ */
+let last: Promise<unknown> = Promise.resolve();
+
+function alone<Result>(work: () => Promise<Result>): Promise<Result> {
+	const next = last.then(work);
+	last = next.catch(() => {});
+	return next;
+}
+
 async function load(concurrency: number): Promise<Sharp> {
 	let sharp: Sharp;
 	try {
@@ -79,58 +91,59 @@ export function sharpImageProcessor({
 		async ready() {
 			await loaded();
 		},
-		async process(bytes: Uint8Array, options: ImageProcessing) {
-			const sharp = await loaded();
-			const { width, height, fit, format, maxPixels } = options;
-			const refuse = (cause?: unknown): never => {
-				throw new InvalidStorageRequest({
-					source: "sharpImageProcessor",
-					details: {
-						reason: `The bytes are no image of at most ${maxPixels} pixels.`,
-					},
-					cause,
-				});
-			};
-			// `sharp` takes 0 as no limit.
-			if (!(maxPixels >= 1)) refuse();
-			const input = {
-				limitInputPixels: maxPixels,
-				failOn: "error",
-				animated: false,
-			};
-			try {
-				const source = (await sharp(bytes, input).metadata()).autoOrient;
-				const size = sizeOf(source.width, source.height, {
-					width,
-					...(height !== undefined && { height }),
-					fit,
-				});
-				let image = sharp(bytes, input)
-					.autoOrient()
-					.resize({
-						...size,
-						// The size is already that of `inside`.
-						fit: fit === "inside" ? "fill" : fit,
-						// The padding of `contain`; flatten does not reach it.
-						background:
-							format === "jpeg" ? "#ffffff" : { r: 0, g: 0, b: 0, alpha: 0 },
+		process: (bytes: Uint8Array, options: ImageProcessing) =>
+			alone(async () => {
+				const sharp = await loaded();
+				const { width, height, fit, format, maxPixels } = options;
+				const refuse = (cause?: unknown): never => {
+					throw new InvalidStorageRequest({
+						source: "sharpImageProcessor",
+						details: {
+							reason: `The bytes are no image of at most ${maxPixels} pixels.`,
+						},
+						cause,
 					});
-				// JPEG has no transparency, which would be written black.
-				if (format === "jpeg") {
-					image = image.flatten({ background: "#ffffff" });
+				};
+				// `sharp` takes 0 as no limit.
+				if (!(maxPixels >= 1)) refuse();
+				const input = {
+					limitInputPixels: maxPixels,
+					failOn: "error",
+					animated: false,
+				};
+				try {
+					const source = (await sharp(bytes, input).metadata()).autoOrient;
+					const size = sizeOf(source.width, source.height, {
+						width,
+						...(height !== undefined && { height }),
+						fit,
+					});
+					let image = sharp(bytes, input)
+						.autoOrient()
+						.resize({
+							...size,
+							// The size is already that of `inside`.
+							fit: fit === "inside" ? "fill" : fit,
+							// The padding of `contain`; flatten does not reach it.
+							background:
+								format === "jpeg" ? "#ffffff" : { r: 0, g: 0, b: 0, alpha: 0 },
+						});
+					// JPEG has no transparency, which would be written black.
+					if (format === "jpeg") {
+						image = image.flatten({ background: "#ffffff" });
+					}
+					const { data, info } = await image
+						.toFormat(format)
+						.toBuffer({ resolveWithObject: true });
+					return Object.freeze({
+						bytes: new Uint8Array(data),
+						width: info.width,
+						height: info.height,
+						type: `image/${format}`,
+					});
+				} catch (cause) {
+					return refuse(cause);
 				}
-				const { data, info } = await image
-					.toFormat(format)
-					.toBuffer({ resolveWithObject: true });
-				return Object.freeze({
-					bytes: new Uint8Array(data),
-					width: info.width,
-					height: info.height,
-					type: `image/${format}`,
-				});
-			} catch (cause) {
-				return refuse(cause);
-			}
-		},
+			}),
 	});
 }

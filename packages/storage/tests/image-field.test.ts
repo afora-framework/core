@@ -54,7 +54,7 @@ describe("imageOf", () => {
 		expect(Post.safeParse({ cover: old }).issues).toBeUndefined();
 	});
 
-	test("takes its defaults: 10 MB, 40 million pixels and fit inside (#678)", () => {
+	test("takes its defaults: 10 MB, 24 million pixels and fit inside (#678)", () => {
 		const declared = declarationOf(
 			imageOf({ variants: { page: { width: 1200 } }, formats: ["avif"] }),
 		);
@@ -62,7 +62,7 @@ describe("imageOf", () => {
 			variants: { page: { width: 1200, fit: "inside" } },
 			formats: ["avif"],
 			maxBytes: 10_000_000,
-			maxPixels: 40_000_000,
+			maxPixels: 24_000_000,
 		});
 		// The optional form of the field says the same.
 		const Image = imageOf(options);
