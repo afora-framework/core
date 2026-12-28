@@ -35,6 +35,11 @@ export async function makeProject(
 				"@afora/payments/testing": [
 					join(ROOT, "packages/payments/src/testing.ts"),
 				],
+				"@afora/rag/domain": [join(ROOT, "packages/rag/src/domain.ts")],
+				"@afora/rag/experimental": [
+					join(ROOT, "packages/rag/src/experimental.ts"),
+				],
+				"@afora/rag/testing": [join(ROOT, "packages/rag/src/testing.ts")],
 			},
 		},
 		include,

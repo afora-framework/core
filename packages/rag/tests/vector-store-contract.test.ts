@@ -184,6 +184,31 @@ const WRONG: Readonly<Record<string, Record<string, () => VectorStore>>> = {
 				),
 		})),
 	},
+	"lists the ids that pass a filter, a page at a time, when it can": {
+		"ignores the filter": broken((store) => ({
+			ids: async (_filter, options) => (await store.ids?.({}, options)) ?? [],
+		})),
+		"ignores after": broken((store) => ({
+			ids: async (filter, { limit }) =>
+				(await store.ids?.(filter, { limit })) ?? [],
+		})),
+	},
+	"goes on listing after the ids it gave were removed, when it can": {
+		"takes after for a place in what is left": (() => {
+			return broken((store) => {
+				const given: string[] = [];
+				return {
+					ids: async (filter, { after, limit }) => {
+						const all = (await store.ids?.(filter, { limit: 1000 })) ?? [];
+						const at = after === undefined ? 0 : given.indexOf(after) + 1;
+						const page = all.slice(at, at + limit);
+						given.push(...page);
+						return page;
+					},
+				};
+			});
+		})(),
+	},
 	"removes what it is told to": {
 		"forgets deletes": broken(() => ({ remove: async () => {} })),
 	},
@@ -248,7 +273,7 @@ describe("vectorStoreContract fails a store that (#397)", () => {
 			inMemoryVectorStore,
 		);
 		expect(Object.keys(WRONG)).toEqual(names);
-		expect(names).toHaveLength(17);
+		expect(names).toHaveLength(19);
 	});
 
 	for (const [name, stores] of Object.entries(WRONG)) {

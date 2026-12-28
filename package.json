@@ -114,6 +114,7 @@
 		"test:blog": "cd examples/blog && bun install && bun test",
 		"test:rental": "cd examples/rental && bun install && bun test",
 		"test:team": "cd examples/team && bun install && bun test",
+		"test:articles": "cd examples/articles && bun install && bun check && bun test",
 		"test:store-example": "cd examples/store && bun install && bun test",
 		"test:agent-built": "cd examples/agent-built && bun install && bun check && bun test",
 		"eval:agent-built": "cd examples/agent-built && bun install && bun run eval:all",

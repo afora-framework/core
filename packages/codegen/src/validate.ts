@@ -72,6 +72,7 @@ import { checkQueueBackends, checkQueueCatalog } from "./queue-backend";
 import { checkRecordDerive } from "./record-derive";
 import { checkRemotes } from "./remotes";
 import { checkRepositoryScope } from "./repository-scope";
+import { checkRetrieval } from "./retrieval";
 import { checkRetriesInTransactions } from "./retry";
 import { isRooted } from "./rooted";
 import { checkSchedules } from "./schedules";
@@ -1891,6 +1892,7 @@ function check(
 		return fields;
 	};
 	checkPresentations(own, scope, issues);
+	checkRetrieval(own, scope, issues);
 	for (const decl of own) {
 		switch (decl.kind) {
 			case "property":
