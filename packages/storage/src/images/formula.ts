@@ -44,6 +44,8 @@ export const illustrated = formulaOf("illustrated", {
 		"An image of the entity kept in a storage, set by a use case of its own, with variants made by a job. Experimental.",
 	options: { image: { type: "key", kinds: ["other"] } },
 	keeps: { create: GUARD, update: GUARD, register: GUARD },
+	// setImage and removeImage check the owner; the jobs take a delivery alone
+	carriesOwner: true,
 	give: (model, options) => {
 		const key = options.image;
 		const refuse = (reason: string): never => {
