@@ -155,6 +155,7 @@
 				"src/index.ts",
 				"src/testing.ts",
 				"src/anthropic.ts",
+				"src/openrouter.ts",
 				"scripts/*.ts",
 				"tests/**/*.test.ts",
 				"tests/workerd/worker.ts"
