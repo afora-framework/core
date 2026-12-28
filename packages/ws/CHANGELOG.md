@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A request with `"parts": true` gets each part under its id, then the answer, and `{ "cancel": id }` aborts it (experimental). Closing the socket aborts its calls (#675).
+
 ## 27.2.0-beta.6 — 2026-12-27
 
 - `redisHub({ client })`, in the entry `@afora/ws/redis` (experimental): a hub that reaches the sockets of every process, over the publish and subscribe of Redis, with the client given by the application (#673).

@@ -327,6 +327,10 @@ const { ok } = await new Health({}).execute();
 
 `@Route(method, path?, options?)` (or `@Route(method, options)`) is a standard class decorator, with no `experimentalDecorators` and no metadata reflection; it also works as a legacy TypeScript decorator. Bun runs it as written. Node has no decorator syntax yet, so there the code goes through a compiler (`tsc` with a `target` of `ES2022` or lower, `tsx`, esbuild), or uses the `route` setting, which needs nothing.
 
+## Answers in parts
+
+With the `parts` setting, `execute` may be `async *execute()`, which yields parts and returns the response. See [Answers in parts](parts.md).
+
 ## Contracts
 
 A client that calls a use case needs its route, its input and its response, but not the use case: the class carries its dependencies (repositories, services, other use cases), so importing it into a client bundle brings the code of the server along. `contractOf` declares that public part on its own, and `implementationOf(contract, settings)` implements it on the server:

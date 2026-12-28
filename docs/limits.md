@@ -101,6 +101,14 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 - **No `access` asks for a second factor, and there are no passkeys.** The second factor is asked at sign-in. See [A second factor](auth.md#a-second-factor).
 - **`mcpTools` has no `auth.check`, `auth.team` or idempotency key.** Check the token and give the `tenants` in an `authenticator`. See [Checking the token on each request](auth.md#checking-the-token-on-each-request) and [Teams](teams.md).
 
+## Answers in parts
+
+- **AWS Lambda gives the whole answer.** `@afora/lambda` sends no part: the client gets the response once the use case returns. See [Answers in parts](parts.md).
+- **An abandoned generator runs to its next yield.** After an abort the call rejects at once, but what is being awaited is not cut: pass `this.signal` to it. Events the use case raises after the abort are lost. See [Stop a call](parts.md#stop-a-call).
+- **On Workers a WebSocket has no backpressure,** since the socket does not say how much it still holds. See [`@afora/ws`](../packages/ws/README.md).
+- **`new X().execute()` is typed as a generator** for a use case written as one, but resolves with the response. See [Declare it](parts.md#declare-it).
+- **A stream is not resumed.** A client that loses it calls again, which runs the use case again. `parts` cannot be `idempotent`. See [Over HTTP](parts.md#over-http).
+
 ## Outputs, clients and tools
 
 - **A property with code of its own has no client validator.** With a `preHandle`, `afterHandle` or `parse` written by hand, the server alone validates it. A client validator does not check `unique` either. See [Validators for a client](client-validators.md).

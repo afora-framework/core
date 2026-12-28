@@ -63,6 +63,11 @@
 					"type": "guide"
 				},
 				{
+					"title": "Answers in parts",
+					"path": "docs/parts.md",
+					"type": "guide"
+				},
+				{
 					"title": "Views over contracts",
 					"path": "docs/views.md",
 					"type": "guide"
