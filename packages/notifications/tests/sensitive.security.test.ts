@@ -34,6 +34,7 @@ const Data = blueprintOf((ctx) => ({
 	// The blueprint of a record, used outside it.
 	spare: Device.blueprint,
 	devices: ctx.listOf(Device),
+	lost: ctx.optionalOf(Device),
 	way: ctx.variantOf("kind", {
 		link: blueprintOf((c) => ({ url: c.string, token: Token })),
 		code: blueprintOf((c) => ({ digits: c.string })),
@@ -49,6 +50,7 @@ const input = {
 	device: new Device({ label: "phone", apiKey: `${SECRET}5` }),
 	spare: { label: "spare", apiKey: `${SECRET}6` },
 	devices: [new Device({ label: "old", apiKey: `${SECRET}7` })],
+	lost: new Device({ label: "lost", apiKey: `${SECRET}9` }),
 	way: { kind: "link", url: "u", token: `${SECRET}8` },
 };
 
@@ -58,6 +60,7 @@ const PATHS = [
 	"nested.token",
 	"device.apiKey",
 	"spare.apiKey",
+	"lost.apiKey",
 	"way.token",
 ];
 
