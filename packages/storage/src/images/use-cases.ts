@@ -399,6 +399,7 @@ async function make(
 		height: side,
 		fit: "inside",
 		format: FORMATS[value.type] as ImageFormat,
+		original: true,
 		maxPixels,
 	});
 	const original = await write(

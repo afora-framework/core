@@ -6,6 +6,7 @@ import {
 	InvalidStorageDeclaration,
 	InvalidStorageRequest,
 } from "../exceptions";
+import type { ImageFormat } from "./field";
 import type { ImageProcessing, ImageProcessor } from "./processor";
 import { sizeOf } from "./size";
 
@@ -26,7 +27,7 @@ interface Pipeline {
 	autoOrient(): Pipeline;
 	resize(options: object): Pipeline;
 	flatten(options: object): Pipeline;
-	toFormat(format: string): Pipeline;
+	toFormat(format: string, options?: object): Pipeline;
 	toBuffer(options: { readonly resolveWithObject: true }): Promise<{
 		readonly data: Uint8Array;
 		readonly info: { readonly width: number; readonly height: number };
@@ -36,6 +37,14 @@ interface Sharp {
 	(input: Uint8Array, options: object): Pipeline;
 	concurrency(threads: number): number;
 }
+
+/** What the clean original is written with: `png` loses nothing as it is. */
+const KEPT: Readonly<Record<ImageFormat, object>> = {
+	jpeg: { quality: 92, chromaSubsampling: "4:4:4" },
+	webp: { quality: 92, smartSubsample: true },
+	avif: { quality: 80, chromaSubsampling: "4:4:4" },
+	png: {},
+};
 
 // Not a literal where it is imported, so that no bundler follows it.
 const SHARP: string = "sharp";
@@ -94,7 +103,7 @@ export function sharpImageProcessor({
 		process: (bytes: Uint8Array, options: ImageProcessing) =>
 			alone(async () => {
 				const sharp = await loaded();
-				const { width, height, fit, format, maxPixels } = options;
+				const { width, height, fit, format, maxPixels, original } = options;
 				const refuse = (cause?: unknown): never => {
 					throw new InvalidStorageRequest({
 						source: "sharpImageProcessor",
@@ -133,7 +142,7 @@ export function sharpImageProcessor({
 						image = image.flatten({ background: "#ffffff" });
 					}
 					const { data, info } = await image
-						.toFormat(format)
+						.toFormat(format, original ? KEPT[format] : {})
 						.toBuffer({ resolveWithObject: true });
 					return Object.freeze({
 						bytes: new Uint8Array(data),

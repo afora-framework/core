@@ -143,6 +143,37 @@ describe("sharpImageProcessor", () => {
 		expect(good.status).toBe("fulfilled");
 	});
 
+	test("keeps the quality of an original, more than that of a variant (#678)", async () => {
+		const pixels = new Uint8Array(128 * 128 * 3);
+		for (let n = 0; n < pixels.length; n++) pixels[n] = (n * 37) % 251;
+		const source = await sharp(pixels, {
+			raw: { width: 128, height: 128, channels: 3 },
+		})
+			.png()
+			.toBuffer();
+		const lost = async (bytes: Uint8Array) => {
+			const read = await sharp(bytes).removeAlpha().raw().toBuffer();
+			let sum = 0;
+			for (let n = 0; n < pixels.length; n++) {
+				sum += Math.abs((read[n] as number) - (pixels[n] as number));
+			}
+			return sum / pixels.length;
+		};
+		for (const format of ["jpeg", "webp", "avif"] as const) {
+			const variant = await processor.process(source, { ...asked, format });
+			const original = await processor.process(source, {
+				...asked,
+				format,
+				original: true,
+			});
+			expect(await lost(original.bytes)).toBeLessThan(
+				await lost(variant.bytes),
+			);
+		}
+		const png = await processor.process(source, { ...asked, original: true });
+		expect(await lost(png.bytes)).toBe(0);
+	});
+
 	test("writes no EXIF, XMP, IPTC or colour profile of the source (#678)", async () => {
 		const source = await flat(30, 20)
 			.withExif({

@@ -229,6 +229,21 @@ describe("the job of the variants", () => {
 		expect((await blog.coverOf(id))?.state).toBe("ready");
 	});
 
+	test("only the clean original is asked for as an original (#678)", async () => {
+		const memory = memoryImageProcessor();
+		const asked: (boolean | undefined)[] = [];
+		const blog = illustratedApp({
+			process: (bytes, options) => {
+				asked.push(options.original);
+				return memory.process(bytes, options);
+			},
+		});
+		const id = await blog.create();
+		await blog.setImage(id);
+		await blog.settle();
+		expect(asked).toEqual([true, undefined, undefined, undefined, undefined]);
+	});
+
 	test("why an image failed is logged, without the file (#678)", async () => {
 		const log = memoryLogProvider();
 		const blog = illustratedApp(

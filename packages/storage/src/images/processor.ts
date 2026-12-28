@@ -7,6 +7,11 @@ export interface ImageProcessing {
 	readonly height?: number;
 	readonly fit: ImageFit;
 	readonly format: ImageFormat;
+	/**
+	 * The result is what is kept in the place of the upload, which is then
+	 * removed: write it with little or no loss.
+	 */
+	readonly original?: boolean;
 	/** The most pixels of what is read: more is refused, not decoded. */
 	readonly maxPixels: number;
 }
