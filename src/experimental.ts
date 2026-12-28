@@ -466,7 +466,9 @@ export type {
 // with `RepositoryOf<typeof Entity, [...]>` instead. The values these methods
 // take and give (`RepositoryPage`, `RepositoryCursorQuery`...) stay stable.
 // promote when: a stable signature or the docs name one of them.
+// promote when: with `localizedPluginOf`, the keys a query reads in one language.
 export type {
+	LocalizedPathOf,
 	RepositoryExists,
 	RepositoryExplain,
 	RepositoryFindCursor,

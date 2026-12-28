@@ -1,4 +1,5 @@
 import { blueprintFromProperties } from "../blueprint/blueprint";
+import { hasLocalized } from "../blueprint/in-language";
 import { isBlueprint } from "../blueprint/is-blueprint";
 import { invalidValueOf } from "../blueprint/parse";
 import type {
@@ -15,6 +16,7 @@ import type { RouteDeclaration } from "../use-case/types/route.interface";
 import type { AnyExceptionClass } from "../use-case/use-case";
 import { ContractCallFailed, InvalidClientDeclaration } from "./exceptions";
 import { answersOf } from "./live";
+import { oneLanguageOf } from "./one-language";
 import type {
 	ClientOf,
 	ContractProblem,
@@ -236,8 +238,16 @@ function callOf(
 	const statuses = route.statuses ?? [];
 	const cookieKeys = Object.keys(route.setCookie ?? {});
 	const expected = responseOf(contract.response, cookieKeys);
+	// What `lang` asks for, unless the input has a key of that name.
+	const inOne =
+		hasLocalized(expected) && !Object.hasOwn(blueprint.properties, "lang")
+			? (oneLanguageOf(expected) as AnyUseCaseResponse)
+			: undefined;
 
-	return async (input: unknown = {}, options: CallOptions = {}) => {
+	return async (
+		input: unknown = {},
+		options: CallOptions & { readonly lang?: string } = {},
+	) => {
 		const signal = options?.signal;
 		const given = options?.idempotencyKey;
 		if (given !== undefined && !contract.idempotent) {
@@ -245,6 +255,15 @@ function callOf(
 				source: contract.name,
 				details: {
 					reason: `${contract.name} is not idempotent: the server would run a repeated call again, whatever its idempotencyKey.`,
+				},
+			});
+		}
+		const lang = options?.lang;
+		if (lang !== undefined && inOne === undefined) {
+			throw new InvalidClientDeclaration({
+				source: contract.name,
+				details: {
+					reason: `${contract.name} takes no lang: its response has no localized field to read in one language, or its input has a key "lang" of its own.`,
 				},
 			});
 		}
@@ -270,6 +289,7 @@ function callOf(
 			else addQuery(search, key, value);
 		}
 		for (const key of query) addQuery(search, key, values[key]);
+		addQuery(search, "lang", lang);
 		for (const [key, name] of headers) {
 			const text = textOf(values[key]);
 			if (text !== undefined) sent[name] = text;
@@ -327,7 +347,7 @@ function callOf(
 			if (cookieKeys.length > 0 && isPlainObject(value)) {
 				for (const key of cookieKeys) delete value[key];
 			}
-			return expected.parse(value);
+			return (lang === undefined ? expected : (inOne ?? expected)).parse(value);
 		}
 		const problem = await problemOf(response);
 		throw errorOf(contract, problem, answered);

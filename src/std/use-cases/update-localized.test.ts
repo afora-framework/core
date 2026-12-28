@@ -9,6 +9,7 @@ import {
 	entityOf,
 	eventOf,
 	inMemoryProvider,
+	openapi,
 	outputOf,
 	propertyOf,
 	RepositoryConcurrencyConflict,
@@ -81,6 +82,30 @@ function drafts() {
 }
 
 describe("the standard update of a localized key", () => {
+	test("is documented as some of the languages (#677)", () => {
+		const { UpdatePost } = parts();
+		const document = outputOf({
+			name: "Docs",
+			commands: [
+				commandOf({ name: "Posts", useCases: { update: UpdatePost } }),
+			],
+			pipe: [openapi({ info: { title: "t", version: "1" } })],
+		}).build();
+		const body = document.paths["/posts/update"]?.post as {
+			requestBody: {
+				content: {
+					"application/json": {
+						schema: { properties: { title: { required?: string[] } } };
+					};
+				};
+			};
+		};
+		const { title } =
+			body.requestBody.content["application/json"].schema.properties;
+		expect(title).toMatchObject({ type: "object" });
+		expect(title.required).toBeUndefined();
+	});
+
 	test("changes the languages given and keeps the others (#677)", async () => {
 		const { UpdatePost, id, read } = parts();
 		const post = await id();

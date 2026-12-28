@@ -58,6 +58,7 @@ import {
 	type OpenAPISinkOptions,
 	type OperationRoute,
 	openapi,
+	openapiDocumentOf,
 	operationRoutes,
 	ROUTE_OPTION_KEYS,
 	type RouteOptions,
@@ -1135,11 +1136,17 @@ export function compileRoutes(
 		if (first !== undefined) {
 			routing.security = { schemes: { [first]: schemes[first] } };
 		}
-		const built = openapi({
+		const stage = openapi({
 			info,
 			...(servers ? { servers } : {}),
 			...(routing as RouteOptions),
-		}).build(operations, context);
+		});
+		const built = openapiDocumentOf(
+			operations,
+			stage.options as OpenAPISinkOptions,
+			context.output,
+			options.languages?.negotiate === true,
+		);
 		const document =
 			first === undefined ? built : withAlternatives(built, first, schemes);
 		const streamed = withStreams(document, added, Object.keys(schemes));

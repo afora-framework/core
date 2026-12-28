@@ -6244,7 +6244,7 @@ stored.
 
 ## @afora/core/adapters
 
-Tier: adapters. 144 exports.
+Tier: adapters. 147 exports.
 
 ### ApplicationDescription
 
@@ -6433,6 +6433,12 @@ What changes for one token.
 *const* · tier: adapters · `import { Kind } from "@afora/core/adapters"`
 
 Brands blueprints, lists, variants and records, so none is told apart by its shape.
+
+### LocalizedPath
+
+*interface* · tier: adapters · `import type { LocalizedPath } from "@afora/core/adapters"`
+
+A key split in the localized field and the language it reads.
 
 ### LogDescription
 
@@ -7114,6 +7120,12 @@ it cannot use, and when the secret of `{ env }` is missing or shorter than
 
 The first key of `bounds` whose value in `row` leaves them, for a provider with `writeMany`.
 
+### localizedPathOf
+
+*function* · tier: adapters · `import { localizedPathOf } from "@afora/core/adapters"`
+
+The field and language `key` reads, when the language was declared.
+
 ### matchesQuery
 
 *function* · tier: adapters · `import { matchesQuery } from "@afora/core/adapters"`
@@ -7395,6 +7407,14 @@ a delete its children restrict or an idempotency key in use; 401 for
 rest, errors that are not exceptions included. Exceptions match by name,
 or by class for `operation.errors`.
 
+### valueAt
+
+*function* · tier: adapters · `import { valueAt } from "@afora/core/adapters"`
+
+The value `row` holds for `key`, or for one language of it (`"title.pt"`);
+`undefined` when it has none. Apart from `localized-path.ts`, for a provider
+that reads rows without their entity.
+
 ### verifyWebhook
 
 *function* · tier: adapters · `import { verifyWebhook } from "@afora/core/adapters"`
@@ -7424,7 +7444,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 322 exports.
+Tier: experimental (may change in any release). 329 exports.
 
 ### AbstractProperty
 
@@ -8197,6 +8217,15 @@ An entity gives a formula an option it does not take, leaves out one it needs, o
 
 An idempotency key that cannot be one: empty, too long, or too short for a caller nobody authenticated. A 400.
 
+### InvalidLanguages
+
+*const* · tier: experimental · `import { InvalidLanguages } from "@afora/core/experimental"`
+
+A declaration of localized fields that cannot be made: `localizedPluginOf`
+got a tag that is not a BCP 47 one in its canonical case, a language twice,
+or a fallback that names an undeclared language or makes a cycle, or
+`localizedOf` got what is not a property of one value. `reason` says which.
+
 ### InvalidTeamDeclaration
 
 *const* · tier: experimental · `import { InvalidTeamDeclaration } from "@afora/core/experimental"`
@@ -8300,6 +8329,36 @@ of `clientOf`.
 *interface* · tier: experimental · `import type { LiveLinkRequest } from "@afora/core/experimental"`
 
 What `clientOf` asks of a {@link LiveLink}: to follow one live query.
+
+### LocalizedFactories
+
+*type* · tier: experimental · `import type { LocalizedFactories } from "@afora/core/experimental"`
+
+The factories of the plugin `localizedPluginOf` makes.
+
+### LocalizedFactory
+
+*type* · tier: experimental · `import type { LocalizedFactory } from "@afora/core/experimental"`
+
+`ctx.localizedOf`: a field of one value of `Property` per language.
+
+### LocalizedPlugin
+
+*interface* · tier: experimental · `import type { LocalizedPlugin } from "@afora/core/experimental"`
+
+The plugin `localizedPluginOf` makes: it adds `ctx.localizedOf`.
+
+### LocalizedPluginOptions
+
+*interface* · tier: experimental · `import type { LocalizedPluginOptions } from "@afora/core/experimental"`
+
+What `localizedPluginOf` takes: the languages of the localized fields.
+
+### LocalizedProperties
+
+*type* · tier: experimental · `import type { LocalizedProperties } from "@afora/core/experimental"`
+
+One key for each language: the default required, the others optional.
 
 ### MemoryCounterOptions
 
@@ -9565,6 +9624,32 @@ team on each call. Gives the plugin back. Experimental.
 
 The topics of a live operation for `input`: its `live.topics`, with the
 values the use case would get. An invalid input throws as the call does.
+
+### localizedPluginOf
+
+*function* · tier: experimental · `import { localizedPluginOf } from "@afora/core/experimental"`
+
+A plugin whose `ctx.localizedOf(property)` makes a field with one value per
+language: an object with the key of the default language, required, and one
+key for each of the others, optional. Each value passes the rules of
+`property`, a language that is not declared is refused at its path, and a
+`sensitive` property is masked in every language. `property` holds one
+string, number or boolean, and is neither optional nor unique.
+
+**Throws** {
+
+**Example**
+
+```ts
+import { blueprintBuilderOf, Std } from "@afora/core";
+import { localizedPluginOf } from "@afora/core/experimental";
+
+const I18n = localizedPluginOf({ default: "pt", others: ["en"] });
+const blueprintOf = blueprintBuilderOf(Std, I18n);
+const Post = blueprintOf((ctx) => ({ title: ctx.localizedOf(ctx.text) }));
+
+Post.safeParse({ title: { pt: "Olá", en: "Hello" } });
+```
 
 ### memoryCounter
 
