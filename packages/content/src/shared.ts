@@ -1,0 +1,41 @@
+import { blueprintBuilderOf, blueprintOf } from "@afora/core";
+import type { useCaseTargetOf } from "@afora/core/experimental";
+
+/** A blueprint of the fields given, with no context of properties. */
+export const fields = blueprintBuilderOf();
+
+/** The properties of the inputs, with their bounds. */
+export const inputs = blueprintOf((ctx) => ({
+	number: ctx.integer({ min: 1 }),
+	limit: ctx.integer({ min: 1, max: 100 }),
+	offset: ctx.integer({ min: 0 }),
+})).properties;
+
+/** What `compile` of a use case plugin gets of its repository. */
+export type Target = ReturnType<typeof useCaseTargetOf>;
+export type Options = Readonly<Record<string, unknown>>;
+
+/** What a function of a step gets after its arguments. */
+export interface RunOptions {
+	readonly dependencies: Readonly<Record<string, unknown>>;
+}
+
+/**
+ * The name and the settings a resource gives. No use case here has an owner,
+ * so one an entity asks for is refused, and never ignored.
+ */
+export function metaOf(
+	target: Target,
+	{ name, owner, ...settings }: Options,
+	verb: string,
+) {
+	if (owner !== undefined) {
+		target.unavailable(
+			"it takes no owner: what it writes is guarded by its access alone",
+		);
+	}
+	return {
+		...settings,
+		name: (name as string | undefined) ?? `${verb}${target.entityName}`,
+	} as never as { readonly name: string };
+}

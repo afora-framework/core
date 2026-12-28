@@ -1,0 +1,70 @@
+import { describe, expect, it, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+	blueprintOf,
+	entityOf,
+	inMemoryProvider,
+	optionalOf,
+	repositoryOf,
+} from "@afora/core";
+import { formulaContract } from "@afora/core/testing";
+import { ContentFormulas, formulas } from "../src/index";
+
+const root = join(import.meta.dir, "..");
+const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+
+const provider = inMemoryProvider();
+class Post extends entityOf(
+	blueprintOf((ctx) => ({ title: ctx.text })),
+	{ name: "Post", change: ["title"] },
+) {}
+const Posts = repositoryOf({
+	entity: Post,
+	provider,
+	actions: ["findById", "update"],
+});
+
+formulaContract({ describe, it, expect }, ContentFormulas, {
+	entries: manifest.afora.formulas,
+	cases: {
+		revisioned: {
+			entity: (formulas: never) =>
+				entityOf(
+					blueprintOf(() => ({ entry: optionalOf(Post) })),
+					{ name: "PostRevision", formulas },
+				),
+			repository: (entity: never) =>
+				repositoryOf({
+					entity,
+					provider,
+					relations: [Posts],
+					actions: [
+						"findByNumberKey",
+						"findByLiveOf",
+						"findMany",
+						"findPage",
+						"create",
+						"update",
+					] as never,
+				}),
+		},
+	},
+} as never);
+
+test('the "afora" field of package.json is what the package exports (#657)', () => {
+	expect(manifest.afora).toEqual({
+		formulas: JSON.parse(JSON.stringify(formulas)),
+	});
+});
+
+test("no module imports a runtime: it loads in a browser and on Workers (#657)", () => {
+	const imports = readdirSync(join(root, "src")).flatMap((file) => {
+		const text = readFileSync(join(root, "src", file), "utf8");
+		return [...text.matchAll(/from "([^."][^"]*)"/g)].map((match) => match[1]);
+	});
+	expect([...new Set(imports)].sort()).toEqual([
+		"@afora/core",
+		"@afora/core/experimental",
+	]);
+});

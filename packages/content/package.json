@@ -1,0 +1,209 @@
+{
+	"name": "@afora/content",
+	"version": "27.2.0-beta.6",
+	"description": "Content for afora as formulas: revisions with a published version kept apart from the one being edited, scheduled publication and a tree of pages.",
+	"keywords": [
+		"afora",
+		"afora-formula",
+		"content",
+		"cms",
+		"revisions",
+		"publishing",
+		"tree"
+	],
+	"author": "Alan Reis <alanreisanjo@gmail.com> (https://github.com/Hoyasumii)",
+	"license": "MIT",
+	"homepage": "https://github.com/afora-framework/core/tree/main/packages/content#readme",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/afora-framework/core.git",
+		"directory": "packages/content"
+	},
+	"type": "module",
+	"sideEffects": false,
+	"main": "./dist/index.js",
+	"module": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js",
+			"default": "./dist/index.js"
+		},
+		"./package.json": "./package.json"
+	},
+	"files": [
+		"dist",
+		"LICENSE"
+	],
+	"engines": {
+		"bun": ">=1.4.4",
+		"node": ">=22"
+	},
+	"afora": {
+		"formulas": [
+			{
+				"name": "revisioned",
+				"module": "@afora/content",
+				"export": "ContentFormulas",
+				"version": "1.0.0",
+				"description": "Stored versions of the entries of another entity, the published one kept apart from the one being edited.",
+				"requires": {
+					"keys": {
+						"entry": "entity"
+					}
+				},
+				"keeps": [
+					"create"
+				],
+				"recordPlugins": [
+					{
+						"name": "revisioned",
+						"version": "1.0.0",
+						"description": "One stored version of an entry: its number, its values and whether it is the published one.",
+						"fields": {
+							"number": {
+								"type": "integer",
+								"with": {
+									"min": 1
+								}
+							},
+							"numberKey": "string",
+							"values": "json",
+							"author": {
+								"type": "string",
+								"optional": true
+							},
+							"liveOf": {
+								"type": "string",
+								"optional": true
+							},
+							"publishedAt": {
+								"type": "dateTime",
+								"optional": true
+							}
+						},
+						"unique": [
+							"numberKey",
+							"liveOf"
+						],
+						"members": [
+							"goLive",
+							"retire"
+						]
+					}
+				],
+				"useCasePlugins": [
+					{
+						"name": "revise",
+						"version": "1.0.0",
+						"description": "Changes the change keys of an entry the input gives, and stores what it became as its next revision.",
+						"actions": [
+							"create",
+							"findMany"
+						],
+						"plugins": [
+							"revisioned"
+						]
+					},
+					{
+						"name": "revisions",
+						"version": "1.0.0",
+						"description": "The revisions of an entry, the newest first, by page.",
+						"actions": [
+							"findPage"
+						],
+						"plugins": [
+							"revisioned"
+						]
+					},
+					{
+						"name": "revision",
+						"version": "1.0.0",
+						"description": "One revision of an entry, by its number.",
+						"actions": [
+							"findByNumberKey"
+						],
+						"plugins": [
+							"revisioned"
+						]
+					}
+				],
+				"gives": {
+					"useCases": {
+						"revise": {
+							"plugin": "revise",
+							"route": {
+								"method": "put",
+								"path": "/{entryId}"
+							},
+							"access": {
+								"scopes": [
+									"content:write"
+								],
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"revisions": {
+							"plugin": "revisions",
+							"route": {
+								"method": "get",
+								"path": "/{entryId}/revisions"
+							},
+							"access": {
+								"scopes": [
+									"content:write"
+								]
+							}
+						},
+						"revision": {
+							"plugin": "revision",
+							"route": {
+								"method": "get",
+								"path": "/{entryId}/revisions/{number}"
+							},
+							"access": {
+								"scopes": [
+									"content:write"
+								]
+							}
+						}
+					},
+					"operations": {
+						"create": {
+							"omit": [
+								"number",
+								"numberKey",
+								"values",
+								"author",
+								"liveOf",
+								"publishedAt"
+							]
+						}
+					}
+				}
+			}
+		]
+	},
+	"publishConfig": {
+		"access": "public",
+		"provenance": true
+	},
+	"scripts": {
+		"typecheck": "bun check",
+		"build": "rm -rf dist && bun build ./src/index.ts --outdir ./dist --target node --format esm --splitting --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
+		"catalog": "bun ../../scripts/afora-fields.ts",
+		"test": "bun test"
+	},
+	"devDependencies": {
+		"@types/bun": "^1.4.4",
+		"@afora/drizzle": "workspace:*",
+		"drizzle-orm": "0.45.4"
+	},
+	"peerDependencies": {
+		"@afora/core": ">=27.2.0-beta.6",
+		"typebox": "^1"
+	}
+}

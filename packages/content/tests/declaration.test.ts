@@ -1,0 +1,105 @@
+import { expect, test } from "bun:test";
+import {
+	Authenticatable,
+	blueprintOf,
+	commandOf,
+	entityOf,
+	optionalOf,
+	repositoryOf,
+	resourceOf,
+} from "@afora/core";
+import { ContentFormulas } from "../src/index";
+
+const { revisioned } = ContentFormulas.context;
+
+/** Declares the revisions of `Entry`; `tenants` scopes one of the two repositories. */
+function declare(
+	Entry: unknown,
+	scoped: { entry?: boolean; revision?: boolean } = {},
+) {
+	const scope = { key: "tenantId", context: "tenantId" } as const;
+	class Revision extends entityOf(
+		blueprintOf((ctx) => ({
+			tenantId: ctx.text,
+			entry: optionalOf(Entry as never),
+		})),
+		{ name: "Revision", formulas: [revisioned] },
+	) {}
+	const Entries = repositoryOf({
+		entity: Entry as never,
+		actions: ["findById", "update"],
+		...(scoped.entry ? { scope } : {}),
+	} as never);
+	const Revisions = repositoryOf({
+		entity: Revision,
+		relations: [Entries],
+		actions: [
+			"findByNumberKey",
+			"findByLiveOf",
+			"findMany",
+			"findPage",
+			"create",
+			"update",
+		],
+		...(scoped.revision ? { scope } : {}),
+	} as never);
+	return () =>
+		commandOf({
+			name: "Content",
+			transaction: true,
+			context: blueprintOf((ctx) => ({ tenantId: ctx.text })),
+			useCases: (ctx) =>
+				resourceOf(Revisions, { path: "/r", actions: [] })(ctx),
+		});
+}
+
+/** Why a declaration was refused. */
+function reasonOf(declare: () => unknown): string {
+	try {
+		declare();
+	} catch (error) {
+		return String(
+			(error as { details?: { reason?: unknown } }).details?.reason ?? error,
+		);
+	}
+	return "declared";
+}
+
+const change = ["title"] as never;
+
+test("an entry with a sensitive key is refused when declared, with the key named (#657)", () => {
+	class Account extends entityOf(
+		blueprintOf((ctx) => ({ title: ctx.text })),
+		{ name: "Account", change, plugins: [Authenticatable] },
+	) {}
+	expect(reasonOf(declare(Account))).toContain('"password"');
+});
+
+test("an entry with a nested sensitive key is refused too (#657)", () => {
+	class Note extends entityOf(
+		blueprintOf((ctx) => ({
+			title: ctx.text,
+			meta: blueprintOf((inner) => ({ secret: inner.password })),
+		})),
+		{ name: "Note", change },
+	) {}
+	expect(reasonOf(declare(Note))).toContain('"meta.secret"');
+});
+
+test("an entry of another tenant scope than its revisions is refused (#657)", () => {
+	class Page extends entityOf(
+		blueprintOf((ctx) => ({ tenantId: ctx.text, title: ctx.text })),
+		{ name: "Page", change },
+	) {}
+	expect(reasonOf(declare(Page, { revision: true }))).toContain("same scope");
+	expect(reasonOf(declare(Page, { entry: true }))).toContain("same scope");
+	expect(declare(Page, { entry: true, revision: true })).not.toThrow();
+});
+
+test("an entry that is ownable is refused: no use case of a revision checks an owner (#657)", () => {
+	class Mine extends entityOf(
+		blueprintOf((ctx) => ({ title: ctx.text })),
+		{ name: "Mine", change, formulas: (ctx) => [ctx.ownable] },
+	) {}
+	expect(reasonOf(declare(Mine))).toContain('is "ownable"');
+});

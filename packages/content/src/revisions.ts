@@ -1,0 +1,315 @@
+import {
+	BooleanProperty,
+	JsonProperty,
+	listOf,
+	optionalOf,
+	StdUseCases,
+	StringProperty,
+	UseCaseEntityNotFound,
+	useCasePluginOf,
+} from "@afora/core";
+import { sensitivePathOf, useCaseTargetOf } from "@afora/core/experimental";
+import { REVISION_KEYS } from "./records";
+import {
+	fields,
+	inputs,
+	metaOf,
+	type RunOptions,
+	type Target,
+} from "./shared";
+
+interface Entry {
+	readonly id: string;
+	readonly [key: string]: unknown;
+}
+
+interface Revision {
+	readonly id: string;
+	readonly entry: Entry;
+	readonly number: number;
+	readonly values: Readonly<Record<string, unknown>>;
+	readonly author?: string | undefined;
+	readonly liveOf?: string | undefined;
+	readonly publishedAt?: string | undefined;
+	readonly createdAt: string;
+}
+
+interface Revisions {
+	create(input: object): Promise<Revision>;
+	findByNumberKey(key: string): Promise<Revision | undefined>;
+	findMany(query: object): Promise<readonly Revision[]>;
+	findPage(query: object): Promise<{
+		readonly items: readonly Revision[];
+		readonly total: number;
+		readonly limit: number;
+		readonly offset: number;
+	}>;
+}
+
+const revisionsOf = ({ dependencies }: RunOptions): Revisions =>
+	dependencies.repository as Revisions;
+
+/** A revision as the use cases of an editor answer it: its entry by id, never the entry. */
+const RevisionView = fields(() => ({
+	id: StringProperty,
+	entryId: StringProperty,
+	number: inputs.number,
+	values: JsonProperty,
+	author: optionalOf(StringProperty),
+	publishedAt: optionalOf(StringProperty),
+	/** Whether it is the published one. */
+	live: BooleanProperty,
+	createdAt: StringProperty,
+}));
+
+const viewOf = (revision: Revision) => ({
+	id: revision.id,
+	entryId: revision.entry.id,
+	number: revision.number,
+	values: revision.values,
+	...(revision.author === undefined ? {} : { author: revision.author }),
+	...(revision.publishedAt === undefined
+		? {}
+		: { publishedAt: revision.publishedAt }),
+	live: revision.liveOf !== undefined,
+	createdAt: revision.createdAt,
+});
+
+/** What the use cases know of the entity that revisions are of. */
+function entryOf(target: Target, actions: readonly string[]) {
+	const open = REVISION_KEYS.filter((key) => target.changeKeys.includes(key));
+	if (open.length > 0) {
+		target.unavailable(
+			`${open.map((key) => `"${key}"`).join(", ")} must not be in the change of the entity: the use cases of the revisions set them`,
+		);
+	}
+	const entries = target.relation("entry", actions);
+	const entry = useCaseTargetOf(entries, "content");
+	if (entry.scope?.context !== target.scope?.context) {
+		target.unavailable(
+			`its repository and that of ${entry.entityName} must have the same scope: a revision is of the tenant of its entry`,
+		);
+	}
+	for (const { key, identity } of entry.fields) {
+		if (identity) continue;
+		const path = sensitivePathOf(entry.entity as never, [key]);
+		if (path !== undefined) {
+			target.unavailable(
+				`"${path}" of ${entry.entityName} is sensitive or encrypted, and a revision is a copy of the entry: it takes no such key`,
+			);
+		}
+	}
+	if (entry.fields.some(({ plugin }) => plugin === "ownable")) {
+		target.unavailable(
+			`${entry.entityName} is "ownable", and the use cases of the revisions check no owner: they cannot change it`,
+		);
+	}
+	/** The keys it declares itself: a key of a plugin is not of a revision. */
+	const declared = entry.fields.filter(
+		({ identity, plugin, key }) =>
+			!identity && plugin === undefined && key !== entry.scope?.key,
+	);
+	return { entries, entry, declared };
+}
+
+type Declared = ReturnType<typeof entryOf>["declared"];
+
+/** The values of an entry that a revision keeps: an entity it holds by its id. */
+function valuesOf(declared: Declared, item: Entry): Record<string, unknown> {
+	const idOf = (value: unknown) => (value as Entry | undefined)?.id;
+	return JSON.parse(
+		JSON.stringify(
+			Object.fromEntries(
+				declared.map(({ key, kind, input }) => {
+					const value = item[key];
+					if (kind === "entity") return [input.key, idOf(value)];
+					if (kind === "entity-list") {
+						return [key, (value as unknown[] | undefined)?.map(idOf)];
+					}
+					return [key, value];
+				}),
+			),
+		),
+	);
+}
+
+/** Stores `item` as the next revision of its entry, whose row the call holds. */
+async function record(
+	declared: Declared,
+	item: Entry,
+	author: string | undefined,
+	run: RunOptions,
+): Promise<Revision> {
+	const revisions = revisionsOf(run);
+	const [latest] = await revisions.findMany({
+		where: { entry: item.id },
+		orderBy: [{ key: "number", direction: "desc" }],
+		limit: 1,
+	});
+	const number = (latest?.number ?? 0) + 1;
+	return revisions.create({
+		entry: item,
+		number,
+		numberKey: `${item.id}:${number}`,
+		values: valuesOf(declared, item),
+		...(author === undefined ? {} : { author }),
+	});
+}
+
+/** Loads the entry of `$input.entryId` and holds it, so that two calls number one after the other. */
+const holding = [
+	{
+		find: "entries.findById",
+		args: ["$input.entryId"],
+		lock: true,
+		as: "item",
+	},
+	{ ensure: "exists", value: "$item", error: UseCaseEntityNotFound },
+] as const;
+
+/** The context key of the author: absent for a caller the access does not name. */
+const AUTHOR = fields(() => ({ userId: optionalOf(StringProperty) }));
+
+/** Changes the entry and keeps what it became as a new revision. */
+export const revise = useCasePluginOf("revise", {
+	description:
+		"Changes the change keys of an entry the input gives, and stores what it became as its next revision.",
+	requires: {
+		actions: ["create", "findMany"],
+		plugins: ["revisioned"],
+	},
+	compile: (target, options) => {
+		const { entries, declared } = entryOf(target, ["findById", "update"]);
+		const meta = metaOf(target, options, "Revise");
+		// The update of the entry itself: its input, its conversions, its rules.
+		const Update = StdUseCases.context.update(entries as never, {
+			name: `${meta.name}Entry`,
+		}) as unknown as UpdateClass;
+		const { id, ...given } = Update.blueprint.properties;
+		const change = async (
+			input: Readonly<Record<string, unknown>>,
+			context: object,
+			run: RunOptions,
+		) => {
+			const { entryId, ...values } = input;
+			const { item: saved } = await new Update(
+				{ ...values, id: entryId },
+				{ context },
+			).execute({ repository: run.dependencies.entries });
+			return viewOf(await record(declared, saved, userIdOf(context), run));
+		};
+		return {
+			...meta,
+			context: AUTHOR,
+			blueprint: fields(() => ({ ...given, entryId: id as never })),
+			response: fields(() => ({ item: RevisionView })),
+			dependencies: { repository: target.repository, entries },
+			errors: [UseCaseEntityNotFound],
+			steps: [
+				...holding,
+				{
+					run: "change",
+					fn: change,
+					args: ["$input", "$context"],
+					as: "saved",
+				},
+				{ return: { item: "$saved" } },
+			],
+		};
+	},
+});
+
+const userIdOf = (context: object | undefined): string | undefined =>
+	(context as { userId?: string } | undefined)?.userId;
+
+interface UpdateClass {
+	readonly blueprint: {
+		readonly properties: Readonly<Record<string, unknown>>;
+	};
+	new (
+		input: object,
+		options: { context: object },
+	): {
+		execute(overrides: object): Promise<{ item: Entry }>;
+	};
+}
+
+/** The revisions of an entry, the newest first. */
+export const revisions = useCasePluginOf("revisions", {
+	description: "The revisions of an entry, the newest first, by page.",
+	requires: { actions: ["findPage"], plugins: ["revisioned"] },
+	compile: (target, options) => {
+		const { entries } = entryOf(target, []);
+		const page = async (
+			input: { entryId: string; limit?: number; offset?: number },
+			run: RunOptions,
+		) => {
+			const found = await revisionsOf(run).findPage({
+				where: { entry: input.entryId },
+				orderBy: [{ key: "number", direction: "desc" }],
+				limit: input.limit ?? 20,
+				offset: input.offset ?? 0,
+			});
+			return { ...found, items: found.items.map(viewOf) };
+		};
+		return {
+			...metaOf(target, options, "Revisions"),
+			blueprint: fields(() => ({
+				entryId: useCaseTargetOf(entries).field("id").field,
+				limit: optionalOf(inputs.limit),
+				offset: optionalOf(inputs.offset),
+			})),
+			response: fields(() => ({
+				items: listOf(RevisionView),
+				total: inputs.offset,
+				limit: inputs.limit,
+				offset: inputs.offset,
+			})),
+			dependencies: { repository: target.repository },
+			steps: [
+				{ run: "page", fn: page, args: ["$input"], as: "page" },
+				{ return: "$page" },
+			],
+		};
+	},
+});
+
+/** The revision of a number of an entry, or a 404. */
+async function find(
+	entryId: string,
+	number: number,
+	run: RunOptions,
+): Promise<Revision> {
+	const found = await revisionsOf(run).findByNumberKey(`${entryId}:${number}`);
+	if (found === undefined) {
+		throw new UseCaseEntityNotFound({ source: "revision" });
+	}
+	return found;
+}
+
+/** One revision of an entry. */
+export const revision = useCasePluginOf("revision", {
+	description: "One revision of an entry, by its number.",
+	requires: { actions: ["findByNumberKey"], plugins: ["revisioned"] },
+	compile: (target, options) => {
+		const { entries } = entryOf(target, []);
+		const get = async (
+			input: { entryId: string; number: number },
+			run: RunOptions,
+		) => viewOf(await find(input.entryId, input.number, run));
+		return {
+			...metaOf(target, options, "Revision"),
+			blueprint: fields(() => ({
+				entryId: useCaseTargetOf(entries).field("id").field,
+				number: inputs.number,
+			})),
+			response: fields(() => ({ item: RevisionView })),
+			dependencies: { repository: target.repository },
+			errors: [UseCaseEntityNotFound],
+			steps: [
+				{ run: "get", fn: get, args: ["$input"], as: "found" },
+				{ return: { item: "$found" } },
+			],
+		};
+	},
+});

@@ -106,6 +106,19 @@
         "@afora/rag",
       ],
     },
+    "packages/content": {
+      "name": "@afora/content",
+      "version": "27.2.0-beta.6",
+      "devDependencies": {
+        "@afora/drizzle": "workspace:*",
+        "@types/bun": "^1.4.4",
+        "drizzle-orm": "0.45.4",
+      },
+      "peerDependencies": {
+        "@afora/core": ">=27.2.0-beta.6",
+        "typebox": "^1",
+      },
+    },
     "packages/create-afora": {
       "name": "create-afora",
       "version": "27.2.0-beta.6",
@@ -372,6 +385,8 @@
     "@afora/cli": ["@afora/cli@workspace:packages/cli"],
 
     "@afora/codegen": ["@afora/codegen@workspace:packages/codegen"],
+
+    "@afora/content": ["@afora/content@workspace:packages/content"],
 
     "@afora/core": ["@afora/core@link:.", { "hasInstallScript": true }],
 
