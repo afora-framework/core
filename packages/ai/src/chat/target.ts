@@ -22,19 +22,42 @@ function checkOwnKeys(target: Target, plugin: string, given: string[]): void {
 	}
 }
 
+/** The parts of a formula that reach rows: what runs, or what shows them. */
+const REACHES: readonly string[] = ["useCase", "job", "subscription", "view"];
+
 /**
- * Refuses a formula that gives use cases over a message: who one belongs to is
- * the owner of its thread, which none of them knows.
+ * Refuses what another formula gives over a thread or a message and the chat
+ * cannot hold to its owner: it is closed to any formula it does not know. A
+ * thread takes the standard use cases `conversation` adds its owner to; a
+ * message takes none, since its owner is that of its thread.
  */
-function checkMessageFormulas(target: Target): void {
-	const part = formulaPlanOf(target.entity)?.parts.find(
-		({ kind, origin }) => kind === "useCase" && origin.formula !== "message",
+function checkFormulas(target: Target, own: "conversation" | "message"): void {
+	const parts = formulaPlanOf(target.entity)?.parts ?? [];
+	// The standard use cases `conversation` gives options to, the owner among
+	// them: a use case of one of these names, made by that standard one, has it.
+	const guarded = new Set(
+		parts.flatMap(({ kind, name, origin }) =>
+			own === "conversation" && kind === "operation" && origin.formula === own
+				? [name]
+				: [],
+		),
 	);
-	if (part !== undefined) {
-		target.unavailable(
-			`the formula "${part.origin.formula}" gives ${target.entityName} a use case, and a message is its thread owner's: that use case would reach it by its id alone, so ${target.entityName} takes no such formula`,
-		);
-	}
+	const open = parts.find(
+		(part) =>
+			REACHES.includes(part.kind) &&
+			part.origin.formula !== own &&
+			!(
+				part.kind === "useCase" &&
+				guarded.has(part.name) &&
+				(part.value as { readonly plugin?: unknown }).plugin === part.name
+			),
+	);
+	if (open === undefined) return;
+	const owner =
+		own === "conversation" ? "its owner" : "the owner of its thread";
+	target.unavailable(
+		`the formula "${open.origin.formula}" gives ${target.entityName} the ${open.kind} "${open.name}", which the chat cannot hold to ${owner}: it would reach a row whoever it belongs to, so ${target.entityName} takes no such formula`,
+	);
 }
 
 /** The threads behind the key `thread` of a message, with the `actions` needed. */
@@ -42,7 +65,7 @@ export function threadsOf(
 	target: Target,
 	actions: readonly string[],
 ): { readonly repository: AnyRepository; readonly thread: Target } {
-	checkMessageFormulas(target);
+	checkFormulas(target, "message");
 	const repository = target.relation("thread", actions);
 	const thread = useCaseTargetOf(repository, "chat");
 	if (!hasPlugin(thread.entity, "conversation")) {
@@ -55,6 +78,7 @@ export function threadsOf(
 			`the repository of ${thread.entityName} and that of ${target.entityName} must have the same scope, or none: the tenants of one would not be those of the other`,
 		);
 	}
+	checkFormulas(thread, "conversation");
 	checkOwnKeys(thread, "conversation", []);
 	checkOwnKeys(target, "message", ["thread"]);
 	return { repository, thread };

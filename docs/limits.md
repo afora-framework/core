@@ -127,6 +127,7 @@ See [Localized fields](localized.md).
 
 ## Threads and messages
 
+- **No formula of your own reaches a thread or a message:** one that gives a use case, job, subscription or view over either is refused. See [Threads and messages](chat.md#the-standard-operations).
 - **The tools act on the application `chatToolsOf` names,** not on the copy `testApplicationOf` makes of it. See [Threads and messages](chat.md#tools).
 - **An answer cut by a failure keeps no `usage`,** and one whose process died is not stored at all. See [Threads and messages](chat.md).
 - **The history sent to the model has no tool call of earlier answers,** only their text. See [Threads and messages](chat.md).

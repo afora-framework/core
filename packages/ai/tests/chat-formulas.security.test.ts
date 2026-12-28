@@ -9,8 +9,10 @@ import {
 	repositoryOf,
 	resetApplication,
 	resourceOf,
+	useCasePluginOf,
 } from "@afora/core";
 import { problemOf, statusOf } from "@afora/core/adapters";
+import { formulaOf } from "@afora/core/experimental";
 import { ChatFormulas } from "../src/chat";
 import { Thread } from "./chat.fixtures";
 
@@ -34,6 +36,7 @@ async function statusFrom(call: Promise<unknown>): Promise<number> {
 async function served(
 	formulas: (ctx: any) => readonly unknown[],
 	more: readonly string[] = [],
+	settings: object = {},
 ) {
 	class Topic extends entityOf(
 		blueprintOf((ctx) => ({ topic: ctx.optional.text })),
@@ -53,6 +56,7 @@ async function served(
 			"update",
 			...more,
 		] as never,
+		...settings,
 	});
 	const Commands = commandOf({
 		name: "Topics",
@@ -103,6 +107,16 @@ describe("a formula on a thread carries its owner", () => {
 		},
 	);
 
+	test("softDeletable: another caller cannot restore (#676)", async () => {
+		const { run } = await served(
+			(ctx) => [ctx.softDeletable],
+			["delete", "restore", "exists"],
+			{ deletion: "soft" },
+		);
+		const { item } = await run("create", { topic: "mine" }, "ana");
+		expect(await statusFrom(run("restore", { id: item.id }, "bia"))).toBe(404);
+	});
+
 	test("searchable: a search finds only the threads of the caller (#676)", async () => {
 		const { run } = await served(
 			(ctx) => [ctx.searchable({ keys: ["topic"] })],
@@ -135,6 +149,100 @@ describe("a formula on a thread carries its owner", () => {
 			archive: ctx.archive(Rows, { access: CALLER }),
 		});
 		expect(() => commandOf({ name: "Kept", useCases })).toThrow("conversation");
+	});
+});
+
+const Index = useCasePluginOf("indexThread", {
+	description: "Reads a thread by its id.",
+	compile: (target) => ({
+		name: "IndexThread",
+		blueprint: blueprintOf(() => ({})),
+		response: blueprintOf(() => ({})),
+		dependencies: { rows: target.repository },
+		steps: [{ return: {} }],
+	}),
+});
+
+describe("a formula the chat does not know is refused on a thread", () => {
+	/** The chat over a thread that lists `formula` too. */
+	const declare = (formula: unknown) => () => {
+		class Topic extends entityOf(
+			blueprintOf(() => ({})),
+			{
+				name: "Topic",
+				// biome-ignore lint/suspicious/noExplicitAny: a formula of the test
+				formulas: [conversation, formula] as any,
+			},
+		) {}
+		class Line extends entityOf(
+			blueprintOf(() => ({ thread: Topic })),
+			{ name: "Line", formulas: [message({ model: "fast" })] },
+		) {}
+		const Topics = repositoryOf({
+			entity: Topic,
+			actions: [
+				"findById",
+				"findMany",
+				"findCursor",
+				"create",
+				"patchMany",
+				"deleteMany",
+			],
+		});
+		const Lines = repositoryOf({
+			entity: Line,
+			relations: [Topics],
+			actions: ["findMany", "findCursor", "create", "deleteMany"],
+		});
+		commandOf({
+			name: "Chat",
+			useCases: resourceOf(Lines, {
+				path: "/threads",
+				actions: [],
+			}) as never,
+		});
+	};
+
+	test.each([
+		[
+			"a use case",
+			formulaOf("pinned", {
+				useCases: {
+					pin: {
+						plugin: Index,
+						route: { method: "post", path: "/{id}/pin" },
+						access: CALLER,
+					},
+				},
+			}),
+		],
+		[
+			"a standard name over a plugin of its own",
+			formulaOf("shelved", { useCases: { archive: { plugin: Index } } }),
+		],
+		[
+			"a subscription that reads the row",
+			formulaOf("indexed", {
+				useCases: { read: { plugin: Index } },
+				subscriptions: { reading: { on: "TopicCreated", run: "read" } },
+			}),
+		],
+		[
+			"a job",
+			formulaOf("swept", {
+				useCases: { sweep: { plugin: Index } },
+				jobs: { sweeping: { every: { hours: 1 }, run: "sweep" } },
+			}),
+		],
+		[
+			"a view",
+			formulaOf("shown", {
+				views: { card: () => blueprintOf((ctx) => ({ title: ctx.text })) },
+			}),
+		],
+	])("%s (#676)", (_, formula) => {
+		expect(declare(formula)).toThrow(`the formula "${formula.name}" gives`);
+		expect(declare(formula)).toThrow("owner");
 	});
 });
 
@@ -232,6 +340,6 @@ describe("a message takes no formula whose use cases cannot know its owner", () 
 				}) as never,
 			});
 		};
-		expect(declare).toThrow(`the formula "${name}" gives`);
+		expect(declare).toThrow(`the formula "${name}"`);
 	});
 });
