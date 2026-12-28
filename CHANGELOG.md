@@ -12,7 +12,7 @@
 
 ### Answers in parts
 
-- **A use case can answer in parts,** experimental: with `parts`, `execute` may be `async *execute()`. Each part is checked and masked, `command.run` takes `onPart` and `signal`, and an aborted call is a `CallAborted`. See [Answers in parts](docs/parts.md) (#675).
+- **A use case can answer in parts,** experimental: with `parts`, `execute` may be `async *execute()`. Each part is checked and masked, `command.run` takes `onPart` and `signal`, and an aborted call is a `CallAborted`; the events of what it wrote are delivered once its generator settles. See [Answers in parts](docs/parts.md) (#675).
 - The HTTP sinks send them as server-sent events to a request that asks for `text/event-stream`, and `@afora/ws` under the id of the call. `clientOf` has `api.Name.parts`, the OpenAPI document and the served contracts describe them, and `afora.json` declares them with `useCases.<Name>.parts` (#675).
 
 ## 27.2.0-beta.6 — 2026-12-27

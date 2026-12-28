@@ -1072,11 +1072,14 @@ export function compileRoutes(
 							JSON.stringify(responseJsonOf(respondedWith(parts, part))),
 						signal: request.signal,
 						run: async (streamed) => {
-							const { response } = await answerOf(input, {
+							const { sent, response } = await answerOf(input, {
 								...call,
 								...streamed,
 							});
-							return JSON.stringify(responseJsonOf(response)) ?? "null";
+							// A 204 has no body, so the event has no response.
+							return sent === 204
+								? "null"
+								: (JSON.stringify(responseJsonOf(response)) ?? "null");
 						},
 						// Without the request, which the server may have let go.
 						problem: (error) =>

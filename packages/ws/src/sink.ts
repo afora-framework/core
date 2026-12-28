@@ -3,6 +3,7 @@ import {
 	InvalidOutputStage,
 	type Principal,
 	toOpenAPI,
+	UseCaseLimitReached,
 } from "@afora/core";
 import {
 	type Authenticator,
@@ -73,6 +74,14 @@ export interface WebSocketOptions {
 	readonly live?: boolean | LiveOptions;
 	/** The largest message read, in bytes. 1 MiB by default. */
 	readonly maxMessageBytes?: number;
+	/**
+	 * The most calls with `parts` one session runs at once, from 1 to 1000;
+	 * past it a call is a 429 problem. A cancelled one counts until its
+	 * generator settles.
+	 *
+	 * @default 32
+	 */
+	readonly maxStreams?: number;
 	/** Adds the `trace` to problems and the real `detail` to 5xx ones. Off by default. */
 	readonly debug?: boolean;
 }
@@ -164,6 +173,7 @@ type Obj = Record<string, unknown>;
 interface Taking {
 	readonly signal: AbortSignal;
 	readonly onPart?: (part: unknown) => Promise<void>;
+	readonly onAbandoned?: (closing: Promise<void>) => void;
 }
 
 function isObject(value: unknown): value is Obj {
@@ -180,6 +190,7 @@ function validate(options: WebSocketOptions): string | undefined {
 				"subscriptions",
 				"live",
 				"maxMessageBytes",
+				"maxStreams",
 				"debug",
 			].includes(key)
 		) {
@@ -187,6 +198,15 @@ function validate(options: WebSocketOptions): string | undefined {
 		}
 	}
 	const { include, context, subscriptions, maxMessageBytes, debug } = given;
+	const { maxStreams } = given;
+	if (
+		maxStreams !== undefined &&
+		(!Number.isInteger(maxStreams) ||
+			(maxStreams as number) < 1 ||
+			(maxStreams as number) > 1000)
+	) {
+		return "Expected websocket.maxStreams to be a whole number from 1 to 1000.";
+	}
 	if (
 		include !== undefined &&
 		(!Array.isArray(include) ||
@@ -346,6 +366,7 @@ export const websocket = sinkOf<
 		const include = options.include;
 		const patterns = options.subscriptions?.topics ?? [];
 		const maxBytes = options.maxMessageBytes ?? 1_048_576;
+		const maxStreams = options.maxStreams ?? 32;
 		const debug = options.debug === true;
 		if (include) {
 			const known = new Set(operations.map((operation) => operation.id));
@@ -469,6 +490,7 @@ export const websocket = sinkOf<
 				idempotencyKey?: string;
 				onPart?: Taking["onPart"];
 				signal?: AbortSignal;
+				onAbandoned?: Taking["onAbandoned"];
 			} = {
 				...taking,
 				...(idempotencyKey === undefined ? {} : { idempotencyKey }),
@@ -584,6 +606,8 @@ export const websocket = sinkOf<
 			/** The calls with `parts`, by their id, and how many others each id has. */
 			const streaming = new Map<WsRequestId, AbortController>();
 			const calling = new Map<WsRequestId, number>();
+			/** The calls with `parts` whose generator has not settled. */
+			let generating = 0;
 			const send = (
 				reply: WsReply | WsLivePush | WsRoomEnd | WsPart | string,
 			) => {
@@ -732,12 +756,32 @@ export const websocket = sinkOf<
 						else if (id !== null) calling.delete(id);
 					}
 				}
+				if (generating >= maxStreams) {
+					return send({
+						id,
+						problem: problemOf(
+							new UseCaseLimitReached({
+								source: "websocket",
+								details: { code: "limit_reached", retryAfter: 1 },
+							}),
+							{ status: 429, debug },
+						),
+					});
+				}
 				const aborter = new AbortController();
 				const { signal } = aborter;
 				streaming.set(id, aborter);
+				generating++;
+				let closing: Promise<void> | undefined;
+				const release = () => {
+					generating--;
+				};
 				try {
 					const reply = await call(request, id, values, principal, {
 						signal,
+						onAbandoned: (left) => {
+							closing = left;
+						},
 						onPart: async (part) => {
 							signal.throwIfAborted();
 							send({ id, part: outputValueOf(part) });
@@ -747,6 +791,8 @@ export const websocket = sinkOf<
 					send(reply);
 				} finally {
 					streaming.delete(id);
+					if (closing === undefined) release();
+					else void closing.then(release);
 				}
 			};
 

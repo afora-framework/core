@@ -12,4 +12,6 @@ export interface PartsCall {
 	readonly onPart?: OnPart | undefined;
 	/** Ends the iteration of the parts when aborted. */
 	readonly signal?: AbortSignal | undefined;
+	/** Told of a generator an abort left running; `closing` resolves once it closed. */
+	readonly onAbandoned?: ((closing: Promise<void>) => void) | undefined;
 }

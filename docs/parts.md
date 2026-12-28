@@ -66,16 +66,17 @@ A use case called as a dependency of another has its parts checked and dropped, 
 
 ## In process
 
-`command.run` takes `onPart`, called with each part and awaited, and `signal`:
+`command.run` takes `onPart`, called with each part and awaited, and `signal`. In process a part is not masked, as the response of `command.run` is not: pass it through `outputValueOf` before it leaves the process.
 
 <!-- docs:code context
+import { outputValueOf } from "@afora/core/adapters";
 import { Chat } from "./answer";
 declare const socket: WebSocket;
 declare const signal: AbortSignal;
 -->
 ```ts
 await Chat.run("answer", { question: "one two" }, {
-	onPart: (part) => socket.send(JSON.stringify(part)),
+	onPart: (part) => socket.send(JSON.stringify(outputValueOf(part))),
 	signal,
 });
 ```
@@ -85,6 +86,10 @@ The next part is not asked for until `onPart` is done. If it throws, the generat
 ## Stop a call
 
 `this.signal` is the signal of the call, in the use case and in the dependencies it calls, and `scope.signal` in a [service](use-cases.md) made for it. It is always an `AbortSignal`; without one given, it never aborts. Hand it to what you await, such as `fetch`: nothing is cut by force. An aborted call rejects with `CallAborted`, between parts or before it starts. What the use case already did is not undone.
+
+A dependency with `parts` is not interrupted: it runs to its end, so that what it cleans up is left whole, and it is the use case that answers the call that stops between its parts. In a dependency that should stop early, read `this.signal`.
+
+The events of what an aborted call wrote are kept: the [event policy](commands.md), its publishers and subscriptions get them once the generator has settled, its `finally` included, after the call has rejected. A failure there is logged, and `stop()` of the application waits for them, up to 25 seconds.
 
 ## Over HTTP
 
@@ -98,13 +103,13 @@ The stream is server-sent events:
 | `result`  | The response, as JSON. Always the last event.         |
 | `problem` | The problem of an error, as JSON. In place of result. |
 
-Authentication, access, limits, the validation of the input and an error thrown before the first part answer with their usual status. Once the stream has started the status is 200, so an error after it is the `problem` event, and a status set with `withStatus` is checked but not sent. A comment is sent every 15 seconds while nothing else is. A client that leaves aborts the call. A proxy or a middleware that buffers or compresses the response holds the parts back.
+Authentication, access, limits, the validation of the input and an error thrown before the first part answer with their usual status. Once the stream has started the status is 200, so an error after it is the `problem` event, and a status set with `withStatus` is checked but not sent. A comment is sent every 15 seconds while nothing else is. A client that leaves aborts the call. A route with status 204 sends a `result` event with `null`, as its JSON answer has no body. A proxy or a middleware that buffers or compresses the response holds the parts back.
 
 On AWS Lambda, [`@afora/lambda`](../packages/lambda/README.md) gives the response alone.
 
 ## Over a WebSocket
 
-With the [`websocket`](../packages/ws/README.md) stage, send `"parts": true` with an `id`. Each part arrives as `{ "id", "part" }`, then the answer as `{ "id", "value" }` or `{ "id", "problem" }`. `{ "cancel": id }` aborts that call, and closing the socket aborts them all.
+With the [`websocket`](../packages/ws/README.md) stage, send `"parts": true` with an `id`. Each part arrives as `{ "id", "part" }`, then the answer as `{ "id", "value" }` or `{ "id", "problem" }`. `{ "cancel": id }` aborts that call, and closing the socket aborts them all. A session runs at most 32 calls with parts at once (`maxStreams`, 1 to 1000); past it a call is a 429 `UseCaseLimitReached`. A cancelled call counts until its generator settles.
 
 ## A client
 
@@ -114,21 +119,44 @@ The [OpenAPI document](openapi.md) lists `text/event-stream` beside the JSON ans
 
 ## In afora.json
 
-```json afora:partial
+```json afora
 {
+	"version": 1,
+	"name": "chat",
 	"useCases": {
-		"Answer": {
+		"Speak": {
 			"input": { "fields": { "question": "string" } },
 			"parts": { "fields": { "text": "string" } },
 			"response": { "fields": { "words": "integer" } },
-			"route": { "method": "post", "path": "/answer" },
+			"route": { "method": "post", "path": "/speak" },
 			"access": { "public": true },
-			"implementation": { "import": "../answer#Answer" }
+			"implementation": { "import": "../speaker#Speaker" }
 		}
+	},
+	"commands": { "Voice": { "useCases": { "speak": "Speak" } } },
+	"outputs": {
+		"Api": { "commands": ["Voice"], "pipe": [{ "sink": "hono" }] }
 	}
 }
 ```
 
-`parts` is the name of a blueprint or `{ "fields": {...} }`. It goes with a hand-written `execute`, not with `steps`: the generated `AnswerBase` is the class your `async *execute()` extends.
+The implementation is a class that extends the generated one, here in `src/speaker.ts` with the code generated into `src/domain`:
+
+<!-- docs:code skip: extends the generated class; packages/codegen/tests/parts.test.ts runs it -->
+```ts
+import { SpeakBase } from "./domain/speak.use-case";
+
+export class Speaker extends SpeakBase {
+	override async *execute() {
+		const words = this.input.question.split(" ");
+		for (const text of words) {
+			yield { text };
+		}
+		return { words: words.length };
+	}
+}
+```
+
+`parts` is the name of a blueprint or `{ "fields": {...} }`. It goes with a hand-written `execute`, not with `steps`.
 
 See [Known limits](limits.md#answers-in-parts).

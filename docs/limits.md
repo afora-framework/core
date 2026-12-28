@@ -104,7 +104,8 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 ## Answers in parts
 
 - **AWS Lambda gives the whole answer.** `@afora/lambda` sends no part: the client gets the response once the use case returns. See [Answers in parts](parts.md).
-- **An abandoned generator runs to its next yield.** After an abort the call rejects at once, but what is being awaited is not cut: pass `this.signal` to it. Events the use case raises after the abort are lost. See [Stop a call](parts.md#stop-a-call).
+- **An abandoned generator runs to its next yield.** After an abort the call rejects at once, but what is being awaited is not cut: pass `this.signal` to it. See [Stop a call](parts.md#stop-a-call).
+- **The events of an aborted call wait for its generator.** They are delivered once it settles, so one that never settles never delivers them, and a process that ends before loses them. A command with parts has no transaction, so its subscriptions to declared events are refused. See [Stop a call](parts.md#stop-a-call).
 - **On Workers a WebSocket has no backpressure,** since the socket does not say how much it still holds. See [`@afora/ws`](../packages/ws/README.md).
 - **`new X().execute()` is typed as a generator** for a use case written as one, but resolves with the response. See [Declare it](parts.md#declare-it).
 - **A stream is not resumed.** A client that loses it calls again, which runs the use case again. `parts` cannot be `idempotent`. See [Over HTTP](parts.md#over-http).

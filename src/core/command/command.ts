@@ -19,6 +19,7 @@ import {
 } from "../environment/environment";
 import { eventPolicyTransactionOf } from "../event-policy/event-policy";
 import { resolvePublisher } from "../event-policy/publishers";
+import { isAbortedCall } from "../exception/aborted";
 import { ExceptionLayers } from "../exception/enums/exception-layers";
 import { Exception } from "../exception/exception";
 import { guard } from "../exception/guard";
@@ -76,10 +77,12 @@ import type {
 } from "../use-case/types/plugin.interface";
 import {
 	type AnyUseCaseClass,
+	closingOf,
 	executionStatusOf,
 	isUseCaseClass,
 	replacementsOf,
 } from "../use-case/use-case";
+import { trackAftermath } from "./aftermath";
 import {
 	CommandEventFailed,
 	InvalidCommandContext,
@@ -642,6 +645,8 @@ function declareCommand<
 				environments,
 				applicationReplacementsOf(UseCase)?.environments,
 			);
+		// `run` names what the call raised as `events` too.
+		const policy = events;
 		const run = async (declared: ExecutionScope | undefined) => {
 			const scope = withEnvironments(declared);
 			const useCase = new UseCase(input, {
@@ -649,7 +654,45 @@ function declareCommand<
 				[ScopeKey]: scope,
 				[PartsKey]: options?.[PartsKey],
 			});
-			const value = await useCase.execute();
+			// An abort keeps the writes, so it keeps their events: the caller has
+			// its rejection now, and they follow once the generator closed.
+			const followAbort = async () => {
+				try {
+					await closingOf(useCase);
+					const raised = useCase.pullEvents();
+					if (raised.length === 0) return;
+					await applyPolicy(
+						command as unknown as AnyCommand,
+						policy,
+						onEventError,
+						{
+							operation: op,
+							raised,
+							late: subscriptionsOfCommand(command)?.draftsOf(raised, op) ?? [],
+							context: callContext,
+							env,
+							logger: logger ?? silentLogger,
+							tracer,
+							span,
+						},
+					);
+				} catch (error) {
+					logFailure(logger, "command-failed", { command: where }, error);
+				}
+			};
+			let value: unknown;
+			try {
+				value = await useCase.execute();
+			} catch (error) {
+				if (
+					applies &&
+					options?.[PartsKey]?.signal?.aborted &&
+					isAbortedCall(error)
+				) {
+					trackAftermath(command, followAbort());
+				}
+				throw error;
+			}
 			const events = useCase.pullEvents();
 			if (applies && inTransaction !== undefined) {
 				// Its failure rolls the call back and is passed up as it is.
@@ -779,12 +822,13 @@ function declareCommand<
 				replace?: unknown;
 				onPart?: OnPart;
 				signal?: AbortSignal;
+				onAbandoned?: (closing: Promise<void>) => void;
 			},
 		) {
 			const sink =
 				options?.onPart === undefined && options?.signal === undefined
 					? undefined
-					: partsSinkOf(options.onPart, options.signal);
+					: partsSinkOf(options.onPart, options.signal, options.onAbandoned);
 			const performed = perform(
 				op,
 				input,

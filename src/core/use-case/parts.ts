@@ -167,6 +167,7 @@ export async function partsAnswerOf(
 export function partsSinkOf(
 	onPart: OnPart | undefined,
 	signal: AbortSignal | undefined,
+	onAbandoned?: PartsCall["onAbandoned"],
 ): {
 	readonly call: PartsCall;
 	/** Rethrows what `onPart` threw, else `error`. */
@@ -176,6 +177,7 @@ export function partsSinkOf(
 	return {
 		call: {
 			signal,
+			onAbandoned,
 			onPart:
 				onPart &&
 				(async (part) => {

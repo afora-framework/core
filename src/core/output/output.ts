@@ -198,11 +198,12 @@ function withPartsOf(
 ): KeyedRunOptions {
 	if (options?.onPart === undefined && options?.signal === undefined)
 		return run;
-	const { onPart, signal } = options;
+	const { onPart, signal, onAbandoned } = options;
 	return {
 		...run,
 		...(onPart === undefined ? {} : { onPart }),
 		...(signal === undefined ? {} : { signal }),
+		...(onAbandoned === undefined ? {} : { onAbandoned }),
 	} as KeyedRunOptions;
 }
 

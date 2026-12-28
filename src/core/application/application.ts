@@ -11,6 +11,7 @@ import type {
 	IBlueprintCollection,
 } from "../blueprint/types/blueprint.interface";
 import { isBlueprintVariant } from "../blueprint/variant";
+import { settledAftermaths } from "../command/aftermath";
 import {
 	commandOf,
 	commandTransactionProvider,
@@ -3347,6 +3348,8 @@ export function applicationOf<
 			let closes: (() => Promise<void>)[] = [];
 			let settings: NonNullable<typeof log>["settings"];
 			try {
+				// Before those, the events of aborted calls, which may write to them.
+				await settledAftermaths(Object.values(commands), logger);
 				// First, while the providers it marks its deliveries in are open.
 				await Promise.all([
 					queues.stop(),

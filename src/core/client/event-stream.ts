@@ -19,20 +19,29 @@ export async function* readEvents(reader: {
 	read(): Promise<{ readonly done: boolean; readonly value?: Uint8Array }>;
 }): AsyncGenerator<ReadEvent, void, undefined> {
 	const decoder = new TextDecoder();
-	/** What no line break ended yet. */
-	let text = "";
+	/** The pieces of the line no break ended yet, and their length. */
+	let pending: string[] = [];
+	let held = 0;
+	/** Whether the last piece ended in a `\r`, which a `\n` may follow. */
+	let returned = false;
 	let type = "";
 	let data: string[] = [];
 	let size = 0;
+	const breaks = /\r\n|\r|\n/g;
 	for (;;) {
 		const { done, value } = await reader.read();
-		text += done ? decoder.decode() : decoder.decode(value, { stream: true });
-		let from = 0;
-		const breaks = /\r\n|\r|\n/g;
+		// Only what arrived is looked at, so a long line is read once.
+		const text = done
+			? decoder.decode()
+			: decoder.decode(value, { stream: true });
+		let from = returned && text.startsWith("\n") ? 1 : 0;
+		if (text !== "") returned = text.endsWith("\r");
+		breaks.lastIndex = from;
 		for (let at = breaks.exec(text); at; at = breaks.exec(text)) {
-			// A `\r` at the end may be the first half of a `\r\n`.
-			if (!done && at[0] === "\r" && breaks.lastIndex === text.length) break;
-			const line = text.slice(from, at.index);
+			const piece = text.slice(from, at.index);
+			const line = held === 0 ? piece : pending.join("") + piece;
+			pending = [];
+			held = 0;
 			from = breaks.lastIndex;
 			if (line === "") {
 				if (data.length > 0) {
@@ -55,8 +64,11 @@ export async function* readEvents(reader: {
 			}
 			if (size > MAX_EVENT) throw tooLarge();
 		}
-		text = text.slice(from);
-		if (size + text.length > MAX_EVENT) throw tooLarge();
+		if (from < text.length) {
+			pending.push(text.slice(from));
+			held += text.length - from;
+		}
+		if (size + held > MAX_EVENT) throw tooLarge();
 		if (done) return;
 	}
 }

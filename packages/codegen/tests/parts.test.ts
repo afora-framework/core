@@ -90,6 +90,42 @@ const issuesOf = (change: (spec: Any) => void) => {
 };
 
 describe("parts in afora.json", () => {
+	test("the example of docs/parts.md generates, type checks and answers in parts (#675)", async () => {
+		const page = await readFile(
+			join(import.meta.dir, "../../../docs/parts.md"),
+			"utf8",
+		);
+		const section = page.slice(page.indexOf("## In afora.json"));
+		const block = (language: string) =>
+			section.split(`\`\`\`${language}\n`)[1]?.split("\n```")[0] ?? "";
+		const example = JSON.parse(block("json afora")) as Spec;
+		// The stage as the `afora` field of its package states it.
+		const { afora } = await Bun.file(
+			join(import.meta.dir, "../../hono/package.json"),
+		).json();
+		// Its source, since the scratch project installs no package.
+		const module = join(import.meta.dir, "../../hono/src/index.ts");
+		const catalog = { stages: [{ ...afora.stages[0], module }] };
+		expect(validateSpec(example, {}, catalog)).toEqual([]);
+		const dir = await makeProject(generate(example, {}, catalog), {
+			"src/speaker.ts": block("ts"),
+		});
+		projects.push(dir);
+		await run(dir, "bun", "check");
+		const { App } = await import(join(dir, "src/domain/index.ts"));
+		const response = await App.outputs.Api.build().request("/speak", {
+			method: "POST",
+			headers: {
+				accept: "text/event-stream",
+				"content-type": "application/json",
+			},
+			body: JSON.stringify({ question: "one two" }),
+		});
+		expect(await response.text()).toBe(
+			'event: part\ndata: {"text":"one"}\n\nevent: part\ndata: {"text":"two"}\n\nevent: result\ndata: {"words":2}\n\n',
+		);
+	}, 60_000);
+
 	test("is in the schema, generated, described and extracted back unchanged (#675)", async () => {
 		expect(Value.Check(specSchema, spec)).toBe(true);
 		expect(validateSpec(spec)).toEqual([]);

@@ -406,7 +406,9 @@ function callOf(contract: AnyContract, transport: Transport) {
 						jsonOf(data, answered),
 					);
 				} else if (event === "result") {
-					return status === 204
+					// A stream tells no status: a 204 the route declares besides
+					// its own is told by the event that has no response.
+					return status === 204 || (data === "null" && statuses.includes(204))
 						? undefined
 						: expected.parse(jsonOf(data, answered));
 				} else if (event === "problem") {

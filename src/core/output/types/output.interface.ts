@@ -42,6 +42,8 @@ export interface OperationCallOptions {
 	readonly onPart?: OnPart;
 	/** Read as `this.signal`; aborted while parts are yielded, the call rejects with `CallAborted`. It asks, and does not undo. @experimental */
 	readonly signal?: AbortSignal;
+	/** Told of a generator of parts that an abort left running; `closing` resolves once it closed. @experimental */
+	readonly onAbandoned?: (closing: Promise<void>) => void;
 }
 
 /**

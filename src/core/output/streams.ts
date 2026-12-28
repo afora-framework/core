@@ -1,4 +1,5 @@
 import { currentTime } from "../clock";
+import { callAborted } from "../use-case/parts";
 import type { Principal } from "../use-case/types/access.interface";
 import type { OnPart } from "../use-case/types/parts.interface";
 import { accessGuardOf } from "./access";
@@ -322,7 +323,7 @@ interface PartsStreamCall {
 
 interface PartsStream {
 	readonly stream: ReadableStream<Uint8Array>;
-	/** Settles with the call: what failed it, unless the client left. */
+	/** Settles with the call: what failed it, a `CallAborted` if the client left. */
 	readonly done: Promise<{ readonly error: unknown } | undefined>;
 }
 
@@ -434,16 +435,18 @@ export async function partsStreamOf({
 		finished = true;
 		signal?.removeEventListener("abort", leave);
 	};
+	const left = () => ({ error: callAborted("output", aborter.signal) });
 	const done = run({ onPart, signal: aborter.signal }).then(
 		(data) => {
 			settle();
+			if (aborter.signal.aborted) return left();
 			last("result", data);
 			return undefined;
 		},
 		(error: unknown) => {
 			settle();
 			if (!started) throw error;
-			if (aborter.signal.aborted) return undefined;
+			if (aborter.signal.aborted) return left();
 			last("problem", problem(error));
 			return { error };
 		},

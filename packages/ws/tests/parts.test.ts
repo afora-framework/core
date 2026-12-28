@@ -2,7 +2,12 @@ import { describe, expect, test } from "bun:test";
 import {
 	blueprintOf,
 	commandOf,
+	type EventDefinition,
+	entityOf,
+	eventOf,
+	inMemoryProvider,
 	outputOf,
+	repositoryOf,
 	transformOf,
 	useCaseOf,
 } from "@afora/core";
@@ -61,6 +66,68 @@ const Chat = commandOf({
 	name: "Chat",
 	useCases: { tell: Tell, closed: Closed },
 });
+
+class Note extends entityOf(
+	blueprintOf((ctx) => ({ text: ctx.string })),
+	{
+		onCreate: () => Noted,
+	},
+) {}
+const Noted: EventDefinition = eventOf("noted", Note, async () => {});
+
+/** Lets the generator of `Write` go on. */
+let release = Promise.withResolvers<void>();
+const heard: string[] = [];
+
+class Write extends useCaseOf({
+	name: "Write",
+	blueprint: blueprintOf(() => ({})),
+	response: blueprintOf(() => ({})),
+	parts: Part,
+	dependencies: {
+		notes: repositoryOf({
+			entity: Note,
+			actions: ["create"],
+			provider: inMemoryProvider(),
+		}),
+	},
+}) {
+	override async *execute({ notes = this.dependencies.notes } = {}) {
+		try {
+			await notes.create(new Note({ text: "first" }));
+			yield { n: 1 };
+			await release.promise;
+			yield { n: 2 };
+			return {};
+		} finally {
+			await notes.create(new Note({ text: "finally" }));
+		}
+	}
+}
+
+const Notes = commandOf({
+	name: "Notes",
+	useCases: { write: Write },
+	events: (raised) => {
+		heard.push(...raised.map((event) => event.name));
+	},
+});
+
+const writing = (options: { maxStreams?: number } = {}) => {
+	release = Promise.withResolvers<void>();
+	heard.length = 0;
+	const to = socket();
+	const session = outputOf({
+		name: "Notes",
+		commands: [Notes],
+		pipe: [websocket(options)],
+	})
+		.build()
+		.session(to);
+	const ask = (frame: unknown) => session.message(JSON.stringify(frame));
+	const write = (id: number) => ask({ id, op: "Notes.write", parts: true });
+	return { to, session, ask, write };
+};
 
 const endpoint = outputOf({
 	name: "Api",
@@ -273,6 +340,58 @@ describe("a call that asks for parts", () => {
 		await wrapped.session(to).message(JSON.stringify(call(1)));
 		expect(to.sent).toHaveLength(3);
 		expect(to.sent.join("")).not.toContain(SECRET);
+	});
+});
+
+test("a cancelled call keeps the events of what it wrote (#675)", async () => {
+	const { to, ask, write } = writing();
+	const running = write(1);
+	await until(() => to.sent.length === 1);
+	await ask({ cancel: 1 });
+	await running;
+	release.resolve();
+	await until(() => heard.length === 2);
+});
+
+describe("the calls with parts of one session", () => {
+	test("are at most maxStreams, a cancelled one until it settles (#675)", async () => {
+		const { to, session, ask, write } = writing({ maxStreams: 2 });
+		const running = [write(1), write(2)];
+		await until(() => to.sent.length === 2);
+		await write(3);
+		expect(to.frames().at(-1)).toMatchObject({
+			id: 3,
+			problem: { title: "UseCaseLimitReached", status: 429 },
+		});
+		await ask({ cancel: 1 });
+		await running[0];
+		// Its generator still awaits.
+		await write(4);
+		expect(to.frames().at(-1)?.problem?.status).toBe(429);
+		release.resolve();
+		await until(() => heard.length >= 2);
+		await write(5);
+		expect(to.frames().at(-1)).toEqual({ id: 5, value: {} });
+		await Promise.all(running);
+		session.close();
+	});
+
+	test("are 32 unless the option says so (#675)", async () => {
+		const { to, session, write } = writing();
+		const running = Array.from({ length: 33 }, (_, id) => write(id));
+		await until(() => to.sent.length === 33);
+		expect(to.frames().filter((f) => f.problem?.status === 429)).toHaveLength(
+			1,
+		);
+		release.resolve();
+		await Promise.all(running);
+		session.close();
+	});
+
+	test.each([0, 1001, 1.5, "2"])("refuses maxStreams %p (#675)", (max) => {
+		expect(() => websocket({ maxStreams: max as number })).toThrow(
+			"maxStreams",
+		);
 	});
 });
 

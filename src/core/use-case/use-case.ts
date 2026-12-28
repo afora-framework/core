@@ -957,6 +957,13 @@ function signalOf(state: ExecutionState): AbortSignal {
 	return state.idle;
 }
 
+/**
+ * Resolves once the generator an abort left running in `useCase` has closed,
+ * after which `pullEvents` gives all it raised. @internal
+ */
+export const closingOf = (useCase: object): Promise<void> | undefined =>
+	states.get(useCase)?.closing;
+
 /** The `PartsHost` of an execution of the use case `source`, whose events go to `state`. */
 function partsHostOf(
 	source: string,
@@ -970,6 +977,7 @@ function partsHostOf(
 		signal: call?.signal,
 		abandon: (closing) => {
 			state.closing = closing;
+			call?.onAbandoned?.(closing);
 		},
 		collect: (part) => collectEvents(parts, part, state),
 		invalid: (issues) => invalidUseCaseValue(issues, source, "part"),
@@ -2106,8 +2114,8 @@ export abstract class AbstractUseCase<
 	 * The `signal` of the call, that of its caller and of its services: the
 	 * one given to `command.run`, else one that never aborts. It asks, and
 	 * does not undo: give it to what can stop (a request to a model), and what
-	 * was already done stays done. A use case without `parts` is not
-	 * interrupted by it.
+	 * was already done stays done. A use case without `parts`, and a
+	 * dependency with them, is not interrupted by it: read it to stop.
 	 *
 	 * @experimental
 	 */

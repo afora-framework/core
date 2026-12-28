@@ -139,9 +139,22 @@ class Guarded extends useCaseOf({
 	}
 }
 
+class Silent extends useCaseOf({
+	name: "Silent",
+	blueprint: Input,
+	response: Answer,
+	parts: Part,
+	route: { method: "post", path: "/silent", status: 204 },
+}) {
+	override async *execute() {
+		yield part("in");
+		return { total: 1234567 };
+	}
+}
+
 const Chat = commandOf({
 	name: "Chat",
-	useCases: { talk: Talk, guarded: Guarded },
+	useCases: { talk: Talk, guarded: Guarded, silent: Silent },
 });
 
 const logs = memoryLogProvider();
@@ -163,7 +176,7 @@ function table(options: HttpOptions = {}) {
 	});
 	const App = applicationOf({
 		name: "chat",
-		useCases: { Model, Talk, Guarded },
+		useCases: { Model, Talk, Guarded, Silent },
 		commands: { Chat },
 		outputs: {
 			Api: outputOf({ name: "Api", commands: [Chat], pipe: [sink()] }),
@@ -503,6 +516,31 @@ describe("the span of a request", () => {
 		await framesOf(result);
 		await Bun.sleep(1);
 		expect(span()?.status).toBe(status as never);
+	});
+});
+
+describe("a client that leaves", () => {
+	test("the span of the request ends as aborted (#675)", async () => {
+		tracer.clear();
+		const result = await talk({ body: { mode: "hangs" } });
+		const { next, reader } = readerOf(result);
+		await next();
+		await reader.cancel();
+		await Bun.sleep(5);
+		const span = tracer.spans.find(
+			({ name }) => name === "output Api POST /talk",
+		);
+		expect(span?.attributes["afora.outcome"]).toBe("aborted");
+	});
+});
+
+describe("a 204 route", () => {
+	test("tells its result with no response (#675)", async () => {
+		const result = await routeOf("Chat.silent").handle(request({}));
+		expect((await eventsOf(result)).at(-1)).toEqual({
+			event: "result",
+			data: null,
+		});
 	});
 });
 
