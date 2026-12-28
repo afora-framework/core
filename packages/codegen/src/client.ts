@@ -13,6 +13,7 @@ import {
 	objectDoc,
 } from "./generate";
 import { type Doc, hardline, join, print } from "./generate/doc";
+import { LOCALIZED_BLUEPRINT } from "./languages";
 import {
 	type Field,
 	parseField,
@@ -143,7 +144,15 @@ export function generateClient(
 	const body: Doc[] = [
 		BANNER,
 		hardline,
-		importDoc(writer.imports, "@afora/core/client"),
+		...(writer.localized
+			? [
+					importDoc(["Std", "blueprintBuilderOf"], "@afora/core"),
+					hardline,
+					importDoc(writer.imports, "@afora/core/client"),
+					hardline,
+					importDoc(["localizedPluginOf"], "@afora/core/experimental"),
+				]
+			: [importDoc(writer.imports, "@afora/core/client")]),
 		hardline,
 		hardline,
 		join(
@@ -171,7 +180,15 @@ export function generateClient(
 	);
 	const clientFile = [
 		BANNER,
-		'import { type ClientOf, clientOf, type Transport } from "@afora/core/client";',
+		// A call that answers localized fields takes `lang`, which `ClientOf` lacks.
+		...(writer.localized
+			? [
+					'import { clientOf, type Transport } from "@afora/core/client";',
+					'import type { LocalizedClientOf } from "@afora/core/experimental";',
+				]
+			: [
+					'import { type ClientOf, clientOf, type Transport } from "@afora/core/client";',
+				]),
 		...(live
 			? ['import type { LiveLink } from "@afora/core/experimental";']
 			: []),
@@ -181,7 +198,7 @@ export function generateClient(
 		"export function client(options: {",
 		"\treadonly transport: Transport;",
 		...(live ? ["\treadonly live?: LiveLink;"] : []),
-		"}): ClientOf<typeof contracts> {",
+		`}): ${writer.localized ? "LocalizedClientOf" : "ClientOf"}<typeof contracts> {`,
 		"\treturn clientOf(contracts, options);",
 		"}",
 		"",
@@ -193,6 +210,12 @@ export function generateClient(
 		],
 		issues: writer.issues,
 	};
+}
+
+/** What the fields of one blueprint used of `ctx`. */
+interface Used {
+	ctx: boolean;
+	localized?: boolean;
 }
 
 class ClientWriter {
@@ -211,6 +234,10 @@ class ClientWriter {
 	use(name: string): string {
 		this.imports.add(name);
 		return name;
+	}
+
+	get localized(): boolean {
+		return this.written.has(LOCALIZED_BLUEPRINT);
 	}
 
 	/** Writes the `contractOf` of a use case; `false` when it cannot be written. */
@@ -333,27 +360,43 @@ class ClientWriter {
 
 	/** A `blueprintOf` of fields. */
 	blueprint(fields: Readonly<Record<string, Field>>): Doc {
-		const used = { ctx: false };
+		const used: Used = { ctx: false };
 		const props = Object.entries(fields).map(
 			([key, field]) => [key, this.field(field, used)] as const,
 		);
-		return this.blueprintOf(props, used.ctx);
+		return this.blueprintOf(props, used);
 	}
 
-	blueprintOf(
-		props: readonly (readonly [string, Doc])[],
-		usesCtx: boolean,
-	): Doc {
+	blueprintOf(props: readonly (readonly [string, Doc])[], used: Used): Doc {
 		return [
-			this.use("blueprintOf"),
-			`((${usesCtx ? "ctx" : ""}) => (`,
+			used.localized ? this.localizedBlueprint() : this.use("blueprintOf"),
+			`((${used.ctx ? "ctx" : ""}) => (`,
 			objectDoc(props, props.length > 1),
 			"))",
 		];
 	}
 
+	/** The `blueprintOf` with `localizedOf`, declared the first time. */
+	private localizedBlueprint(): string {
+		if (!this.written.has(LOCALIZED_BLUEPRINT)) {
+			this.written.add(LOCALIZED_BLUEPRINT);
+			this.declarations.unshift([
+				`const ${LOCALIZED_BLUEPRINT} = `,
+				call("blueprintBuilderOf", [
+					"Std",
+					callWithObject(
+						"localizedPluginOf",
+						literal({ ...this.scope.languages } as AnyJson),
+					),
+				]),
+				";",
+			]);
+		}
+		return LOCALIZED_BLUEPRINT;
+	}
+
 	/** A field: its item, then `listOf` and `optionalOf` (or `clearableOf`) as it says. */
-	field(field: Field, used: { ctx: boolean }): Doc {
+	field(field: Field, used: Used): Doc {
 		if (field.kind === "type" && STD_NAME.test(field.type)) {
 			const plain =
 				!field.with &&
@@ -376,7 +419,7 @@ class ClientWriter {
 	}
 
 	/** What a field holds, without list or optional. */
-	item(field: Field, used: { ctx: boolean }): Doc {
+	item(field: Field, used: Used): Doc {
 		switch (field.kind) {
 			case "enum":
 				used.ctx = true;
@@ -414,6 +457,10 @@ class ClientWriter {
 				// What a response holds: the number, absent in a row from before it.
 				used.ctx = true;
 				return "ctx.optional.integer";
+			case "localized":
+				used.ctx = true;
+				used.localized = true;
+				return call("ctx.localizedOf", [this.item(field.of, used)]);
 			case "inline":
 				return this.blueprint(field.fields);
 			case "variant":
@@ -555,7 +602,7 @@ class ClientWriter {
 				props.push(["expiresAt", "ctx.dateTime"]);
 			}
 		}
-		const used = { ctx: props.length > 0 };
+		const used: Used = { ctx: props.length > 0 };
 		const derived = this.asInput ? deriveOf(spec) : {};
 		for (const [key, declared] of Object.entries(fields)) {
 			const field = Object.hasOwn(derived, key)
@@ -572,7 +619,7 @@ class ClientWriter {
 				`ctx.${field.optional ? "optional." : ""}${maskTypeOf(field, this.scope)}`,
 			]);
 		}
-		return this.blueprintOf(props, used.ctx);
+		return this.blueprintOf(props, used);
 	}
 
 	/** An exception a use case declares, as the client raises it: by name and layer. */

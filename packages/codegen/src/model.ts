@@ -50,6 +50,11 @@ export type Field = {
 	| ({ readonly kind: "money" } & MoneyOptionsSpec)
 	| ({ readonly kind: "sequence" } & SequenceOptionsSpec)
 	| {
+			/** One value of \`of\` per language of the spec. */
+			readonly kind: "localized";
+			readonly of: Field;
+	  }
+	| {
 			readonly kind: "inline";
 			readonly fields: Readonly<Record<string, Field>>;
 	  }
@@ -477,7 +482,7 @@ export function parseField(
 			issue(
 				path,
 				"invalid_field",
-				'A field is a string ("email", "Age?", "User[]") or an object ({ "type": ... }, { "enum": [...] }, { "file": {...} }, { "money": {...} }, { "sequence": {...} }, { "fields": {...} } or { "variant": {...} }).',
+				'A field is a string ("email", "Age?", "User[]") or an object ({ "type": ... }, { "enum": [...] }, { "file": {...} }, { "money": {...} }, { "sequence": {...} }, { "fields": {...} }, { "variant": {...} } or { "localized": "text" }).',
 			),
 		);
 		return undefined;
@@ -500,13 +505,14 @@ export function parseField(
 		"sequence",
 		"fields",
 		"variant",
+		"localized",
 	].filter((key) => key in value);
 	if (forms.length !== 1) {
 		issues.push(
 			issue(
 				path,
 				"invalid_field",
-				'A field object has exactly one of "type", "enum", "file", "money", "sequence", "fields" or "variant".',
+				'A field object has exactly one of "type", "enum", "file", "money", "sequence", "fields", "variant" or "localized".',
 			),
 		);
 		return undefined;
@@ -645,6 +651,28 @@ export function parseField(
 		if (!variant || !mods) return undefined;
 		return { kind: "variant", ...variant, ...mods };
 	}
+	if (forms[0] === "localized") {
+		checkKeys(value, ["localized", "optional", "list"], path, issues);
+		const of = parseField(value.localized, [...path, "localized"], issues);
+		const mods = modifiers();
+		if (!of || !mods) return undefined;
+		if (
+			of.optional ||
+			of.list ||
+			of.clearable ||
+			!["type", "enum", "money"].includes(of.kind)
+		) {
+			issues.push(
+				issue(
+					[...path, "localized"],
+					"invalid_field",
+					'"localized" takes one value per language: a type, an "enum" or "money", neither optional nor a list. Put "optional" beside "localized".',
+				),
+			);
+			return undefined;
+		}
+		return { kind: "localized", of, ...mods };
+	}
 	checkKeys(value, ["fields", ...MODIFIERS], path, issues);
 	const fields = parseFields(value.fields, [...path, "fields"], issues);
 	const mods = modifiers();
@@ -776,6 +804,7 @@ export function isScalarField(field: Field, scope: Scope): boolean {
 	if (
 		field.list ||
 		field.kind === "inline" ||
+		field.kind === "localized" ||
 		field.kind === "variant" ||
 		(field.kind === "money" && typeof field.currency !== "string")
 	)

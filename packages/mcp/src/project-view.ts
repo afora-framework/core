@@ -10,6 +10,7 @@ import {
 } from "@afora/codegen";
 import { deriveViewOf } from "./derive-view";
 import { encryptedViewOf } from "./encrypted-view";
+import { localizedViewOf } from "./localized-view";
 import {
 	type MessagesView,
 	messagesCallerOf,
@@ -165,6 +166,8 @@ export interface ProjectView {
 		readonly fields: readonly string[];
 		/** The numbers `create` assigns, by key, with the key each is counted by (`null` for none). */
 		readonly sequences?: Readonly<Record<string, string | null>>;
+		/** The keys with one value per language (`localizedOf`). */
+		readonly localized?: readonly string[];
 		/** How it is shown, as declared: for interfaces only. */
 		readonly presentation?: Json;
 		/** The keys stored encrypted, which are masked too, and those that may still be stored in clear. */
@@ -640,6 +643,7 @@ function viewOf(facts: ProjectFacts): ProjectView {
 			name,
 			fields: Object.keys(isObject(entity.fields) ? entity.fields : {}),
 			...sequencesViewOf(entity.fields),
+			...localizedViewOf(entity.fields),
 			...encryptedViewOf(entity),
 			...deriveViewOf(entity.derive),
 			...payloadsViewOf(entity.events),

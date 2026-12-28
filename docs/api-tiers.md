@@ -1019,6 +1019,14 @@ Every export of the entry (#305), with the condition its `// promote when:` comm
 | `RepositoryRestore`        | type  | Moved before 27.0: name the repository with `RepositoryOf` ([why](#moved-before-270)).                                | A stable signature or the docs name it.                                                                                           |
 | `RepositoryUpdate`         | type  | Moved before 27.0: name the repository with `RepositoryOf` ([why](#moved-before-270)).                                | A stable signature or the docs name it.                                                                                           |
 | `checkedUseCase` | value | Compares a use case written by hand with the declaration of its spec, for generated code. | What it compares has not changed for one minor release; then to `@afora/core/adapters`, as only generated code calls it. |
+| `localizedPluginOf` | value | The plugin of localized fields, `ctx.localizedOf` ([Localized fields](localized.md)). | A minor release without a change to what it declares, reads or queries. |
+| `LocalizedPlugin` | type | Type of `localizedPluginOf`. | With `localizedPluginOf`. |
+| `LocalizedPluginOptions` | type | Its languages. | With `localizedPluginOf`. |
+| `LocalizedFactories` | type | The `ctx` it adds. | With `localizedPluginOf`. |
+| `LocalizedFactory` | type | Type of `ctx.localizedOf`. | With `localizedPluginOf`. |
+| `LocalizedProperties` | type | The keys of a localized field. | With `localizedPluginOf`. |
+| `LocalizedPathOf` | type | The keys a query reads in one language, `title.pt`. | With `localizedPluginOf`. |
+| `LocalizedClientOf` | type | What `clientOf` returns: `ClientOf`, with `lang` on the calls that answer localized fields. | With `localizedPluginOf`. |
 | `operationToolsOf` | value | The operations as tools, for a sink for models and agents. | `mcpTools` and `modelTools` of `@afora/ai` have served the same tools for one minor release without a change to their options. |
 | `OperationTool` | type | One operation as a tool. | With `operationToolsOf`. |
 | `OperationToolCall` | type | What one call of a tool is made with. | With `operationToolsOf`. |

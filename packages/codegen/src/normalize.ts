@@ -67,9 +67,12 @@ export function canonicalField(field: Field): Json {
 							? { money: canonicalMoney(field) }
 							: field.kind === "sequence"
 								? { sequence: canonicalSequence(field) }
-								: { fields: canonicalFields(field.fields) };
+								: field.kind === "localized"
+									? { localized: canonicalLocalized(field.of) }
+									: { fields: canonicalFields(field.fields) };
 	const evolution =
 		field.kind === "inline" ||
+		field.kind === "localized" ||
 		field.kind === "variant" ||
 		field.kind === "file" ||
 		field.kind === "money" ||
@@ -88,6 +91,15 @@ export function canonicalField(field: Field): Json {
 		...(field.list ? { list: { ...field.list } } : {}),
 		...(field.clearable ? { clearable: true } : {}),
 	};
+}
+
+/** What a localized field holds: its type by name when that says all. */
+function canonicalLocalized(of: Field): Json | string {
+	const canonical = canonicalField(of);
+	return typeof canonical.type === "string" &&
+		Object.keys(canonical).length === 1
+		? canonical.type
+		: canonical;
 }
 
 /** The options of a file, in their order: only those given. */
@@ -641,6 +653,7 @@ export function normalizeComplete(
 	const scope = scopeOf(spec, extended, sink);
 	const out: Json = { version: 1 };
 	if (typeof spec.name === "string") out.name = spec.name;
+	if (isObject(spec.languages)) out.languages = spec.languages;
 	if (Array.isArray(spec.extends) && spec.extends.length > 0) {
 		out.extends = [...spec.extends];
 	}

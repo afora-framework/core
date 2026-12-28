@@ -136,6 +136,7 @@ export type {
 	IdempotencySpec,
 	ImportRef,
 	InlineField,
+	LocalizedField,
 	JobSpec,
 	ListBounds,
 	LogProviderSpec,

@@ -96,6 +96,22 @@ export interface SequenceField {
 	readonly sequence: SequenceOptionsSpec;
 }
 
+/**
+ * A field with one value per language of the spec (`localizedOf`).
+ *
+ * @experimental
+ */
+export interface LocalizedField {
+	/** What each language holds: a type name, or a type, enum or money field. */
+	readonly localized:
+		| string
+		| Omit<TypeField, "optional" | "list" | "clearable">
+		| Omit<EnumField, "optional" | "list" | "clearable">
+		| Omit<MoneyField, "optional" | "list" | "clearable">;
+	readonly optional?: boolean;
+	readonly list?: boolean | ListBounds;
+}
+
 /** A nested object, declared in place. */
 export interface InlineField extends FieldModifiers {
 	readonly fields: Readonly<Record<string, FieldSpec>>;
@@ -128,7 +144,8 @@ export type FieldSpec =
 	| MoneyField
 	| SequenceField
 	| InlineField
-	| VariantField;
+	| VariantField
+	| LocalizedField;
 
 export type FieldsSpec = Readonly<Record<string, FieldSpec>>;
 
@@ -1348,6 +1365,16 @@ export interface Spec {
 	readonly version: 1;
 	/** The name of the generated application. */
 	readonly name?: string;
+	/**
+	 * The languages of the localized fields.
+	 *
+	 * @experimental
+	 */
+	readonly languages?: {
+		readonly default: string;
+		readonly others: readonly string[];
+		readonly fallback?: Readonly<Record<string, readonly string[]>>;
+	};
 	/** Other specs whose declarations this one uses: a relative path or a package. */
 	readonly extends?: readonly string[];
 	readonly output?: { readonly dir: string };
