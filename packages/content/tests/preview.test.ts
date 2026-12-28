@@ -322,4 +322,76 @@ describe("previewable", () => {
 			expect(seen).not.toContain(held);
 		}
 	});
+
+	test("a link works with no tenant scope (#657)", async () => {
+		class Page extends entityOf(
+			blueprintOf((ctx) => ({ title: ctx.text })),
+			{ name: "Page", change: ["title"] },
+		) {}
+		class PageRevision extends entityOf(
+			blueprintOf(() => ({ entry: optionalOf(Page) })),
+			{ name: "PageRevision", formulas: [revisioned, previewable] },
+		) {}
+		const provider = inMemoryProvider();
+		const Pages = repositoryOf({
+			entity: Page,
+			provider,
+			actions: ["findById", "create", "update"],
+		});
+		const Revisions = repositoryOf({
+			entity: PageRevision,
+			provider,
+			relations: [Pages],
+			actions: [
+				"findByNumberKey",
+				"findByLiveOf",
+				"findMany",
+				"findPage",
+				"create",
+				"update",
+			],
+		});
+		const Site = commandOf({
+			name: "Site",
+			transaction: true,
+			context: blueprintOf((ctx) => ({ userId: ctx.optional.string })),
+			useCases: (ctx) => ({
+				...resourceOf(Pages, {
+					path: "/pages",
+					actions: ["create"],
+					access: { public: true },
+				})(ctx),
+				...resourceOf(Revisions, {
+					path: "/revisions",
+					actions: [],
+					access: {
+						published: { public: true },
+						publishedList: { public: true },
+					},
+				} as never)(ctx),
+			}),
+		});
+		const App = applicationOf({
+			name: "site",
+			commands: { Site },
+			repositories: { Pages, Revisions },
+			entities: { Page, PageRevision },
+			services: { previewSigner: previewSigner({ secret: SECRET }) },
+		} as never);
+		const run = (operation: string, input: object): Promise<never> =>
+			(
+				App as never as {
+					commands: { Site: { run(...args: unknown[]): Promise<never> } };
+				}
+			).commands.Site.run(operation, input, { context: {} });
+		const { item } = (await run("create", { title: "One" })) as {
+			item: { id: string };
+		};
+		const { token } = (await run("previewLink", { entryId: item.id })) as {
+			token: string;
+		};
+		expect(await run("preview", { entryId: item.id, token })).toMatchObject({
+			values: { title: "One" },
+		});
+	});
 });

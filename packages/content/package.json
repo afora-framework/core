@@ -41,6 +41,39 @@
 		"node": ">=22"
 	},
 	"afora": {
+		"services": [
+			{
+				"name": "previewSigner",
+				"module": "@afora/content",
+				"export": "previewSigner",
+				"methods": {
+					"sign": 1,
+					"verify": 2
+				},
+				"description": "Signs the preview links of previewable with HMAC-SHA-256. The secret, of 32 characters at least, is read from the process variable secret names.",
+				"options": {
+					"type": "object",
+					"additionalProperties": false,
+					"required": [
+						"secret"
+					],
+					"properties": {
+						"secret": {
+							"type": "object",
+							"additionalProperties": false,
+							"required": [
+								"env"
+							],
+							"properties": {
+								"env": {
+									"type": "string"
+								}
+							}
+						}
+					}
+				}
+			}
+		],
 		"formulas": [
 			{
 				"name": "revisioned",

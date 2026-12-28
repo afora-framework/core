@@ -470,6 +470,7 @@ function canonicalRouting(value: Json): Json {
 			...(route.cookie === undefined ? {} : { cookie: route.cookie }),
 			...(route.setCookie === undefined ? {} : { setCookie: route.setCookie }),
 			...(route.body === undefined ? {} : { body: route.body }),
+			...(route.cache === undefined ? {} : { cache: route.cache }),
 		};
 	} else if (route !== undefined) out.route = route;
 	if (isObject(access)) {

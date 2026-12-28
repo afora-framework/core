@@ -19,6 +19,7 @@ const ROUTE_KEYS = [
 	"cookie",
 	"setCookie",
 	"body",
+	"cache",
 ];
 const COOKIE_KEYS = [
 	"name",
@@ -63,7 +64,7 @@ export function checkRoute(
 	if (!isObject(route)) {
 		bad(
 			path,
-			'"route" is { "method", "path"?, "status"?, "statuses"?, "query"?, "headers"?, "cookie"?, "setCookie"?, "body"? }.',
+			'"route" is { "method", "path"?, "status"?, "statuses"?, "query"?, "headers"?, "cookie"?, "setCookie"?, "body"?, "cache"? }.',
 		);
 		return;
 	}
@@ -84,6 +85,9 @@ export function checkRoute(
 		!METHODS.includes(route.method.toLowerCase())
 	) {
 		bad([...path, "method"], `"method" is one of ${METHODS.join(", ")}.`);
+	}
+	if (route.cache !== undefined && route.cache !== "no-store") {
+		bad([...path, "cache"], '"cache" is "no-store".');
 	}
 	if (route.body !== undefined) {
 		const method =

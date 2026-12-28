@@ -43,6 +43,7 @@ import { byPath, children, removePage } from "./tree";
 import { TREE_KEYS, Tree } from "./tree-records";
 
 export type { PreviewSigning } from "./preview";
+export { services } from "./preview";
 export {
 	REVISION_KEYS,
 	Revisioned,

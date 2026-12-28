@@ -2392,6 +2392,11 @@
 											},
 											"description": "Scalar response keys sent as cookies instead of in the body. An empty text removes the cookie."
 										},
+										"cache": {
+											"type": "string",
+											"const": "no-store",
+											"description": "Every answer over HTTP, a problem included, has Cache-Control: no-store."
+										},
 										"body": {
 											"type": "boolean",
 											"default": false,
@@ -2922,6 +2927,11 @@
 												}
 											},
 											"description": "Scalar response keys sent as cookies instead of in the body. An empty text removes the cookie."
+										},
+										"cache": {
+											"type": "string",
+											"const": "no-store",
+											"description": "Every answer over HTTP, a problem included, has Cache-Control: no-store."
 										},
 										"body": {
 											"type": "boolean",

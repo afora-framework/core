@@ -12,7 +12,12 @@ import {
 } from "@afora/core";
 import { localizedPluginOf } from "@afora/core/experimental";
 import { formulaContract } from "@afora/core/testing";
-import { ContentFormulas, formulas, Revisioned } from "../src/index";
+import {
+	ContentFormulas,
+	formulas,
+	Revisioned,
+	services,
+} from "../src/index";
 
 const root = join(import.meta.dir, "..");
 const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
@@ -139,9 +144,9 @@ formulaContract({ describe, it, expect }, ContentFormulas, {
 } as never);
 
 test('the "afora" field of package.json is what the package exports (#657)', () => {
-	expect(manifest.afora).toEqual({
-		formulas: JSON.parse(JSON.stringify(formulas)),
-	});
+	expect(manifest.afora).toEqual(
+		JSON.parse(JSON.stringify({ services, formulas })),
+	);
 });
 
 test("no module imports a runtime: it loads in a browser and on Workers (#657)", () => {

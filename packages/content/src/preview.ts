@@ -140,18 +140,18 @@ const signerOf = ({ dependencies }: RunOptions) =>
 const secondsOf = (now: string): number => Math.floor(Date.parse(now) / 1000);
 
 /** The tenant of the call, when the repositories have a scope. */
-const tenantOf = (target: Target, context: object | undefined): string =>
+const tenantOf = (target: Target, context: object | null): string =>
 	target.scope === undefined
 		? ""
 		: String(
-				(context as Readonly<Record<string, unknown>> | undefined)?.[
+				(context as Readonly<Record<string, unknown>> | null)?.[
 					target.scope.context
 				] ?? "",
 			);
 
-/** `$context` as the last argument of a step, for a repository with a scope alone. */
-const contextOf = (target: Target): "$context"[] =>
-	target.scope === undefined ? [] : ["$context"];
+/** The context as an argument of a step, `null` for a repository with no scope, which declares none. */
+const contextOf = (target: Target): "$context" | null =>
+	target.scope === undefined ? null : "$context";
 
 const expiresIn = blueprintOf((ctx) => ({
 	seconds: ctx.integer({ min: MINUTE, max: MOST }),
@@ -167,7 +167,7 @@ export const previewLink = useCasePluginOf("previewLink", {
 		const link = async (
 			input: { entryId: string; expiresIn?: number },
 			now: string,
-			context: object | undefined,
+			context: object | null,
 			run: RunOptions,
 		) => {
 			const expires = String(secondsOf(now) + (input.expiresIn ?? DAY));
@@ -201,7 +201,7 @@ export const previewLink = useCasePluginOf("previewLink", {
 				{
 					run: "link",
 					fn: link,
-					args: ["$input", "$now", ...contextOf(target)],
+					args: ["$input", "$now", contextOf(target)],
 					as: "made",
 				},
 				{ return: "$made" },
@@ -220,7 +220,7 @@ export const preview = useCasePluginOf("preview", {
 		const check = async (
 			input: { entryId: string; token: string },
 			now: string,
-			context: object | undefined,
+			context: object | null,
 			run: RunOptions,
 		) => {
 			const [, expires, signature] = TOKEN.exec(input.token) ?? [];
@@ -265,7 +265,7 @@ export const preview = useCasePluginOf("preview", {
 				{
 					run: "check",
 					fn: check,
-					args: ["$input", "$now", ...contextOf(target)],
+					args: ["$input", "$now", contextOf(target)],
 					as: "open",
 				},
 				{ find: "entries.findById", args: ["$input.entryId"], as: "item" },
@@ -276,3 +276,31 @@ export const preview = useCasePluginOf("preview", {
 		};
 	},
 });
+
+/**
+ * The service catalog of the package, the `"afora".services` field of its
+ * package.json (`--services @afora/content`).
+ */
+export const services = [
+	{
+		name: "previewSigner",
+		module: "@afora/content",
+		export: "previewSigner",
+		methods: { sign: 1, verify: 2 },
+		description:
+			"Signs the preview links of previewable with HMAC-SHA-256. The secret, of 32 characters at least, is read from the process variable secret names.",
+		options: {
+			type: "object",
+			additionalProperties: false,
+			required: ["secret"],
+			properties: {
+				secret: {
+					type: "object",
+					additionalProperties: false,
+					required: ["env"],
+					properties: { env: { type: "string" } },
+				},
+			},
+		},
+	},
+] as const;
