@@ -80,6 +80,10 @@ See [Localized fields](localized.md).
 - **A filter is equality only.** See [Filters](rag.md#filters).
 - **A store is asked for 1,000 hits at most,** so past a `limit` of 200 the vector ranking is shorter than the lexical one. Only the 1,000 nearest rows count: rows with no chunk, old metadata or a filter on a key the store lacks can leave a chunk out. See [The hybrid retriever](rag.md#the-hybrid-retriever).
 - **Words are matched whole,** with no stemming and no typos, and a language written without spaces is not split into words. See [The hybrid retriever](rag.md#the-hybrid-retriever).
+- **The index of `retrievable` follows the events of the entity** (`create`, `update`, `patch`, `increment`, `delete`). `restore` raises none, so a restored row comes back at the next `rebuild` ([#913](https://github.com/afora-framework/core/issues/913)); `patchMany`, `incrementMany` and `deleteMany` are refused for such an entity; a row written outside the repositories is not seen. See [Retrieval](rag.md).
+- **The retriever looks at the 1,000 best hits of the store:** when rows of many chunks, or hits dropped on reading, fill them, it gives fewer than `limit` even if more rows could be read. See [Retrieval](rag.md).
+- **Of a row, 64 chunks of 2,000 characters** are indexed. With a store that has no `ids`, `rebuild` finds the chunks of rows that are gone among 1,000 only. See [Retrieval](rag.md).
+- **The index is embedded while its command waits:** a delivery holds the writes of its command open for as long as the model takes. A use case that depends on `retrieverOf` of a repository that writes may raise the events of the entity, so give it one that only has `findById`. See [Retrieval](rag.md).
 
 ## Commands, events and delivery
 

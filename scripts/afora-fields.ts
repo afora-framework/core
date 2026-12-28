@@ -29,6 +29,7 @@ export const CATALOG_PACKAGES: Readonly<Record<string, string | string[]>> = {
 	ai: ["src/index.ts", "src/anthropic.ts", "src/openrouter.ts"],
 	"embed-local": "src/std.ts",
 	"vector-sqlite": "src/std.ts",
+	rag: "src/domain.ts",
 };
 
 const KEYS = [

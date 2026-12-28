@@ -130,6 +130,26 @@ export function inMemoryVectorStore(): VectorStore {
 				.map((hit) => ({ ...hit, metadata: copyOf(hit.metadata) }));
 		},
 
+		async ids(filter, { after, limit }) {
+			if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LIMIT) {
+				throw new InvalidRetrieval({
+					source: SOURCE,
+					details: {
+						reason: `limit must be an integer from 1 to ${MAX_LIMIT}`,
+					},
+				});
+			}
+			return [...entries]
+				.filter(
+					([id, entry]) =>
+						(after === undefined || id > after) &&
+						matchesFilter(entry.metadata, filter),
+				)
+				.map(([id]) => id)
+				.sort()
+				.slice(0, limit);
+		},
+
 		async remove(ids) {
 			for (const id of ids) entries.delete(id);
 		},

@@ -61,6 +61,15 @@ export interface VectorStore {
 		options: { limit: number; filter?: Filter },
 	): Promise<Hit[]>;
 	remove(ids: readonly string[]): Promise<void>;
+	/**
+	 * The ids of the items that pass the filter, in an order that does not
+	 * change, up to `limit`; with `after`, those past that id. A store that
+	 * cannot list leaves it out.
+	 */
+	ids?(
+		filter: Filter,
+		options: { after?: string; limit: number },
+	): Promise<string[]>;
 	/** Removes everything, the identity too. */
 	clear(): Promise<void>;
 }

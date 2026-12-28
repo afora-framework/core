@@ -200,6 +200,7 @@
 				"src/index.ts",
 				"src/experimental.ts",
 				"src/testing.ts",
+				"src/domain.ts",
 				"tests/**/*.test.ts"
 			],
 			"project": ["src/**/*.ts", "tests/**/*.ts"]
