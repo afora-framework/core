@@ -19,6 +19,20 @@ const TEXTS = [
 	"sunrise over a northern sea",
 ];
 
+const WORDS = (
+	"anchor bridge candle desert engine forest garden harbor island jacket " +
+	"kettle ladder marble needle orchard pencil quarry river saddle tunnel " +
+	"umbrella valley window yarn zipper acorn barrel copper drum ember " +
+	"falcon glacier hammer ivory jasmine kite lantern meadow nickel ocean"
+).split(" ");
+
+// 40 texts, two of them long, and one of them twice
+const BATCH = WORDS.map((word, at) =>
+	at % 20 === 19
+		? `${"a long text that goes on and on ".repeat(40)}${word}`
+		: `${word} ${word}`,
+).concat(`${WORDS[0]} ${WORDS[0]}`);
+
 /** 1 minus the cosine; 0 for two zero vectors, 1 when only one is zero. */
 function distance(a: readonly number[], b: readonly number[]): number {
 	const dot = a.reduce((sum, value, at) => sum + value * (b[at] ?? 0), 0);
@@ -130,6 +144,18 @@ export function embedderContract(
 					`The text at ${at} has another vector in a batch.`,
 				);
 			});
+		});
+
+		it("keeps every text and its place in a batch of 40", async () => {
+			const embedder = await makeEmbedder();
+			const batch = await embed(embedder, BATCH);
+			for (const [at, text] of BATCH.entries()) {
+				ensure(
+					distance(batch[at] as number[], await one(embedder, text)) <=
+						tolerance,
+					`The text at ${at} of a batch of ${BATCH.length} has not its own vector.`,
+				);
+			}
 		});
 
 		it("gives a finite vector for an empty string", async () => {

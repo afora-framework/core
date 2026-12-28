@@ -44,7 +44,10 @@ export interface VectorStore {
 	upsert(
 		items: readonly { id: string; vector: number[]; metadata: Metadata }[],
 	): Promise<void>;
-	/** The nearest items that pass the filter, best first. */
+	/**
+	 * The nearest items that pass the filter, best first; items of equal score
+	 * in the order of their ids.
+	 */
 	search(
 		vector: number[],
 		options: { limit: number; filter?: Filter },
