@@ -1,0 +1,20 @@
+/**
+ * `@afora/notifications`: one notice, declared once by `notificationOf`, for
+ * mail, the application, push and SMS. The memory channels and the contract
+ * kit of a channel are in `@afora/notifications/testing`. Experimental.
+ */
+export {
+	CHANNELS,
+	type ChannelContent,
+	type ChannelMessage,
+	type ChannelName,
+	type NotificationChannel,
+} from "./channels";
+export { InvalidNotification, InvalidNotificationData } from "./exceptions";
+export {
+	type Notification,
+	type NotificationDeclaration,
+	type NotificationTemplates,
+	notificationOf,
+	type Template,
+} from "./notification";
