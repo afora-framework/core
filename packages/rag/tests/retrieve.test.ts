@@ -2,6 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import {
 	applicationOf,
+	BooleanProperty,
 	blueprintOf,
 	commandOf,
 	entityOf,
@@ -16,6 +17,8 @@ import { compileRoutes } from "@afora/core/adapters";
 import {
 	Delivery,
 	deliveriesOf,
+	flagOf,
+	inMemoryFlags,
 	operationToolsOf,
 	StdFormulas,
 } from "@afora/core/experimental";
@@ -46,7 +49,11 @@ class Doc extends entityOf(
 
 const READ = { scopes: ["read"] } as const;
 
-function appOf(options: Partial<RetrieverOptions> = {}, scoped = false) {
+function appOf(
+	options: Partial<RetrieverOptions> = {},
+	scoped = false,
+	more: object = {},
+) {
 	const store = inMemoryVectorStore();
 	let embeds = 0;
 	const fake = fakeEmbedder();
@@ -140,6 +147,7 @@ function appOf(options: Partial<RetrieverOptions> = {}, scoped = false) {
 			vectorStore: () => store,
 		},
 		delivery: { repository: Deliveries },
+		...more,
 		// biome-ignore lint/suspicious/noExplicitAny: built from a repository of any shape
 	} as never) as any;
 	const { call } = operationToolsOf(
@@ -277,6 +285,31 @@ describe("retrieverOf", () => {
 		expect(verified.value.items).toHaveLength(1);
 		// the same when it is a dependency of a public use case
 		expect((await ask("ana", {}, "search_ask")).problem.status).toBe(403);
+	});
+
+	// only an output asks a flag: the rule of the core for every dependency
+	test("asks the flag of its access through an output, and not as a dependency (#403)", async () => {
+		const search = flagOf({
+			name: "search",
+			field: BooleanProperty,
+			default: false,
+		});
+		const app = appOf(
+			{ access: { scopes: ["read"], flag: "search" } },
+			false,
+			{ flags: { search }, flagProvider: inMemoryFlags() },
+		);
+		await app.add("refunds");
+		const refused = await app.ask("ana");
+		expect(refused.problem.status).toBe(403);
+		expect((await app.ask("ana", {}, "search_ask")).value.titles).toEqual([
+			"refunds",
+		]);
+		expect((await app.ask("ana", {}, "search_by_step")).value.count).toBe(1);
+		// what it does ask as a dependency stays asked
+		expect(
+			(await app.ask("ana", {}, "search_ask", undefined, [])).problem.status,
+		).toBe(403);
 	});
 
 	test("gives the entities with their scores, the best first (#402)", async () => {

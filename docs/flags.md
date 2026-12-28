@@ -86,7 +86,7 @@ When a provider fails, `this.flags` gives the default and one warning is logged.
 
 - The refusal is the same 403 as any other: the client is not told a flag exists.
 - A provider that fails, or saved rules that cannot be read, refuse the call with `FlagUnavailable` (503), whatever the default. Without rules, the default holds.
-- It holds on HTTP, WebSocket, MCP and `operationToolsOf`. A live query is refused the next time it runs after the flag goes off. Calls made in the process, and subscriptions, skip it as they skip scopes. An output of stages that streams refuses to be built with it.
+- It holds on HTTP, WebSocket, MCP and `operationToolsOf`. A live query is refused the next time it runs after the flag goes off. Calls made in the process, and subscriptions, skip it as they skip scopes. That includes a use case run as a dependency of another: only the `access` of the operation that was called is asked, so declare the flag there too. This holds for [`retrieverOf`](rag.md#security-of-the-retriever) as well, which checks the caller and the scopes itself but not the flag. An output of stages that streams refuses to be built with it.
 - A job and a schedule have no principal, so only rules without `subjects`, `scopes`, `claims` or `percent` can open it for them. A job whose flag is off fails and is retried.
 - A `public: true` operation over HTTP, WebSocket or MCP has no principal, whoever calls, so those rules never open it. [`/flags`](#the-client) does authenticate, so its value may differ from what the operation decides.
 
