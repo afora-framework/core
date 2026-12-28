@@ -497,6 +497,16 @@ export function parseField(
 		);
 		return undefined;
 	}
+	if ("image" in value) {
+		issues.push(
+			issue(
+				path,
+				"invalid_field",
+				"An image field (imageOf of @afora/storage/images) is declared in TypeScript: an afora.json cannot say it yet. Keep the entity in TypeScript.",
+			),
+		);
+		return undefined;
+	}
 	const forms = [
 		"type",
 		"enum",

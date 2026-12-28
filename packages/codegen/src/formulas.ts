@@ -256,7 +256,9 @@ function entryOf(
 			issue(
 				path,
 				"unknown_formula",
-				`"${name}" is not a formula. Available: ${formulaNames(catalog).join(", ")}.${unreadText()}`,
+				name === "illustrated"
+					? '"illustrated" of @afora/storage/images is declared in TypeScript: an afora.json cannot say it yet. Keep the entity, and what serves it, in TypeScript.'
+					: `"${name}" is not a formula. Available: ${formulaNames(catalog).join(", ")}.${unreadText()}`,
 				{ name, among: formulaNames(catalog) },
 			),
 		);
