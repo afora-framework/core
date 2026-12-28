@@ -16,6 +16,14 @@ export interface ImageUrlsOptions {
 	 * the place a photo was taken included.** `false` by default.
 	 */
 	readonly serveOriginal?: boolean;
+	/** For how many seconds a signed address is valid, as `storage.url` takes it. */
+	readonly expiresIn?: number;
+	/**
+	 * Where `images/` is served to anyone, such as the address of a public
+	 * bucket or of a server of your own: what is under it is addressed as
+	 * `<publicUrl>/<key>`, with no signature. An upload never is.
+	 */
+	readonly publicUrl?: string;
 }
 
 /** An address and the size of what it shows. */
@@ -42,7 +50,13 @@ export interface ImageUrls {
  */
 export async function imageUrls(
 	value: ImageValue | undefined | null,
-	{ field, storage, serveOriginal = false }: ImageUrlsOptions,
+	{
+		field,
+		storage,
+		serveOriginal = false,
+		expiresIn,
+		publicUrl,
+	}: ImageUrlsOptions,
 ): Promise<ImageUrls | undefined> {
 	const declaration = declarationOf(field);
 	if (declaration === undefined) {
@@ -56,7 +70,13 @@ export async function imageUrls(
 		key: string,
 		{ width, height }: { readonly width: number; readonly height: number },
 	): Promise<ImageAddress> => {
-		const url = await storage.url(key);
+		const url =
+			publicUrl !== undefined && key.startsWith("images/")
+				? `${publicUrl.replace(/\/+$/, "")}/${key.split("/").map(encodeURIComponent).join("/")}`
+				: await storage.url(
+						key,
+						expiresIn === undefined ? undefined : { expiresIn },
+					);
 		return url === undefined ? { width, height } : { url, width, height };
 	};
 	// An upload is under `uploads/`: only the job writes under `images/`.

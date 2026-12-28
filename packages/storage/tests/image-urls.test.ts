@@ -113,6 +113,45 @@ describe("imageUrls", () => {
 		expect(await imageUrls(null, { field: Cover, storage })).toBeUndefined();
 	});
 
+	test("asks the storage for addresses that last as long as said (#678)", async () => {
+		const asked: unknown[] = [];
+		await imageUrls(ready, {
+			field: Cover,
+			storage: {
+				...storage,
+				url: async (key, options) => {
+					asked.push(options);
+					return key;
+				},
+			},
+			expiresIn: 60,
+		});
+		expect(asked).toEqual([{ expiresIn: 60 }, { expiresIn: 60 }]);
+	});
+
+	test("gives the public address of what is under images/, never of an upload (#678)", async () => {
+		const options = {
+			field: Cover,
+			storage,
+			publicUrl: "https://cdn.test/media/",
+		};
+		const urls = await imageUrls(ready, options);
+		expect(urls?.original?.url).toBe(
+			"https://cdn.test/media/images/Post/1/abc/original.png",
+		);
+		expect(urls?.variants.thumb?.webp?.url).toBe(
+			"https://cdn.test/media/images/Post/1/abc/thumb.webp",
+		);
+		const sent = await imageUrls(upload, { ...options, serveOriginal: true });
+		expect(sent?.original?.url).toBe(await urlOf(upload.key));
+		// a storage with no address of its own, as `localStorage`
+		const local = await imageUrls(ready, {
+			...options,
+			storage: memoryStorage(),
+		});
+		expect(local?.original?.url).toStartWith("https://cdn.test/media/images/");
+	});
+
 	test("the sizes to come are those the job makes (#678)", async () => {
 		const blog = illustratedApp();
 		const id = await blog.create();
