@@ -18,8 +18,10 @@ describe("the entries of @afora/rag", () => {
 				"lexicalRanker",
 			],
 		);
-		expect(Object.keys(await import("@afora/rag/testing"))).toEqual([
+		expect(Object.keys(await import("@afora/rag/testing")).sort()).toEqual([
+			"embedderContract",
 			"fakeEmbedder",
+			"vectorStoreContract",
 		]);
 	});
 
@@ -50,7 +52,11 @@ describe("the entries of @afora/rag", () => {
 				/(?:from\s+|import\s*\(\s*|^import\s+)["']([^"']+)["']/gm,
 			)) {
 				const specifier = match[1] as string;
-				if (!specifier.startsWith(".") && specifier !== "@afora/core")
+				if (
+					!specifier.startsWith(".") &&
+					specifier !== "@afora/core" &&
+					specifier !== "@afora/core/testing"
+				)
 					offenders.push(`${file}: ${specifier}`);
 			}
 			if (/\bBuffer\b|\bBun\./.test(code))
