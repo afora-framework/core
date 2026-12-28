@@ -1,6 +1,6 @@
 {
 	"name": "@afora/ai",
-	"version": "27.2.0-beta.6",
+	"version": "27.2.0-beta.7",
 	"description": "Language models for afora: one contract to call a model from a use case, by an alias of your own, whatever the provider. Experimental.",
 	"keywords": [
 		"afora",
@@ -1182,7 +1182,7 @@
 		"drizzle-orm": "0.45.4"
 	},
 	"peerDependencies": {
-		"@afora/core": ">=27.2.0-beta.6",
+		"@afora/core": ">=27.2.0-beta.7",
 		"typebox": "^1"
 	}
 }

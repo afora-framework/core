@@ -1,6 +1,6 @@
 {
 	"name": "@afora/content",
-	"version": "27.2.0-beta.6",
+	"version": "27.2.0-beta.7",
 	"description": "Content for afora as formulas: revisions with a published version kept apart from the one being edited, scheduled publication and a tree of pages.",
 	"keywords": [
 		"afora",
@@ -909,7 +909,7 @@
 		"hono": "^5.0.3"
 	},
 	"peerDependencies": {
-		"@afora/core": ">=27.2.0-beta.6",
+		"@afora/core": ">=27.2.0-beta.7",
 		"typebox": "^1"
 	}
 }

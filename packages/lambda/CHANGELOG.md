@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 27.2.0-beta.7 — 2026-12-28
 
 - A use case that answers in parts gives its response alone (#675).
 

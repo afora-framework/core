@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 27.2.0-beta.7 — 2026-12-28
 
 - `orderPlace` takes from its input no key a formula of the order keeps out of `create`, and fills the values a formula fills there (#656).
 

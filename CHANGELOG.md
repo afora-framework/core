@@ -1,13 +1,12 @@
 # Changelog
 
-## Unreleased
+## 27.2.0-beta.7 — 2026-12-28
 
 The seventh beta of 27.2 lets a use case call a language model, search by meaning and answer in parts, and adds chat threads, content, localized fields, images, feature flags, notifications, and a sitemap and feed. The new packages and features are experimental ([API tiers](docs/api-tiers.md)). The adapters of Anthropic and OpenRouter were not tested against the services, nor web push against a real browser. What behaves differently comes first.
 
 ### What behaves differently from beta 6
 
 - **`httpProviderContract`, of `@afora/core/testing`, has new cases:** a sitemap and a feed, the documents of an output, and, with `streams: true`, answers in parts. A sink of your own may fail until it routes them (#675, #679).
-
 - **`auditOf` and `auditLog` give two entries of the same millisecond the later one first.** They came the earlier first. A cursor (`after`) given by beta 6 is refused: read from the first page again (#367).
 - **`signal` is a new member of a use case,** so a property or method of that name in a subclass of yours now clashes with it: rename it (#675).
 - **`flags` is a new member of a use case that declares flags,** and a refusal of `access` may have `details.reason: "flag"` for the server: a `switch` over the reasons has one more case (#373).

@@ -1,6 +1,6 @@
 {
 	"name": "@afora/notifications",
-	"version": "27.2.0-beta.6",
+	"version": "27.2.0-beta.7",
 	"description": "Notifications for afora: one declared notice rendered for mail, the application, push and SMS, without sensitive data. Experimental.",
 	"keywords": [
 		"afora",
@@ -1140,8 +1140,8 @@
 		"typebox": "^1.4.3"
 	},
 	"peerDependencies": {
-		"@afora/core": ">=27.2.0-beta.6 <27.3.0",
-		"@afora/mail": ">=27.2.0-beta.6",
+		"@afora/core": ">=27.2.0-beta.7",
+		"@afora/mail": ">=27.2.0-beta.7",
 		"typebox": "^1"
 	}
 }

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 27.2.0-beta.7 — 2026-12-28
 
 - The tools of a chat: `chatToolsOf` makes the service `chatTools` for the caller of each call, the option `tools` of `message` lists the operations, with `maxTokens`, `maxTurns` and `limits`; a `ModelTool` made by `modelTools` has its `operation` (#676).
 - Threads and messages as formulas, `conversation` and `message`, in `@afora/ai/chat`, with `messageSend` in parts over a bounded history (#676).

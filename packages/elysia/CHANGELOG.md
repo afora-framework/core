@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 27.2.0-beta.7 — 2026-12-28
 
 - The options `sitemap` and `feed`, experimental, serve a [sitemap and feeds](../../docs/feeds.md) beside the routes, with `HEAD` and conditional requests (#679).
 - Sends the parts of a use case that answers in parts as server-sent events, to a request that asks for them (#675).

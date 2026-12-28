@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 27.2.0-beta.7 — 2026-12-28
 
 - `afora_project` shows the notifications of a project with the names of their channels, and the schema of `afora.json` has `notifications`, `notificationChannels` and `recipients` (#372).
 - **`afora_search`,** experimental: ranks the declarations of the project and the documentation of the installed version against a query, by words or, with `--embedder` (and `--vector-store`), by words and meaning, with an index under `.afora/rag` (#399). `@afora/rag` is a new dependency.
