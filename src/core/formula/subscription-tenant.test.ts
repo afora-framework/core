@@ -10,7 +10,6 @@ import {
 	inMemoryProvider,
 	repositoryOf,
 	resourceOf,
-	useCaseOf,
 	useCasePluginOf,
 } from "../../index";
 
