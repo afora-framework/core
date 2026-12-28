@@ -2,6 +2,7 @@
 
 A use case may answer while it runs: it yields parts and then returns its response. A client shows each part as it arrives, such as the words of a generated text or the steps of a long job. It is **experimental** and may change in any release.
 
+<!-- docs:code file: answer.ts -->
 ```ts
 import {
 	blueprintOf,
@@ -67,6 +68,11 @@ A use case called as a dependency of another has its parts checked and dropped, 
 
 `command.run` takes `onPart`, called with each part and awaited, and `signal`:
 
+<!-- docs:code context
+import { Chat } from "./answer";
+declare const socket: WebSocket;
+declare const signal: AbortSignal;
+-->
 ```ts
 await Chat.run("answer", { question: "one two" }, {
 	onPart: (part) => socket.send(JSON.stringify(part)),
@@ -108,7 +114,7 @@ The [OpenAPI document](openapi.md) lists `text/event-stream` beside the JSON ans
 
 ## In afora.json
 
-```json
+```json afora:partial
 {
 	"useCases": {
 		"Answer": {
