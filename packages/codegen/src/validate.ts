@@ -9,6 +9,7 @@ import {
 import { checkNotClearable } from "./clearable";
 import { checkCommand } from "./command";
 import { type CompleteSpec, completeSpec, issuesOnRaw } from "./complete";
+import { checkContent } from "./content";
 import { checkDelivery } from "./delivery";
 import { whyNoActions } from "./derive";
 import {
@@ -1899,6 +1900,7 @@ function check(
 	checkFlags(input, scope, checkInline, issues);
 	checkNotifications(input, scope, issues);
 	checkRetrieval(own, scope, issues);
+	checkContent(own, scope, issues);
 	for (const decl of own) {
 		switch (decl.kind) {
 			case "property":

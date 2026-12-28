@@ -845,17 +845,15 @@ function formulasDoc(
 	);
 	const entries = (formulas as (string | Record<string, unknown>)[]).map(
 		(entry): Doc => {
-			// One of a package with options takes its call, even with none given.
-			if (typeof entry === "string") {
-				const declared = installedFormulas().entries.get(entry)?.options;
-				return exports.has(entry) && Object.keys(declared ?? {}).length > 0
-					? `${contextOf(entry)}({})`
-					: contextOf(entry);
-			}
-			const { use, without, replace, before, after, ...options } = entry;
+			const given = typeof entry === "string" ? { use: entry } : entry;
+			const { use, without, replace, before, after, ...options } = given;
 			const around = aroundInCodeOf({ replace, before, after });
+			// One with options is a function of them, even when it is given none.
+			const { context } = installedFormulas();
+			const called =
+				typeof (context as Record<string, unknown>)[String(use)] === "function";
 			const formula: Doc =
-				Object.keys(options).length === 0
+				Object.keys(options).length === 0 && !called
 					? contextOf(String(use))
 					: callWithObject(contextOf(String(use)), literal(options));
 			return without === undefined && around.length === 0

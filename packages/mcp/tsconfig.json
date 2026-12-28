@@ -5,7 +5,9 @@
 			"@afora/core": ["../../src/index.ts"],
 			"@afora/core/adapters": ["../../src/adapters.ts"],
 			"@afora/core/experimental": ["../../src/experimental.ts"],
-			"@afora/codegen": ["../codegen/src/index.ts"]
+			"@afora/codegen": ["../codegen/src/index.ts"],
+			"@afora/codegen/chunks": ["../codegen/src/chunks.ts"],
+			"@afora/rag/experimental": ["../rag/src/experimental.ts"]
 		}
 	},
 	"include": ["src", "tests"],

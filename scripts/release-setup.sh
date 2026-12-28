@@ -20,9 +20,9 @@ cd "$(dirname "$0")/.."
 REPO=afora-framework/core
 WORKFLOW=release.yml
 ENVIRONMENT=npm
-# core first, then the packages that depend on it (mcp and cli depend on codegen,
-# create-afora on cli)
-DIRS=(. packages/codegen packages/mcp packages/hono packages/fastify packages/express packages/elysia packages/ws packages/drizzle packages/dynamodb packages/otel packages/mvc packages/cli packages/payments packages/store packages/mail packages/notifications packages/storage packages/sqs packages/cache packages/ai packages/rag packages/embed-local packages/vector-sqlite packages/lambda packages/create-afora)
+# core first, then the packages that depend on it: rag before what takes it (mcp,
+# embed-local, vector-sqlite), mcp and cli after codegen, create-afora after cli
+DIRS=(. packages/rag packages/codegen packages/mcp packages/hono packages/fastify packages/express packages/elysia packages/ws packages/drizzle packages/dynamodb packages/otel packages/mvc packages/cli packages/payments packages/store packages/content packages/mail packages/notifications packages/storage packages/sqs packages/cache packages/ai packages/embed-local packages/vector-sqlite packages/lambda packages/create-afora)
 
 # npm trust needs npm >= 11.10; the npm of the local Node may be older. An exact
 # version, not a range: this npm logs in and publishes, so a new release of it

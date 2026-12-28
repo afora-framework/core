@@ -568,6 +568,20 @@ describe("a conflict names the formula", () => {
 		).toContain('without: ["unpublish"]');
 	});
 
+	test("what a formula says of a standard operation ends the message (#657)", () => {
+		const error = new FormulaConflict({
+			source: "Site",
+			details: {
+				formula: "tree",
+				part: "route",
+				name: "DELETE /{id}",
+				owner: 'the operation "delete"',
+				why: " Serve it.",
+			},
+		});
+		expect(error.message).toContain('"delete" already has. Serve it.');
+	});
+
 	test("a route of a command (#652)", () => {
 		const Posts = postsOf();
 		expect(

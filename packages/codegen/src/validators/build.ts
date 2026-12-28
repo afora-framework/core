@@ -1,5 +1,9 @@
 import * as core from "@afora/core";
-import { type FormulaEntry, opaqueFormulaKey } from "@afora/core/experimental";
+import {
+	type FormulaEntry,
+	localizedPluginOf,
+	opaqueFormulaKey,
+} from "@afora/core/experimental";
 import { Type } from "typebox";
 import { stdProperty } from "../catalog";
 import { maskedKeysOf } from "../encrypted";
@@ -311,12 +315,32 @@ export class DeclarationBuilder {
 					variants,
 				);
 			}
+			// With its languages, so that a formula reads them.
+			case "localized":
+				return this.localized(this.item(field.of));
 			case "type":
 				return this.typeOf(field.type, {
 					...field.with,
 					...(evolutionOf(field) ?? {}),
 				});
 		}
+	}
+
+	private localized(of: unknown): unknown {
+		const { languages } = this.scope;
+		if (!languages) {
+			throw new Unbuildable(
+				"invalid_localized",
+				'A localized field needs the top-level "languages".',
+			);
+		}
+		const builder = core.blueprintBuilderOf(localizedPluginOf(languages));
+		const field = builder((ctx) => ({
+			value: (
+				ctx as unknown as { localizedOf(of: unknown): never }
+			).localizedOf(of),
+		}));
+		return (field.properties as Record<string, unknown>).value;
 	}
 
 	/** A blueprint of `fields`. */
