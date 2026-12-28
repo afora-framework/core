@@ -21,7 +21,10 @@ export interface SchemaComplexity {
 
 type Schema = Record<string, unknown>;
 
-/** The keywords sent as they are. Any other is removed. */
+/**
+ * The keywords sent as they are. Any other is removed: told by {@link TOLD} when
+ * it rules the value, silent when it does not, as an annotation.
+ */
 const KEPT = [
 	"type",
 	"enum",
@@ -62,7 +65,42 @@ const TOLD: Readonly<Record<string, (value: unknown) => string | undefined>> = {
 	format: (value) => `in the format ${value}`,
 	pattern: (value) => `a string matching the pattern ${value}`,
 	not: (value) => `not ${JSON.stringify(value)}`,
+	minProperties: (value) => `an object of at least ${value} keys`,
+	maxProperties: (value) => `an object of at most ${value} keys`,
+	propertyNames: (value) =>
+		`an object whose keys match ${JSON.stringify(value)}`,
+	dependentRequired: (value) =>
+		`such that the keys each key needs are there: ${JSON.stringify(value)}`,
+	dependentSchemas: (value) =>
+		`such that each key there brings its rule: ${JSON.stringify(value)}`,
+	dependencies: (value) =>
+		`such that what each key depends on holds: ${JSON.stringify(value)}`,
+	contains: (value) => `a list with an item matching ${JSON.stringify(value)}`,
+	minContains: (value) =>
+		`a list with at least ${value} items matching what it has to contain`,
+	maxContains: (value) =>
+		`a list with at most ${value} items matching what it has to contain`,
+	if: (value) => `checked against the condition ${JSON.stringify(value)}`,
+	// biome-ignore lint/suspicious/noThenProperty: the keyword of JSON Schema, and the object is never awaited
+	then: (value) => `matching ${JSON.stringify(value)} when the condition holds`,
+	else: (value) =>
+		`matching ${JSON.stringify(value)} when the condition does not hold`,
+	// A boolean for properties: every object is closed already.
+	unevaluatedProperties: (value) =>
+		typeof value === "boolean"
+			? undefined
+			: `an object whose other keys match ${JSON.stringify(value)}`,
+	unevaluatedItems: (value) =>
+		value === true
+			? undefined
+			: `a list whose other items match ${JSON.stringify(value)}`,
+	contentEncoding: (value) => `encoded as ${value}`,
+	contentMediaType: (value) => `content of the type ${value}`,
+	contentSchema: (value) => `content matching ${JSON.stringify(value)}`,
 };
+
+/** The largest bound of a `{n,m}` sent: the documentation gives no number. */
+const MOST_REPEATED = 100;
 
 const nameOf = (field: string) => field || "(root)";
 
@@ -74,11 +112,19 @@ const refused = (field: string, why: string) =>
 		},
 	});
 
-/** Whether `pattern` uses lookaround, a backreference or a word boundary. */
+/**
+ * Whether `pattern` uses lookaround, a backreference, a word boundary or a
+ * large quantifier.
+ */
 function unsupportedPattern(pattern: string): boolean {
 	// The escapes one by one, so that `\\b`, a backslash and a b, is not `\b`.
-	for (const [found] of pattern.matchAll(/\\.|\(\?<?[=!]/gs)) {
+	for (const [found, least, most] of pattern.matchAll(
+		/\\.|\(\?<?[=!]|\{(\d+)(?:,(\d*))?\}/gs,
+	)) {
 		if (found.startsWith("(") || /^\\([1-9bBk])/.test(found)) return true;
+		if (Math.max(Number(least ?? 0), Number(most ?? 0)) > MOST_REPEATED) {
+			return true;
+		}
 	}
 	return false;
 }
@@ -101,8 +147,9 @@ function targetOf(root: Schema, ref: string): unknown {
  * `schema` as the API takes it, and what was removed from it.
  *
  * @throws {@link InvalidModelSchema} naming the field, for what cannot be
- * reduced: a recursive or external reference, open keys, any value, a tuple,
- * an `allOf` of more than one schema.
+ * reduced: a reference that is recursive, dynamic or to anything but a part of
+ * `schema`, open keys, any value, a tuple, an `enum` or `const` of objects or
+ * lists, an `allOf` of more than one schema.
  */
 export function reduceSchema(schema: object): {
 	readonly schema: object;
@@ -118,6 +165,9 @@ export function reduceSchema(schema: object): {
 	): Schema {
 		if (!isSchema(given)) throw refused(field, "takes any value");
 		const { $ref, allOf, ...own } = given;
+		if ("$dynamicRef" in own) {
+			throw refused(field, "has a dynamic reference");
+		}
 		if ($ref !== undefined) {
 			if (typeof $ref !== "string" || !$ref.startsWith("#")) {
 				throw refused(field, "refers to another document");
@@ -125,10 +175,11 @@ export function reduceSchema(schema: object): {
 			if ($ref === "#" || refs.includes($ref)) {
 				throw refused(field, "is recursive");
 			}
-			return reduce({ ...(targetOf(root, $ref) as Schema), ...own }, field, [
-				...refs,
-				$ref,
-			]);
+			const target = $ref.startsWith("#/") ? targetOf(root, $ref) : undefined;
+			if (!isSchema(target)) {
+				throw refused(field, "has a reference to no part of the schema");
+			}
+			return reduce({ ...target, ...own }, field, [...refs, $ref]);
 		}
 		if (allOf !== undefined) {
 			if (!Array.isArray(allOf) || allOf.length !== 1) {
@@ -153,10 +204,17 @@ export function reduceSchema(schema: object): {
 			);
 		}
 
+		const values = [own.const, ...[own.enum ?? []].flat()];
+		if (values.some((value) => typeof value === "object" && value !== null)) {
+			throw refused(field, "has an `enum` or `const` of objects or lists");
+		}
+
 		const out: Schema = {};
 		const told: string[] = [];
 		const remove = (keyword: string, value: unknown) => {
-			const say = TOLD[keyword]?.(value);
+			const say = Object.hasOwn(TOLD, keyword)
+				? TOLD[keyword]?.(value)
+				: undefined;
 			if (say === undefined) return;
 			removed.push({ field: nameOf(field), keyword });
 			told.push(`Must be ${say}.`);

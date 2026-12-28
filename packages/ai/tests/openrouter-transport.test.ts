@@ -199,3 +199,15 @@ describe("comments", () => {
 		expect((await model.stream(ASK).answer).text).toBe("Paris.");
 	});
 });
+
+test("a given fetch is called without a this (#491)", async () => {
+	const thises: unknown[] = [];
+	const { model } = modelOver([], {
+		fetch: async function (this: unknown) {
+			thises.push(this);
+			return said();
+		},
+	});
+	await model.generate(ASK);
+	expect(thises).toEqual([undefined]);
+});
