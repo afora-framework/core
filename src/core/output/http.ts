@@ -53,6 +53,7 @@ import {
 	isMultipart,
 	TooManyParts,
 } from "./form";
+import { inLanguagesOf, languagesOptionIssue } from "./language";
 import {
 	type OpenAPISinkOptions,
 	type OperationRoute,
@@ -120,6 +121,7 @@ export const HTTP_OPTION_KEYS = [
 	"context",
 	"auth",
 	"webhooks",
+	"languages",
 ] as const;
 
 /** The options of `auth` that say who calls, at least one of which is there. */
@@ -149,7 +151,11 @@ export function httpOptionsIssue(
 	) {
 		return `Expected ${where}.maxParts to be a whole number, 1 or more.`;
 	}
-	const { docs, contracts, context, auth, webhooks } = given;
+	const { docs, contracts, context, auth, webhooks, languages } = given;
+	if (languages !== undefined) {
+		const bad = languagesOptionIssue(languages, where);
+		if (bad) return bad;
+	}
 	if (webhooks !== undefined) {
 		const bad = webhooksIssue(webhooks, `${where}.webhooks`);
 		if (bad) return bad;
@@ -1070,10 +1076,11 @@ export function compileRoutes(
 				return failed(error, operation, request);
 			}
 		};
+		const serve = inLanguagesOf(respond, operation, options, problem);
 		const spanName = `output ${output.name} ${method.toUpperCase()} ${path}`;
 		const handle = async (request: HttpRequest): Promise<HttpResult> => {
 			const tracer = tracerOfOperation(output, operation);
-			if (tracer === undefined) return respond(request, undefined);
+			if (tracer === undefined) return serve(request, undefined);
 			const span = startSpan(
 				tracer,
 				spanName,
@@ -1086,10 +1093,10 @@ export function compileRoutes(
 				},
 				undefined,
 			);
-			if (span === undefined) return respond(request, undefined);
+			if (span === undefined) return serve(request, undefined);
 			const tracing: RequestTrace = { span };
 			const result = await runInSpan(tracer, span, () =>
-				respond(request, tracing),
+				serve(request, tracing),
 			);
 			if (tracing.error) {
 				failSpan(span, tracing.error.thrown, ExceptionLayers.Output);
