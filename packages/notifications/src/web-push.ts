@@ -19,6 +19,16 @@ export { MAX_PUSH_PAYLOAD } from "./push-seal";
 /** How long a push service is waited for. */
 export const PUSH_TIMEOUT_MS = 10_000;
 
+/**
+ * How long one attempt takes at most, over every device. It is well under the
+ * lease of a delivery (5 minutes by default): past the lease, another worker
+ * would run it again.
+ */
+export const PUSH_TOTAL_MS = 30_000;
+
+/** How many devices are reached at once. */
+const AT_ONCE = 5;
+
 /** For how long a signature holds: the most RFC 8292 takes is 24 hours. */
 const SIGNED_SECONDS = 12 * 60 * 60;
 
@@ -31,7 +41,7 @@ export interface PushTarget {
 
 /** Where the channel finds the devices of a receiver. */
 export interface PushSubscriptions {
-	/** At most `limit` devices of `owner`. */
+	/** At most `limit` devices of `owner`, the newest first. */
 	of(owner: string, limit: number): Promise<readonly PushTarget[]>;
 	/** Forgets a device of `owner` that is gone. */
 	remove(owner: string, endpoint: string): Promise<void>;
@@ -41,6 +51,7 @@ export interface PushSubscriptions {
 export interface PushSubscriptionRepository {
 	findMany(query: {
 		where: { owner: string };
+		orderBy: { key: "createdAt"; direction: "desc" }[];
 		limit: number;
 	}): Promise<readonly (PushTarget & { readonly owner: string })[]>;
 	findByEndpoint(
@@ -59,7 +70,13 @@ export function pushSubscriptionsOf(
 	const rows = () => repository() as PushSubscriptionRepository;
 	return Object.freeze({
 		async of(owner: string, limit: number) {
-			const found = await rows().findMany({ where: { owner }, limit });
+			// Two subscriptions at once may leave more than the limit stored:
+			// the newest are the ones kept.
+			const found = await rows().findMany({
+				where: { owner },
+				orderBy: [{ key: "createdAt", direction: "desc" }],
+				limit,
+			});
 			return found.map(({ endpoint, p256dh, auth }) => ({
 				endpoint,
 				p256dh,
@@ -85,8 +102,13 @@ export interface WebPushSettings {
 	readonly subscriptions: PushSubscriptions;
 	/** Hosts of push services besides the known ones. */
 	readonly hosts?: readonly string[];
-	/** Default {@link PUSH_TIMEOUT_MS}. */
+	/** For one request. Default {@link PUSH_TIMEOUT_MS}. */
 	readonly timeoutMs?: number;
+	/**
+	 * For all the devices of one message. Default {@link PUSH_TOTAL_MS}; keep it
+	 * under the lease of the delivery.
+	 */
+	readonly totalTimeoutMs?: number;
 	/** How long the service keeps a message for a device that is off. Default a day. */
 	readonly ttlSeconds?: number;
 	readonly fetch?: (url: string, init: RequestInit) => Promise<Response>;
@@ -178,6 +200,7 @@ export function webPushChannel({
 	subscriptions,
 	hosts,
 	timeoutMs = PUSH_TIMEOUT_MS,
+	totalTimeoutMs = PUSH_TOTAL_MS,
 	ttlSeconds = 24 * 60 * 60,
 	fetch: request = (url, init) => fetch(url, init),
 }: WebPushSettings): NotificationChannel<"push"> {
@@ -187,6 +210,7 @@ export function webPushChannel({
 	async function reach(
 		target: PushTarget,
 		payload: Uint8Array,
+		until: number,
 	): Promise<{ outcome: Outcome; status?: number }> {
 		const url = pushUrlOf(target.endpoint, allowed);
 		if (url === undefined) return { outcome: "refused" };
@@ -203,13 +227,16 @@ export function webPushChannel({
 			"content-type": "application/octet-stream",
 			ttl: String(ttlSeconds),
 		};
+		const left = until - Date.now();
+		// What the time of the attempt does not reach is left for another one.
+		if (left <= 0) return { outcome: "later" };
 		try {
 			const response = await request(url.href, {
 				method: "POST",
 				headers,
 				body,
 				redirect: "manual",
-				signal: AbortSignal.timeout(timeoutMs),
+				signal: AbortSignal.timeout(Math.min(timeoutMs, left)),
 			});
 			// The body is the service's to say and nobody's to read.
 			await response.body?.cancel().catch(() => {});
@@ -237,17 +264,27 @@ export function webPushChannel({
 					},
 				});
 			}
-			const targets = await subscriptions.of(receiver, MAX_SUBSCRIPTIONS);
+			const until = Date.now() + totalTimeoutMs;
+			// Two subscriptions at once may leave more than the limit stored: the
+			// store answers the newest first, and only those are reached.
+			const targets = (
+				await subscriptions.of(receiver, MAX_SUBSCRIPTIONS)
+			).slice(0, MAX_SUBSCRIPTIONS);
 			const outcomes: Outcome[] = [];
 			let failed: number | undefined;
-			for (const target of targets.slice(0, MAX_SUBSCRIPTIONS)) {
-				const { outcome, status } = await reach(target, payload);
-				outcomes.push(outcome);
-				if (outcome === "later") failed = status;
-				if (outcome === "gone") {
-					await subscriptions.remove(receiver, target.endpoint);
+			let next = 0;
+			const worker = async () => {
+				for (let at = next++; at < targets.length; at = next++) {
+					const target = targets[at] as PushTarget;
+					const { outcome, status } = await reach(target, payload, until);
+					outcomes.push(outcome);
+					if (outcome === "later") failed = status ?? failed;
+					if (outcome === "gone") {
+						await subscriptions.remove(receiver, target.endpoint);
+					}
 				}
-			}
+			};
+			await Promise.all(Array.from({ length: AT_ONCE }, worker));
 			if (outcomes.includes("later")) {
 				throw new PushDeliveryFailed({
 					source: "webPushChannel",

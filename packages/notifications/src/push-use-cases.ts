@@ -25,7 +25,6 @@ interface Row {
 	readonly endpoint: string;
 	readonly p256dh: string;
 	readonly auth: string;
-	readonly createdAt: string;
 }
 
 interface Devices {
@@ -78,15 +77,15 @@ export const pushSubscribe = useCasePluginOf("pushSubscribe", {
 				}
 				await devices.delete(known);
 			}
+			// The newest stay. Two calls at once may both pass this and leave more
+			// than the limit: what reaches the devices reads the newest only, and
+			// the next subscription removes the rest.
 			const held = await devices.findMany({
 				where: { owner },
+				orderBy: [{ key: "createdAt", direction: "desc" }],
 				limit: MAX_SUBSCRIPTIONS * 2,
 			});
-			const oldest = [...held].sort((a, b) =>
-				a.createdAt.localeCompare(b.createdAt),
-			);
-			const over = Math.max(0, held.length - MAX_SUBSCRIPTIONS + 1);
-			for (const row of oldest.slice(0, over)) {
+			for (const row of held.slice(MAX_SUBSCRIPTIONS - 1)) {
 				await devices.delete(row);
 			}
 			const Entity = target.entity as unknown as new (value: object) => object;

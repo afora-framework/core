@@ -156,5 +156,10 @@ export function devicesOf(logger?: { write(entry: unknown): void }) {
 				context: { userId },
 			}) as Promise<unknown>,
 		stored: pushSubscriptionsOf(() => app.repositories.Devices),
+		/** A row as two subscriptions at once may leave it, past the limit. */
+		keep: (subscription: object, createdAt: string, owner = "ana") =>
+			app.repositories.Devices.create(
+				new Device({ ...subscription, owner, createdAt } as never),
+			) as Promise<unknown>,
 	};
 }

@@ -9,7 +9,7 @@ import {
 import { statusOf } from "@afora/core/adapters";
 import { NotificationFormulas } from "../src/index";
 import { sealPush } from "../src/push-seal";
-import { webPushChannel } from "../src/web-push";
+import { PUSH_TOTAL_MS, webPushChannel } from "../src/web-push";
 import {
 	device,
 	devicesOf,
@@ -103,11 +103,11 @@ describe("the web push channel", () => {
 		await channel.send(
 			message({ title: "Order", body: "42", link: "/orders/42" }),
 		);
-		expect(service.requests.map(({ url }) => url)).toEqual([
-			phone.subscription.endpoint,
-			laptop.subscription.endpoint,
-		]);
-		const [first, second] = service.requests;
+		// Devices are reached side by side, so in no order.
+		const to = (one: typeof phone) =>
+			service.requests.find(({ url }) => url === one.subscription.endpoint);
+		expect(service.requests).toHaveLength(2);
+		const [first, second] = [to(phone), to(laptop)];
 		expect(JSON.parse(phone.read(first?.body as Uint8Array))).toEqual({
 			id: "delivery-1",
 			notification: "orderShipped",
@@ -193,6 +193,57 @@ describe("the web push channel", () => {
 		expect(service.requests[0]?.body.byteLength).toBe(4096);
 		expect(await nameOf(channel.send(sized(3994)))).toBe("DeliveryRejected");
 		expect(service.requests).toHaveLength(1);
+	});
+
+	it("reaches five devices at a time (#372)", async () => {
+		const devices = Array.from({ length: 12 }, (_, n) =>
+			device(`${ENDPOINT}-${n}`),
+		);
+		let flying = 0;
+		let most = 0;
+		let asked = 0;
+		const channel = webPushChannel({
+			vapid: vapid(),
+			subscriptions: held(...devices),
+			fetch: async () => {
+				asked += 1;
+				flying += 1;
+				most = Math.max(most, flying);
+				await Bun.sleep(10);
+				flying -= 1;
+				return new Response(null, { status: 201 });
+			},
+		});
+		await channel.send(message());
+		expect([asked, most]).toEqual([12, 5]);
+	});
+
+	it("gives the whole attempt less than the lease of a delivery (#372)", async () => {
+		expect(PUSH_TOTAL_MS).toBe(30_000);
+		// The lease of a delivery is 5 minutes unless its target says otherwise.
+		expect(PUSH_TOTAL_MS).toBeLessThan(5 * 60_000);
+		const devices = Array.from({ length: 20 }, (_, n) =>
+			device(`${ENDPOINT}-${n}`),
+		);
+		let asked = 0;
+		const channel = webPushChannel({
+			vapid: vapid(),
+			subscriptions: held(...devices),
+			totalTimeoutMs: 60,
+			fetch: (_url, init) => {
+				asked += 1;
+				return new Promise((_resolve, reject) => {
+					init?.signal?.addEventListener("abort", () =>
+						reject(new Error("aborted")),
+					);
+				});
+			},
+		});
+		const started = Date.now();
+		expect(await nameOf(channel.send(message()))).toBe("PushDeliveryFailed");
+		expect(Date.now() - started).toBeLessThan(1000);
+		// Those not reached in time are left for another attempt.
+		expect(asked).toBe(5);
 	});
 
 	it("removes a subscription that is gone, and gives up when all are (#372)", async () => {
@@ -301,6 +352,21 @@ describe("the subscriptions of push", () => {
 		await app.run("pushSubscribe", phone, "bia");
 		expect(await app.stored.of("ana", 20)).toEqual([]);
 		expect(await app.stored.of("bia", 20)).toEqual([phone]);
+	});
+
+	it("answers the newest twenty, whatever is stored (#372)", async () => {
+		const app = devicesOf();
+		const at = (n: number) => `2026-01-01T00:00:${String(n).padStart(2, "0")}Z`;
+		// Stored oldest last, so that no order of arrival gives the answer.
+		for (let n = 23; n >= 0; n--) {
+			await app.keep({ ...phone, endpoint: `${ENDPOINT}-${n}` }, at(n));
+		}
+		const reached = await app.stored.of("ana", 20);
+		expect(reached.map(({ endpoint }) => endpoint)).toEqual(
+			Array.from({ length: 20 }, (_, i) => `${ENDPOINT}-${23 - i}`),
+		);
+		await app.run("pushSubscribe", { ...phone, endpoint: `${ENDPOINT}-new` });
+		expect(await app.stored.of("ana", 100)).toHaveLength(20);
 	});
 
 	it("is of a person, not of a tenant: a scoped repository is refused (#372)", () => {

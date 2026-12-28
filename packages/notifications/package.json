@@ -1110,7 +1110,8 @@
 						"byOwner": {
 							"where": [
 								"owner"
-							]
+							],
+							"orderBy": "createdAt"
 						}
 					}
 				}

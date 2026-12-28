@@ -152,7 +152,7 @@ export const pushSubscriptions = formulaOf("pushSubscriptions", {
 		hosts: { type: "value", field: listOf(StringProperty), optional: true },
 	},
 	plugins: [PushSubscription],
-	indexes: { byOwner: { where: ["owner"] } },
+	indexes: { byOwner: { where: ["owner"], orderBy: "createdAt" } },
 	sensitive: {
 		endpoint: "the device is found by it, and the message is sent to it",
 		p256dh: "the message is encrypted to it",
