@@ -54,6 +54,135 @@
 		"bun": ">=1.4.4",
 		"node": ">=22"
 	},
+	"afora": {
+		"services": [
+			{
+				"name": "retrievalSearch",
+				"module": "@afora/rag/domain",
+				"export": "retrievalSearch",
+				"description": "Who calls, for retrieve: name the service retrieval."
+			}
+		],
+		"formulas": [
+			{
+				"name": "retrievable",
+				"module": "@afora/rag/domain",
+				"export": "RagFormulas",
+				"version": "1.0.0",
+				"description": "Keeps the texts of an entity in a vector store, in step with its rows, to be found by meaning. Experimental.",
+				"options": {
+					"text": {
+						"type": "keys",
+						"kinds": [
+							"text"
+						]
+					},
+					"filters": {
+						"type": "keys",
+						"kinds": [
+							"text",
+							"boolean",
+							"integer"
+						],
+						"optional": true
+					}
+				},
+				"useCasePlugins": [
+					{
+						"name": "retrievableReindex",
+						"version": "1.0.0",
+						"description": "Makes the vector store hold what a row of the entity is now, or nothing when it is gone: the run of the subscriptions of retrievable, refused when called otherwise. Experimental.",
+						"actions": [
+							"findById"
+						]
+					},
+					{
+						"name": "retrievableRebuild",
+						"version": "1.0.0",
+						"description": "Indexes every row of the entity again, a page of 100 in each call: give the next it answers as after until there is none. The last page removes the chunks of rows that are gone. Experimental.",
+						"actions": [
+							"findById",
+							"findCursor"
+						]
+					},
+					{
+						"name": "retrieve",
+						"version": "1.0.0",
+						"description": "Gives the entities of retrievable closest to a query that the caller may read, the best first: { items: [{ entity, score }] }. Experimental.",
+						"actions": [
+							"findById"
+						]
+					}
+				],
+				"gives": {
+					"useCases": {
+						"reindex": {
+							"plugin": "retrievableReindex",
+							"options": {
+								"text": {
+									"$option": "text"
+								},
+								"filters": {
+									"$option": "filters"
+								}
+							},
+							"access": {
+								"public": true
+							}
+						},
+						"rebuild": {
+							"plugin": "retrievableRebuild",
+							"options": {
+								"text": {
+									"$option": "text"
+								},
+								"filters": {
+									"$option": "filters"
+								}
+							}
+						}
+					},
+					"subscriptions": {
+						"indexOnCreated": {
+							"on": "retrievableCreated",
+							"run": "reindex",
+							"input": {
+								"id": "$event.id"
+							},
+							"tenant": true
+						},
+						"indexOnUpdated": {
+							"on": "retrievableUpdated",
+							"run": "reindex",
+							"input": {
+								"id": "$event.id"
+							},
+							"tenant": true
+						},
+						"indexOnDeleted": {
+							"on": "retrievableDeleted",
+							"run": "reindex",
+							"input": {
+								"id": "$event.id"
+							},
+							"tenant": true
+						}
+					},
+					"events": {
+						"onCreate": [
+							"retrievableCreated"
+						],
+						"onUpdate": [
+							"retrievableUpdated"
+						],
+						"onDelete": [
+							"retrievableDeleted"
+						]
+					}
+				}
+			}
+		]
+	},
 	"publishConfig": {
 		"access": "public",
 		"provenance": true

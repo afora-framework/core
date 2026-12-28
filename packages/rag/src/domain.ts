@@ -19,7 +19,9 @@ import {
 	CurrentDelivery,
 	type FormulaEntity,
 	formulaCatalogOf,
+	formulaEntriesOf,
 	formulaOf,
+	formulaOption,
 } from "@afora/core/experimental";
 import {
 	type IndexedEntity,
@@ -29,6 +31,14 @@ import {
 	type Rows,
 } from "./domain-index";
 import { EmbedderMismatch } from "./exceptions";
+import {
+	type RetrieveFilters,
+	type RetrieverMaker,
+	type RetrieverOptions,
+	retrievalSearch,
+	retrieve,
+	retrieverOf,
+} from "./retrieve";
 import type { Embedder, VectorStore } from "./types";
 
 /** The rows `rebuild` reads in one call. */
@@ -63,7 +73,7 @@ const scopeOf = (target: Target) =>
 /** The settings of both use cases, and what their options say of the index. */
 function settingsOf(
 	target: Target,
-	{ name, text, filters = [], owner, ...rest }: Options,
+	{ name, text, filters = [], ...rest }: Options,
 	verb: string,
 ) {
 	const scope = scopeOf(target);
@@ -75,11 +85,14 @@ function settingsOf(
 			`the filter "${taken}" has a name the index keeps for itself (${RESERVED.join(", ")})`,
 		);
 	}
+	const owned = target.fields.some(
+		({ key, plugin }) => key === "ownerId" && plugin === "ownable",
+	);
 	const indexed: IndexedEntity = {
 		entity: target.entityName,
 		text: text as readonly string[],
 		filters: filters as readonly string[],
-		...(owner === undefined ? {} : { owner: owner as string }),
+		...(owned ? { owner: "ownerId" } : {}),
 		...(scope ? { tenant: scope.key } : {}),
 	};
 	return {
@@ -235,6 +248,12 @@ const onEvent = (event: string) => ({
 	tenant: true as const,
 });
 
+/** The options both use cases take of the formula. */
+const indexOptions = {
+	text: formulaOption("text"),
+	filters: formulaOption("filters"),
+};
+
 /**
  * Keeps the rows of an entity in a vector store, to be found by meaning: the
  * texts of `text`, with the values of `filters` to search within. An entity
@@ -253,46 +272,83 @@ const retrievable = formulaOf("retrievable", {
 			optional: true,
 		},
 	},
-	give: (model, { text, filters }) => {
-		const options = {
-			text,
-			...(filters === undefined ? {} : { filters }),
-			...(model.has("ownable") ? { owner: "ownerId" } : {}),
-		};
+	// no `give`: parts are data, so an afora.json reads them from the package
+	events: (entity: FormulaEntity) => {
+		const event = (name: string): EventDefinition => eventOf(name, entity);
 		return {
-			events: (entity: FormulaEntity) => {
-				const event = (name: string): EventDefinition => eventOf(name, entity);
-				return {
-					onCreate: event("retrievableCreated"),
-					onUpdate: event("retrievableUpdated"),
-					onDelete: event("retrievableDeleted"),
-				};
-			},
-			useCases: {
-				reindex: { plugin: reindex, options, access: { public: true } },
-				// who may call it is for the resource to say
-				rebuild: { plugin: rebuild, options },
-			},
-			subscriptions: {
-				indexOnCreated: onEvent("retrievableCreated"),
-				indexOnUpdated: onEvent("retrievableUpdated"),
-				indexOnDeleted: onEvent("retrievableDeleted"),
-			},
+			onCreate: event("retrievableCreated"),
+			onUpdate: event("retrievableUpdated"),
+			onDelete: event("retrievableDeleted"),
 		};
+	},
+	useCases: {
+		reindex: {
+			plugin: reindex,
+			options: indexOptions,
+			access: { public: true },
+		},
+		// who may call it is for the resource to say
+		rebuild: { plugin: rebuild, options: indexOptions },
+	},
+	subscriptions: {
+		indexOnCreated: onEvent("retrievableCreated"),
+		indexOnUpdated: onEvent("retrievableUpdated"),
+		indexOnDeleted: onEvent("retrievableDeleted"),
 	},
 });
 
-// promote when: retrieval over entities has been used by an application for one minor
-export const RagFormulas = formulaCatalogOf(retrievable);
+const catalog = formulaCatalogOf(retrievable);
 
+// promote when: retrieval over entities has been used by an application for one minor
+export const RagFormulas: typeof catalog & {
+	readonly useCasePlugins: { readonly retrieve: typeof retrieve };
+} = Object.freeze({
+	...catalog,
+	// no formula gives it a use case: an afora.json names it as a generic one
+	useCasePlugins: Object.freeze({ ...catalog.useCasePlugins, retrieve }),
+});
+
+// promote when: retrieval over entities has been used by an application for one minor
 // promote when: retrieval over entities has been used by an application for one minor
 export {
 	type RetrieveFilters,
 	type RetrieverMaker,
 	type RetrieverOptions,
+	retrievable,
 	retrievalSearch,
 	retrieve,
 	retrieverOf,
-} from "./retrieve";
+};
+
+/**
+ * The same formula as data, for the `--formulas` flag of codegen: what the
+ * `"afora"` field of the package.json holds.
+ */
 // promote when: retrieval over entities has been used by an application for one minor
-export { retrievable };
+export const formulas = formulaEntriesOf(RagFormulas, {
+	module: "@afora/rag/domain",
+	export: "RagFormulas",
+}).map((entry) => ({
+	...entry,
+	// what no formula gives a use case of
+	useCasePlugins: [
+		...(entry.useCasePlugins ?? []),
+		{
+			name: retrieve.name,
+			version: retrieve.version,
+			description: retrieve.description as string,
+			actions: ["findById"],
+		},
+	],
+}));
+
+/** The service builders of the package, for the `services` of an `afora.json`. */
+// promote when: retrieval over entities has been used by an application for one minor
+export const services = [
+	{
+		name: "retrievalSearch",
+		module: "@afora/rag/domain",
+		export: "retrievalSearch",
+		description: "Who calls, for retrieve: name the service retrieval.",
+	},
+];

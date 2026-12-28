@@ -278,7 +278,9 @@ export const retrieve = useCasePluginOf<"retrieve", RetrieverMaker>(
 			return {
 				...settings,
 				name: (name as string | undefined) ?? `Retrieve${entity}`,
-				description: `Gives the ${entity} closest to a query, the best first. For ${who}.`,
+				description:
+					settings.description ??
+					`Gives the ${entity} closest to a query, the best first. For ${who}.`,
 				access,
 				blueprint: blueprintOf(() => ({
 					query: Query,
