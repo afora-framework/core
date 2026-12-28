@@ -39,3 +39,29 @@ export const InvalidRetrieval = exceptionOf({
 	message: ({ reason }: { readonly reason: string }) =>
 		`Invalid retrieval: ${reason}`,
 });
+
+const REBUILD = "run `afora rag index --force` to build it again.";
+
+/** An index file of a format this version does not know. */
+export const UnknownIndexFormat = exceptionOf({
+	layer: ExceptionLayers.Service,
+	name: "UnknownIndexFormat",
+	message: ({ format }: { readonly format: unknown }) =>
+		`The index has the format ${JSON.stringify(format)}, which this version does not read: ${REBUILD}`,
+});
+
+/** An index file that is not whole; no part of it is used. */
+export const BrokenIndex = exceptionOf({
+	layer: ExceptionLayers.Service,
+	name: "BrokenIndex",
+	message: ({ reason }: { readonly reason: string }) =>
+		`The index cannot be read (${reason}): ${REBUILD}`,
+});
+
+/** Another process is writing the index. */
+export const IndexLocked = exceptionOf({
+	layer: ExceptionLayers.Service,
+	name: "IndexLocked",
+	message: ({ pid }: { readonly pid: number | undefined }) =>
+		`Another process${pid === undefined ? "" : ` (${pid})`} is writing the index: try again when it is done.`,
+});

@@ -10,12 +10,16 @@ describe("the entries of @afora/rag", () => {
 		expect(Object.keys(await import("@afora/rag"))).toEqual([]);
 		expect(Object.keys(await import("@afora/rag/experimental")).sort()).toEqual(
 			[
+				"BrokenIndex",
 				"EmbedderMismatch",
+				"IndexLocked",
 				"InvalidRetrieval",
 				"InvalidVector",
+				"UnknownIndexFormat",
 				"chunksOf",
 				"hybridRetriever",
 				"inMemoryVectorStore",
+				"indexFileOf",
 				"lexicalRanker",
 				"planIndex",
 			],
