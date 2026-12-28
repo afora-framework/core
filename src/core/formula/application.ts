@@ -1,6 +1,7 @@
 import type { AnyCommand } from "../command/types/command.interface";
 import { lifecycleEventsOf } from "../entity/event";
 import { findState } from "../repository/state";
+import type { RepositoryScope } from "../repository/types/repository.interface";
 import { isPlain } from "../use-case/steps/references";
 import { formulaPartsOf, formulaPlanOf } from "./entity";
 import { FormulaConflict, InvalidFormula } from "./exceptions";
@@ -73,8 +74,11 @@ function servedBy(
 	part: FormulaPart,
 	run: string,
 	commands: Iterable<{ readonly name: string; readonly value: unknown }>,
-): { readonly run: string } | { readonly missing: string } {
+):
+	| { readonly run: string; readonly scope: RepositoryScope | undefined }
+	| { readonly missing: string } {
 	const found: string[] = [];
+	let scope: RepositoryScope | undefined;
 	for (const { name, value } of commands) {
 		for (const [operation, UseCase] of Object.entries(
 			(value as AnyCommand).useCases,
@@ -86,11 +90,12 @@ function servedBy(
 				findState(served.repository)?.entity === entity.value
 			) {
 				found.push(`${name}.${operation}`);
+				scope = findState(served.repository)?.scope;
 			}
 		}
 	}
 	const [only] = found;
-	if (only !== undefined && found.length === 1) return { run: only };
+	if (only !== undefined && found.length === 1) return { run: only, scope };
 	const reason = `the ${part.kind} "${part.name}" of the formula "${part.origin.formula}" on "${entity.name}" runs "${run}", which ${
 		found.length === 0
 			? "no command serves: give it to one with resourceOf"
@@ -154,10 +159,24 @@ export function withFormulaDeclarations(
 			pending.push(operation.missing);
 			continue;
 		}
+		// `tenant` is the formula's word, not a setting of a subscription
+		const { tenant, ...value } = part.value as typeof part.value & {
+			readonly tenant?: true;
+			readonly context?: object;
+		};
+		const { scope } = operation;
 		const settings = {
-			...part.value,
+			...value,
 			...(part.kind === "subscription"
 				? { on: `${entity.name}.${part.value.on}` }
+				: {}),
+			...(tenant && scope
+				? {
+						context: {
+							...value.context,
+							[scope.context]: `$event.${scope.key}`,
+						},
+					}
 				: {}),
 			run: operation.run,
 		};

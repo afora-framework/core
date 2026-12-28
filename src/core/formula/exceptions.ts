@@ -127,7 +127,8 @@ export const FormulaSensitiveKey = exceptionOf({
 		},
 		source,
 	) =>
-		`The formula "${formula}" uses the sensitive key "${key}" of "${source}" in ${where}: it must say why, with sensitive: { ${key}: "..." }, or leave it out.`,
+		// a key named by an option is the application's choice: it says no why
+		`The formula "${formula}" uses the sensitive key "${key}" of "${source}" in ${where}: ${where.startsWith("its option") ? "" : `it must say why, with sensitive: { ${key}: "..." }, or `}leave it out.`,
 });
 
 /**
