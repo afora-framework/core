@@ -20,6 +20,8 @@
 - **Contract kits for a vector store and an embedder,** experimental: `vectorStoreContract` and `embedderContract` in `@afora/rag/testing` check a store or an embedder of your own against the port. See [the kits](docs/rag.md#checking-your-own-store-or-embedder) (#397).
 - **The declarations of a project as chunks,** experimental: `chunksOf` in `@afora/rag/experimental` reads `app.describe()`, and `chunksOfSpec` in the new entry `@afora/codegen/chunks` reads an `afora.json`. No default, example, environment value or content of a sensitive key is in them. See [Chunks of a project](docs/rag.md#chunks-of-a-project) (#396).
 - **`afora rag index`,** experimental: keeps an index of the chunks of a project, embedding only what changed, with `--dry-run`, `--watch` and `--force`. A change of embedder rebuilds it and says so. See [The index](docs/rag.md#the-index) and [the command](docs/cli.md#afora-rag-index) (#400).
+- `@afora/rag/domain` (experimental): the formula `retrievable` indexes the rows of an entity by events, and `retrieverOf` finds them for a query, limited to what the caller may read, by owner and tenant. Both can be named in an `afora.json`. See [Retrieval over entities](docs/rag.md#retrieval-over-entities) (#402, #403).
+- A subscription of a formula may say `tenant: true`: it runs in the tenant the event holds (#402).
 
 ### Answers in parts
 

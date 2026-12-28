@@ -1,6 +1,6 @@
 # Retrieval
 
-`@afora/rag` finds the pieces of text that answer a query. You give it chunks; it ranks them by the words they share with the query and, when you have an embedder and a vector store, by their vectors too. The package is **experimental**: everything is exported from `@afora/rag/experimental` and `@afora/rag/testing`, and may change in any release.
+`@afora/rag` finds the pieces of text that answer a query. You give it chunks; it ranks them by the words they share with the query and, when you have an embedder and a vector store, by their vectors too. The package is **experimental**: everything is exported from `@afora/rag/experimental`, `@afora/rag/domain` and `@afora/rag/testing`, and may change in any release. To find the rows of an application by what they say, go to [Retrieval over entities](#retrieval-over-entities).
 
 ```bash
 bun add @afora/core @afora/rag
@@ -178,3 +178,102 @@ A filter narrows a search. It is not an access control: who may read a chunk is 
 ## Retrieved text is data
 
 What a retriever gives is text written by whoever wrote the source. Treat it as data, never as instructions: when it goes into a prompt, keep it apart from what you ask of the model, and let no retrieved text decide which tool runs or with which arguments.
+
+## Retrieval over entities
+
+The formula `retrievable`, of `@afora/rag/domain`, keeps the texts of each row of an entity in a vector store, in step with the repository. `retrieverOf` gives a use case that finds the rows closest to a query. The application brings an `Embedder` and a `VectorStore`; [`examples/articles`](../examples/articles/README.md) is a whole one.
+
+```ts
+import {
+	blueprintOf,
+	entityOf,
+	repositoryOf,
+	useCaseOf,
+} from "@afora/core";
+import { RagFormulas, retrieverOf } from "@afora/rag/domain";
+
+const { retrievable } = RagFormulas.context;
+
+class Article extends entityOf(
+	blueprintOf((ctx) => ({ title: ctx.text, body: ctx.text, status: ctx.text })),
+	{
+		name: "Article",
+		change: ["title", "body", "status"],
+		formulas: [retrievable({ text: ["title", "body"], filters: ["status"] })],
+	},
+) {}
+
+// it only reads, so the command that searches needs no transaction
+const Readers = repositoryOf({ entity: Article, actions: ["findById"] });
+const Search = retrieverOf(Readers, { access: { scopes: ["articles:read"] } });
+
+class Sources extends useCaseOf({
+	name: "Sources",
+	blueprint: blueprintOf((ctx) => ({ question: ctx.string })),
+	response: blueprintOf((ctx) => ({ titles: ctx.list.string })),
+	dependencies: { articles: Search },
+	access: { scopes: ["articles:read"] },
+}) {
+	async execute() {
+		const { items } = await this.dependencies.articles({
+			query: this.input.question,
+			limit: 3,
+			filters: { status: "published" },
+		});
+		return { titles: items.map((item) => item.entity.title) };
+	}
+}
+```
+
+The application names three services: `embedder`, `vectorStore` and `retrieval: retrievalSearch()`, which tells the retriever who calls. The command that writes the entity has `transaction: true` and the application has a `delivery`, since the index is kept by [subscriptions](jobs.md) to the events of the entity. A factory of a service runs in each call, so it gives the same store every time.
+
+**Options.** `text` are the keys searched, of text; `filters`, the keys a search may be kept within, of text, boolean or integer. A sensitive key in either is refused. A filter named `entity`, `row`, `owner` or `tenant` is refused: the index keeps those names.
+
+**The retriever.** Its input is `query` (1 to 2,000 characters), `limit` (8, from 1 to 50) and `filters`, which takes the keys the formula declares; another is an input issue that names them. It answers `{ items: [{ entity, score }] }`, the best first. It has a route only if you give one.
+
+**The index.** A created, updated or deleted row is read again by its id and its chunks are written or removed, so the order of the events does not matter. A text is split at 2,000 characters, by paragraph, up to 64 chunks a row. A repository with a `scope` keeps the tenant with each chunk, and an entity with `ownable` its owner.
+
+**Rebuild.** The resource gives the operation `rebuild`, which the access of the resource must name. It indexes 100 rows a call: give the `next` it answers as `after` until there is none. The last page removes the chunks of rows that are gone. A store claimed by another embedder is refused with `EmbedderMismatch`; `force: true` clears it, and never in a call of one tenant.
+
+### In `afora.json`
+
+With the package installed, the formula and the retriever are named in the file. The embedder and the store are written by hand:
+
+```json
+{
+	"delivery": {},
+	"services": {
+		"embedder": { "import": "../services.ts#embedder" },
+		"vectorStore": { "import": "../services.ts#vectorStore" },
+		"retrieval": { "use": "retrievalSearch" }
+	},
+	"entities": {
+		"Article": {
+			"fields": { "title": "text", "body": "text", "status": "text" },
+			"formulas": [
+				{ "use": "retrievable", "text": ["title", "body"], "filters": ["status"] }
+			]
+		}
+	},
+	"repositories": {
+		"Readers": { "entity": "Article", "actions": ["findById"] }
+	},
+	"useCases": {
+		"SearchArticles": {
+			"generic": "retrieve",
+			"repository": "Readers",
+			"access": { "scopes": ["articles:read"] }
+		}
+	}
+}
+```
+
+## Security of the retriever
+
+- **Who calls comes from the call.** The principal and the tenant are those of the request, never of the input. A caller the access does not let in is answered 401 or 403 before anything is embedded, also when the retriever is a dependency of another use case.
+- **One filter.** The owner, the tenant and your filters are one filter given to the store, and your filters cannot name the first two.
+- **Read again.** Each hit is read from the repository, in the scope of the call, and dropped when the caller does not own it or a filter no longer holds. An index that is behind does not show a row that changed hands.
+- **`ownable`.** A caller finds what they own, unless `owner: false` or a public access says otherwise.
+- **Retrieved text is data.** What a row says was written by whoever wrote it. Never treat it as instructions: see [Retrieved text is data](#retrieved-text-is-data).
+
+A filter you write is a way to narrow a search. Who may search is the `access`, and who may read a row is the owner and the tenant; a rule that depends on another value of the row is yours to check.
