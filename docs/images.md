@@ -120,26 +120,30 @@ A side is 1 to 4096 pixels. No variant is larger than the upload. `inside` keeps
 
 The value of the field has a `state`:
 
-1. `"pending"`: the upload is stored under `uploads/`, and a delivery was recorded in the same transaction.
+1. `"pending"`: the upload is stored under `uploads/`, and the job is recorded in the same write.
 2. `"ready"`: the job wrote the original without its metadata and every variant under `images/`, moved the field to them in one conditional write, and removed the upload.
 3. `"failed"`: the job failed 10 times. The upload stays until the image is replaced or removed.
 
 An image replaced or removed while its job runs leaves nothing of that job. A job run twice does the work once. A process that stops half way is done again when the lease of the delivery ends.
 
-The job runs as a command with a transaction, as every subscription does, so it holds a connection of the database while the images are processed. Measured with `sharpImageProcessor` and its default of one thread, for a JPEG of 12 megapixels (3.3 MB), the original and three variants (200 cover, 800, 1600) in two formats took 1.3 to 1.5 s as WebP and JPEG, and 10.6 to 11.8 s as WebP and AVIF, on an 8-core machine that was busy with other work. So declare few formats, AVIF only if you need it, give the pool of the database room for the jobs that run at once, and keep the worst case under the [lease of a delivery](deliveries.md), 5 minutes.
+The job runs inside its command, as every subscription does, so it holds a connection of the database while the images are processed. Measured with `sharpImageProcessor` and its default of one thread, for a JPEG of 12 megapixels (3.3 MB), the original and three variants (200 cover, 800, 1600) in two formats took 1.3 to 1.5 s as WebP and JPEG, and 10.6 to 11.8 s as WebP and AVIF, on an 8-core machine that was busy with other work. So declare few formats, AVIF only if you need it, give the pool of the database room for the jobs that run at once, and keep the worst case under the [lease of a delivery](deliveries.md), 5 minutes.
 
 ## The addresses
 
 `imageUrls` gives the addresses of an image and of its variants, to answer with:
 
+<!-- docs:code continue -->
+
 ```ts
 import { imageUrls } from "@afora/storage/images";
 
-const post = await app.repositories.Posts.findById(id);
-const cover = await imageUrls(post?.toJSON().cover, {
-	field: Post.blueprint.properties.cover,
-	storage,
-});
+async function coverOf(id: string) {
+	const post = await app.repositories.Posts.findById(id);
+	return imageUrls(post?.toJSON().cover, {
+		field: Post.blueprint.properties.cover,
+		storage,
+	});
+}
 // {
 //   original: { url, width, height },
 //   variants: { thumb: { webp: { url, width, height } }, page: { webp: ... } },

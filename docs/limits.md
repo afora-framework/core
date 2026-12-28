@@ -186,7 +186,7 @@ Of [images](images.md):
 - **GIF and SVG are refused,** and of an animated WebP or AVIF only the first frame is kept. See [Images](images.md).
 - **The check before storing reads the header alone:** the first 1 MiB, and of an AVIF not its tracks. What it cannot see is refused by the pixel limit of the processor, in the job. See [Images](images.md).
 - **A row soft-deleted before its job ran stays `pending` when restored:** send the image again. See [Images](images.md).
-- **A job that stops on its last attempt leaves the image `pending`,** and a transaction undone after the upload was stored leaves an object under `uploads/`. See [Images](images.md).
+- **A job that stops on its last attempt leaves the image `pending`,** and a write undone after the upload was stored leaves an object under `uploads/`. See [Images](images.md).
 - **Writes through a repository outside a command remove nothing,** as they raise no delivery. See [Removal](images.md#removal).
 - **The formula is TypeScript only:** an `afora.json` cannot say it. See [Images](images.md).
 

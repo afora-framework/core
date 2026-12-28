@@ -1,12 +1,13 @@
+import type { BlueprintField } from "@afora/core";
 import { InvalidStorageRequest } from "../exceptions";
 import type { StorageService } from "../types";
-import { declarationOf, type ImageFieldClass, type ImageValue } from "./field";
+import { declarationOf, type ImageValue } from "./field";
 import { sizeOf } from "./size";
 
 /** The options of `imageUrls`. */
 export interface ImageUrlsOptions {
-	/** The class of the field, as `imageOf` or `ctx.image` made it. */
-	readonly field: ImageFieldClass;
+	/** The field, as the entity holds it: `Post.blueprint.properties.cover`, or what `imageOf` made. */
+	readonly field: BlueprintField;
 	/** Where the objects are. */
 	readonly storage: StorageService;
 	/**

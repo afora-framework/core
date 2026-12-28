@@ -44,7 +44,9 @@ async function tokenOf(sub: string): Promise<string> {
 	return `${data}.${encode(new Uint8Array(signature))}`;
 }
 
-const headersOf = async (user: string | undefined) =>
+const headersOf = async (
+	user: string | undefined,
+): Promise<Record<string, string>> =>
 	user === undefined
 		? {}
 		: { "x-user": user, authorization: `Bearer ${await tokenOf(user)}` };
