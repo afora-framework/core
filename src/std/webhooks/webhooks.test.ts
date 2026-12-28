@@ -209,7 +209,8 @@ describe("the request of webhookPublisher (#335)", () => {
 			fetch,
 		});
 		await publisher.publish("orders/o1", event);
-		expect(got.map(({ url }) => url)).toEqual([
+		// sent at the same time, each after it is signed: they arrive in no order
+		expect(got.map(({ url }) => url).sort()).toEqual([
 			"https://a.example.com/",
 			"https://b.example.com/",
 		]);

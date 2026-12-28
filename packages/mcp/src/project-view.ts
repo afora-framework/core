@@ -86,7 +86,7 @@ function idViewOf(strategy: IdStrategy): EntityIdView {
 interface ProjectFacts {
 	readonly namedViews: Pick<
 		ProjectView,
-		"queues" | "jobs" | "schedules" | "flags" | "teams"
+		"queues" | "jobs" | "schedules" | "flags" | "teams" | "notifications"
 	>;
 	readonly name?: string;
 	readonly entities: Readonly<Record<string, Json>>;
@@ -211,6 +211,8 @@ export interface ProjectView {
 	readonly flags?: readonly NamedView[];
 	/** Who is in a tenant and with which role; left out when it declares none. */
 	readonly teams?: readonly NamedView[];
+	/** Its notices, with the names of the channels of each; left out when it declares none. */
+	readonly notifications?: readonly NamedView[];
 	readonly operations: readonly {
 		readonly id: string;
 		readonly command: string;
@@ -343,7 +345,52 @@ function backendViewOf({ use, options, opaque }: Json): unknown {
 	return { use, ...(given ? { options } : {}) };
 }
 
-/** The `queues`, `jobs`, `schedules`, `flags` and `teams` of a spec or a description, when there are any. */
+/**
+ * The `notifications` of a spec, or those the use cases of a description were
+ * declared as: the names of their channels, never their templates.
+ */
+function notificationViewsOf(source: Json): NamedView[] {
+	const view = (
+		name: string,
+		{ blueprint, channels, mutable }: Json,
+		operation: unknown,
+	): NamedView => ({
+		name,
+		...(typeof blueprint === "string" ? { blueprint } : {}),
+		channels: Object.keys(isObject(channels) ? channels : {}).sort(),
+		...(mutable === false ? { mutable } : {}),
+		...(typeof operation === "string" ? { inbox: operation } : {}),
+	});
+	if (isObject(source.notifications)) {
+		return Object.entries(source.notifications).map(([name, entry]) => {
+			const declared = isObject(entry) ? entry : {};
+			const inbox = isObject(declared.inbox) ? declared.inbox : {};
+			return view(name, declared, inbox.operation);
+		});
+	}
+	const jobs = isObject(source.jobs) ? source.jobs : {};
+	return Object.values(
+		isObject(source.useCases) ? source.useCases : {},
+	).flatMap((useCase) => {
+		if (!isObject(useCase) || !isObject(useCase.declared)) return [];
+		const { kind, name, value } = useCase.declared;
+		if (kind !== "notification" || !isObject(value) || value.role !== "send") {
+			return [];
+		}
+		const input = isObject(useCase.input) ? useCase.input : {};
+		const data = isObject(input.data) ? input.data : {};
+		const inbox = jobs[`${name}Inbox`];
+		return [
+			view(
+				String(name),
+				{ ...value, blueprint: data.ref },
+				isObject(inbox) ? inbox.run : undefined,
+			),
+		];
+	});
+}
+
+/** The `queues`, `jobs`, `schedules`, `flags`, `teams` and `notifications` of a spec or a description, when there are any. */
 function namedViewsOf(source: Json): ProjectFacts["namedViews"] {
 	const views = (declared: unknown): NamedView[] =>
 		Object.entries(isObject(declared) ? declared : {}).map(
@@ -363,7 +410,9 @@ function namedViewsOf(source: Json): ProjectFacts["namedViews"] {
 	// What its value is reads differently in a spec and in a description.
 	const flags = views(source.flags).map(({ field: _, ...flag }) => flag);
 	const teams = views(source.teams);
+	const notifications = notificationViewsOf(source);
 	return {
+		...(notifications.length > 0 ? { notifications } : {}),
 		...(flags.length > 0 ? { flags } : {}),
 		...(queues.length > 0 ? { queues } : {}),
 		...(jobs.length > 0 ? { jobs } : {}),
@@ -1305,7 +1354,13 @@ export function projectDifferences(
 			);
 		}
 	}
+	// The jobs of a notification are made by the package: a file says them as it.
+	const made = (file.notifications ?? []).flatMap(({ name }) => [
+		`${name}Delivery`,
+		`${name}Inbox`,
+	]);
 	for (const [kind, key] of [
+		["notification", "notifications"],
 		["queue", "queues"],
 		["job", "jobs"],
 		["schedule", "schedules"],
@@ -1315,7 +1370,9 @@ export function projectDifferences(
 	] as const) {
 		for (const [inApp, inFile] of names<{ readonly name: string }>(
 			kind,
-			application[key] ?? [],
+			(application[key] ?? []).filter(
+				(item) => key !== "jobs" || !made.includes(item.name),
+			),
 			file[key] ?? [],
 		)) {
 			if (canonical(inApp) === canonical(inFile)) continue;

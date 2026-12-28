@@ -272,6 +272,8 @@ const retrievable = formulaOf("retrievable", {
 			optional: true,
 		},
 	},
+	// the retriever answers each caller what they own; the index reads every row
+	carriesOwner: true,
 	// no `give`: parts are data, so an afora.json reads them from the package
 	events: (entity: FormulaEntity) => {
 		const event = (name: string): EventDefinition => eventOf(name, entity);

@@ -140,6 +140,16 @@
 			],
 			"project": ["src/**/*.ts", "tests/**/*.ts"]
 		},
+		"packages/notifications": {
+			"entry": [
+				"src/index.ts",
+				"src/testing.ts",
+				"src/mail.ts",
+				"src/web-push.ts",
+				"tests/**/*.test.ts"
+			],
+			"project": ["src/**/*.ts", "tests/**/*.ts"]
+		},
 		"packages/sqs": {
 			"entry": ["src/index.ts", "tests/**/*.test.ts"],
 			"project": ["src/**/*.ts", "tests/**/*.ts"]

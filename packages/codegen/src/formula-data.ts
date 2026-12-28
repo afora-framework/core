@@ -122,6 +122,9 @@ export function checkEntryNames(
 			}
 		}
 	} else list(keeps, "keeps");
+	if (![undefined, true].includes(entry.carriesOwner as true | undefined)) {
+		refuse('"carriesOwner" must be true');
+	}
 	list(entry.drops, "drops");
 	/** The plugins `value` lists, a list of objects, or of names too. */
 	const plugins = (value: unknown, at: string, names = false): Data[] => {

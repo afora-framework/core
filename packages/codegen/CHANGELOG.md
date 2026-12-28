@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A formula of a package that takes options, listed by its name alone, is generated as a call (`name({})`): it was generated as the bare factory, which threw `InvalidFormula` when the application loaded (#372).
+- `notifications`, `notificationChannels` and `recipients`, experimental: validated (`invalid_notification`, `literal_secret`), generated (`notifications.ts`) and extracted back (#372).
 - `init` suggests `.afora/` for `.gitignore`, and leaves the file as it is (#399).
 - The sinks `sitemap` and `feed`, experimental: in the schema, validated (their options, listings anyone may call, a source that answers one item, a mapped key that is sensitive), generated and extracted back (#679). Also as the `sitemap` and `feed` options of the sinks that serve HTTP, generated as the calls of the stages.
 - A sensitive option of a formula is `{ "env": "NAME" }` in a spec: a literal is refused, `afora env` lists the variable, and extraction refuses a value given in code (#676).

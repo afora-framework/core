@@ -24,6 +24,7 @@ export const CATALOG_PACKAGES: Readonly<Record<string, string | string[]>> = {
 	store: "src/index.ts",
 	content: "src/index.ts",
 	mail: "src/smtp.ts",
+	notifications: "src/index.ts",
 	storage: "src/std.ts",
 	sqs: "src/index.ts",
 	cache: "src/std.ts",

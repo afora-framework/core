@@ -105,9 +105,9 @@ async function timeOf(
 }
 
 /**
- * Times each row of each side, taking turns in each of `rounds` rounds
- * after a warm-up, as `compare.ts` does with the sync rows: by side, then by
- * row name, the best and each round.
+ * Times each row of each side after a warm-up, in `rounds` rounds: by side,
+ * then by row name, the best and each round. The sides of a row are timed back
+ * to back, and in the other order on every other round.
  */
 export async function timeRows(
 	sides: Record<string, Record<string, () => Promise<unknown>>>,
@@ -115,18 +115,23 @@ export async function timeRows(
 	ms = 100,
 ): Promise<Record<string, Record<string, TimedRow>>> {
 	const timed: Record<string, Record<string, TimedRow>> = {};
+	const names = new Set<string>();
 	for (const [side, rows] of Object.entries(sides)) {
 		timed[side] = {};
 		for (const [name, call] of Object.entries(rows)) {
 			await timeOf(call, 300);
+			names.add(name);
 			timed[side][name] = { best: Number.POSITIVE_INFINITY, rounds: [] };
 		}
 	}
+	const order = Object.keys(sides);
 	for (let round = 0; round < rounds; round++) {
-		for (const [side, rows] of Object.entries(sides)) {
-			for (const [name, call] of Object.entries(rows)) {
+		for (const name of names) {
+			for (const side of round % 2 ? order.toReversed() : order) {
+				const call = sides[side]?.[name];
+				const row = timed[side]?.[name];
+				if (!call || !row) continue;
 				const time = await timeOf(call, ms);
-				const row = timed[side]?.[name] as TimedRow;
 				row.rounds.push(time);
 				row.best = Math.min(row.best, time);
 			}

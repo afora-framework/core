@@ -2383,6 +2383,82 @@ const OutputDeclaration = Type.Object(
 );
 
 /** The JSON Schema of `afora.json`, version 1. */
+const closed = { additionalProperties: false } as const;
+const text = () => Type.String();
+const optionalText = () => Type.Optional(Type.String());
+const Variable = Type.Object({ env: Type.String() }, closed);
+
+const Notifications = Type.Record(
+	Type.String({ pattern: "^[a-z][A-Za-z0-9]*$" }),
+	Type.Object(
+		{
+			blueprint: Type.String({ pattern: NAME }),
+			channels: Type.Object(
+				{
+					mail: Type.Optional(
+						Type.Object(
+							{ subject: text(), text: text(), html: optionalText() },
+							closed,
+						),
+					),
+					inApp: Type.Optional(
+						Type.Object(
+							{ title: text(), text: text(), link: optionalText() },
+							closed,
+						),
+					),
+					push: Type.Optional(
+						Type.Object(
+							{ title: text(), body: text(), link: optionalText() },
+							closed,
+						),
+					),
+					sms: Type.Optional(Type.Object({ text: text() }, closed)),
+				},
+				closed,
+			),
+			mutable: Type.Optional(Type.Boolean()),
+			defaults: Type.Optional(Type.Record(Type.String(), Type.Boolean())),
+			preferences: optionalText(),
+			inbox: Type.Optional(
+				Type.Object(
+					{ repository: text(), operation: text() },
+					{ ...closed, description: 'operation: "Command.op" of Box<Name>.' },
+				),
+			),
+			tenant: optionalText(),
+		},
+		closed,
+	),
+	{
+		description:
+			"Notices by name, strings with {{key}}; Notify<Name> is a dependency. Experimental.",
+	},
+);
+
+const NotificationChannels = Type.Object(
+	{
+		mail: Type.Optional(
+			Type.Object({ service: text(), from: optionalText() }, closed),
+		),
+		push: Type.Optional(
+			Type.Object(
+				{
+					vapid: Type.Object(
+						{ publicKey: Variable, privateKey: Variable, subject: text() },
+						closed,
+					),
+					subscriptions: text(),
+					hosts: Type.Optional(Type.Array(Type.String())),
+				},
+				closed,
+			),
+		),
+		sms: Type.Optional(Type.Object({ service: text() }, closed)),
+	},
+	{ ...closed, description: "What delivers each channel; keys only by env." },
+);
+
 export const specSchema = Type.Object(
 	{
 		$schema: Type.Optional(Type.String()),
@@ -2447,6 +2523,9 @@ export const specSchema = Type.Object(
 				},
 			),
 		),
+		notifications: Type.Optional(Notifications),
+		notificationChannels: Type.Optional(NotificationChannels),
+		recipients: Type.Optional(ImportRef),
 		teams: Type.Optional(Teams),
 		subscriptions: Type.Optional(Subscriptions),
 		services: Type.Optional(Services),

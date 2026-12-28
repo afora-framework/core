@@ -101,6 +101,8 @@ export interface FormulaCatalogEntry {
 	readonly requires?: FormulaRequirements;
 	readonly sensitive?: Readonly<Record<string, string>>;
 	readonly keeps?: FormulaKeeps;
+	/** Whether it holds the owner of `ownable` itself. */
+	readonly carriesOwner?: true;
 	/** The keys of earlier versions, which rows are read without. */
 	readonly drops?: readonly string[];
 	/** Whether it has an `upgrade`, which is code. */

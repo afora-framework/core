@@ -35,6 +35,7 @@ export const GENERATED_FILES = [
 	"exceptions.ts",
 	"teams.ts",
 	"flags.ts",
+	"notifications.ts",
 	"use-cases.ts",
 	"commands.ts",
 	"outputs.ts",

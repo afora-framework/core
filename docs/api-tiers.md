@@ -262,6 +262,8 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `SubscriptionDescription` | type | experimental | `@afora/core/experimental` | How `app.describe()` gives a subscription. |
 | `Delivery` | value | experimental | `@afora/core/experimental` | What an application has to deliver: an entity, one row per destination. |
 | `DeliveryIndexes` | value | experimental | `@afora/core/experimental` | The index the engine reads `Delivery` by, for `drizzleTableOf`. |
+| `declareAs` | value | experimental | `@afora/core/experimental` | Says what a package declared a use case as, for `describe()`. |
+| `UseCaseDeclared` | type | experimental | `@afora/core/experimental` | What `declareAs` takes: a kind, a name and data. |
 | `deliveriesOf` | value | experimental | `@afora/core/experimental` | The repository of `Delivery`. |
 | `EVENT_STREAM_MEDIA_TYPE` | value | experimental | `@afora/core/experimental` | `text/event-stream`. |
 | `eventStreamFrame` | value | experimental | `@afora/core/experimental` | Writes one server-sent event. |
@@ -912,6 +914,8 @@ Every export of the entry (#305), with the condition its `// promote when:` comm
 | `SubscriptionDescription` | type | How `app.describe()` gives a subscription. | With `SubscriptionSettings`. |
 | `Delivery` | value | What an application has to deliver: an entity, one row per destination. | The outbox, jobs and schedules run on it, and two instances against a Postgres server have run in CI for a minor release without a change to the stored shape. |
 | `DeliveryIndexes` | value | The index the engine reads `Delivery` by, for `drizzleTableOf`. | With `Delivery`. |
+| `declareAs` | value | Says what a package declared a use case as, for `describe()`. | A second package declares its use cases with it. |
+| `UseCaseDeclared` | type | What `declareAs` takes: a kind, a name and data. | With `declareAs`. |
 | `deliveriesOf` | value | The repository of `Delivery`. | With `Delivery`. |
 | `EVENT_STREAM_MEDIA_TYPE` | value | `text/event-stream`. | With `eventStreamFrame`. |
 | `AuditEntry` | value | A write of an audited repository, as it is kept: an entity. See [Audit log](audit.md). | An application has kept its log for one minor release without a change to the stored shape. |

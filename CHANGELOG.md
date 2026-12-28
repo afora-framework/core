@@ -6,6 +6,7 @@
 
 - **`signal` is a new member of a use case,** so a property or method of that name in a subclass of yours now clashes with it: rename it (#675).
 - **`flags` is a new member of a use case that declares flags,** and a refusal of `access` may have `details.reason: "flag"` for the server: a `switch` over the reasons has one more case (#373).
+- **An entity with the formula `ownable` refuses, when declared, a use case, job, subscription or view of another formula that does not carry the owner,** such as one of your own or those of `@afora/store`, `@afora/content` and the billing and meters of `@afora/payments`. A formula that holds the owner itself says `carriesOwner: true`, experimental (#655).
 
 ### Language models
 
@@ -63,6 +64,11 @@
 - **`access: { flag }` opens an operation only while the flag is on,** with the same 403 as any other refusal, and a 503 (`FlagUnavailable`) when the flag or its saved rules cannot be read. `accessChangesOf` counts losing it as weaker.
 - **An HTTP output serves the values of the visible flags at `<contracts path>/flags`,** per caller and never cached; a flag that is not visible appears in nothing a client reads.
 - **`flags` is in `afora.json`,** in `describe()` and in `afora_project`.
+
+### Notifications
+
+- **`describe()` tells what a package declared a use case as** (`UseCaseDescription.declared`: a kind, a name and data), set with `declareAs` of `@afora/core/experimental` (#372).
+- **`@afora/notifications`, a new package (experimental).** One notice declared with `notificationOf` and sent over mail (`@afora/mail`), a box in the application with live queries, web push (Web Crypto, VAPID) and SMS as an interface: no template reads a sensitive key, receivers choose what they get, and the outbox sends after the commit, retrying each channel on its own. [docs/notifications.md](docs/notifications.md) (#372).
 
 ### Sites
 

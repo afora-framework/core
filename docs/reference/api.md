@@ -7507,7 +7507,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 369 exports.
+Tier: experimental (may change in any release). 371 exports.
 
 ### AbstractProperty
 
@@ -9391,6 +9391,12 @@ A row of the file that was refused.
 
 What the option `storage` needs of a service, as `Storage` of `@afora/storage` has.
 
+### UseCaseDeclared
+
+*interface* · tier: experimental · `import type { UseCaseDeclared } from "@afora/core/experimental"`
+
+What made a use case, as data.
+
 ### UseCaseLimit
 
 *interface* · tier: experimental · `import type { UseCaseLimit } from "@afora/core/experimental"`
@@ -9594,6 +9600,14 @@ same class.
 
 Throws {@link InvalidApplicationDeclaration }, naming the use case and the
 keys that differ.
+
+### declareAs
+
+*function* · tier: experimental · `import { declareAs } from "@afora/core/experimental"`
+
+Says what `UseCase` was declared as, for `describe()` to tell: how a tool
+reads back what a package made. `value` is data only, and holds no secret.
+A class that extends it with an `execute` of its own is not it.
 
 ### declaredPresentationOf
 
