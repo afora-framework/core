@@ -19,6 +19,7 @@ import {
 	fields,
 	inputs,
 	metaOf,
+	narrowed,
 	type RunOptions,
 	standardOptionsOf,
 	type Target,
@@ -306,7 +307,7 @@ export const revise = useCasePluginOf("revise", {
 			const { entryId, ...values } = input;
 			const { item: saved } = await new Update(
 				{ ...values, id: entryId },
-				{ context },
+				{ context: narrowed(Update, context) },
 			).execute({ repository: run.dependencies.entries });
 			return view(await record(revised, saved, userIdOf(context), run));
 		};
@@ -338,6 +339,7 @@ export const userIdOf = (context: object | undefined): string | undefined =>
 	(context as { userId?: string } | undefined)?.userId;
 
 interface UpdateClass {
+	readonly context?: { readonly properties: object };
 	readonly blueprint: {
 		readonly properties: Readonly<Record<string, unknown>>;
 	};

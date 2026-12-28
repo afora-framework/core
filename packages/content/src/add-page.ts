@@ -10,6 +10,7 @@ import {
 	fields,
 	inputs,
 	metaOf,
+	narrowed,
 	type RunOptions,
 	standardOptionsOf,
 } from "./shared";
@@ -24,6 +25,7 @@ import {
 } from "./tree-records";
 
 interface CreateClass {
+	readonly context?: { readonly properties: object };
 	readonly blueprint: {
 		readonly properties: Readonly<Record<string, unknown>>;
 	};
@@ -89,7 +91,7 @@ export const addPage = useCasePluginOf("addPage", {
 					path,
 					depth: parent ? parent.depth + 1 : 0,
 				},
-				{ context: context ?? {} },
+				{ context: narrowed(Create, context) },
 			).execute({ repository: run.dependencies.repository });
 			return item;
 		};

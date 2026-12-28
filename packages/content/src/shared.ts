@@ -90,3 +90,15 @@ export function standardOptionsOf(
 	const { access: _, ...rest } = options;
 	return rest;
 }
+
+/** The keys of `context` that `Child` declares, which is all it takes. */
+export function narrowed(
+	Child: { readonly context?: { readonly properties: object } | undefined },
+	context: object | null | undefined,
+): object {
+	return Object.fromEntries(
+		Object.entries(context ?? {}).filter(([key]) =>
+			Object.hasOwn(Child.context?.properties ?? {}, key),
+		),
+	);
+}
