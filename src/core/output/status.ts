@@ -108,7 +108,7 @@ export function isDeclaredError(
  * `InvalidCommandEnvironment`, a 500); 404 for a missing entity or operation; 409 for
  * a unique violation, a concurrency conflict, an entity that already exists
  * a delete its children restrict or an idempotency key in use; 401 for
- * `UseCaseInvalidCredentials` and `Unauthenticated`; 403 for `Forbidden` and `EmailNotVerified`; 429 for `UseCaseLimitReached`; 502 for `IdentityProviderFailed`; 422 for `IdempotencyKeyReused` and a class in `operation.errors`; 500 for the
+ * `UseCaseInvalidCredentials` and `Unauthenticated`; 403 for `Forbidden` and `EmailNotVerified`; 429 for `UseCaseLimitReached`; 502 for `IdentityProviderFailed`; 422 for `IdempotencyKeyReused` and a class in `operation.errors`; 499 for `CallAborted`; 500 for the
  * rest, errors that are not exceptions included. Exceptions match by name,
  * or by class for `operation.errors`.
  */
@@ -122,6 +122,8 @@ export function statusOf(
 	if (statuses && Object.hasOwn(statuses, name))
 		return statuses[name] as number;
 	if (INVALID_INPUT.has(name)) return 400;
+	// The client left: nobody reads it, and the logs tell it from a failure.
+	if (name === "CallAborted") return 499;
 	// Issues of the server (its response, its steps, its configuration).
 	if (INTERNAL.has(name)) return 500;
 	if (
