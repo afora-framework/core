@@ -8,7 +8,8 @@
 		"ai",
 		"anthropic",
 		"claude",
-		"llm"
+		"llm",
+		"openrouter"
 	],
 	"author": "Alan Reis <alanreisanjo@gmail.com> (https://github.com/Hoyasumii)",
 	"license": "MIT",

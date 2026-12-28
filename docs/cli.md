@@ -476,7 +476,7 @@ Checks the model ids that the `openRouterModel` services of a spec declare, fall
 
 ```bash
 bunx afora models check                # afora.json of this directory
-bunx afora models check desk.json --json
+bunx afora models check desk.json
 ```
 
 It reads the spec and what it extends, then makes one request, `GET https://openrouter.ai/api/v1/models`, which needs no key: none is read or sent, and nothing of the spec leaves your machine. A spec with no `openRouterModel` service makes no request.
