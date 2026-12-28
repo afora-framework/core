@@ -29,9 +29,43 @@ export interface SqliteVectorStoreOptions {
 
 /** A {@link VectorStore} that holds a file open. */
 export interface SqliteVectorStore extends VectorStore {
+	/**
+	 * The ids of the items that pass the filter, `{}` for all, in the order of
+	 * their ids: those after `after`, `limit` of them at most (1 to 1000).
+	 */
+	ids(
+		filter: Filter,
+		options: { readonly after?: string; readonly limit: number },
+	): Promise<readonly string[]>;
 	/** Releases the file; the next call opens it again. */
 	close(): void;
 }
+
+function assertLimit(limit: number): void {
+	if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LIMIT) {
+		throw new InvalidRetrieval({
+			source: SOURCE,
+			details: { reason: `limit must be an integer from 1 to ${MAX_LIMIT}` },
+		});
+	}
+}
+
+/**
+ * The conditions of a filter, one for each key, and the values they bind: the
+ * one meaning of a filter for `search` and `ids`.
+ */
+const conditionsOf = (filter: Filter | undefined, tags: string) => {
+	const wanted = Object.entries(filter ?? {});
+	return {
+		conditions: wanted.map(
+			() => `id IN (SELECT id FROM ${tags} WHERE key = ? AND value = ?)`,
+		),
+		values: wanted.flatMap(([key, value]) => [
+			JSON.stringify(key),
+			scalarOf(value),
+		]),
+	};
+};
 
 const invalidStore = (reason: string) =>
 	new InvalidVectorStore({ source: SOURCE, details: { reason } });
@@ -277,41 +311,48 @@ export function sqliteVectorStore({
 		},
 
 		async search(vector, { limit, filter }) {
-			if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LIMIT) {
-				throw new InvalidRetrieval({
-					source: SOURCE,
-					details: {
-						reason: `limit must be an integer from 1 to ${MAX_LIMIT}`,
-					},
-				});
-			}
+			assertLimit(limit);
 			assertFinite(vector);
 			const connection = await database();
 			const claimed = identityIn(connection);
 			if (!claimed) return [];
 			assertLength(vector, claimed.dimensions);
-			const wanted = Object.entries((filter ?? {}) as Filter);
-			const where = wanted.length
-				? `WHERE ${wanted.map(() => `id IN (SELECT id FROM ${tags} WHERE key = ? AND value = ?)`).join(" AND ")}`
+			const { conditions, values } = conditionsOf(filter, tags);
+			const where = conditions.length
+				? `WHERE ${conditions.join(" AND ")}`
 				: "";
 			const rows = connection
 				.prepare(
 					// a distance to or from a zero vector is NULL, and scores 0
 					`SELECT id, metadata, coalesce(1 - vec_distance_cosine(vector, ?), 0) AS score FROM ${items} ${where} ORDER BY score DESC, id LIMIT ?`,
 				)
-				.all(
-					blobOf(vector),
-					...wanted.flatMap(([key, value]) => [
-						JSON.stringify(key),
-						scalarOf(value),
-					]),
-					limit,
-				) as { id: string; metadata: string; score: number }[];
+				.all(blobOf(vector), ...values, limit) as {
+				id: string;
+				metadata: string;
+				score: number;
+			}[];
 			return rows.map(({ id, metadata, score }) => ({
 				id,
 				score,
 				metadata: JSON.parse(metadata) as Metadata,
 			}));
+		},
+
+		async ids(filter, { after, limit }) {
+			assertLimit(limit);
+			const connection = await database();
+			const { conditions, values } = conditionsOf(filter, tags);
+			if (after !== undefined) {
+				conditions.push("id > ?");
+				values.push(after);
+			}
+			const where = conditions.length
+				? `WHERE ${conditions.join(" AND ")}`
+				: "";
+			const rows = connection
+				.prepare(`SELECT id FROM ${items} ${where} ORDER BY id LIMIT ?`)
+				.all(...values, limit) as { id: string }[];
+			return rows.map((row) => row.id);
 		},
 
 		async remove(ids) {
