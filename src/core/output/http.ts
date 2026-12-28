@@ -121,6 +121,17 @@ function onlyKeys(value: Obj, allowed: readonly string[], where: string) {
 	return undefined;
 }
 
+/** `serve` with `Cache-Control: no-store` on every answer. */
+const notStored =
+	<Args extends unknown[]>(serve: (...args: Args) => Promise<HttpResult>) =>
+	async (...args: Args): Promise<HttpResult> => {
+		const result = await serve(...args);
+		return {
+			...result,
+			headers: { ...result.headers, "cache-control": "no-store" },
+		};
+	};
+
 /** The option names of {@link HttpOptions}, for sinks that list their options. */
 export const HTTP_OPTION_KEYS = [
 	...ROUTE_OPTION_KEYS,
@@ -1152,7 +1163,10 @@ export function compileRoutes(
 				return failed(error, operation, request);
 			}
 		};
-		const serve = inLanguagesOf(respond, operation, options, problem);
+		const served = inLanguagesOf(respond, operation, options, problem);
+		// `no-store` of the use case route holds for its problems too.
+		const serve =
+			operation.route?.cache === undefined ? served : notStored(served);
 		const spanName = `output ${output.name} ${method.toUpperCase()} ${path}`;
 		const traced = async (request: HttpRequest): Promise<HttpResult> => {
 			const tracer = tracerOfOperation(output, operation);
