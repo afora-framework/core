@@ -5,6 +5,7 @@ import {
 	commandOf,
 	entityOf,
 	inMemoryProvider,
+	Key,
 	repositoryOf,
 	resourceOf,
 	Std,
@@ -33,6 +34,8 @@ export function illustratedApp(
 	rows: {
 		readonly deletion?: "soft";
 		readonly expires?: { readonly after: { readonly days: number } };
+		/** Ids given by the caller, any text. */
+		readonly textIds?: boolean;
 	} = {},
 ) {
 	// Transactions that hold no one back, as those of a database server: the
@@ -61,6 +64,7 @@ export function illustratedApp(
 		{
 			name: "Post",
 			change: ["title", "cover"],
+			...(rows.textIds && { id: Key }),
 			...(rows.expires && { expires: rows.expires }),
 			formulas: [ImageFormulas.context.illustrated({ image: "cover" })],
 		},
@@ -105,8 +109,9 @@ export function illustratedApp(
 	const run = (operation: string, input: object): Promise<any> =>
 		// biome-ignore lint/suspicious/noExplicitAny: as above
 		(app.commands.Blog.run as any)(operation, input);
-	const create = async (): Promise<string> =>
-		(await run("create", { title: "Hi" })).item.id;
+	const create = async (id?: string): Promise<string> =>
+		(await run("create", { title: "Hi", ...(id !== undefined && { id }) })).item
+			.id;
 	const coverOf = async (id: string): Promise<ImageValue | undefined> =>
 		(await app.repositories.Posts.findById(id))?.toJSON().cover as
 			| ImageValue

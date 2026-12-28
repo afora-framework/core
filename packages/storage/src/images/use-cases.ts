@@ -22,7 +22,13 @@ import {
 	type StoredVariant,
 } from "./field";
 import { imageInfoOf } from "./info";
-import { directoryOf, imageKeyOf, randomPart, uploadKeyOf } from "./keys";
+import {
+	directoryOf,
+	imageKeyOf,
+	randomPart,
+	rowPathOf,
+	uploadKeyOf,
+} from "./keys";
 import type { ImageProcessor } from "./processor";
 
 /** The events of an illustrated entity, which its subscriptions listen to. */
@@ -259,7 +265,9 @@ export const setImage = useCasePluginOf("setImage", {
 			const { repository, storage } = run.dependencies;
 			const found = await checked(file, settings.declaration);
 			const value: ImageValue = {
-				key: uploadKeyOf(`${settings.entity}/${String(id)}/${randomPart()}`),
+				key: uploadKeyOf(
+					`${await rowPathOf(settings.entity, id)}/${randomPart()}`,
+				),
 				...found,
 				type: essenceOf(found.type),
 				state: "pending",
@@ -418,7 +426,7 @@ async function make(
 	);
 	if (saved !== undefined) return saved;
 	const now = settings.imageIn(await settings.read(repository, id));
-	if (settings.directoryIn(now, id) !== directory) {
+	if ((await settings.directoryIn(now, id)) !== directory) {
 		await removeAll(storage, keysOf(directory, declaration));
 	} else if (now?.state === "pending") {
 		throw new RepositoryConcurrencyConflict({
@@ -444,7 +452,7 @@ export const makeImageVariants = useCasePluginOf("makeImageVariants", {
 			run: Run,
 		) => {
 			const { repository, storage } = run.dependencies;
-			const directory = settings.directoryIn(image, id);
+			const directory = await settings.directoryIn(image, id);
 			if (directory === undefined) return {};
 			const row = await settings.read(repository, id);
 			// A deleted row keeps its objects: it may be restored.
@@ -452,7 +460,7 @@ export const makeImageVariants = useCasePluginOf("makeImageVariants", {
 			const value = settings.imageIn(row);
 			if (
 				value === undefined ||
-				settings.directoryIn(value, id) !== directory
+				(await settings.directoryIn(value, id)) !== directory
 			) {
 				// Replaced or removed: what an earlier attempt wrote goes too.
 				await removeAll(storage, keysOf(directory, declaration));
@@ -546,11 +554,11 @@ export const discardImage = useCasePluginOf("discardImage", {
 			run: Run,
 		) => {
 			const { repository, storage } = run.dependencies;
-			const directory = settings.directoryIn(image, id);
+			const directory = await settings.directoryIn(image, id);
 			if (directory === undefined) return;
 			const value = settings.imageIn(await settings.read(repository, id));
 			// The row decides, not the event: it may have been restored since.
-			if (settings.directoryIn(value, id) === directory) {
+			if ((await settings.directoryIn(value, id)) === directory) {
 				if (value?.state === "ready") {
 					await storage.delete(uploadKeyOf(directory));
 				}
