@@ -19,6 +19,7 @@ describe("the entries of @afora/rag", () => {
 			],
 		);
 		expect(Object.keys(await import("@afora/rag/testing")).sort()).toEqual([
+			"embedderContract",
 			"fakeEmbedder",
 			"vectorStoreContract",
 		]);
