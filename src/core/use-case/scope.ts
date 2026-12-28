@@ -23,8 +23,6 @@ export interface CallOrigin {
 	readonly native?: unknown;
 	/** The tenant of the call, which every use case it runs must work in (see `assertTenantOfCall`). */
 	readonly tenant?: CheckedTenant;
-	/** The flags the output already read for this call, for its use cases. */
-	readonly flags?: FlagsHeld;
 }
 
 /**
@@ -118,6 +116,13 @@ export const TenantScopesKey: unique symbol = Symbol(
  * of its use case. A symbol: nothing a client sends can be one.
  */
 export const UncountedKey: unique symbol = Symbol("afora.call.uncounted");
+
+/**
+ * Key of the options of `command.run` that carries the flags an `access.flag`
+ * already read for the call, so that its use cases see the same values. Not
+ * exported by the package.
+ */
+export const FlagsKey: unique symbol = Symbol("afora.call.flags");
 
 /**
  * Key of the options of `command.run` that carries the delivery the call

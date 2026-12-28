@@ -447,6 +447,9 @@ export type {
 	FlagValueOf,
 	FlagValues,
 } from "./core/flags/types/flags.interface";
+// promote when: with `access.flag`, what a call is refused with when its flag
+// cannot be read.
+export { FlagUnavailable } from "./core/output/exceptions";
 // promote when: with `presentationIssuesOf`, the keys it checks against.
 export type {
 	PresentationIssue,

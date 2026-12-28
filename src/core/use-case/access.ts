@@ -15,6 +15,7 @@ const ACCESS_KEYS = [
 	"context",
 	"tenant",
 	"verified",
+	"flag",
 ];
 const PRINCIPAL_VALUE = /^(subject|scopes|claims\.[^.]+)$/;
 
@@ -76,15 +77,21 @@ export function accessDeclarationOf(
 	for (const key of Object.keys(access)) {
 		if (!ACCESS_KEYS.includes(key)) return `access has no option "${key}".`;
 	}
-	const { scopes, owner, context, tenant, verified } = access;
+	const { scopes, owner, context, tenant, verified, flag } = access;
+	if (flag !== undefined && (typeof flag !== "string" || flag === "")) {
+		return "Expected access.flag to be the name of a boolean flag.";
+	}
 	if (access.public !== undefined && typeof access.public !== "boolean") {
 		return "Expected access.public to be a boolean.";
 	}
 	if (access.public === true) {
-		if (Object.keys(access).length > 1) {
+		if (Object.keys(access).some((key) => key !== "public" && key !== "flag")) {
 			return "access.public leaves no room for scopes, owner, context, tenant or verified: anyone may call.";
 		}
-		return Object.freeze({ public: true as const });
+		return Object.freeze({
+			public: true as const,
+			...(flag === undefined ? {} : { flag }),
+		});
 	}
 	if (scopes !== undefined) {
 		if (
@@ -149,5 +156,6 @@ export function accessDeclarationOf(
 			? {}
 			: { tenant: Object.freeze({ ...(tenant as { context: string }) }) }),
 		...(verified === undefined ? {} : { verified }),
+		...(flag === undefined ? {} : { flag }),
 	}) as AccessDeclaration;
 }

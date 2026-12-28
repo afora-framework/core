@@ -1485,8 +1485,8 @@ function serviceOfCall(
 }
 
 /**
- * Gives the call the flags it evaluates, once: those the output already read,
- * else its own, from the provider of the application. Every use case the call
+ * Gives the call the flags it evaluates, once: those an `access.flag` already
+ * read, else its own, from the provider of the application. Every use case the call
  * runs reads them, so a flag has one value in it.
  */
 function holdFlags(state: ExecutionState, declaration: RuntimeDeclaration) {
@@ -1502,16 +1502,14 @@ function holdFlags(state: ExecutionState, declaration: RuntimeDeclaration) {
 	state.scope = {
 		...state.scope,
 		providers: state.scope?.providers ?? new Map(),
-		flags:
-			origin?.flags ??
-			engine.hold(application?.provider, {
-				principal: origin?.principal,
-				tenant:
-					origin?.tenant?.value ??
-					(key !== undefined && others.length === 0
-						? (state.context as Record<string, unknown> | undefined)?.[key]
-						: undefined),
-			}),
+		flags: engine.hold(application?.provider, {
+			principal: origin?.principal,
+			tenant:
+				origin?.tenant?.value ??
+				(key !== undefined && others.length === 0
+					? (state.context as Record<string, unknown> | undefined)?.[key]
+					: undefined),
+		}),
 	};
 }
 
@@ -2703,12 +2701,27 @@ function declareUseCase(
 		const declared = routeDeclarationOf(settings.route, blueprint, response);
 		route = typeof declared === "string" ? invalidSetting(declared) : declared;
 	}
+	const { flags } = settings;
+	if (
+		flags !== undefined &&
+		(!Array.isArray(flags) ||
+			!flags.every((flag) => engineOf(flag) !== undefined) ||
+			new Set(flags.map((flag) => flag.name)).size !== flags.length)
+	) {
+		invalidSetting(
+			"Expected flags to be a list of flags made by flagOf, each name once.",
+		);
+	}
 	let access: AccessDeclaration | undefined;
 	if (settings.access !== undefined) {
 		const declared = accessDeclarationOf(settings.access, blueprint);
 		access = typeof declared === "string" ? invalidSetting(declared) : declared;
 		const tenant = tenantAccessIssue(access, dependencies);
 		if (tenant !== undefined) invalidSetting(tenant);
+		const asked = flags?.find((flag) => flag.name === access?.flag);
+		if (asked && typeof asked.default !== "boolean") {
+			invalidSetting("Expected access.flag to name a boolean flag.");
+		}
 	}
 	let limits: readonly UseCaseLimit[] | undefined;
 	if (settings.limits !== undefined) {
@@ -2732,17 +2745,6 @@ function declareUseCase(
 			idempotent,
 		});
 		live = typeof declared === "string" ? invalidSetting(declared) : declared;
-	}
-	const { flags } = settings;
-	if (
-		flags !== undefined &&
-		(!Array.isArray(flags) ||
-			!flags.every((flag) => engineOf(flag) !== undefined) ||
-			new Set(flags.map((flag) => flag.name)).size !== flags.length)
-	) {
-		invalidSetting(
-			"Expected flags to be a list of flags made by flagOf, each name once.",
-		);
 	}
 	const declaredParts = partsDeclarationOf(settings.parts, {
 		steps: settings.steps,

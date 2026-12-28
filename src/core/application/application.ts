@@ -768,6 +768,19 @@ function flagsOf(
 			}
 		}
 	}
+	for (const entry of useCases) {
+		const asked = (entry.value as AnyUseCaseClass).access?.flag;
+		if (
+			asked !== undefined &&
+			(!Object.hasOwn(flags, asked) ||
+				typeof flags[asked]?.default !== "boolean")
+		) {
+			invalid(
+				name,
+				`Expected access.flag of the use case "${entry.name}" to name a boolean flag of \`flags\`.`,
+			);
+		}
+	}
 	return Object.keys(flags).length === 0 && provider === undefined
 		? undefined
 		: Object.freeze({ flags: Object.freeze(flags), provider });
