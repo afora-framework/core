@@ -282,6 +282,14 @@ const UNNAMED: {
 		issues: true,
 	},
 	{
+		name: "InvalidUseCasePart",
+		layer: ExceptionLayers.UseCase,
+		when: "A part a use case yields does not fit its `parts` blueprint; the part is not sent.",
+		handling:
+			"A mistake in the use case: fix what it yields. Masked as `InvalidUseCaseResponse` is; in your own code, read `details.issues`.",
+		issues: true,
+	},
+	{
 		name: "UnexpectedError",
 		layer: ExceptionLayers.UseCase,
 		when: "An error that is not an `Exception`, wrapped by `Exception.from` (by `guard`, a use case or a command); the original is its `cause`.",

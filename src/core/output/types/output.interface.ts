@@ -12,6 +12,7 @@ import type {
 } from "../../use-case/types/access.interface";
 import type { UseCaseLimit } from "../../use-case/types/limits.interface";
 import type { LiveDeclaration } from "../../use-case/types/live.interface";
+import type { OnPart } from "../../use-case/types/parts.interface";
 import type { RouteDeclaration } from "../../use-case/types/route.interface";
 import type { AnyExceptionClass } from "../../use-case/use-case";
 import type { StageStream } from "./stream.interface";
@@ -29,13 +30,15 @@ export type OutputStatuses = Readonly<Record<string, number>>;
  * checks the principal before it runs. `native` is the native request of the
  * sink (e.g. the Hono context), given to the factories of services.
  * `idempotencyKey` is the key the caller sent, which only an `idempotent`
- * operation reads.
+ * operation reads. `onPart` takes the parts of an operation with `parts`.
  */
 export interface OperationCallOptions {
 	readonly context?: unknown;
 	readonly principal?: Principal | null;
 	readonly native?: unknown;
 	readonly idempotencyKey?: string;
+	/** Takes each part, checked and not masked, of an operation that answers in parts. @experimental */
+	readonly onPart?: OnPart;
 }
 
 /**

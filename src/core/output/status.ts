@@ -26,6 +26,7 @@ const INTERNAL = new Set([
 	"InvalidEnvironment",
 	"InvalidApplicationEnvironment",
 	"InvalidUseCaseResponse",
+	"InvalidUseCasePart",
 	"InvalidUseCaseStep",
 	"UndeclaredStatus",
 ]);
@@ -75,7 +76,7 @@ export function raisedOf(error: Exception): Exception {
  * (`UnexpectedError`, or any exception that carries its message,
  * `InvalidCommandEnvironment`, `InvalidEnvironment`,
  * `InvalidApplicationEnvironment`, `InvalidUseCaseResponse`,
- * `InvalidUseCaseStep`, `UndeclaredStatus`). Being made by
+ * `InvalidUseCasePart`, `InvalidUseCaseStep`, `UndeclaredStatus`). Being made by
  * `exceptionOf` is not enough: afora's own exceptions are made by it too.
  */
 export function isDeclaredError(
@@ -103,7 +104,7 @@ export function isDeclaredError(
  * The HTTP-style status of an error, in this order: `statuses` by exception
  * name; 400 for invalid input or context (and any exception whose
  * `details.issues` is a list, except the internal ones, such as
- * `InvalidUseCaseResponse`, `InvalidUseCaseStep` and
+ * `InvalidUseCaseResponse`, `InvalidUseCasePart`, `InvalidUseCaseStep` and
  * `InvalidCommandEnvironment`, a 500); 404 for a missing entity or operation; 409 for
  * a unique violation, a concurrency conflict, an entity that already exists
  * a delete its children restrict or an idempotency key in use; 401 for

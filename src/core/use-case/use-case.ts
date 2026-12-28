@@ -131,7 +131,9 @@ import { limitsDeclarationOf, setUseCaseLimits } from "./limits";
 import { setUseCaseLive } from "./live";
 import { liveInputOf } from "./live-input";
 import {
-	isAsyncGeneratorFunction,
+	generatorIssue,
+	type PartsHost,
+	partsAnswerOf,
 	partsDeclarationOf,
 	refuseGenerator,
 } from "./parts";
@@ -149,6 +151,7 @@ import { routeDeclarationOf } from "./route";
 import {
 	applicationReplacementsOf,
 	type ExecutionScope,
+	PartsKey,
 	ScopeKey,
 	withApplicationReplacements,
 } from "./scope";
@@ -178,6 +181,7 @@ import { missingScopeContext, tenantAccessIssue } from "./tenant";
 import type { AccessDeclaration } from "./types/access.interface";
 import type { UseCaseLimit } from "./types/limits.interface";
 import type { LiveDeclaration } from "./types/live.interface";
+import type { OnPart } from "./types/parts.interface";
 import type { RouteDeclaration, RouteSettings } from "./types/route.interface";
 
 /** A concrete UseCase declaration, usable as a dependency. */
@@ -814,7 +818,7 @@ export function issuesSummaryOf(issues: readonly Issue[]): string {
 	return `: ${path === "" ? "" : `"${path}" `}${first.message}${more}.`;
 }
 
-/** Throws what an invalid input, context or response of `source` is. @internal */
+/** Throws what an invalid input, context, part or response of `source` is. @internal */
 export function invalidUseCaseValue(
 	issues: readonly Issue[],
 	source: string,
@@ -827,7 +831,9 @@ export function invalidUseCaseValue(
 				? "InvalidUseCaseInput"
 				: phase === "context"
 					? "InvalidUseCaseContext"
-					: "InvalidUseCaseResponse",
+					: phase === "part"
+						? "InvalidUseCasePart"
+						: "InvalidUseCaseResponse",
 		source,
 		message: `Invalid UseCase ${phase}${issuesSummaryOf(issues)}`,
 		details: { issues },
@@ -929,6 +935,21 @@ function takeEvents(
 		});
 	}
 	state.events.push(...pulled);
+}
+
+/** The `PartsHost` of an execution of the use case `source`, whose events go to `state`. */
+function partsHostOf(
+	source: string,
+	parts: AnyBlueprint,
+	state: ExecutionState,
+	onPart: OnPart | undefined,
+): PartsHost {
+	return {
+		source,
+		onPart,
+		collect: (part) => collectEvents(parts, part, state),
+		invalid: (issues) => invalidUseCaseValue(issues, source, "part"),
+	};
 }
 
 /** Drains entities by their declared shape. */
@@ -1609,7 +1630,7 @@ export abstract class AbstractUseCase<
 		if (parsed.issues) invalidUseCaseValue(parsed.issues, source, "input");
 		this.input = parsed.value as BlueprintValue<Input>;
 		const options = args[0] as
-			| { context?: unknown; [ScopeKey]?: ExecutionScope }
+			| { context?: unknown; [ScopeKey]?: ExecutionScope; [PartsKey]?: OnPart }
 			| undefined;
 		// Bound by an application made by `app.with`: its replacements reach
 		// every use case of the call, under those of the call itself.
@@ -1650,16 +1671,11 @@ export abstract class AbstractUseCase<
 				details: { reason: "Implement execute as a prototype method." },
 			});
 		}
-		if (
-			declaration.parts === undefined &&
-			isAsyncGeneratorFunction(implementation)
-		) {
+		const generator = generatorIssue(implementation, declaration.parts);
+		if (generator !== undefined) {
 			throw new InvalidUseCaseDeclaration({
 				source,
-				details: {
-					reason:
-						"execute is a generator, which answers in parts: declare what each part is with the parts setting.",
-				},
+				details: { reason: generator },
 			});
 		}
 		rememberCaller(this, scope?.origin?.principal);
@@ -1873,7 +1889,18 @@ export abstract class AbstractUseCase<
 							invalidUseCaseValue(input.issues, childSource, "input");
 						const given = await guard(
 							{ layer: ExceptionLayers.UseCase, source: childSource },
-							() => (substitute as (input: unknown) => unknown)(input.value),
+							() => {
+								const answer = (substitute as (input: unknown) => unknown)(
+									input.value,
+								);
+								return Child.parts === undefined
+									? answer
+									: partsAnswerOf(
+											answer,
+											Child.parts,
+											partsHostOf(childSource, Child.parts, state, undefined),
+										);
+							},
 						);
 						// A child gives its body only, whatever status it chose.
 						const output = parseResponse(
@@ -1936,10 +1963,22 @@ export abstract class AbstractUseCase<
 								: (...step) => tracedStep(state, ...step),
 					});
 				}
-				return implementation.call(
+				const returned = implementation.call(
 					this,
 					state.resolved as DependencyOverrides<Dependencies>,
 				);
+				return declaration.parts === undefined
+					? returned
+					: partsAnswerOf(
+							returned,
+							declaration.parts,
+							partsHostOf(
+								source,
+								declaration.parts,
+								state,
+								options?.[PartsKey],
+							),
+						);
 			};
 			try {
 				const returned = await guard(

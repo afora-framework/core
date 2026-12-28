@@ -13,6 +13,7 @@ import type {
 import type { IEventPublisher } from "../../event-policy/types/event-policy.interface";
 import type { ILogger } from "../../logger/logger";
 import type { Kind } from "../../symbols/kind";
+import type { OnPart } from "../../use-case/types/parts.interface";
 import type {
 	AnyUseCaseClass,
 	UseCaseInput,
@@ -168,25 +169,39 @@ export type CommandOptions<
 	Context extends IBlueprintCollection | undefined,
 	Environment extends EnvironmentDependencies | undefined = undefined,
 	Declarations extends readonly unknown[] = [],
+	Extra = unknown,
 > = Context extends IBlueprintCollection
 	? [
 			options: {
 				readonly context: BlueprintInput<Context>;
 			} & CommandEnvOption<Environment> &
-				CommandReplaceOption<Declarations>,
+				CommandReplaceOption<Declarations> &
+				Extra,
 		]
 	: Class["context"] extends IBlueprint<infer Properties>
 		? [
 				options: UseCaseOptions<Properties> &
 					CommandEnvOption<Environment> &
-					CommandReplaceOption<Declarations>,
+					CommandReplaceOption<Declarations> &
+					Extra,
 			]
 		: Environment extends undefined
-			? [options?: CommandReplaceOption<Declarations>]
+			? [options?: CommandReplaceOption<Declarations> & Extra]
 			: [
 					options?: CommandEnvOption<Environment> &
-						CommandReplaceOption<Declarations>,
+						CommandReplaceOption<Declarations> &
+						Extra,
 				];
+
+/**
+ * What `command.run` takes besides, for a use case that answers in parts.
+ *
+ * @experimental
+ */
+export interface CommandPartsOption {
+	/** Called with each part, in order; without it the parts are dropped. */
+	readonly onPart?: OnPart;
+}
 
 /**
  * The `replace` a call can give: declarations replaced in every use case of
@@ -242,7 +257,13 @@ export interface CommandOf<
 	>(
 		op: Op,
 		input: UseCaseInput<UseCases[Op]>,
-		...options: CommandOptions<UseCases[Op], Context, Environment, Declarations>
+		...options: CommandOptions<
+			UseCases[Op],
+			Context,
+			Environment,
+			Declarations,
+			CommandPartsOption
+		>
 	): Promise<UseCaseResponse<UseCases[Op]>>;
 	/** Runs `op` and gives the response and the events, without applying the policy. */
 	execute<

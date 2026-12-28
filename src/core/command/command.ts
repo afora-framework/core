@@ -52,7 +52,7 @@ import {
 	startSpan,
 	traced,
 } from "../tracing/tracing";
-import { partsReachedBy } from "../use-case/parts";
+import { partsReachedBy, partsSinkOf } from "../use-case/parts";
 import { keepsWrites } from "../use-case/plugin";
 import { isUseCaseCatalog } from "../use-case/plugin-catalog";
 import {
@@ -62,12 +62,14 @@ import {
 	CurrentDeliveryKey,
 	type ExecutionScope,
 	OriginKey,
+	PartsKey,
 	ScopeKey,
 	SettleKey,
 	StatusKey,
 } from "../use-case/scope";
 import { serviceFactoriesOf } from "../use-case/service";
 import { cannotLock, locksOf } from "../use-case/steps/locks";
+import type { OnPart } from "../use-case/types/parts.interface";
 import type {
 	IUseCaseCatalog,
 	UseCasePluginContext,
@@ -512,6 +514,7 @@ function declareCommand<
 					[CallerSpanKey]?: ITraceSpan;
 					[CurrentDeliveryKey]?: CurrentDeliveryInfo;
 					[SettleKey]?: (outcome: CallOutcome) => Promise<void>;
+					[PartsKey]?: OnPart;
 			  }
 			| undefined,
 		keepSpan: boolean,
@@ -638,7 +641,11 @@ function declareCommand<
 			);
 		const run = async (declared: ExecutionScope | undefined) => {
 			const scope = withEnvironments(declared);
-			const useCase = new UseCase(input, { context: given, [ScopeKey]: scope });
+			const useCase = new UseCase(input, {
+				context: given,
+				[ScopeKey]: scope,
+				[PartsKey]: options?.[PartsKey],
+			});
 			const value = await useCase.execute();
 			const events = useCase.pullEvents();
 			if (applies && inTransaction !== undefined) {
@@ -763,8 +770,22 @@ function declareCommand<
 		async run(
 			op: string,
 			input: unknown,
-			options?: { context?: unknown; env?: unknown; replace?: unknown },
+			options?: {
+				context?: unknown;
+				env?: unknown;
+				replace?: unknown;
+				onPart?: OnPart;
+			},
 		) {
+			const sink =
+				options?.onPart === undefined ? undefined : partsSinkOf(options.onPart);
+			const performed = perform(
+				op,
+				input,
+				sink === undefined ? options : { ...options, [PartsKey]: sink.onPart },
+				true,
+				true,
+			);
 			const {
 				value,
 				status,
@@ -775,7 +796,9 @@ function declareCommand<
 				logger,
 				tracer,
 				span,
-			} = await perform(op, input, options, true, true);
+			} = await (sink === undefined
+				? performed
+				: performed.catch(sink.rethrow));
 			// The status the use case chose, for the output that asked for it.
 			if (status !== undefined) {
 				(options as { [StatusKey]?: (status: number) => void } | undefined)?.[

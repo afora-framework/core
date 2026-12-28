@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 679 exports.
+Tier: stable. 680 exports.
 
 ### AbstractPartsUseCase
 
@@ -526,6 +526,12 @@ The names of the operations of a command.
 The options of a call: `{ context }` of the command when it declares one,
 otherwise those of the use case; the `env` of the call, and `replace`
 (see `UseCaseReplacements`).
+
+### CommandPartsOption
+
+*interface* · tier: stable · `import type { CommandPartsOption } from "@afora/core"`
+
+What `command.run` takes besides, for a use case that answers in parts.
 
 ### CommandReplaceOption
 
@@ -2087,7 +2093,7 @@ declares, and `principal` is who calls, as the sink authenticated it
 checks the principal before it runs. `native` is the native request of the
 sink (e.g. the Hono context), given to the factories of services.
 `idempotencyKey` is the key the caller sent, which only an `idempotent`
-operation reads.
+operation reads. `onPart` takes the parts of an operation with `parts`.
 
 ### OperationPatch
 
@@ -7403,7 +7409,7 @@ sinks, without calling it; `undefined` for any other function.
 The HTTP-style status of an error, in this order: `statuses` by exception
 name; 400 for invalid input or context (and any exception whose
 `details.issues` is a list, except the internal ones, such as
-`InvalidUseCaseResponse`, `InvalidUseCaseStep` and
+`InvalidUseCaseResponse`, `InvalidUseCasePart`, `InvalidUseCaseStep` and
 `InvalidCommandEnvironment`, a 500); 404 for a missing entity or operation; 409 for
 a unique violation, a concurrency conflict, an entity that already exists
 a delete its children restrict or an idempotency key in use; 401 for

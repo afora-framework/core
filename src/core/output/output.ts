@@ -191,6 +191,16 @@ function withDeliveryOf(
 		: ({ ...run, [CurrentDeliveryKey]: delivery } as KeyedRunOptions);
 }
 
+/** `run` with the `onPart` of `options`, when the caller takes the parts. */
+function withPartsOf(
+	run: KeyedRunOptions,
+	options: OperationCallOptions | undefined,
+): KeyedRunOptions {
+	return options?.onPart === undefined
+		? run
+		: ({ ...run, onPart: options.onPart } as KeyedRunOptions);
+}
+
 /** `run` with the span the command is a child of, when there is one. */
 function withSpanOf(
 	run: KeyedRunOptions,
@@ -403,12 +413,15 @@ function operationsOfCommand(
 							return run(
 								name,
 								input,
-								withSpanOf(
-									withDeliveryOf(
-										withOrigin(call.options, options, isAudited, call.tenant),
-										options,
+								withPartsOf(
+									withSpanOf(
+										withDeliveryOf(
+											withOrigin(call.options, options, isAudited, call.tenant),
+											options,
+										),
+										span,
 									),
-									span,
+									options,
 								),
 							);
 						}
@@ -423,16 +436,19 @@ function operationsOfCommand(
 							return run(
 								name,
 								input,
-								withSpanOf(
-									withDeliveryOf(
-										withOrigin(
-											options && { context: options.context },
+								withPartsOf(
+									withSpanOf(
+										withDeliveryOf(
+											withOrigin(
+												options && { context: options.context },
+												options,
+												isAudited,
+											),
 											options,
-											isAudited,
 										),
-										options,
+										span,
 									),
-									span,
+									options,
 								),
 							);
 						},

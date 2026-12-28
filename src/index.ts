@@ -135,6 +135,7 @@ export type {
 	CommandOf,
 	CommandOperation,
 	CommandOptions,
+	CommandPartsOption,
 	CommandReplaceOption,
 	CommandResponse,
 	CommandSettings,

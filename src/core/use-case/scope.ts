@@ -127,6 +127,12 @@ export const CurrentDeliveryKey: unique symbol = Symbol("afora.call.delivery");
 export const StatusKey: unique symbol = Symbol("afora.call.status");
 
 /**
+ * Key of the options of the constructor of the use case a command runs that
+ * takes its `onPart`. Not part of the scope: a use case it calls gets none.
+ */
+export const PartsKey: unique symbol = Symbol("afora.call.parts");
+
+/**
  * Key of the options of `command.run` that takes a function to call with
  * what the use case gave (a `CallOutcome`), after its events are stored and
  * before its transaction commits: what it throws rolls the call back. Not
