@@ -186,3 +186,75 @@ test("an entry that can be deleted for good is refused: its revisions would not 
 	expect(reasonOf(declared("hard"))).toContain('deletion "soft"');
 	expect(declared("soft")).not.toThrow();
 });
+
+test("an entry that expires takes no revisions: they would outlive it (#657)", () => {
+	class Offer extends entityOf(
+		blueprintOf((ctx) => ({ title: ctx.text })),
+		{ name: "Offer", change: ["title"], expires: { after: { days: 1 } } },
+	) {}
+	expect(reasonOf(declare(Offer))).toContain("expires");
+});
+
+test("what writes, or answers a draft, is not declared public (#657)", () => {
+	class Post extends entityOf(
+		blueprintOf((ctx) => ({ title: ctx.text })),
+		{ name: "Post", change },
+	) {}
+	const Posts = repositoryOf({
+		entity: Post,
+		actions: ["findById", "update"],
+	});
+	class PostRevision extends entityOf(
+		blueprintOf(() => ({ entry: optionalOf(Post) })),
+		{
+			name: "PostRevision",
+			formulas: [
+				ContentFormulas.context.revisioned,
+				ContentFormulas.context.scheduled({}),
+				ContentFormulas.context.previewable,
+			],
+		},
+	) {}
+	const Revisions = repositoryOf({
+		entity: PostRevision,
+		relations: [Posts],
+		actions: [
+			"findByNumberKey",
+			"findByLiveOf",
+			"findMany",
+			"findPage",
+			"create",
+			"update",
+		],
+	});
+	const open = (name: string) => () =>
+		commandOf({
+			name: "Posts",
+			transaction: true,
+			useCases: (ctx) =>
+				resourceOf(Revisions, {
+					path: "/r",
+					actions: [],
+					access: {
+						published: { public: true },
+						publishedList: { public: true },
+						[name]: { public: true },
+					},
+				} as never)(ctx),
+		});
+	for (const name of [
+		"revise",
+		"revisions",
+		"revision",
+		"revert",
+		"publish",
+		"unpublish",
+		"schedule",
+		"previewLink",
+	]) {
+		expect([name, reasonOf(open(name))]).toEqual([
+			name,
+			expect.stringContaining("public"),
+		]);
+	}
+});

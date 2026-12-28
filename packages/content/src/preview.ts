@@ -129,8 +129,13 @@ const DAY = 24 * 60 * MINUTE;
 const TOKEN = /^v1\.([0-9]{1,12})\.([A-Za-z0-9_-]{42}[AEIMQUYcgkosw048])$/;
 
 /** What is signed: each part after its length, so that no two sets of them read alike. */
-const signed = (entryId: string, tenant: string, expires: string): string =>
-	`afora.preview:v1${[entryId, tenant, expires]
+const signed = (
+	entity: string,
+	entryId: string,
+	tenant: string,
+	expires: string,
+): string =>
+	`afora.preview:v1${[entity, entryId, tenant, expires]
 		.map((part) => `|${part.length}:${part}`)
 		.join("")}`;
 
@@ -172,7 +177,12 @@ export const previewLink = useCasePluginOf("previewLink", {
 		) => {
 			const expires = String(secondsOf(now) + (input.expiresIn ?? DAY));
 			const signature = await signerOf(run).sign(
-				signed(input.entryId, tenantOf(target, context), expires),
+				signed(
+					entry.entityName,
+					input.entryId,
+					tenantOf(target, context),
+					expires,
+				),
 			);
 			return {
 				token: `v1.${expires}.${signature}`,
@@ -216,7 +226,9 @@ export const preview = useCasePluginOf("preview", {
 		"The draft of an entry, for a token of previewLink: a 403 for one that ended, was changed or is of another entry or tenant.",
 	requires: { actions: [], plugins: ["revisioned"] },
 	compile: (target, options) => {
-		const { entries, declared } = entryOf(target, ["findById"]);
+		const { entries, entry, declared, described } = entryOf(target, [
+			"findById",
+		]);
 		const check = async (
 			input: { entryId: string; token: string },
 			now: string,
@@ -228,7 +240,12 @@ export const preview = useCasePluginOf("preview", {
 			const open =
 				expires !== undefined &&
 				(await signerOf(run).verify(
-					signed(input.entryId, tenantOf(target, context), expires),
+					signed(
+						entry.entityName,
+						input.entryId,
+						tenantOf(target, context),
+						expires,
+					),
 					signature as string,
 				)) &&
 				secondsOf(now) < Number(expires);
@@ -246,6 +263,9 @@ export const preview = useCasePluginOf("preview", {
 		});
 		return {
 			...metaOf(target, options, "Preview"),
+			...described(
+				"The draft of an entry, for a token of previewLink: a 403 for one that ended, was changed or is of another entry or tenant.",
+			),
 			blueprint: fields(() => ({
 				entryId: useCaseTargetOf(entries).field("id").field,
 				token: StringProperty,

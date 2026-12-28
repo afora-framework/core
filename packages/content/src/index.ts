@@ -28,6 +28,7 @@ import {
 
 export { TREE_KEYS, Tree, TreeRecord } from "./tree-records";
 
+import { addPage } from "./add-page";
 import { move, reorder } from "./move";
 import {
 	InvalidPreviewSecret,
@@ -56,6 +57,7 @@ export {
 	TranslatedRecord,
 } from "./records";
 export {
+	addPage,
 	byPath,
 	children,
 	InvalidPreviewSecret,
@@ -247,8 +249,15 @@ export const tree = formulaOf("tree", {
 	plugins: [Tree],
 	// A create that took them would write a path no parent has; the standard
 	// delete would leave the pages under one without a parent.
-	keeps: ["create", "delete"],
+	// Without removePage the standard delete would be served; without the
+	// others, a page would have no way to its place that keeps the tree whole.
+	keeps: ["create", "delete", "removePage", "move", "reorder", "addPage"],
 	useCases: {
+		addPage: {
+			plugin: addPage,
+			route: { method: "post", path: "/add" },
+			access: SCOPES,
+		},
 		children: {
 			plugin: children,
 			route: { method: "get", path: "/children" },

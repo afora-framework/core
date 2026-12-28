@@ -395,3 +395,78 @@ describe("previewable", () => {
 		});
 	});
 });
+
+test("a link of one entity opens nothing of another with the same id (#657)", async () => {
+	const provider = inMemoryProvider();
+	const signer = { previewSigner: previewSigner({ secret: SECRET }) };
+	const site = (name: string) => {
+		class Page extends entityOf(
+			blueprintOf((ctx) => ({ title: ctx.text })),
+			{ name, change: ["title"] },
+		) {}
+		class PageRevision extends entityOf(
+			blueprintOf(() => ({ entry: optionalOf(Page) })),
+			{ name: `${name}Revision`, formulas: [revisioned, previewable] },
+		) {}
+		const Pages = repositoryOf({
+			entity: Page,
+			provider,
+			actions: ["findById", "create", "update"],
+		});
+		const Revisions = repositoryOf({
+			entity: PageRevision,
+			provider,
+			relations: [Pages],
+			actions: [
+				"findByNumberKey",
+				"findByLiveOf",
+				"findMany",
+				"findPage",
+				"create",
+				"update",
+			],
+		});
+		const Site = commandOf({
+			name: "Site",
+			transaction: true,
+			useCases: (ctx) =>
+				resourceOf(Revisions, {
+					path: "/r",
+					actions: [],
+					access: {
+						published: { public: true },
+						publishedList: { public: true },
+					},
+				} as never)(ctx),
+		});
+		const App = applicationOf({
+			name: "site",
+			commands: { Site },
+			repositories: { Pages, Revisions },
+			entities: { [name]: Page, [`${name}Revision`]: PageRevision },
+			services: signer,
+		} as never) as never as {
+			commands: { Site: { run(...args: unknown[]): Promise<never> } };
+		};
+		return {
+			Pages: Pages as never as {
+				create(input: object): Promise<unknown>;
+			},
+			run: (operation: string, input: object): Promise<never> =>
+				App.commands.Site.run(operation, input, { context: {} }),
+		};
+	};
+	const notes = site("Note");
+	const memos = site("Memo");
+	const id = Bun.randomUUIDv7();
+	await notes.Pages.create({ id, title: "note" });
+	await memos.Pages.create({ id, title: "memo" });
+	const { token } = (await notes.run("previewLink", { entryId: id })) as {
+		token: string;
+	};
+	expect(
+		statusOf(
+			(await refusalOf(memos.run("preview", { entryId: id, token }))) as Error,
+		),
+	).toBe(403);
+});

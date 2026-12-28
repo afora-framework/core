@@ -1,5 +1,6 @@
 import {
 	BooleanProperty,
+	EntitySettings,
 	JsonProperty,
 	listOf,
 	optionalOf,
@@ -15,6 +16,7 @@ import {
 } from "@afora/core/experimental";
 import { REVISION_KEYS } from "./records";
 import { fields, inputs, metaOf, type RunOptions, type Target } from "./shared";
+import { type Read, storedReader } from "./stored";
 
 export interface Entry {
 	readonly id: string;
@@ -77,11 +79,11 @@ export const RevisionView = fields(() => ({
 	publishedIn: optionalOf(listOf(StringProperty)),
 }));
 
-export const viewOf = (revision: Revision) => ({
+const viewOf = (revision: Revision, read: Read) => ({
 	id: revision.id,
 	entryId: revision.entry.id,
 	number: revision.number,
-	values: revision.values,
+	values: read(revision.values),
 	...(revision.author === undefined ? {} : { author: revision.author }),
 	...(revision.publishedAt === undefined
 		? {}
@@ -135,6 +137,17 @@ export function entryOf(target: Target, actions: readonly string[]) {
 			);
 		}
 	}
+	// The revisions are rows of their own: an entry that expired would stay public.
+	const settings = (
+		entry.entity as unknown as {
+			readonly [EntitySettings]?: { readonly expires?: unknown };
+		}
+	)[EntitySettings];
+	if (settings?.expires !== undefined) {
+		target.unavailable(
+			`${entry.entityName} expires, and its revisions would stay after it: it takes no revisions`,
+		);
+	}
 	if (entry.fields.some(({ plugin }) => plugin === "ownable")) {
 		target.unavailable(
 			`${entry.entityName} is "ownable", and the use cases of the revisions check no owner: they cannot change it`,
@@ -155,7 +168,20 @@ export function entryOf(target: Target, actions: readonly string[]) {
 		({ identity, plugin, key }) =>
 			!identity && plugin === undefined && key !== entry.scope?.key,
 	);
-	return { entries, entry, declared };
+	const read = storedReader(entry, declared);
+	const view = (revision: Revision) => viewOf(revision, read);
+	// Said in describe(): a revision has the keys the entry declares itself.
+	const added = entry.fields
+		.filter(({ identity, plugin }) => !identity && plugin !== undefined)
+		.map(({ key }) => `"${key}"`)
+		.join(", ");
+	const described = (text: string) =>
+		added === ""
+			? {}
+			: {
+					description: `${text} Keys that formulas add to ${entry.entityName} are not in a revision: ${added}.`,
+				};
+	return { entries, entry, declared, read, view, described };
 }
 
 export type Declared = ReturnType<typeof entryOf>["declared"];
@@ -233,7 +259,10 @@ export const revise = useCasePluginOf("revise", {
 		plugins: ["revisioned"],
 	},
 	compile: (target, options) => {
-		const { entries, declared } = entryOf(target, ["findById", "update"]);
+		const { entries, declared, view, described } = entryOf(target, [
+			"findById",
+			"update",
+		]);
 		const meta = metaOf(target, options, "Revise");
 		// The update of the entry itself: its input, its conversions, its rules.
 		const Update = StdUseCases.context.update(entries as never, {
@@ -250,10 +279,13 @@ export const revise = useCasePluginOf("revise", {
 				{ ...values, id: entryId },
 				{ context },
 			).execute({ repository: run.dependencies.entries });
-			return viewOf(await record(declared, saved, userIdOf(context), run));
+			return view(await record(declared, saved, userIdOf(context), run));
 		};
 		return {
 			...meta,
+			...described(
+				"Changes the change keys of an entry the input gives, and stores what it became as its next revision.",
+			),
 			context: AUTHOR,
 			blueprint: fields(() => ({ ...given, entryId: id as never })),
 			response: fields(() => ({ item: RevisionView })),
@@ -293,7 +325,7 @@ export const revisions = useCasePluginOf("revisions", {
 	description: "The revisions of an entry, the newest first, by page.",
 	requires: { actions: ["findPage"], plugins: ["revisioned"] },
 	compile: (target, options) => {
-		const { entries } = entryOf(target, []);
+		const { entries, view } = entryOf(target, []);
 		const page = async (
 			input: { entryId: string; limit?: number; offset?: number },
 			run: RunOptions,
@@ -304,7 +336,7 @@ export const revisions = useCasePluginOf("revisions", {
 				limit: input.limit ?? 20,
 				offset: input.offset ?? 0,
 			});
-			return { ...found, items: found.items.map(viewOf) };
+			return { ...found, items: found.items.map(view) };
 		};
 		return {
 			...metaOf(target, options, "Revisions"),
@@ -346,13 +378,14 @@ export const revision = useCasePluginOf("revision", {
 	description: "One revision of an entry, by its number.",
 	requires: { actions: ["findByNumberKey"], plugins: ["revisioned"] },
 	compile: (target, options) => {
-		const { entries } = entryOf(target, []);
+		const { entries, view, described } = entryOf(target, []);
 		const get = async (
 			input: { entryId: string; number: number },
 			run: RunOptions,
-		) => viewOf(await find(input.entryId, input.number, run));
+		) => view(await find(input.entryId, input.number, run));
 		return {
 			...metaOf(target, options, "Revision"),
+			...described("One revision of an entry, by its number."),
 			blueprint: fields(() => ({
 				entryId: useCaseTargetOf(entries).field("id").field,
 				number: inputs.number,

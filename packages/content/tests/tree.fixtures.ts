@@ -43,9 +43,6 @@ export function siteOf(provider: IRepositoryProvider = inMemoryProvider()) {
 				create: { public: true },
 				get: { public: true },
 				update: { public: true },
-				move: { public: true },
-				reorder: { public: true },
-				removePage: { public: true },
 			},
 		} as never),
 	});

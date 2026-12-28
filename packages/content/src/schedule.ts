@@ -14,7 +14,6 @@ import {
 	type Revision,
 	RevisionView,
 	revisionsOf,
-	viewOf,
 } from "./revisions";
 import { fields, inputs, metaOf, type RunOptions, type Target } from "./shared";
 
@@ -83,7 +82,7 @@ export const schedule = useCasePluginOf("schedule", {
 		plugins: ["revisioned", "scheduled"],
 	},
 	compile: (target, options) => {
-		const { entries, entry } = scheduledEntry(target);
+		const { entries, entry, view } = scheduledEntry(target);
 		const utc = (instant: string | undefined) =>
 			instant === undefined ? undefined : new Date(instant).toISOString();
 		const plan = async (
@@ -113,7 +112,7 @@ export const schedule = useCasePluginOf("schedule", {
 				saved.push(await revisions.update(found.plan(publishAt, unpublishAt)));
 			}
 			return {
-				item: viewOf(saved[0] as Revision),
+				item: view(saved[0] as Revision),
 				publishes: publishAt !== undefined,
 				unpublishes: unpublishAt !== undefined,
 			};

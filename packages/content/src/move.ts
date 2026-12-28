@@ -8,7 +8,7 @@ import {
 } from "@afora/core";
 import { fields, inputs, metaOf, type RunOptions, type Target } from "./shared";
 import { checkTree, ORDER, type Page, type Pages, pagesOf } from "./tree";
-import { isSlug, LAST } from "./tree-records";
+import { fitsPath, isSlug, LAST, PATH_LIMIT, SLUG_RULE } from "./tree-records";
 
 /** The most pages a move rewrites below the one it moves, and a reorder places. */
 const MOST = 1000;
@@ -98,7 +98,7 @@ async function planMove(input: Move, run: RunOptions) {
 		input.parent === undefined ? page.parent : (input.parent ?? undefined);
 	const slug = input.slug ?? page.slug;
 	if (!isSlug(slug)) {
-		conflict("move", 'A slug of a tree is not empty and has no "/".');
+		conflict("move", SLUG_RULE);
 	}
 	const above = await chainOf(pages, parent);
 	if (parent !== undefined && above.chain[0] !== parent) absent("move");
@@ -157,10 +157,12 @@ async function applyMove(
 	const above = plan.parent === undefined ? undefined : rows.get(plan.parent);
 	const position =
 		input.position ?? (plan.parent === plan.from ? page.position : LAST);
+	const path = above ? `${above.path}/${plan.slug}` : plan.slug;
+	if (!fitsPath(path)) conflict("move", PATH_LIMIT);
 	const moved = page.placeAt(
 		plan.parent,
 		position,
-		above ? `${above.path}/${plan.slug}` : plan.slug,
+		path,
 		above ? above.depth + 1 : 0,
 	);
 	const saved = await pages.update(
@@ -171,12 +173,10 @@ async function applyMove(
 		const row = rows.get(id);
 		const over = placed.get(row?.parent as string);
 		if (row === undefined || over === undefined) return changed("move");
-		const next = row.placeAt(
-			row.parent,
-			row.position,
-			`${over.path}/${row.slug}`,
-			over.depth + 1,
-		);
+		const longer = `${over.path}/${row.slug}`;
+		// Nothing of the move is kept: the command is one transaction.
+		if (!fitsPath(longer)) conflict("move", PATH_LIMIT);
+		const next = row.placeAt(row.parent, row.position, longer, over.depth + 1);
 		placed.set(id, await pages.update(next));
 	}
 	return saved;

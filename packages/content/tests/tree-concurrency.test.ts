@@ -276,6 +276,22 @@ for (const database of databases.filter(({ name }) => name === "Postgres")) {
 			}
 		}, 60_000);
 
+		test("a page added under a branch while the branch moves ends where its parent ends (#657)", async () => {
+			const site = await opened(database);
+			for (let round = 0; round < ROUNDS; round++) {
+				const branch = await site.page(`added${round}`);
+				const into = await site.page(`target${round}`);
+				const statuses = await atOnce(
+					site.run("addPage", { slug: "leaf", title: "t", parent: branch }),
+					move(site, branch, into),
+				);
+				expect(
+					statuses.every((status) => status === 200 || status === 409),
+				).toBe(true);
+				expect(await brokenIn(site)).toEqual([]);
+			}
+		}, 60_000);
+
 		test("a page removed while another is moved under it: one of the two is refused (#657)", async () => {
 			const site = await opened(database);
 			for (let round = 0; round < ROUNDS; round++) {

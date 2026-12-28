@@ -6,15 +6,31 @@ export const TREE_KEYS = ["parent", "position", "path", "depth"] as const;
 /** After every position `reorder` gives: where a page that says none goes. */
 export const LAST = 2_147_483_647;
 
-/** What a slug may not be: part of a path, or nothing. */
+/** The longest path, in characters. */
+const LONGEST = 1024;
+/** And in bytes: what the unique index of every database holds. */
+const HEAVIEST = 2048;
+
+export const PATH_LIMIT = `A path is at most ${LONGEST} characters (${HEAVIEST} bytes of UTF-8).`;
+
+export const fitsPath = (path: string): boolean =>
+	path.length <= LONGEST && new TextEncoder().encode(path).length <= HEAVIEST;
+
+/** Part of a path: not empty, with no "/" and no control character. */
 export const isSlug = (slug: unknown): slug is string =>
-	typeof slug === "string" && slug !== "" && !slug.includes("/");
+	typeof slug === "string" &&
+	slug !== "" &&
+	!slug.includes("/") &&
+	!/\p{Cc}/u.test(slug) &&
+	fitsPath(slug);
+
+export const SLUG_RULE = `A slug of a tree is not empty, has no "/" and no control character. ${PATH_LIMIT}`;
 
 /** The path of a page that has no parent: its slug. */
 function rootPath(value: unknown): string {
 	const { slug } = value as { readonly slug?: unknown };
 	if (!isSlug(slug)) {
-		throw new TypeError('A slug of a tree is not empty and has no "/".');
+		throw new TypeError(SLUG_RULE);
 	}
 	return slug;
 }

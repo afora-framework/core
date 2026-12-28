@@ -309,7 +309,8 @@ export function checkFormulaOperations(
 				part: "options of the operation",
 				name: part.name,
 				// What the formula keeps cannot be left out.
-				owner: `the command, written by hand (serve it with resourceOf${part.kept ? "" : `, or leave the options out of the entity with { use, without: ["${part.name}"] }`}),${whyOf(repository, part.name)}`,
+				owner: `the command, written by hand (serve it with resourceOf${part.kept ? "" : `, or leave the options out of the entity with { use, without: ["${part.name}"] }`}),`,
+				...whyOf(repository, part.name),
 			},
 		});
 	}
@@ -341,13 +342,17 @@ function standsFor(
 }
 
 /** What the formulas of the entity say of a standard operation, such as what to serve instead. */
-function whyOf(repository: AnyRepository, operation: string): string {
-	return formulaPartsOf(repository.entity, "operation")
+function whyOf(
+	repository: AnyRepository,
+	operation: string,
+): { readonly why?: string } {
+	const why = formulaPartsOf(repository.entity, "operation")
 		.filter(({ name }) => name === operation)
 		.map(({ value }) => (value as { description?: unknown }).description)
 		.filter((text) => typeof text === "string")
-		.map((text) => `: ${text}`)
+		.map((text) => ` ${text}`)
 		.join("");
+	return why === "" ? {} : { why };
 }
 
 /** Who gives `UseCase`, for a message. */
@@ -432,7 +437,8 @@ export function checkResourceBatches(
 						formula,
 						part: "route",
 						name: `${useCase.route?.method.toUpperCase()} ${useCase.route?.path}`,
-						owner: `the operation "${other}"${whyOf(batch.repository, other)}`,
+						owner: `the operation "${other}"`,
+						...whyOf(batch.repository, other),
 					},
 				});
 			}

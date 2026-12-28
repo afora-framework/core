@@ -27,6 +27,15 @@ export interface RunOptions {
 	readonly dependencies: Readonly<Record<string, unknown>>;
 }
 
+/** What anyone may be let call: the others write, or answer what is not published. */
+const OPEN: readonly string[] = [
+	"Published",
+	"PublishedList",
+	"Preview",
+	"ScheduledPublish",
+	"ScheduledUnpublish",
+];
+
 /**
  * The name and the settings a resource gives. No use case here has an owner,
  * so one an entity asks for is refused, and never ignored.
@@ -39,6 +48,12 @@ export function metaOf(
 	if (owner !== undefined) {
 		target.unavailable(
 			"it takes no owner: what it writes is guarded by its access alone",
+		);
+	}
+	const { access } = settings as { access?: { public?: boolean } };
+	if (access?.public === true && !OPEN.includes(verb)) {
+		target.unavailable(
+			"it is not declared public: only the published revisions, a preview by its link and the jobs of a schedule are",
 		);
 	}
 	return {

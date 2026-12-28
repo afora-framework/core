@@ -383,6 +383,7 @@
 						"version": "1.0.0",
 						"description": "Says when a revision of an entry is published and when it is unpublished; what was scheduled for it before is replaced, and a time left out is cancelled.",
 						"actions": [
+							"findByLiveOf",
 							"findByNumberKey",
 							"findMany",
 							"update"
@@ -663,7 +664,11 @@
 				},
 				"keeps": [
 					"create",
-					"delete"
+					"delete",
+					"removePage",
+					"move",
+					"reorder",
+					"addPage"
 				],
 				"recordPlugins": [
 					{
@@ -705,6 +710,18 @@
 					}
 				],
 				"useCasePlugins": [
+					{
+						"name": "addPage",
+						"version": "1.0.0",
+						"description": "Creates a page under a parent, or at the root without one, with its path, all or nothing.",
+						"actions": [
+							"create",
+							"findById"
+						],
+						"plugins": [
+							"tree"
+						]
+					},
 					{
 						"name": "children",
 						"version": "1.0.0",
@@ -769,6 +786,18 @@
 				],
 				"gives": {
 					"useCases": {
+						"addPage": {
+							"plugin": "addPage",
+							"route": {
+								"method": "post",
+								"path": "/add"
+							},
+							"access": {
+								"scopes": [
+									"content:write"
+								]
+							}
+						},
 						"children": {
 							"plugin": "children",
 							"route": {

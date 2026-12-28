@@ -28,9 +28,10 @@ import {
 	record,
 	revisionsOf,
 	userIdOf,
-	viewOf,
+	valuesOf,
 } from "./revisions";
 import { fields, inputs, metaOf, type RunOptions, type Target } from "./shared";
+import type { Read } from "./stored";
 
 /** What anyone may read of a published revision: no id of its own, no author. */
 const PublishedView = fields(() => ({
@@ -42,15 +43,19 @@ const PublishedView = fields(() => ({
 	languages: optionalOf(listOf(StringProperty)),
 }));
 
-const publicOf = (revision: Revision, languages?: Languages, lang?: string) => {
+const publicOf = (
+	revision: Revision,
+	read: Read,
+	languages?: Languages,
+	lang?: string,
+) => {
+	const values = read(revision.values);
 	const open = languages && openLanguages(languages, revision.publishedIn);
 	return {
 		entryId: revision.entry.id,
 		number: revision.number,
 		values:
-			languages && open
-				? publicValues(languages, revision.values, open, lang)
-				: revision.values,
+			languages && open ? publicValues(languages, values, open, lang) : values,
 		publishedAt: revision.publishedAt as string,
 		...(open && { languages: open }),
 	};
@@ -79,11 +84,49 @@ type Changing = Entry & {
 	readonly change: Readonly<Record<string, (value: unknown) => unknown>>;
 };
 
+/** As JSON, whatever the order a store gives the keys of an object in. */
+const ordered = (value: unknown): string =>
+	JSON.stringify(value, (_key, held) =>
+		typeof held === "object" && held !== null && !Array.isArray(held)
+			? Object.fromEntries(Object.entries(held).sort())
+			: held,
+	) ?? "";
+
+/**
+ * A 409 when the revision differs from the entry in what a revert does not
+ * write, or holds a value of a key that no longer takes it: half of a
+ * revision is not stored.
+ */
+function whole(
+	declared: Declared,
+	written: readonly string[],
+	item: Entry,
+	{ number, values }: Revision,
+	read: Readonly<Record<string, unknown>>,
+): void {
+	const now = valuesOf(declared, item);
+	const stored = values as Readonly<Record<string, unknown>>;
+	const left = declared
+		.map(({ key, kind, input }) => (kind === "entity" ? input.key : key))
+		.filter((key) =>
+			written.includes(key)
+				? stored[key] !== undefined && read[key] === undefined
+				: ordered(read[key]) !== ordered(now[key]),
+		);
+	if (left.length > 0) {
+		throw new UseCaseEntityConflict({
+			source: "revert",
+			message: `revision ${number} differs in what a revert does not write: ${left.map((key) => `"${key}"`).join(", ")}.`,
+		});
+	}
+}
+
 /** Gives `item` the values of a revision, by the rules of the entity; a 409 when they no longer fit. */
 function restore(
 	keys: readonly string[],
 	item: Changing,
-	{ number, values }: Revision,
+	number: number,
+	values: Readonly<Record<string, unknown>>,
 	entityName: string,
 ): void {
 	for (const key of keys) {
@@ -121,7 +164,7 @@ export const revert = useCasePluginOf("revert", {
 		plugins: ["revisioned"],
 	},
 	compile: (target, options) => {
-		const { entries, entry, declared } = entryOf(target, [
+		const { entries, entry, declared, read, view } = entryOf(target, [
 			"findById",
 			"update",
 		]);
@@ -133,9 +176,12 @@ export const revert = useCasePluginOf("revert", {
 			run: RunOptions,
 		) => {
 			const from = await find(input.entryId, input.number, run);
-			restore(keys, item, from, entry.entityName);
+			const values = read(from.values);
+			restore(keys, item, from.number, values, entry.entityName);
+			// It compares what restore left alone.
+			whole(declared, keys, item, from, values);
 			const saved = await (run.dependencies.entries as Entries).update(item);
-			return viewOf(await record(declared, saved, userIdOf(context), run));
+			return view(await record(declared, saved, userIdOf(context), run));
 		};
 		return {
 			...metaOf(target, options, "Revert"),
@@ -192,7 +238,7 @@ export const publishRevision = useCasePluginOf("publishRevision", {
 		plugins: ["revisioned"],
 	},
 	compile: (target, options) => {
-		const { entries, entry } = entryOf(target, ["findById"]);
+		const { entries, entry, view } = entryOf(target, ["findById"]);
 		const live = async (
 			input: { entryId: string; number?: number },
 			now: string,
@@ -215,7 +261,7 @@ export const publishRevision = useCasePluginOf("publishRevision", {
 			const current = await revisions.findByLiveOf(input.entryId);
 			// What was waiting to publish an older one would undo this.
 			if (isScheduled(next)) await cancelBefore(next, current, run);
-			if (current?.id === next.id) return viewOf(current);
+			if (current?.id === next.id) return view(current);
 			// Read before the one before lets go of its end.
 			const live = goingLive(next, current, input.entryId, now, next.publishAt);
 			// The one before lets go of the entry first: one live revision each.
@@ -226,7 +272,7 @@ export const publishRevision = useCasePluginOf("publishRevision", {
 						: replaced(current),
 				);
 			}
-			return viewOf(await revisions.update(live));
+			return view(await revisions.update(live));
 		};
 		return {
 			...metaOf(target, options, "PublishRevision"),
@@ -264,10 +310,10 @@ export const unpublishRevision = useCasePluginOf("unpublishRevision", {
 		plugins: ["revisioned"],
 	},
 	compile: (target, options) => {
-		const { entries, entry } = entryOf(target, ["findById"]);
+		const { entries, entry, view } = entryOf(target, ["findById"]);
 		const off = async (input: { entryId: string }, run: RunOptions) => {
 			const current = await liveOf(input.entryId, run);
-			return viewOf(await revisionsOf(run).update(current.retire()));
+			return view(await revisionsOf(run).update(current.retire()));
 		};
 		return {
 			...metaOf(target, options, "UnpublishRevision"),
@@ -296,15 +342,17 @@ export const published = useCasePluginOf("published", {
 	description: "The published revision of an entry: what readers read.",
 	requires: { actions: ["findByLiveOf"], plugins: ["revisioned"] },
 	compile: (target, options) => {
-		const read = entryOf(target, []);
-		const { entries } = read;
-		const languages = translationOf(target, read);
+		const found = entryOf(target, []);
+		const { entries, read, described } = found;
+		const languages = translationOf(target, found);
 		const get = async (
 			input: { entryId: string; lang?: string },
 			run: RunOptions,
-		) => publicOf(await liveOf(input.entryId, run), languages, input.lang);
+		) =>
+			publicOf(await liveOf(input.entryId, run), read, languages, input.lang);
 		return {
 			...metaOf(target, options, "Published"),
+			...described("The published revision of an entry: what readers read."),
 			blueprint: fields(() => ({
 				entryId: useCaseTargetOf(entries).field("id").field,
 				...langOf(languages),
@@ -325,7 +373,9 @@ export const publishedList = useCasePluginOf("publishedList", {
 	description: "The published revisions, the last published first, by page.",
 	requires: { actions: ["findPage"], plugins: ["revisioned"] },
 	compile: (target, options) => {
-		const languages = translationOf(target, entryOf(target, []));
+		const found = entryOf(target, []);
+		const { read } = found;
+		const languages = translationOf(target, found);
 		const page = async (
 			input: { limit?: number; offset?: number; lang?: string },
 			run: RunOptions,
@@ -339,7 +389,9 @@ export const publishedList = useCasePluginOf("publishedList", {
 			});
 			return {
 				...found,
-				items: found.items.map((one) => publicOf(one, languages, input.lang)),
+				items: found.items.map((one) =>
+					publicOf(one, read, languages, input.lang),
+				),
 			};
 		};
 		return {

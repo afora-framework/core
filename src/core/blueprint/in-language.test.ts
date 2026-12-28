@@ -5,7 +5,8 @@ import { entityOf } from "../../std/entity";
 import { localizedPluginOf } from "../../std/localized";
 import { propertyOf } from "../property/property";
 import { blueprintBuilderOf } from "./blueprint";
-import { inLanguage } from "./in-language";
+import { localizedFieldsOf } from "./has-localized";
+import { inLanguage, mapLocalized } from "./in-language";
 import { listOf } from "./list";
 
 const I18n = localizedPluginOf({
@@ -159,5 +160,38 @@ describe("inLanguage", () => {
 				"en",
 			),
 		).toEqual({ value: [{ label: "x" }], used: ["pt"] });
+	});
+});
+
+describe("mapLocalized", () => {
+	const builder = blueprintBuilderOf(
+		Std,
+		localizedPluginOf({ default: "pt", others: ["en"] }),
+	);
+	const Note = builder((ctx) => ({
+		title: ctx.localizedOf(ctx.text),
+		summary: ctx.optionalOf(ctx.localizedOf(ctx.text)),
+		lines: ctx.optionalOf(
+			listOf(builder((line) => ({ text: line.localizedOf(line.text) }))),
+		),
+	}));
+
+	test("says the languages of each field, and of those with no value when asked (#657)", () => {
+		expect(localizedFieldsOf(Note as never)).not.toEqual([]);
+		const seen = (absent: boolean) => {
+			const paths: string[] = [];
+			mapLocalized(
+				Note as never,
+				{ title: { pt: "a" } },
+				(_info, values, path) => {
+					paths.push(path);
+					return values;
+				},
+				{ absent },
+			);
+			return paths;
+		};
+		expect(seen(false)).toEqual(["title"]);
+		expect(seen(true).sort()).toEqual(["lines.text", "summary", "title"]);
 	});
 });

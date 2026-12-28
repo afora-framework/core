@@ -22,7 +22,6 @@ import {
 	RevisionView,
 	revisionsOf,
 	valuesOf,
-	viewOf,
 } from "./revisions";
 import { fields, inputs, metaOf, type RunOptions, type Target } from "./shared";
 
@@ -72,7 +71,7 @@ const switching = (
 			plugins: ["revisioned", "translated"],
 		},
 		compile: (target: Target, options: Readonly<Record<string, unknown>>) => {
-			const { entries, entry, declared } = entryOf(target, ["findById"]);
+			const { entries, entry, declared, view } = entryOf(target, ["findById"]);
 			const languages = languagesOf(entry, declared, target.unavailable);
 			const set = async (
 				input: { entryId: string; lang: string; number?: number },
@@ -93,7 +92,7 @@ const switching = (
 						on && input.lang !== languages.main ? [...rest, input.lang] : rest;
 					saved.push(await revisionsOf(run).update(revision.speak(next)));
 				}
-				return viewOf(saved[0] as Revision);
+				return view(saved[0] as Revision);
 			};
 			const Lang = enumOf(languages.declared as [string, ...string[]]);
 			return {

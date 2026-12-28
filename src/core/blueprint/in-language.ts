@@ -23,6 +23,9 @@ type Visit = (
 	path: string,
 ) => unknown;
 
+/** A visit that is told of the declared values that are not there, too. */
+type Walking = Visit & { readonly absent?: boolean };
+
 /** The languages the values of one call were read in, and what was asked. */
 interface Reading {
 	/** The tags asked for, the preferred one first. */
@@ -84,10 +87,45 @@ function plainOf(value: object): Obj {
 		: (value as Obj);
 }
 
+/** Visits, with no value, each localized field `field` declares. */
+function declaredOnly(
+	field: BlueprintField,
+	visit: Walking,
+	masked: boolean,
+	path: string,
+): void {
+	const cleared = clearedFieldOf(field);
+	if (cleared !== undefined) {
+		declaredOnly(cleared, visit, masked, path);
+		return;
+	}
+	if (isBlueprintList(field)) {
+		declaredOnly(field.item, visit, masked, path);
+		return;
+	}
+	const blueprint =
+		recordFieldOf(field)?.record.blueprint ??
+		(isBlueprint(field) ? field : undefined);
+	if (!blueprint) return;
+	const info = localizedInfoOf(blueprint);
+	if (info) {
+		visit(info, {}, masked, path);
+		return;
+	}
+	for (const [key, item] of Object.entries(blueprint.properties)) {
+		declaredOnly(
+			item as BlueprintField,
+			visit,
+			masked,
+			path === "" ? key : `${path}.${key}`,
+		);
+	}
+}
+
 function walkBlueprint(
 	blueprint: AnyBlueprint,
 	value: unknown,
-	visit: Visit,
+	visit: Walking,
 	masked: boolean,
 	path: string,
 ): unknown {
@@ -99,6 +137,17 @@ function walkBlueprint(
 		return visit(info, plain, masked || isMarked(property, "sensitive"), path);
 	}
 	const sensitive = sensitiveKeysOf(blueprint);
+	if (visit.absent) {
+		for (const [key, item] of Object.entries(blueprint.properties)) {
+			if (Object.hasOwn(plain, key)) continue;
+			declaredOnly(
+				item as BlueprintField,
+				visit,
+				masked,
+				path === "" ? key : `${path}.${key}`,
+			);
+		}
+	}
 	return Object.fromEntries(
 		Object.entries(plain).map(([key, item]) => [
 			key,
@@ -118,11 +167,14 @@ function walkBlueprint(
 function walk(
 	field: BlueprintField,
 	value: unknown,
-	visit: Visit,
+	visit: Walking,
 	masked: boolean,
 	path: string,
 ): unknown {
-	if (value === undefined || value === null) return value;
+	if (value === undefined || value === null) {
+		if (visit.absent) declaredOnly(field, visit, masked, path);
+		return value;
+	}
 	const cleared = clearedFieldOf(field);
 	if (cleared !== undefined) {
 		return walk(cleared, value, visit, masked, path);
@@ -154,7 +206,9 @@ function walk(
  * `value`, of `field`, with what `visit` gives in the place of every localized
  * value, at any depth: it is told the languages of the field, the value by
  * language and the keys that lead to it, as `seo.title` (the items of a list
- * share the path of the list). `value` is not changed.
+ * share the path of the list). With `absent`, `visit` is told of the declared
+ * localized fields that have no value at all too, with no language; what it
+ * gives for them is left out. `value` is not changed.
  */
 export function mapLocalized(
 	field: BlueprintField,
@@ -164,14 +218,18 @@ export function mapLocalized(
 		values: Readonly<Record<string, unknown>>,
 		path: string,
 	) => unknown,
+	options: { readonly absent?: boolean } = {},
 ): unknown {
-	return walk(
-		field,
-		value,
-		(info, values, _masked, path) => visit(info, values, path),
-		false,
-		"",
+	const walking: Walking = Object.assign(
+		(
+			info: LocalizedInfo,
+			values: Readonly<Record<string, unknown>>,
+			_masked: boolean,
+			path: string,
+		) => visit(info, values, path),
+		{ absent: options.absent === true },
 	);
+	return walk(field, value, walking, false, "");
 }
 
 /**

@@ -9,6 +9,7 @@ import {
 	mapLocalized,
 } from "@afora/core/experimental";
 import type { Declared, ReturnedEntry } from "./revisions";
+import { fields } from "./shared";
 
 export interface Languages {
 	/** The default language of every localized key: it goes with the revision. */
@@ -44,7 +45,14 @@ export function languagesOf(
 		declared: [
 			...new Set([first.default, ...found.flatMap((info) => info.others)]),
 		],
-		blueprint,
+		// Of the keys a revision keeps: nothing of what else the entry has.
+		blueprint: fields(() =>
+			Object.fromEntries(
+				declared
+					.filter(({ kind }) => kind !== "entity" && kind !== "entity-list")
+					.map(({ key }) => [key, (blueprint.properties as never)[key]]),
+			),
+		) as unknown as AnyBlueprint,
 	};
 }
 
@@ -85,13 +93,18 @@ export function missingIn(
 	values: unknown,
 ): Record<string, string[]> {
 	const found = new Map<string, Set<string>>();
-	mapLocalized(blueprint as never, values, (info, byLanguage, path) => {
-		for (const language of [info.default, ...info.others]) {
-			if (byLanguage[language] != null) continue;
-			const at = found.get(path) ?? new Set();
-			found.set(path, at.add(language));
-		}
-		return byLanguage;
-	});
+	mapLocalized(
+		blueprint as never,
+		values,
+		(info, byLanguage, path) => {
+			for (const language of [info.default, ...info.others]) {
+				if (byLanguage[language] != null) continue;
+				const at = found.get(path) ?? new Set();
+				found.set(path, at.add(language));
+			}
+			return byLanguage;
+		},
+		{ absent: true },
+	);
 	return Object.fromEntries([...found].map(([path, all]) => [path, [...all]]));
 }

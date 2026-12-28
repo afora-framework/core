@@ -36,6 +36,34 @@ class Page extends entityOf(
 ) {}
 
 const open = { public: true };
+const SECRET = "a secret of at least 32 characters, one";
+process.env.AFORA_TEST_JWT = SECRET;
+
+/** A token of an editor, as `jwt` of the sink reads it. */
+async function tokenOf(): Promise<string> {
+	const encode = (bytes: Uint8Array) =>
+		Buffer.from(bytes).toString("base64url");
+	const text = (value: object) =>
+		encode(new TextEncoder().encode(JSON.stringify(value)));
+	const data = `${text({ alg: "HS256", typ: "JWT" })}.${text({
+		sub: "ana",
+		scope: "content:write",
+		exp: Math.floor(Date.now() / 1000) + 600,
+	})}`;
+	const key = await crypto.subtle.importKey(
+		"raw",
+		new TextEncoder().encode(SECRET),
+		{ name: "HMAC", hash: "SHA-256" },
+		false,
+		["sign"],
+	);
+	const signature = await crypto.subtle.sign(
+		"HMAC",
+		key,
+		new TextEncoder().encode(data),
+	);
+	return `${data}.${encode(new Uint8Array(signature))}`;
+}
 const each = (...names: string[]) =>
 	Object.fromEntries(names.map((name) => [name, open]));
 
@@ -84,19 +112,7 @@ function siteOf() {
 			...resourceOf(Revisions, {
 				path: "/revisions",
 				actions: [],
-				access: each(
-					"revise",
-					"revisions",
-					"revision",
-					"revert",
-					"publish",
-					"unpublish",
-					"published",
-					"publishedList",
-					"publishLanguage",
-					"unpublishLanguage",
-					"missing",
-				),
+				access: each("published", "publishedList"),
 			} as never)(ctx),
 		}),
 	});
@@ -107,15 +123,7 @@ function siteOf() {
 			...resourceOf(Pages, {
 				path: "/pages",
 				actions: ["create", "get"],
-				access: each(
-					"create",
-					"get",
-					"children",
-					"byPath",
-					"move",
-					"reorder",
-					"removePage",
-				),
+				access: each("create", "get"),
 			} as never)(ctx),
 		}),
 	});
@@ -128,7 +136,7 @@ function siteOf() {
 			Api: outputOf({
 				name: "Api",
 				commands: [Content, Site],
-				pipe: [hono()],
+				pipe: [hono({ auth: { jwt: { secret: { env: "AFORA_TEST_JWT" } } } })],
 			}),
 		},
 	} as never);
@@ -139,10 +147,11 @@ function siteOf() {
 	return async (method: string, path: string, body?: object) => {
 		const response = await app.request(path, {
 			method,
-			...(body && {
-				body: JSON.stringify(body),
-				headers: { "content-type": "application/json" },
-			}),
+			...(body && { body: JSON.stringify(body) }),
+			headers: {
+				authorization: `Bearer ${await tokenOf()}`,
+				...(body && { "content-type": "application/json" }),
+			},
 		});
 		return {
 			status: response.status,
