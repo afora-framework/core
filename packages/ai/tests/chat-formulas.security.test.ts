@@ -138,6 +138,38 @@ describe("a formula on a thread carries its owner", () => {
 	});
 });
 
+describe("the standard delete of a thread is not served", () => {
+	const Threads = () =>
+		repositoryOf({ entity: Thread, actions: ["findById", "delete"] });
+
+	test("resourceOf names threadDelete (#676)", () => {
+		expect(() =>
+			commandOf({
+				name: "Threads",
+				useCases: resourceOf(Threads(), {
+					path: "/t",
+					actions: ["delete"],
+					access: CALLER,
+				}) as never,
+			}),
+		).toThrow("threadDelete");
+	});
+
+	test("nor written by hand, with or without the owner (#676)", () => {
+		const Rows = Threads();
+		for (const options of [
+			{ access: CALLER },
+			{ access: CALLER, owner: { key: "owner", context: "userId" } },
+		]) {
+			// biome-ignore lint/suspicious/noExplicitAny: a use case written by hand
+			const useCases: any = (ctx: any) => ({
+				remove: ctx.delete(Rows, options),
+			});
+			expect(() => commandOf({ name: "Threads", useCases })).toThrow();
+		}
+	});
+});
+
 describe("a message takes no formula whose use cases cannot know its owner", () => {
 	test.each([
 		"publishable",

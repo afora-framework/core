@@ -530,7 +530,8 @@
 								"context": {
 									"userId": "subject"
 								}
-							}
+							},
+							"refused": "it would leave the messages of the thread behind: serve \"threadDelete\", of the formula \"message\", and leave \"delete\" out of the actions"
 						},
 						"restore": {
 							"owner": {

@@ -903,8 +903,10 @@ const remove = useCasePluginOf<"delete", DeleteMaker>("delete", {
 	description:
 		"Deletes the entity of an id, hard or soft as the repository declares, and gives it.",
 	requires: { actions: ["findById", "delete"] },
-	compile: (target, options) =>
-		entityUseCase(
+	compile: (target, { refused, ...options }) => {
+		// A formula of the entity that removes it its own way says why here.
+		if (typeof refused === "string") target.unavailable(refused);
+		return entityUseCase(
 			target,
 			options,
 			"Delete",
@@ -926,7 +928,8 @@ const remove = useCasePluginOf<"delete", DeleteMaker>("delete", {
 			}),
 			true,
 			true,
-		),
+		);
+	},
 });
 
 /** Deletes `entity` with the repository of the call, at `version` when one is given. */

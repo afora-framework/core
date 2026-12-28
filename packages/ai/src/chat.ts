@@ -80,7 +80,12 @@ export const conversation = formulaOf("conversation", {
 		get: OWNED,
 		list: OWNED,
 		update: { ...OWNED, omit: ["summary", "lastMessageAt", "busyUntil"] },
-		delete: OWNED,
+		// It would leave the messages behind, and end a thread mid answer.
+		delete: {
+			...OWNED,
+			refused:
+				'it would leave the messages of the thread behind: serve "threadDelete", of the formula "message", and leave "delete" out of the actions',
+		},
 		restore: OWNED,
 		// The use cases of other formulas that reach a thread by its id, or
 		// many of them: those formulas know nothing of who it belongs to.

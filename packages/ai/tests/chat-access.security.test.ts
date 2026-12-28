@@ -294,13 +294,13 @@ describe("a thread of another tenant", () => {
 test("the standard operations over a thread are for its owner only (#676)", async () => {
 	const Rooms = repositoryOf({
 		entity: Room,
-		actions: ["findById", "findPage", "findMany", "create", "update", "delete"],
+		actions: ["findById", "findPage", "findMany", "create", "update"],
 	});
 	const Threads = commandOf({
 		name: "Threads",
 		useCases: resourceOf(Rooms, {
 			path: "/rooms",
-			actions: ["get", "list", "update", "delete"],
+			actions: ["get", "list", "update"],
 		}),
 	});
 	const App = applicationOf({
@@ -327,7 +327,6 @@ test("the standard operations over a thread are for its owner only (#676)", asyn
 	for (const [operation, input] of [
 		["get", { id }],
 		["update", { id, title: "taken" }],
-		["delete", { id }],
 	] as const) {
 		expect((await answered(run(operation, input, "bia"))).status).toBe(404);
 	}

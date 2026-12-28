@@ -95,7 +95,7 @@ A tool the option does not list is not given to the model, whatever the output h
 
 ## The standard operations
 
-The entity of the threads has them for its owner only, and their `create` and `update` take none of `owner`, `summary`, `lastMessageAt` and `busyUntil`; a thread made by `create` sorts as the oldest until a message is sent. Those of the entity of the messages know nothing of the owner: serving them goes around it, and reaches the messages of every caller of the tenant. Serve its repository with `actions: []`. Their `update` leaves out the keys of the chat, and `create` cannot be served, since no input gives the place of a message.
+The entity of the threads has them for its owner only, and their `create` and `update` take none of `owner`, `summary`, `lastMessageAt` and `busyUntil`; a thread made by `create` sorts as the oldest until a message is sent. The standard `delete` is not served, since it would leave the messages behind: remove a thread with `threadDelete`, and leave `delete` out of the `actions` of its resource. Those of the entity of the messages know nothing of the owner: serving them goes around it, and reaches the messages of every caller of the tenant. Serve its repository with `actions: []`. Their `update` leaves out the keys of the chat, and `create` cannot be served, since no input gives the place of a message.
 
 **Other formulas.** On the thread, `publishable`, `archivable`, `taggable`, `searchable` and the other formulas of `@afora/core` are for its owner too: another caller gets the same 404, and a search finds the caller's threads only. A message takes no other formula that gives a use case, since who it belongs to is the owner of its thread: the declaration is refused.
 
