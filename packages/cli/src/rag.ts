@@ -229,13 +229,8 @@ async function indexOnce(
 				`The index has vectors of the embedder "${index.embedder}": give --embedder to keep it, or --force to replace it by one without vectors.`,
 			);
 		}
-		// a store that is not the one of the index is filled from the start
-		const identity = store && (await store.identity());
-		const other =
-			identity !== undefined &&
-			(identity.embedder !== embedder?.name ||
-				identity.dimensions !== embedder.dimensions);
-		if (store && (!identity || other)) index = undefined;
+		// a store that lost everything is filled from the start
+		if (store && !(await store.identity())) index = undefined;
 		const plan = await rag.planIndex({
 			chunks,
 			index,
@@ -243,7 +238,6 @@ async function indexOnce(
 			force,
 			external: store !== undefined,
 		});
-		if (other && !force) plan.reason = "embedder";
 		if (!dryRun) {
 			await rag.applyIndex(plan, {
 				embedder,
@@ -396,7 +390,13 @@ export async function ragIndex(
 			await indexOnce(s, rag, settings);
 			return 0;
 		} catch (error) {
-			return fail(message(error));
+			const another =
+				(error as Error).name === "EmbedderMismatch" && settings.store;
+			return fail(
+				another
+					? `${message(error)}\n--force clears the store and fills it with this embedder.`
+					: message(error),
+			);
 		}
 	};
 	if (!values.watch) return once();

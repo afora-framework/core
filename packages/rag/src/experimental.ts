@@ -13,6 +13,7 @@ export { chunksOf } from "./chunks";
 export {
 	BrokenIndex,
 	EmbedderMismatch,
+	ForeignVectorStore,
 	IndexLocked,
 	InvalidRetrieval,
 	InvalidVector,

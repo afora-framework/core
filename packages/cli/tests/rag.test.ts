@@ -188,7 +188,7 @@ export default () => ({
 	identity: async () => load().identity,
 	claim: async (identity) => save({ ...load(), identity }),
 	upsert: async (items) => save({ ...load(), ids: [...new Set([...load().ids, ...items.map((i) => i.id)])] }),
-	search: async () => [],
+	search: async () => load().ids.map((id) => ({ id, score: 0, metadata: {} })),
 	remove: async (ids) => save({ ...load(), ids: load().ids.filter((id) => !ids.includes(id)) }),
 	clear: async () => save({ ids: [] }),
 });
@@ -209,6 +209,23 @@ export default () => ({
 		await rm(join(dir, "store.json"));
 		const again = await afora(dir, ...flags);
 		expect(again.out).toContain("embedded 1 chunk");
+		// another embedder's store, or another's ids, is left as it is
+		const read = () => readFile(join(dir, "store.json"), "utf8");
+		const written = await read();
+		const other = await afora(
+			dir,
+			...["--embedder", "other.mjs", "--vector-store", "store.mjs"],
+		);
+		expect(other.code).toBe(1);
+		expect(other.err).toMatch(/"one".*"two".*--force/s);
+		expect(await read()).toBe(written);
+		await rm(join(dir, ".afora"), { recursive: true });
+		const foreign = await afora(dir, ...flags);
+		expect(foreign.code).toBe(1);
+		expect(foreign.err).toContain("entity:Note");
+		expect(foreign.err).toContain("--force");
+		expect(await read()).toBe(written);
+		expect((await afora(dir, ...flags, "--force")).code).toBe(0);
 		const alone = await afora(dir, "--vector-store", "store.mjs");
 		expect(alone.code).toBe(2);
 	});

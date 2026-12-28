@@ -12,6 +12,7 @@ describe("the entries of @afora/rag", () => {
 			[
 				"BrokenIndex",
 				"EmbedderMismatch",
+				"ForeignVectorStore",
 				"IndexLocked",
 				"InvalidRetrieval",
 				"InvalidVector",

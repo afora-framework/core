@@ -65,3 +65,14 @@ export const IndexLocked = exceptionOf({
 	message: ({ pid }: { readonly pid: number | undefined }) =>
 		`Another process${pid === undefined ? "" : ` (${pid})`} is writing the index: try again when it is done.`,
 });
+
+/**
+ * A vector store with ids the index did not write: it may be another's, such
+ * as that of a running application. `ids` are some of them.
+ */
+export const ForeignVectorStore = exceptionOf({
+	layer: ExceptionLayers.Service,
+	name: "ForeignVectorStore",
+	message: ({ ids }: { readonly ids: readonly string[] }) =>
+		`The vector store holds ids this index did not write (${ids.join(", ")}): it may be another's. Give the index a store of its own, or clear this one with \`afora rag index --force\`.`,
+});

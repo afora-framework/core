@@ -27,6 +27,8 @@ export interface IndexPlan {
 	/** The ids of the index that are no chunk anymore. */
 	remove: string[];
 	keep: IndexEntry[];
+	/** The ids the index had: what it wrote to a vector store. */
+	known: string[];
 	/** Why everything is embedded. */
 	reason?: "new" | "embedder" | "forced";
 }
@@ -84,6 +86,7 @@ export async function planIndex({
 		embed: [],
 		remove: [...before.keys()].filter((id) => !byId.has(id)),
 		keep: [],
+		known: index?.chunks.map((entry) => entry.id) ?? [],
 		...(reason ? { reason } : {}),
 	};
 	for (const [id, chunk] of byId) {

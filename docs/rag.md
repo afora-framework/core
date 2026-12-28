@@ -114,7 +114,7 @@ console.log((await planIndex({ chunks, index, embedder })).embed.length); // 0
 - **What is embedded.** A chunk whose hash is new: SHA-256 over its text, the name of the embedder, its dimensions and the format of the index. Another embedder or number of dimensions embeds everything, and the plan says so in `reason`. Change the embedder's `name` when its model changes.
 - **Batches of 64,** and the index is saved after each, so a batch that fails keeps what was done.
 - **The file** is `.afora/rag/index.json`: `format`, `embedder`, `dimensions` and `chunks`, each with `id`, `hash`, `chunk` and its `vector` as base64 of 32-bit floats. It is written to a temporary file and renamed, by one writer at a time (a lock file, taken over when its process is gone or after 10 minutes without progress). A format this version does not know, or a file that is not whole, is an error that says to run `afora rag index --force`; no part of it is read.
-- **With a vector store** the vectors are in the store and the file keeps the hashes. A chunk whose metadata changed is embedded again, so that the store gets it.
+- **With a vector store** the vectors are in the store and the file keeps the hashes. A chunk whose metadata changed is embedded again, so that the store gets it. The store is cleared only by a forced plan: one claimed by another embedder throws `EmbedderMismatch`, and one with ids the index did not write, `ForeignVectorStore`. The port lists nothing, so the ids checked are those of the 1,000 nearest to one vector.
 
 ## The ports
 

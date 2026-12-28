@@ -1,8 +1,51 @@
 /** Carries out a plan of an index, keeping what was done when a step fails. */
-import { InvalidVector } from "./exceptions";
+import {
+	EmbedderMismatch,
+	ForeignVectorStore,
+	InvalidVector,
+} from "./exceptions";
 import { filterableOf } from "./filter";
 import type { ChunkIndex, IndexEntry, IndexPlan } from "./index-plan";
-import type { Embedder, VectorStore } from "./types";
+import type { Embedder, IndexIdentity, VectorStore } from "./types";
+
+/** The most a store is asked for, to see whose ids it holds. */
+const SEEN = 1000;
+
+/**
+ * Throws when `store` may not be this index's: claimed by another embedder, or
+ * with ids the index did not write. The port lists nothing, so the ids are
+ * those of the 1,000 nearest to one vector.
+ */
+async function refuseAnother(
+	store: VectorStore,
+	identity: IndexIdentity,
+	known: readonly string[],
+): Promise<void> {
+	const held = await store.identity();
+	if (!held) return;
+	if (
+		held.embedder !== identity.embedder ||
+		held.dimensions !== identity.dimensions
+	) {
+		throw new EmbedderMismatch({
+			source: "applyIndex",
+			details: { index: held, given: identity },
+		});
+	}
+	const probe = Array.from({ length: identity.dimensions }, (_, at) =>
+		at === 0 ? 1 : 0,
+	);
+	const written = new Set(known);
+	const foreign = (await store.search(probe, { limit: SEEN })).filter(
+		(hit) => !written.has(hit.id),
+	);
+	if (foreign.length > 0) {
+		throw new ForeignVectorStore({
+			source: "applyIndex",
+			details: { ids: foreign.slice(0, 3).map((hit) => hit.id) },
+		});
+	}
+}
 
 const BATCH = 64;
 
@@ -30,8 +73,8 @@ function checked(
  * Embeds in batches of 64 what the plan says, and gives `save` the index after
  * each one, so that a failing batch keeps what was done: the next plan asks
  * only for the rest. With a `store`, the vectors go there and not in the
- * index; a rebuild clears it first. `embedder` is the one the plan was made
- * with.
+ * index; it is cleared only by a forced plan, and otherwise refused when it
+ * may be another's. `embedder` is the one the plan was made with.
  */
 export async function applyIndex(
 	plan: IndexPlan,
@@ -68,13 +111,15 @@ export async function applyIndex(
 	};
 
 	if (store && identity) {
-		if (reason) {
+		if (reason === "forced") {
 			// before the store is emptied: the index must not count on it
 			await save({ format: 1, ...identity, chunks: [] });
 			await store.clear();
-		}
+		} else await refuseAnother(store, identity, plan.known);
 		await store.claim(identity);
-		if (!reason && plan.remove.length > 0) await store.remove(plan.remove);
+		if (reason !== "forced" && plan.remove.length > 0) {
+			await store.remove(plan.remove);
+		}
 	}
 
 	if (!identity) {
@@ -90,6 +135,13 @@ export async function applyIndex(
 				identity.dimensions,
 			);
 			if (store) {
+				// the file knows an id before the store has it
+				const news = batch.filter((entry) => !entry.previous);
+				const written = current();
+				written.chunks.push(
+					...news.map(({ id, chunk }) => ({ id, hash: "", chunk })),
+				);
+				await save(written);
 				await store.upsert(
 					batch.map(({ id, chunk }, index) => ({
 						id,
