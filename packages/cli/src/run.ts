@@ -289,7 +289,7 @@ export async function run(
 		: runCodegen(s, parsed.command.name, forward, cli);
 }
 
-/** Runs a command `afora` owns itself: `new package` and `dev`. */
+/** Runs a command `afora` owns itself: `new package`, `dev` and `rag index`. */
 async function runOwn(
 	s: Session,
 	command: string,
@@ -302,6 +302,10 @@ async function runOwn(
 	if (command === "dev") {
 		const { dev } = await import("./dev");
 		return dev(s, forward);
+	}
+	if (command === "rag") {
+		const { ragIndex } = await import("./rag");
+		return ragIndex(s, forward);
 	}
 	throw new Error(`afora has no command ${command} of its own.`);
 }

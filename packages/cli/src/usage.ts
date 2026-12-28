@@ -60,6 +60,10 @@ Usage:
                                                     (without --agent, each client whose files
                                                     are there), then install the packages of
                                                     afora it lacks, unless --no-install
+  afora rag index [afora.json | <file.ts>#App] [--embedder module] [--vector-store module] [--dry-run] [--watch] [--force]
+                                                    keep the index of the chunks of the project,
+                                                    embedding only what changed (needs
+                                                    @afora/rag)
   afora new package <name> --kind provider|sink|service|property|formula [--dir path] [--license]
                                                     write a package for afora that builds, passes
                                                     the contract test of its kind and is found by
