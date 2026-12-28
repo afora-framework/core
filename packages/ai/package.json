@@ -218,6 +218,191 @@
 						}
 					}
 				}
+			},
+			{
+				"name": "openRouterModel",
+				"module": "@afora/ai/openrouter",
+				"export": "openRouterModelService",
+				"methods": {
+					"generate": 1
+				},
+				"description": "Models of many providers through OpenRouter, by your own aliases (experimental). Providers that may keep what they receive are denied by default. The key is read from OPENROUTER_API_KEY.",
+				"options": {
+					"type": "object",
+					"additionalProperties": false,
+					"required": [
+						"models"
+					],
+					"properties": {
+						"models": {
+							"type": "object",
+							"minProperties": 1,
+							"additionalProperties": {
+								"type": "object",
+								"additionalProperties": false,
+								"required": [
+									"id"
+								],
+								"properties": {
+									"id": {
+										"type": "string",
+										"minLength": 1
+									},
+									"fallback": {
+										"type": "array",
+										"items": {
+											"type": "string",
+											"minLength": 1
+										}
+									},
+									"maxTokens": {
+										"type": "integer",
+										"minimum": 1
+									}
+								}
+							}
+						},
+						"dataCollection": {
+							"enum": [
+								"allow",
+								"deny"
+							]
+						},
+						"zdr": {
+							"type": "boolean"
+						},
+						"only": {
+							"type": "array",
+							"items": {
+								"type": "string",
+								"minLength": 1
+							}
+						},
+						"ignore": {
+							"type": "array",
+							"items": {
+								"type": "string",
+								"minLength": 1
+							}
+						},
+						"limits": {
+							"type": "object",
+							"additionalProperties": false,
+							"properties": {
+								"calls": {
+									"type": "object",
+									"additionalProperties": false,
+									"required": [
+										"max",
+										"per",
+										"window"
+									],
+									"properties": {
+										"max": {
+											"type": "integer",
+											"minimum": 1
+										},
+										"per": {
+											"anyOf": [
+												{
+													"type": "string",
+													"pattern": "^(subject|context\\.[^.]+)$"
+												},
+												{
+													"type": "array",
+													"items": {
+														"type": "string",
+														"pattern": "^(subject|context\\.[^.]+)$"
+													},
+													"minItems": 1
+												}
+											]
+										},
+										"window": {
+											"type": "object",
+											"additionalProperties": false,
+											"properties": {
+												"days": {
+													"type": "integer",
+													"minimum": 1
+												},
+												"hours": {
+													"type": "integer",
+													"minimum": 1
+												},
+												"minutes": {
+													"type": "integer",
+													"minimum": 1
+												},
+												"seconds": {
+													"type": "integer",
+													"minimum": 1
+												}
+											}
+										}
+									}
+								},
+								"tokens": {
+									"type": "object",
+									"additionalProperties": false,
+									"required": [
+										"max",
+										"per",
+										"window"
+									],
+									"properties": {
+										"max": {
+											"type": "integer",
+											"minimum": 1
+										},
+										"per": {
+											"anyOf": [
+												{
+													"type": "string",
+													"pattern": "^(subject|context\\.[^.]+)$"
+												},
+												{
+													"type": "array",
+													"items": {
+														"type": "string",
+														"pattern": "^(subject|context\\.[^.]+)$"
+													},
+													"minItems": 1
+												}
+											]
+										},
+										"window": {
+											"type": "object",
+											"additionalProperties": false,
+											"properties": {
+												"days": {
+													"type": "integer",
+													"minimum": 1
+												},
+												"hours": {
+													"type": "integer",
+													"minimum": 1
+												},
+												"minutes": {
+													"type": "integer",
+													"minimum": 1
+												},
+												"seconds": {
+													"type": "integer",
+													"minimum": 1
+												}
+											}
+										}
+									}
+								}
+							}
+						},
+						"timeoutMs": {
+							"type": "integer",
+							"minimum": 1
+						}
+					}
+				}
 			}
 		]
 	},
