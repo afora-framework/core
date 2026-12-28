@@ -51,6 +51,34 @@ console.log(hit?.chunk.name); // Password
 
 A `Chunk` has an `id`, a `kind`, a `name`, a `text` and `refs`, the ids of the chunks it refers to; `source` (a file and a line) and `metadata` are optional. Of two chunks with one id, the last is kept.
 
+## Chunks of a project
+
+`chunksOf(description)` gives a chunk per declaration of an application, from what `app.describe()` gives. `chunksOfSpec(spec)`, of `@afora/codegen/chunks`, gives the same kind of chunks from an `afora.json`, with no code generated or run; it takes what `specGraphOf` takes, and `@afora/rag` is an optional peer of `@afora/codegen` that only this entry needs.
+
+```ts
+import { applicationOf, blueprintOf, entityOf } from "@afora/core";
+import { chunksOf } from "@afora/rag/experimental";
+
+const User = entityOf(blueprintOf((ctx) => ({ email: ctx.email })));
+const App = applicationOf({ name: "people", entities: { User } });
+
+console.log(chunksOf(App.describe())[0]?.id); // entity:User
+```
+
+```ts
+import { chunksOfSpec } from "@afora/codegen/chunks";
+
+const chunks = chunksOfSpec(await Bun.file("afora.json").json());
+```
+
+- **One per declaration** of a property, blueprint, entity, repository, use case, command, output, exception, service, job, schedule, subscription and formula. The id is `<kind>:<name>`, and they come by kind, in that order, and then by name. The same project gives the same bytes.
+- **The text** is lines of `key: value`: the fields with their types and rules, what a use case depends on and throws, the verbs of its steps and what they name.
+- **A chunk over 4,000 characters is split by section,** never inside one: `useCase:X`, `useCase:X#input` and so on, each part referring to the first.
+- **`refs`** are the chunks this one uses, only ids that exist.
+- **A spec says less than the code:** a standard use case or a view is read as written, without the fields and errors the generated code gives it.
+
+**What is left out.** No default, example, demo value, pattern, environment value, option of a service or stage, or operand of a step is read, so none is in a text. A sensitive or encrypted key gives its name, its type and `sensitive`, and so does a property that such a key uses; a key with the name of a sensitive key of any entity is treated the same. **Descriptions and messages of exceptions are written as they are,** and so are names and the members of an enum that is not sensitive: keep secrets out of them.
+
 ## The ports
 
 | Port          | Methods                                                       |
