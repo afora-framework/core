@@ -168,6 +168,36 @@ describe("imageInfoOf never says an image is smaller than it declares", () => {
 		);
 	});
 
+	test("a rotated AVIF says which way it is shown (#678)", () => {
+		const irot = (angle: number) => box("irot", new Uint8Array([angle]));
+		// `irot` turns anti-clockwise: 1 is what EXIF calls 8, 3 is 6.
+		for (const [angle, orientation] of [
+			[1, 8],
+			[2, 3],
+			[3, 6],
+		] as const) {
+			expect(imageInfoOf(avif(ispe(40, 30), irot(angle)))?.orientation).toBe(
+				orientation,
+			);
+		}
+		expect(
+			imageInfoOf(avif(ispe(40, 30), irot(0)))?.orientation,
+		).toBeUndefined();
+	});
+
+	test("the EXIF of a WebP is found after more than 1 MiB of pixels (#678)", () => {
+		const late = webp(
+			vp8x(30, 20, 8),
+			vp8(30, 20),
+			riffChunk("JUNK", new Uint8Array(2 * 1024 * 1024)),
+			riffChunk("EXIF", tiff(6, true)),
+		);
+		expect(imageInfoOf(late)).toMatchObject({
+			...size(30, 20),
+			orientation: 6,
+		});
+	});
+
 	test("an AVIF whose metadata is not whole within 1 MiB is not read (#678)", () => {
 		const far = bytesOf(
 			ftyp("avif"),

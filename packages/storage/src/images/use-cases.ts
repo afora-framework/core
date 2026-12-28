@@ -384,9 +384,12 @@ async function make(
 		});
 		return to;
 	};
+	// A square of the longer side cuts nothing, whichever way the header said
+	// the image is turned: `inside` never enlarges.
+	const side = Math.max(value.width, value.height);
 	const clean = await processor.process(bytes, {
-		width: value.width,
-		height: value.height,
+		width: side,
+		height: side,
 		fit: "inside",
 		format: FORMATS[value.type] as ImageFormat,
 		maxPixels,

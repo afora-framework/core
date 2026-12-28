@@ -36,6 +36,8 @@ export function illustratedApp(
 		readonly expires?: { readonly after: { readonly days: number } };
 		/** Ids given by the caller, any text. */
 		readonly textIds?: boolean;
+		readonly maxBytes?: number;
+		readonly maxPixels?: number;
 	} = {},
 ) {
 	// Transactions that hold no one back, as those of a database server: the
@@ -56,8 +58,8 @@ export function illustratedApp(
 						page: { width: 20 },
 					},
 					formats: ["webp", "jpeg"],
-					maxBytes: 4000,
-					maxPixels: 10_000,
+					maxBytes: rows.maxBytes ?? 4000,
+					maxPixels: rows.maxPixels ?? 10_000,
 				}),
 			),
 		})),

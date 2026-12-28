@@ -70,6 +70,50 @@ describe("sharpImageProcessor", () => {
 		}
 	});
 
+	test("keeps the size of a rotated upload whose header is read late or apart (#678)", async () => {
+		// Noise, so that a lossless WebP holds its EXIF past the first MiB.
+		const pixels = new Uint8Array(1200 * 900 * 3);
+		for (let at = 0; at < pixels.length; at += 65_536) {
+			crypto.getRandomValues(pixels.subarray(at, at + 65_536));
+		}
+		const raw = { raw: { width: 1200, height: 900, channels: 3 } } as const;
+		const sources = {
+			webp: await sharp(pixels, raw)
+				.withMetadata({ orientation: 6 })
+				.webp({ lossless: true })
+				.toBuffer(),
+			avif: await flat(400, 300)
+				.withMetadata({ orientation: 6 })
+				.avif()
+				.toBuffer(),
+		};
+		expect(sources.webp.length).toBeGreaterThan(1024 * 1024);
+		for (const [type, source] of Object.entries(sources)) {
+			const blog = illustratedApp(processor, undefined, undefined, {
+				maxBytes: 10_000_000,
+				maxPixels: 2_000_000,
+			});
+			const id = await blog.create();
+			await blog.setImage(
+				id,
+				new Blob([new Uint8Array(source)], { type: `image/${type}` }),
+			);
+			const shown =
+				type === "webp"
+					? { width: 900, height: 1200 }
+					: { width: 300, height: 400 };
+			expect(await blog.coverOf(id)).toMatchObject({
+				state: "pending",
+				...shown,
+			});
+			await blog.settle();
+			expect(await blog.coverOf(id)).toMatchObject({
+				state: "ready",
+				...shown,
+			});
+		}
+	}, 60_000);
+
 	test("writes no EXIF, XMP, IPTC or colour profile of the source (#678)", async () => {
 		const source = await flat(30, 20)
 			.withExif({

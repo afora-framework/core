@@ -16,7 +16,10 @@ export interface ImageInfo {
 	readonly width: number;
 	/** The height as stored, before `orientation` is applied. */
 	readonly height: number;
-	/** The orientation of EXIF, 1 to 8: from 5 on, the sides are swapped. */
+	/**
+	 * The orientation of EXIF, 1 to 8: from 5 on, the sides are swapped. In an
+	 * AVIF it is that of its rotation box.
+	 */
 	readonly orientation?: number;
 	/** The frames of an animation, when more than one was found. */
 	readonly pages?: number;
@@ -24,6 +27,8 @@ export interface ImageInfo {
 
 /** The most bytes of a file that are read. */
 const MAX_HEADER = 1024 * 1024;
+/** The most chunks of a WebP whose headers are read in search of its EXIF. */
+const MAX_CHUNKS = 100_000;
 
 /** The byte at `at`, or 0 past the end: every read of a number goes through it. */
 const u8 = (b: Uint8Array, at: number): number => b[at] ?? 0;
@@ -169,11 +174,29 @@ function gifOf(b: Uint8Array): Read | undefined {
 	};
 }
 
-function webpOf(b: Uint8Array): Read | undefined {
+/**
+ * The orientation of the EXIF chunk of a WebP, which comes after the pixels:
+ * only the 8 bytes of each chunk before it are read, however far it is.
+ */
+function webpExifOf(file: Uint8Array): number | undefined {
+	let at = 12;
+	for (let i = 0; i < MAX_CHUNKS && at + 8 <= file.length; i++) {
+		const length = le32(file, at + 4);
+		const data = at + 8;
+		if (is(file, at, "EXIF")) {
+			const tiff = is(file, data, "Exif\0\0") ? data + 6 : data;
+			const end = Math.min(data + length, file.length, tiff + MAX_HEADER);
+			return orientationOf(file, tiff, end);
+		}
+		at = data + length + (length % 2);
+	}
+	return;
+}
+
+function webpOf(b: Uint8Array, file: Uint8Array): Read | undefined {
 	let width = 0;
 	let height = 0;
 	let frames = 0;
-	let orientation: number | undefined;
 	const grow = (w: number, h: number): void => {
 		width = Math.max(width, w);
 		height = Math.max(height, h);
@@ -195,17 +218,13 @@ function webpOf(b: Uint8Array): Read | undefined {
 			const bits = le32(b, data + 1);
 			grow((bits & 0x3fff) + 1, ((bits >>> 14) & 0x3fff) + 1);
 		} else if (is(b, at, "ANMF")) frames++;
-		else if (is(b, at, "EXIF")) {
-			const tiff = is(b, data, "Exif\0\0") ? data + 6 : data;
-			orientation = orientationOf(b, tiff, Math.min(data + length, b.length));
-		}
 		at = data + length + (length % 2);
 	}
 	return {
 		type: "image/webp",
 		width,
 		height,
-		orientation,
+		orientation: webpExifOf(file),
 		...(frames > 1 ? { pages: frames } : {}),
 	};
 }
@@ -250,11 +269,15 @@ function boxesOf(b: Uint8Array, at: number, end: number): Box[] | undefined {
 	return boxes;
 }
 
-/** The sizes of `ispe` under `meta/iprp/ipco`: the largest one. */
-function largestOf(
-	b: Uint8Array,
-	meta: Box,
-): { width: number; height: number } | undefined {
+/** `irot` turns anti-clockwise, in quarters: as the orientations of EXIF. */
+const TURNS = [undefined, 8, 3, 6] as const;
+
+/**
+ * The sizes of `ispe` under `meta/iprp/ipco`, the largest one, and the turn of
+ * `irot`. A mirror (`imir`) moves no side, so it is not read.
+ */
+function largestOf(b: Uint8Array, meta: Box): Omit<Read, "type"> | undefined {
+	let orientation: number | undefined;
 	let width = 0;
 	let height = 0;
 	// `meta` holds a version and flags before its boxes.
@@ -269,6 +292,9 @@ function largestOf(
 			const properties = boxesOf(b, ipco.body, ipco.end);
 			if (properties === undefined) return;
 			for (const ispe of properties) {
+				if (is(b, ispe.type, "irot") && ispe.body < ispe.end) {
+					orientation ??= TURNS[u8(b, ispe.body) & 3];
+				}
 				if (!is(b, ispe.type, "ispe") || ispe.body + 12 > ispe.end) continue;
 				const w = u32(b, ispe.body + 4);
 				const h = u32(b, ispe.body + 8);
@@ -279,7 +305,7 @@ function largestOf(
 			}
 		}
 	}
-	return { width, height };
+	return { width, height, orientation };
 }
 
 /** `length` is that of the whole file, which `b` may be the start of. */
@@ -305,11 +331,12 @@ function avifOf(b: Uint8Array, length: number): Read | undefined {
 	return;
 }
 
-function readerOf(b: Uint8Array, length: number): Read | undefined {
+function readerOf(b: Uint8Array, file: Uint8Array): Read | undefined {
+	const { length } = file;
 	if (is(b, 0, "\x89PNG\r\n\x1a\n")) return pngOf(b);
 	if (is(b, 0, "\xff\xd8\xff")) return jpegOf(b);
 	if (is(b, 0, "GIF87a") || is(b, 0, "GIF89a")) return gifOf(b);
-	if (is(b, 0, "RIFF") && is(b, 8, "WEBP")) return webpOf(b);
+	if (is(b, 0, "RIFF") && is(b, 8, "WEBP")) return webpOf(b, file);
 	if (is(b, 4, "ftyp")) return avifOf(b, length);
 	return;
 }
@@ -318,14 +345,15 @@ function readerOf(b: Uint8Array, length: number): Read | undefined {
  * The type and size of the PNG, JPEG, GIF, WebP or AVIF that `bytes` are the
  * start of, or `undefined` for anything else (SVG included) and for a header
  * that does not say a size. It never throws and reads no more than the first
- * 1 MiB: an image whose size comes after that is not read.
+ * 1 MiB: an image whose size comes after that is not read. The exception is
+ * the EXIF of a WebP, looked for by the headers of its chunks.
  *
  * The size is what the file declares, not what decoding it gives: give the
  * decoder a limit of pixels too. Experimental.
  */
 export function imageInfoOf(bytes: Uint8Array): ImageInfo | undefined {
 	if (!(bytes instanceof Uint8Array)) return;
-	const read = readerOf(bytes.subarray(0, MAX_HEADER), bytes.length);
+	const read = readerOf(bytes.subarray(0, MAX_HEADER), bytes);
 	if (read === undefined || !(read.width > 0 && read.height > 0)) return;
 	const { type, width, height, orientation, pages } = read;
 	return {
