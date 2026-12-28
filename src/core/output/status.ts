@@ -112,7 +112,7 @@ export function isDeclaredError(
  * a unique violation, a concurrency conflict, an entity that already exists
  * a delete its children restrict or an idempotency key in use; 401 for
  * `UseCaseInvalidCredentials` and `Unauthenticated`; 403 for `Forbidden` and `EmailNotVerified`; 429 for `UseCaseLimitReached` and the
- * `ModelLimitReached` of `@afora/ai`; 502 for `IdentityProviderFailed`; 422 for `IdempotencyKeyReused` and a class in `operation.errors`; 499 for `CallAborted`; 500 for the
+ * `ModelLimitReached` of `@afora/ai`; 502 for `IdentityProviderFailed`; 503 for `FlagUnavailable`; 422 for `IdempotencyKeyReused` and a class in `operation.errors`; 499 for `CallAborted`; 500 for the
  * rest, errors that are not exceptions included. Exceptions match by name,
  * or by class for `operation.errors`.
  */
@@ -147,6 +147,7 @@ export function statusOf(
 		return 429;
 	}
 	if (name === "IdentityProviderFailed") return 502;
+	if (name === "FlagUnavailable") return 503;
 	if (name === "IdempotencyKeyReused") return 422;
 	if (
 		operation?.errors.some(

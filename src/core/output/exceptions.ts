@@ -64,10 +64,22 @@ export const Forbidden = exceptionOf({
 			| "owner"
 			| "tenant"
 			| "limit"
+			| "flag"
 			| "apiKey"
 			| "session";
 		readonly scopes?: readonly string[];
 	}) => "The caller may not do this.",
+});
+
+/**
+ * The flag that the `access` of an operation asks for could not be read, so
+ * the call is refused. A 503: it can be sent again later. The message never
+ * says which flag.
+ */
+export const FlagUnavailable = exceptionOf({
+	layer: ExceptionLayers.Output,
+	name: "FlagUnavailable",
+	message: "This cannot be done right now: try again later.",
 });
 
 /** An idempotency key that cannot be one: empty, too long, or too short for a caller nobody authenticated. A 400. */

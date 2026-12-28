@@ -56,6 +56,8 @@ export interface StepsDeclaration {
 	readonly dependencies: Readonly<Record<string, unknown>>;
 	readonly errors: readonly unknown[];
 	readonly access?: AccessDeclaration | undefined;
+	/** The flags of the use case, which `$flags` reads. */
+	readonly flags?: readonly { readonly name: string }[] | undefined;
 }
 
 /** The kinds of the steps that call something, which may add `catch` and `retry`. */
@@ -406,6 +408,18 @@ export function validateSteps(
 		}
 		if (RESERVED_NAMES.includes(root)) {
 			fail(at, "invalid_reference", `"${root}" is reserved.`, inStep);
+			return;
+		}
+		// The flags of the use case, unless an earlier step binds the name.
+		if (root === "flags" && !bound.has(root)) {
+			if (!declaration.flags?.some((flag) => flag.name === firstKey)) {
+				fail(
+					at,
+					"unknown_key",
+					`"${text}" must name a flag the use case declares in flags.`,
+					inStep,
+				);
+			}
 			return;
 		}
 		// The delivery the call runs for, unless an earlier step binds the name.

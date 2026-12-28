@@ -46,9 +46,20 @@ type PrincipalValue = "subject" | "scopes" | `claims.${string}`;
  *   403 `EmailNotVerified`. Experimental.
  */
 export type AccessDeclaration =
-	| { readonly public: true }
+	| {
+			readonly public: true;
+			/** As `flag` of the other form. @experimental */
+			readonly flag?: string;
+	  }
 	| {
 			readonly public?: false;
+			/**
+			 * A boolean flag of the application that must be on for the caller: off
+			 * is a 403, a provider of flags that fails a 503. It adds to the rest.
+			 *
+			 * @experimental
+			 */
+			readonly flag?: string;
 			readonly scopes?: readonly string[];
 			readonly owner?: { readonly input: string; readonly claim?: string };
 			readonly context?: { readonly [contextKey: string]: PrincipalValue };

@@ -194,6 +194,14 @@ Of [`@afora/payments/plans`](plans-and-seats.md):
 - **Rows of past periods stay.** Purge them with a [schedule](schedules.md) of yours.
 - **An event the gateway never delivers changes nothing.** Repeat it there: it is safe to send any event again. See [What the gateway says](plans-and-seats.md#what-the-gateway-says).
 
+## Feature flags
+
+- **A provider that never answers is not timed out.** Give it a timeout of its own. See [Feature flags](flags.md#providers).
+- **No principal, no match:** jobs, schedules and `public: true` operations over HTTP, WebSocket and MCP have none, so `subjects`, `scopes`, `claims` and `percent` rules never match them. See [A flag that opens an operation](flags.md#a-flag-that-opens-an-operation).
+- **Calls in the process and subscriptions skip `access.flag`,** as they skip scopes, and a stage output that streams refuses it. See [A flag that opens an operation](flags.md#a-flag-that-opens-an-operation).
+- **The values for a client take the tenant from the claims only,** and only the Hono, Express, Fastify and Elysia sinks mount their path. See [The client](flags.md#the-client).
+- **An `afora.json` has no key for the provider:** give `flagProvider` in code. See [In an afora.json](flags.md#in-an-aforajson).
+
 ## Running it
 
 - **`/ready` asks the providers of the data only,** not queues, publishers or remote services. See [Health and readiness](recipes/container.md#health-and-readiness).
@@ -213,5 +221,5 @@ Of [`@afora/payments/plans`](plans-and-seats.md):
 
 An experimental part may change in any release, outside [the compatibility policy](../VERSIONING.md#what-is-not-the-contract). Pin the version if you depend on one. [API tiers](api-tiers.md) lists the tier of every export.
 
-- **Experimental in the core:** [formulas](formulas.md), [teams](teams.md), [full-text search](repositories.md#full-text-search), [`aggregate`](repositories.md#aggregate), [writes over many rows](repositories.md#writes-over-many-rows), jobs, schedules, deliveries, subscriptions and idempotency ([#670](https://github.com/afora-framework/core/issues/670), [tiers](api-tiers.md)), outgoing webhooks, the newer [accounts features](auth.md) (password reset, verified email, the sessions of a caller, the second factor, API keys, sign-in with an identity provider), [encrypted keys](entities.md#encrypted-keys), the [audit log](audit.md), [export and import](std-use-cases.md#files-export-and-import), [queues with a backend](jobs.md#a-queue-outside-the-database), [messages from another system](queue-messages.md), [presentation](presentation.md), `limits` and `attempts`, views and `include`, and the newer [forms of steps](use-cases.md).
+- **Experimental in the core:** [feature flags](flags.md), [formulas](formulas.md), [teams](teams.md), [full-text search](repositories.md#full-text-search), [`aggregate`](repositories.md#aggregate), [writes over many rows](repositories.md#writes-over-many-rows), jobs, schedules, deliveries, subscriptions and idempotency ([#670](https://github.com/afora-framework/core/issues/670), [tiers](api-tiers.md)), outgoing webhooks, the newer [accounts features](auth.md) (password reset, verified email, the sessions of a caller, the second factor, API keys, sign-in with an identity provider), [encrypted keys](entities.md#encrypted-keys), the [audit log](audit.md), [export and import](std-use-cases.md#files-export-and-import), [queues with a backend](jobs.md#a-queue-outside-the-database), [messages from another system](queue-messages.md), [presentation](presentation.md), `limits` and `attempts`, views and `include`, and the newer [forms of steps](use-cases.md).
 - **Experimental in the packages:** the Stripe, API Pix and SMTP adapters ([#671](https://github.com/afora-framework/core/issues/671), [payments](payments.md), [mail](mail.md)), `@afora/sqs` ([jobs](jobs.md#a-queue-outside-the-database)), the storage backends ([#485](https://github.com/afora-framework/core/issues/485), [storage](storage.md)), `uploadUrl` and `stat` of a storage, [`@afora/payments/plans`](plans-and-seats.md), [`@afora/store`](store.md), the `redisHub`, `sse`, live queries and rooms of [`@afora/ws`](real-time.md), the whole of [`@afora/cache`](cache.md), of [`@afora/ai`](ai.md) and of [`@afora/rag`](rag.md), [`@afora/lambda`](recipes/lambda.md) and [code mode](building-with-an-agent.md) of the MCP server.

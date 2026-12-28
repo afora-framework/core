@@ -876,6 +876,65 @@ export const App = applicationOf({
 		]);
 	}, 30_000);
 
+	test("the flags are shown, what reads them and what they open, from the application and the file (#373)", async () => {
+		const { dir, client } = await setup(
+			{
+				"src/app.ts": `import { applicationOf, blueprintOf, commandOf, useCaseOf } from "@afora/core";
+import { flagOf } from "@afora/core/experimental";
+const beta = flagOf({ name: "beta", field: blueprintOf((ctx) => ({ value: ctx.boolean })).properties.value, default: false, visible: true });
+const Ping = useCaseOf({
+	name: "Ping",
+	blueprint: blueprintOf(() => ({})),
+	response: blueprintOf(() => ({})),
+	flags: [beta],
+	access: { public: true, flag: "beta" },
+	steps: [{ return: {} }],
+});
+const Api = commandOf({ name: "Api", useCases: { ping: Ping } });
+export const App = applicationOf({
+	name: "flagged",
+	flags: { beta },
+	useCases: { Ping },
+	commands: { Api },
+});
+`,
+			},
+			{ app: "src/app.ts#App" },
+		);
+		await writeFile(
+			join(dir, "afora.json"),
+			JSON.stringify({
+				version: 1,
+				name: "flagged",
+				flags: {
+					beta: { field: "boolean", default: false, visible: true },
+				},
+				useCases: {
+					Ping: {
+						input: { fields: {} },
+						response: { fields: {} },
+						access: { public: true, flag: "beta" },
+						flags: ["beta"],
+						implementation: { steps: [{ return: {} }] },
+					},
+				},
+				commands: { Api: { useCases: { ping: "Ping" } } },
+			}),
+		);
+		for (const source of ["app", "file"]) {
+			const { data } = await client.call("afora_project", { source });
+			expect(data.flags).toEqual([
+				{ name: "beta", default: false, visible: true },
+			]);
+			expect(data.operations).toMatchObject([
+				{ flags: ["beta"], access: { public: true, flag: "beta" } },
+			]);
+			expect(
+				data.drift.differences.filter((line: string) => /flag/i.test(line)),
+			).toEqual([]);
+		}
+	}, 30_000);
+
 	test("an output of messages is shown with its queue and who they run as, the same from the application and the file (#489)", async () => {
 		const options = {
 			queue: "orders",

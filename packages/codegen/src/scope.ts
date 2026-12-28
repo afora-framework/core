@@ -1,5 +1,6 @@
 import { auditDeclarations } from "./audit";
 import { catalog } from "./catalog";
+import { type DeclaredFlag, declaredFlags } from "./flags";
 import { resumeFormulasOf } from "./formula-installed";
 import { type JobDecl, jobsInScope } from "./jobs";
 import { type Languages, languagesOf } from "./languages";
@@ -72,6 +73,8 @@ export interface Scope {
 	readonly jobs: ReadonlyMap<string, JobDecl>;
 	/** The `teams`, its own and inherited ones (at any depth). */
 	readonly teams: ReadonlyMap<string, TeamDecl>;
+	/** The `flags`, its own and inherited ones (at any depth). */
+	readonly flags: ReadonlyMap<string, DeclaredFlag>;
 }
 
 /** Every name of `services` that `resolved` declares or inherits. */
@@ -436,6 +439,7 @@ export function scopeOf(
 		languages: languagesOf(spec.languages),
 		jobs: jobsInScope(spec, extendedRefs),
 		teams,
+		flags: declaredFlags(spec, extendedRefs),
 	};
 }
 

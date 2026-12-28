@@ -112,6 +112,10 @@ export function compileStreams(
 		const other = paths.has(path) ? "another stream" : taken(path);
 		if (other !== undefined) throw invalid(`collides with ${other}`);
 		paths.add(path);
+		// A stream of a stage has no use case to read a flag with: never open.
+		if (operation.access?.flag !== undefined) {
+			throw invalid("asks for a flag, which a stream of a stage cannot check");
+		}
 		const guard = accessGuardOf(
 			operation.id,
 			operation.access ?? {},
