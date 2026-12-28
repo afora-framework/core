@@ -57,7 +57,7 @@ export const services = [
 				path: { type: "string", minLength: 1 },
 				table: {
 					type: "string",
-					pattern: "^[A-Za-z_][A-Za-z0-9_]{0,62}$",
+					pattern: "^[a-z_][a-z0-9_]{0,62}$",
 				},
 			},
 		},

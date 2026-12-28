@@ -23,7 +23,7 @@ console.log(hit?.id); // password
 store.close();
 ```
 
-It passes `vectorStoreContract` of `@afora/rag/testing`. The file is made on the first call, in a folder that must exist, and is the store's own: it keeps the tables `<table>`, `<table>_tags` and `<table>_identity` there.
+It passes `vectorStoreContract` of `@afora/rag/testing`. The file is made on the first call, in a folder that must exist, and is the store's own: it keeps the tables `<table>`, `<table>:tags` and `<table>:identity` there. `table` is in lower case letters, digits and `_`, so the side tables of one store are the table of no other; a table of that name that the store did not make is refused. Ids are kept as their UTF-16 code units, in a blob: any string is kept, in the order of the memory store.
 
 ## In an `afora.json`
 
@@ -43,7 +43,7 @@ afora generate --services @afora/vector-sqlite/std
 - **`ids(filter, { after, limit })`** gives the ids that pass a filter (`{}` for all) in the order of their ids, those after `after`, 1,000 at most: page through them by giving the last one back.
 - **Vectors are kept as 32-bit floats** at length 1, so a score may differ from that of the memory store past the seventh digit.
 - **Metadata is JSON.** A number that JSON does not keep (`NaN`, an infinity) is refused with `InvalidVectorStore`, and nothing of that `upsert` is written.
-- **Several processes of one machine may share the file** (journal in WAL mode, each write in one transaction, up to five seconds of waiting for another writer). Keep it on a local disk: WAL does not work over a network file system.
+- **Several processes of one machine may share the file** (journal in WAL mode, each write in one transaction, up to five seconds of waiting for another writer, after which `VectorStoreUnavailable` says the file is busy). Opening a file that is ready and searching it take no lock of writing. Keep it on a local disk: WAL does not work over a network file system.
 - **The calls hold the thread** while SQLite works, as both drivers are synchronous.
 
 ## How many rows
@@ -52,10 +52,10 @@ Time of one search for 10 hits, vectors of 384 numbers, median of 15, on an Appl
 
 | Rows    | File   | All rows pass (Node 22) | All rows pass (Bun 1.4.4) | 1% pass |
 | ------- | ------ | ----------------------- | ------------------------- | ------- |
-| 1,000   | < 1 MB | 0.9 ms                  | 0.9 ms                    | 0.1 ms  |
-| 10,000  | 22 MB  | 9 ms                    | 9 ms                      | 0.2 ms  |
-| 50,000  | 110 MB | 45 ms                   | 51 ms                     | 1 ms    |
-| 100,000 | 220 MB | 87 ms                   | 171 ms                    | 2 ms    |
+| 1,000   | < 1 MB | 1.7 ms                  | 0.9 ms                    | 0.1 ms  |
+| 10,000  | 22 MB  | 12 ms                   | 9 ms                      | 0.2 ms  |
+| 50,000  | 113 MB | 60 ms                   | 43 ms                     | 1.3 ms  |
+| 100,000 | 225 MB | 87 ms                   | 109 ms                    | 3.5 ms  |
 
 The time follows the rows that **pass** the filter, not the rows of the table. It is comfortable up to about 50,000 passing rows; past that, a search takes a tenth of a second or more, and a store with an approximate index is a better fit.
 
