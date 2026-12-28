@@ -200,10 +200,14 @@ Of [images](images.md):
 - **A row that expires or is purged in the database leaves its objects in the storage.** The core raises nothing then. A soft-deleted row keeps them on purpose. See [Removal](images.md#removal).
 - **The job holds a connection of the database while it processes,** about 1.5 s for a 12 MP JPEG in WebP and JPEG and 11 s with AVIF, with three variants. See [The job](images.md#the-job-and-the-states).
 - **GIF and SVG are refused,** and of an animated WebP or AVIF only the first frame is kept. See [Images](images.md).
-- **The check before storing reads the header alone:** the first 1 MiB, and of an AVIF not its tracks. What it cannot see is refused by the pixel limit of the processor, in the job. See [Images](images.md).
-- **A row soft-deleted before its job ran stays `pending` when restored:** send the image again. See [Images](images.md).
+- **The check before storing reads the header alone:** the first 1 MiB (the EXIF of a WebP apart), and of an AVIF not its tracks. What it cannot see is refused by the pixel limit of the processor, in the job. See [Images](images.md).
+- **A row soft-deleted before its job ran stays `pending`** when restored more than about 85 minutes later, until its dead delivery is retried or the image is sent again. See [Removal](images.md#removal).
 - **A job that stops on its last attempt leaves the image `pending`,** and a write undone after the upload was stored leaves an object under `uploads/`. See [Images](images.md).
 - **Writes through a repository outside a command remove nothing,** as they raise no delivery. See [Removal](images.md#removal).
+- **A delete that overlaps a replace can leave the new images.** A delete that read the row, then waits while the replacement is made and finished, removes only what it read. The job cannot see a delete that is not committed. See [Removal](images.md#removal).
+- **A decoded image takes memory:** up to about 1 GB of peak for one upload of 24 million pixels. See [Memory](images.md#memory).
+- **New variants are not made for old images.** See [Declaring an image](images.md#declaring-an-image).
+- **The routes of the job** (`makeImageVariants` and `discardImage`) are served as any operation is, and refuse every call that is not a delivery, as `reindex` of `retrievable` does. See [Images](images.md).
 - **The formula is TypeScript only:** an `afora.json` cannot say it. See [Images](images.md).
 
 ## The store

@@ -7507,7 +7507,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 369 exports.
+Tier: experimental (may change in any release). 361 exports.
 
 ### AbstractProperty
 
@@ -7899,18 +7899,6 @@ What `entityOf` stores under `EntitySettings`.
 *interface* · tier: experimental · `import type { EventStreamFrame } from "@afora/core/experimental"`
 
 One event of a `text/event-stream`.
-
-### FeedOptions
-
-*interface* · tier: experimental · `import type { FeedOptions } from "@afora/core/experimental"`
-
-What `feed` takes.
-
-### FeedValue
-
-*type* · tier: experimental · `import type { FeedValue } from "@afora/core/experimental"`
-
-Where a value of an item of a feed comes from: a key of the row, or a function of it.
 
 ### FieldPresentation
 
@@ -9078,31 +9066,6 @@ words: Postgres finds a word by its stem, and leaves out those too common to
 tell texts apart. SQLite and the memory compare the words as they are
 written, whatever it says.
 
-### SiteDocument
-
-*interface* · tier: experimental · `import type { SiteDocument } from "@afora/core/experimental"`
-
-What the sinks `sitemap` and `feed` build: documents a server sends as they
-are, with their validators.
-
-### SiteRow
-
-*type* · tier: experimental · `import type { SiteRow } from "@afora/core/experimental"`
-
-A row of a listing as an anonymous caller reads it: JSON, sensitive values masked.
-
-### SitemapEntry
-
-*interface* · tier: experimental · `import type { SitemapEntry } from "@afora/core/experimental"`
-
-A listing whose rows are pages of a site.
-
-### SitemapOptions
-
-*interface* · tier: experimental · `import type { SitemapOptions } from "@afora/core/experimental"`
-
-What `sitemap` takes.
-
 ### SliceMask
 
 *type* · tier: experimental · `import type { SliceMask } from "@afora/core/experimental"`
@@ -9650,14 +9613,6 @@ of its lines in a field of its own (`\r` and `\r\n` arrive as `\n`), so no
 value can end the event and start another; `id` and `event` lose their line
 breaks. For anything that writes such a stream.
 
-### feed
-
-*const* · tier: experimental · `import { feed } from "@afora/core/experimental"`
-
-A sink that builds the Atom or JSON Feed of a listing of the output, read as
-a caller with no principal, in its order. Only a listing anyone may call is
-taken. Experimental.
-
 ### flagOf
 
 *function* · tier: experimental · `import { flagOf } from "@afora/core/experimental"`
@@ -10179,14 +10134,6 @@ The path of the first sensitive key of `blueprint`, at any depth of
 blueprints, lists, variants and records; `undefined` when it has none.
 Sensitive is what a record or a response of it would mask, and what the
 input of a standard use case takes as a secret. With `only`, looks below those keys of `blueprint` alone.
-
-### sitemap
-
-*const* · tier: experimental · `import { sitemap } from "@afora/core/experimental"`
-
-A sink that builds the sitemap of a site from listings of the output: each
-entry reads one as a caller with no principal and gives an address for each
-row. Only a listing anyone may call is taken. Experimental.
 
 ### sliceOf
 

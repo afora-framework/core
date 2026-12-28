@@ -55,7 +55,7 @@
 
 ### Data and files
 
-- **Images of an entity,** experimental: `@afora/storage/images` declares a field with `imageOf` or `ctx.image`, and the formula `illustrated` gives `setImage` and `removeImage`. A job after the commit rewrites the original without its metadata and makes the variants; `imageUrls` gives the addresses; the objects of an image replaced, removed or of a deleted row are removed. `ImageProcessor` is the port, with `memoryImageProcessor` and `imageProcessorContract` to test, and `sharpImageProcessor` in `@afora/storage/images/sharp`, with `sharp` as an optional peer. `afora.json` cannot declare them yet, and says so. See [Images](docs/images.md) (#678).
+- **Images of an entity,** experimental: `@afora/storage/images` declares a field with `imageOf` or `ctx.image`, and the formula `illustrated` gives `setImage` and `removeImage`. A job after the commit rewrites the original without its metadata and makes the variants; The original that is kept is encoded again, with little loss, and the file sent is removed. A refused file is a 400 with an issue at `file`; a job that fails for good is logged. `imageUrls` gives the addresses, signed or under a `publicUrl`; the objects of an image replaced, removed or of a deleted row are removed. `ImageProcessor` is the port, with `memoryImageProcessor` and `imageProcessorContract` to test, and `sharpImageProcessor` in `@afora/storage/images/sharp`, with `sharp` `>=0.33.0 <1` as an optional peer, one image at a time in a process. `afora.json` cannot declare them yet, and says so. See [Images](docs/images.md) (#678).
 
 ### Feature flags
 

@@ -3,7 +3,7 @@
 ## Unreleased
 
 - `@afora/storage/images`, experimental: `imageOf`, `imagePlugin` (`ctx.image`), the formula `illustrated`, `imageUrls`, `imageInfoOf`, the port `ImageProcessor` and `InvalidImage`. See [Images](../../docs/images.md) (#678).
-- `@afora/storage/images/sharp`: `sharpImageProcessor`, with `sharp` as an optional peer (#678).
+- `@afora/storage/images/sharp`: `sharpImageProcessor`, with `sharp` `>=0.33.0 <1` as an optional peer (#678).
 - `memoryImageProcessor` and `imageProcessorContract` in `@afora/storage/testing` (#678).
 
 ## 27.2.0-beta.6 — 2026-12-27
