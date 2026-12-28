@@ -26,6 +26,7 @@ export const CATALOG_PACKAGES: Readonly<Record<string, string | string[]>> = {
 	storage: "src/std.ts",
 	sqs: "src/index.ts",
 	cache: "src/std.ts",
+	ai: "src/index.ts",
 };
 
 const KEYS = [

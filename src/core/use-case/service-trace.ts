@@ -6,10 +6,11 @@ import {
 	type ITraceSpan,
 	runInSpan,
 	startSpan,
+	type TraceAttributes,
 } from "../tracing/tracing";
 
 /** The tracer and the current span of the use case that calls, while it executes. */
-export interface ServiceCaller {
+interface ServiceCaller {
 	readonly tracer?: ITracer | undefined;
 	readonly span?: ITraceSpan | undefined;
 }
@@ -60,7 +61,7 @@ function isPlainPromise(value: unknown): value is Promise<unknown> {
  * run on `value` itself and give what they gave; for a plain promise, one that
  * settles as it does. A value that is not an object, or is of a class of the runtime, is given as it is.
  */
-export function tracedService(
+function tracedService(
 	value: unknown,
 	service: string,
 	useCase: string,
@@ -155,3 +156,93 @@ export function tracedService(
 	);
 	return facade;
 }
+
+/** A span a service started, a child of the span of the call. @experimental */
+export interface ServiceSpan {
+	/** Ends it as ok, with more attributes. Only the first `end` or `fail` counts. */
+	end(attributes?: TraceAttributes): void;
+	/** Ends it as failed, with the layer and name of `error`, never its message. */
+	fail(error: unknown): void;
+}
+
+type StartServiceSpan = (
+	name: string,
+	attributes?: TraceAttributes,
+) => ServiceSpan;
+
+/** The strings, numbers and booleans of `attributes`: anything else can hold what a span must not. */
+function scalarsOf(attributes: unknown): TraceAttributes {
+	const kept: Record<string, string | number | boolean> = {};
+	try {
+		for (const [key, value] of Object.entries(attributes ?? {})) {
+			const type = typeof value;
+			if (type === "string" || type === "number" || type === "boolean") {
+				kept[key] = value as string;
+			}
+		}
+	} catch {
+		// Tracing is bookkeeping.
+	}
+	return kept;
+}
+
+/**
+ * The `startSpan` of the services of one call, whose values `made` holds, and
+ * what ends the spans they left open: the outermost use case of the call
+ * finds it under `""`, a name no service can have.
+ */
+function startSpanOf(
+	made: Map<string, unknown>,
+	caller: () => ServiceCaller,
+): StartServiceSpan | undefined {
+	const { tracer, span: first } = caller();
+	if (tracer === undefined) return undefined;
+	let known = spansOfCalls.get(made);
+	if (known === undefined) {
+		const open = new Set<() => void>();
+		const calls = { open, over: false };
+		known = calls;
+		spansOfCalls.set(made, calls);
+		made.set("", () => {
+			calls.over = true;
+			for (const close of open) close();
+			open.clear();
+		});
+	}
+	const calls = known;
+	return (name, attributes) => {
+		// After the call there is nothing left to be a child of.
+		const span = calls.over
+			? undefined
+			: startSpan(tracer, name, scalarsOf(attributes), caller().span ?? first);
+		let ended = false;
+		const once = (end: () => void) => {
+			if (ended) return;
+			ended = true;
+			calls.open.delete(close);
+			end();
+		};
+		const close = () => once(() => endSpan(span));
+		if (span !== undefined) calls.open.add(close);
+		return Object.freeze({
+			end: (more?: TraceAttributes) =>
+				once(() => endSpan(span, scalarsOf(more))),
+			fail: (error: unknown) =>
+				once(() => failSpan(span, error, ExceptionLayers.Service)),
+		});
+	};
+}
+
+const spansOfCalls = new WeakMap<
+	object,
+	{ readonly open: Set<() => void>; over: boolean }
+>();
+
+/**
+ * What tracing does for services. `serviceOf` puts it on what it declares, so
+ * that an application with no service does not load it.
+ */
+export const serviceTrace = Object.freeze({
+	view: tracedService,
+	startSpanOf,
+});
