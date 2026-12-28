@@ -134,18 +134,20 @@ export type ContractInput<Contract extends AnyContract> =
 		? BlueprintInput<Input>
 		: never;
 
+// With `live` or `parts`, the contract is an intersection the response is not
+// inferred from, so it is read from the key.
 /** What a use case of `Contract` resolves with: the value of its response. */
-export type ContractResponse<Contract extends AnyContract> =
-	Contract extends // inferred from it, so it is read from the key. // The response of a contract intersected with its `live` or `parts` is not
-	{ readonly live: LiveDeclaration } | { readonly parts: object }
-		? ResponseOf<Contract["response"]>
-		: Contract extends UseCaseContract<
-					IBlueprintCollection,
-					infer Output,
-					infer _Route
-				>
-			? ResponseValue<Output>
-			: never;
+export type ContractResponse<Contract extends AnyContract> = Contract extends
+	| { readonly live: LiveDeclaration }
+	| { readonly parts: object }
+	? ResponseOf<Contract["response"]>
+	: Contract extends UseCaseContract<
+				IBlueprintCollection,
+				infer Output,
+				infer _Route
+			>
+		? ResponseValue<Output>
+		: never;
 
 /** The HTTP method of `Contract`, in lower case; `undefined` without a route. */
 export type ContractMethod<Contract extends AnyContract> =

@@ -1,6 +1,6 @@
 import { Kind } from "../symbols/kind";
 import { accessDeclarationOf } from "./access";
-import { partsRouteIssue } from "./parts";
+import { partsRouteIssue } from "./parts-declaration";
 import { routeDeclarationOf } from "./route";
 import { tenantAccessIssue } from "./tenant";
 import type { AccessDeclaration } from "./types/access.interface";

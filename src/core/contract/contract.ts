@@ -9,7 +9,7 @@ import { isDeclaredException } from "../exception/exception";
 import { Kind } from "../symbols/kind";
 import { idempotentSettingOf } from "../use-case/idempotent";
 import { liveDeclarationOf } from "../use-case/live";
-import { partsDeclarationOf } from "../use-case/parts";
+import { partsDeclarationOf } from "../use-case/parts-declaration";
 import type { AnyUseCaseResponse, UseCaseOutput } from "../use-case/response";
 import { routeDeclarationOf } from "../use-case/route";
 import type { LiveDeclaration } from "../use-case/types/live.interface";

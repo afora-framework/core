@@ -135,9 +135,9 @@ import {
 	generatorIssue,
 	type PartsHost,
 	partsAnswerOf,
-	partsDeclarationOf,
 	refuseGenerator,
 } from "./parts";
+import { partsDeclarationOf } from "./parts-declaration";
 import {
 	type AnyUseCaseResponse,
 	isUseCaseResponse,
