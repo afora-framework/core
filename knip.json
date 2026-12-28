@@ -155,9 +155,11 @@
 				"src/index.ts",
 				"src/testing.ts",
 				"src/anthropic.ts",
+				"src/openrouter.ts",
 				"scripts/*.ts",
 				"tests/**/*.test.ts",
-				"tests/workerd/worker.ts"
+				"tests/workerd/worker.ts",
+				"tests/workerd/openrouter-worker.ts"
 			],
 			"project": ["src/**/*.ts", "scripts/*.ts", "tests/**/*.ts"]
 		},

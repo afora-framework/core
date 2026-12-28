@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `where`, `orderBy` and `indexes` on one language of a localized field, `title.pt`, on SQLite and Postgres, as expression indexes (#677).
+
 ## 27.2.0-beta.6 — 2026-12-27
 
 - `capabilities.many` is `false` on Cloudflare D1 and on Prisma over SQLite, which run no transaction, so a repository with a write over many rows is refused at declaration. It failed at the write before (#367).

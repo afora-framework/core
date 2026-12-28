@@ -2,7 +2,7 @@
 
 Language models for [afora](https://github.com/afora-framework/core#readme): one contract, `ModelService`, to call a model from a use case by a name of your own. **Experimental.**
 
-`anthropicModel`, from `@afora/ai/anthropic`, calls the models of Anthropic. It was tested against exchanges written from the documentation of the API, not against the service. For another provider you write a `ModelBackend` for `modelOf`. In tests, `fakeModel` answers from a script.
+`anthropicModel`, from `@afora/ai/anthropic`, calls the models of Anthropic, and `openRouterModel`, from `@afora/ai/openrouter`, those of many providers through [OpenRouter](https://openrouter.ai). Both were tested against exchanges written from the documentation of each API, not against the services. For another provider you write a `ModelBackend` for `modelOf`. In tests, `fakeModel` answers from a script.
 
 ```bash
 bun add @afora/ai @afora/core typebox
@@ -43,6 +43,19 @@ import { anthropicModel } from "@afora/ai/anthropic";
 ```ts
 const model = anthropicModel({ models: { fast: { id: "claude-haiku-5-5" } } });
 ```
+
+With OpenRouter, one key reaches the models of many providers, and each alias may have fallbacks. The key is `OPENROUTER_API_KEY`.
+
+<!-- docs:code context
+import { openRouterModel } from "@afora/ai/openrouter";
+-->
+```ts
+const other = openRouterModel({
+	models: { fast: { id: "vendor/small", fallback: ["other-vendor/small"] } },
+});
+```
+
+**Which data leaves, and to whom:** the system prompt, the messages, the names, descriptions and schemas of the tools and of the output, and the results of the tools go to OpenRouter and then to the provider it picks, for the model or for a fallback. The adapter denies providers that collect what users send (`dataCollection: "deny"`, stricter than the API, whose default is `"allow"`), at the cost of providers: some models are left with fewer endpoints, or with none. `zdr`, `only` and `ignore` narrow them further. See [OpenRouter](../../docs/ai.md#openrouter).
 
 What it does:
 

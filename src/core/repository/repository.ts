@@ -86,6 +86,14 @@ import {
 } from "./exceptions";
 import { inMemoryProvider } from "./in-memory";
 import { type IncludeReads, including } from "./include";
+import {
+	assertLocalizedIndexes,
+	assertLocalizedQuery,
+	baseKeyOf,
+	fieldAt,
+	languageRefusal,
+	localizedPathOf,
+} from "./localized-path";
 import { markHeld } from "./lock";
 import {
 	assertWritesMany,
@@ -147,6 +155,7 @@ import type {
 	ProviderNumberBounds,
 } from "./types/many.interface";
 import type {
+	LocalizedPathOf,
 	ProviderCapabilities,
 	ProviderQuery,
 	RepositoryIndex,
@@ -227,7 +236,10 @@ export interface RepositorySettings<
 	 * name as `query.index` and every index as `context.indexes`.
 	 */
 	readonly indexes?: Readonly<
-		Record<string, RepositoryIndex<EntityKeyOf<Entity>>>
+		Record<
+			string,
+			RepositoryIndex<EntityKeyOf<Entity> | LocalizedPathOf<Entity>>
+		>
 	>;
 	/**
 	 * The text keys of its entity a query may search regardless of case and
@@ -514,6 +526,12 @@ function unscopedQueryOf(self: Internal, query: unknown): ProviderQuery {
 	const prepared = prepareQuery(self.context, query, (key, value) =>
 		queryValueOf(self.context, key, value),
 	);
+	assertLocalizedQuery(
+		self.context.name,
+		self.context.entity,
+		self.provider,
+		prepared,
+	);
 	return {
 		...prepared,
 		withDeleted: prepared.withDeleted ?? stateOf(self).deletion === "hard",
@@ -644,6 +662,10 @@ function planned<Query extends RepositoryQuery>(
 ): Query & ProviderQuery {
 	const state = stateOf(self);
 	const where = parseWhere(self.context.entity, query.where);
+	// The orders of a cursor come apart from the query it is given as.
+	assertLocalizedQuery(state.name, self.context.entity, self.provider, {
+		orderBy: orderBy ?? [],
+	});
 	assertOperators(state.name, self.provider, where);
 	assertSearchable(state.name, state.text, where);
 	const plan = planQuery(plannedOf(self.context, self.provider), {
@@ -794,6 +816,12 @@ const explain = action(
 		const where = parseWhere(context.entity, prepared.where);
 		// What a provider made as an application starts serves is not known before.
 		if (state.provider.capabilities !== undefined) {
+			assertLocalizedQuery(
+				state.name,
+				context.entity,
+				state.provider,
+				prepared,
+			);
 			assertOperators(state.name, state.provider, where);
 		}
 		assertSearchable(state.name, state.text, where);
@@ -893,7 +921,9 @@ function cursorReadOf(self: Internal, query: unknown): CursorRead {
 		: [...declared, { key: "id", direction: "asc" as const }];
 	for (const { key } of orderBy) {
 		// A cursor carries the values of its order keys, readable by whoever has it.
-		if (context.entity.options.sensitive.includes(key))
+		if (
+			context.entity.options.sensitive.includes(baseKeyOf(context.entity, key))
+		)
 			fail(`"${key}" is sensitive and cannot order a cursor.`);
 	}
 	if (self.provider.capabilities?.keyset !== true)
@@ -2259,13 +2289,19 @@ function indexesOf(
 	>;
 	const sensitive = entity.options.sensitive as readonly string[];
 	const keyOf = (index: string, key: unknown, ordering = false): string => {
-		if (typeof key !== "string" || !Object.hasOwn(properties, key)) {
+		if (
+			typeof key !== "string" ||
+			(!Object.hasOwn(properties, key) &&
+				localizedPathOf(entity, key) === undefined)
+		) {
+			const refusal =
+				typeof key === "string" ? languageRefusal(entity, key) : undefined;
 			invalid(
 				name,
-				`The index "${index}" names "${String(key)}", which is not a key of ${recordNameOf(entity)}.`,
+				`The index "${index}" names "${String(key)}", ${refusal === undefined ? `which is not a key of ${recordNameOf(entity)}.` : `and ${refusal}`}`,
 			);
 		}
-		if (ordering && sensitive.includes(key)) {
+		if (ordering && sensitive.includes(baseKeyOf(entity, key))) {
 			invalid(
 				name,
 				`The index "${index}" orders by "${key}", which is sensitive and cannot be ordered.`,
@@ -2331,7 +2367,7 @@ function indexesOf(
 				? undefined
 				: keyOf(index, value.orderBy, true);
 		if (orderBy !== undefined) {
-			const field = properties[orderBy];
+			const field = fieldAt(entity, orderBy);
 			if (
 				isBlueprint(field) ||
 				isBlueprintList(field) ||
@@ -2699,6 +2735,7 @@ export function repositoryOf<
 	if (searched !== undefined && isBound) {
 		assertSearching(name, provider);
 	}
+	if (isBound) assertLocalizedIndexes(name, entity, indexes, provider);
 	const scope = scopeOf(name, entity, settings.scope);
 	checkRepositoryRequirements(
 		name,

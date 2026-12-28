@@ -8,6 +8,7 @@ import type {
 	ContractResponse,
 } from "../../contract/types/contract.interface";
 import type { LiveDeclaration } from "../../use-case/types/live.interface";
+import type { OneLanguageResult, TakesLang } from "./one-language.interface";
 
 /**
  * A request `clientOf` hands to its transport: the HTTP `method` in upper
@@ -167,6 +168,29 @@ export type ClientCall<Contract extends AnyContract> =
 				options?: ClientCallOptions,
 			) => Promise<ClientResult<Contract>>;
 
+/** The options of a call that asks for one language, of `LocalizedCallOf`. */
+interface LocalizedCallOptions extends ClientCallOptions {
+	/**
+	 * The language to answer the localized fields in, as `?lang=` asks for it.
+	 *
+	 * @experimental
+	 */
+	readonly lang: string;
+}
+
+/**
+ * What the function of a contract with a localized field in its response also
+ * takes: `lang`, to get each such field as the value of one language.
+ * @internal
+ */
+export type LocalizedCallOf<Contract extends AnyContract> =
+	TakesLang<Contract> extends true
+		? (
+				input: ContractInput<Contract>,
+				options: LocalizedCallOptions,
+			) => Promise<OneLanguageResult<Contract>>
+		: unknown;
+
 /**
  * What the function of a contract with `live` also has: the answers of the
  * query, the first at once and another each time it changes, until `signal`
@@ -242,3 +266,23 @@ export type ClientOf<
 		LiveCallOf<Contracts[Key]> &
 		PartsCallOf<Contracts[Key]>;
 };
+
+/**
+ * What `clientOf` returns: {@link ClientOf} and, when a contract answers
+ * localized fields, a call of it that takes `lang` and answers in one
+ * language. Apart from `ClientOf`, so that code generic over a contract is
+ * not made invariant in it.
+ *
+ * @experimental
+ */
+export type LocalizedClientOf<
+	Contracts extends Readonly<
+		Record<string, AnyContract & { readonly route: { readonly path: string } }>
+	>,
+> = true extends {
+	[Key in keyof Contracts]: TakesLang<Contracts[Key]>;
+}[keyof Contracts]
+	? {
+			readonly [Key in keyof Contracts]: LocalizedCallOf<Contracts[Key]>;
+		} & ClientOf<Contracts>
+	: ClientOf<Contracts>;

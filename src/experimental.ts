@@ -383,6 +383,9 @@ export type {
 // examples, the packages and the docs, and covered by a stable export. See
 // "Moved before 27.0" in `docs/api-tiers.md`.
 
+// promote when: with `localizedPluginOf`, the client of contracts that answer localized fields.
+export type { LocalizedClientOf } from "./core/client/types/client.interface";
+
 // promote when: with `Delivery`, what the engine raises and reads.
 export { InvalidDeliveryRequest } from "./core/delivery/engine-exceptions";
 // promote when: with `Delivery`, what the engine raises and reads.
@@ -476,7 +479,9 @@ export type {
 // with `RepositoryOf<typeof Entity, [...]>` instead. The values these methods
 // take and give (`RepositoryPage`, `RepositoryCursorQuery`...) stay stable.
 // promote when: a stable signature or the docs name one of them.
+// promote when: with `localizedPluginOf`, the keys a query reads in one language.
 export type {
+	LocalizedPathOf,
 	RepositoryExists,
 	RepositoryExplain,
 	RepositoryFindCursor,
@@ -535,6 +540,10 @@ export {
 	TracedDelivery,
 	tracedDeliveriesOf,
 } from "./std/delivery";
+// promote when: the localized fields of #677 (reading, update, queries,
+// contracts and `afora.json`) have gone one minor release without a change of
+// shape.
+export { InvalidLanguages } from "./std/exceptions";
 // promote when: with `formulaEntriesOf`.
 export {
 	type FormulaVersionChange,
@@ -555,6 +564,18 @@ export {
 // promote when: two instances on a Postgres server have run it in CI for one
 // minor release without a change to the stored shape.
 export { IdempotencyKey, idempotencyKeysOf } from "./std/idempotency";
+// promote when: the localized fields of #677 (reading, update, queries,
+// contracts and `afora.json`) have gone one minor release without a change of
+// shape.
+export { localizedPluginOf } from "./std/localized";
+// promote when: with `localizedPluginOf`, what it takes and gives.
+export type {
+	LocalizedFactories,
+	LocalizedFactory,
+	LocalizedPlugin,
+	LocalizedPluginOptions,
+	LocalizedProperties,
+} from "./std/types/localized.interface";
 // promote when: with `export` and `import`, what their `storage` and their
 // report are.
 export type { TransferIssue, TransferStorage } from "./std/use-cases/transfer";

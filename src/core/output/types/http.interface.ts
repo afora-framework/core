@@ -43,6 +43,16 @@ export interface HttpOptions extends RouteOptions {
 		readonly include?: readonly string[];
 	};
 	/**
+	 * How an operation whose response has a localized field (`localizedOf`)
+	 * picks a language. `?lang=` asks for one always; `negotiate` reads
+	 * `Accept-Language` too, which browsers always send, and answers with
+	 * `Vary: Accept-Language`. Experimental.
+	 */
+	readonly languages?: {
+		/** @default false */
+		readonly negotiate?: boolean;
+	};
+	/**
 	 * Adds the `trace` to problems and the real `detail` to 5xx ones.
 	 *
 	 * @default false

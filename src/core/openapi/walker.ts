@@ -1,6 +1,8 @@
 import { clearedFieldOf } from "../blueprint/cleared";
+import { hasLocalized } from "../blueprint/has-localized";
 import { isBlueprint } from "../blueprint/is-blueprint";
 import { isBlueprintList } from "../blueprint/list";
+import { localizedInfoOf } from "../blueprint/localized-info";
 import { isRecordClass, recordFieldOf } from "../blueprint/record-field";
 import type {
 	AnyRecordClass,
@@ -59,6 +61,12 @@ export interface Scope {
 	 * the models describes what is sent.
 	 */
 	readonly input?: boolean;
+	/**
+	 * Whether the value may be sent in one language (`?lang=`): a localized
+	 * field is then either its object or the value of one language, and a
+	 * record that holds one is written inline.
+	 */
+	readonly oneLanguage?: boolean;
 }
 
 /** Keys a record marks on its own: sensitive ones, and the identity of an entity. */
@@ -337,7 +345,15 @@ export function schemaOf(field: BlueprintField, scope: Scope): Schema {
 		};
 	}
 	if (isBlueprint(field)) {
-		return objectOf(field.properties, scope, blueprintMarksOf(field, scope));
+		const every = objectOf(
+			field.properties,
+			scope,
+			blueprintMarksOf(field, scope),
+		);
+		const info = scope.oneLanguage ? localizedInfoOf(field) : undefined;
+		if (info === undefined) return every;
+		const one = field.properties[info.default] as BlueprintField;
+		return { oneOf: [every, schemaOf(one, scope)] };
 	}
 	if (isBlueprintVariant(field)) {
 		// One object per variant, with the key first as its name, and the key
@@ -372,7 +388,10 @@ export function schemaOf(field: BlueprintField, scope: Scope): Schema {
 
 	const record = recordFieldOf(field);
 	if (record) {
-		if (scope.input && holdsDerived(record.record)) {
+		if (
+			(scope.input && holdsDerived(record.record)) ||
+			(scope.oneLanguage && hasLocalized(field))
+		) {
 			return recordSchemaOf(record.record, scope);
 		}
 		const name =

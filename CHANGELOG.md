@@ -10,6 +10,8 @@
 
 - **`@afora/ai`, a new package, calls a language model from a use case,** experimental (#370): models by an alias of your own, output checked against a blueprint, `stream`, the operations of an application as tools (`modelTools`, with their `access` and masking), limits per call and per caller, and `fakeModel` and `modelContract` to test. 
 - **`anthropicModel`, in `@afora/ai/anthropic`, is a model of Anthropic over its Messages API,** experimental (#492): output and strict tools from a schema reduced to what the API takes, streams, refusals and cut answers as errors of their own, retries of 429, 500 and 529, and the key from `ANTHROPIC_API_KEY`. It is in `afora.json` as `"use": "anthropicModel"`. It was tested against exchanges written from the documentation, not against the service. See [Anthropic](docs/ai.md#anthropic).
+- **`openRouterModel`, in `@afora/ai/openrouter`, reaches the models of many providers through OpenRouter,** experimental (#491): fallback models for an alias, the model that answered and its cost, providers that collect data denied by default (`dataCollection`, `zdr`, `only`, `ignore`), and errors that arrive under status 200 read as failures. It is in `afora.json` as `"use": "openRouterModel"`. It was tested against exchanges written from the documentation, not against the service. See [OpenRouter](docs/ai.md#openrouter).
+- **`afora models check`** says which model ids a spec declares for OpenRouter do not exist, or lack tools or structured output it uses (#491). See [`afora models check`](docs/cli.md#afora-models-check).
 - **`operationToolsOf`, from `@afora/core/experimental`,** gives the operations as tools, as `mcpTools` serves them; `mcpTools` is built on it (#370).
 
 - **A factory of a service gets `scope.startSpan`** in a traced application, experimental: a span that is a child of that of the call, which the core ends if the service did not (#370).
@@ -27,6 +29,12 @@
 
 - **A use case can answer in parts,** experimental: with `parts`, `execute` may be `async *execute()`. Each part is checked and masked, `command.run` takes `onPart` and `signal`, and an aborted call is a `CallAborted`; the events of what it wrote are delivered once its generator settles. See [Answers in parts](docs/parts.md) (#675).
 - The HTTP sinks send them as server-sent events to a request that asks for `text/event-stream`, and `@afora/ws` under the id of the call. `clientOf` has `api.Name.parts`, the OpenAPI document and the served contracts describe them, and `afora.json` declares them with `useCases.<Name>.parts` (#675).
+
+### Languages
+
+- **Localized fields,** experimental: `localizedPluginOf` and `ctx.localizedOf` declare one value per language, the standard `update` changes the languages it is given, `?lang=` (and `Accept-Language`, with `languages.negotiate`) answers in one, and `where`, `orderBy` and `indexes` take a path as `title.pt`. See [Localized fields](docs/localized.md) (#677).
+- **OpenAPI says both shapes of such a response,** and `clientOf` takes `lang` and types the answer in one language (#677).
+- **`afora.json` declares them** with `languages` and `{ "localized": ... }` (#677).
 
 ## 27.2.0-beta.6 — 2026-12-27
 

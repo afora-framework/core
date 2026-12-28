@@ -2,6 +2,7 @@
 import { blueprintOf, environmentOf } from "@afora/core";
 import { InvalidModelDeclaration, InvalidModelSchema } from "../exceptions";
 import { modelOf } from "../model";
+import { addressOf } from "../transport";
 import type {
 	ModelBackend,
 	ModelBudget,
@@ -51,31 +52,11 @@ export interface AnthropicModelOptions<Alias extends string = string> {
 
 const URL_OF_THE_API = "https://api.anthropic.com";
 const TIMEOUT_MS = 300_000;
-const LOOPBACK = ["localhost", "127.0.0.1", "[::1]"];
 const invalid = (reason: string) =>
 	new InvalidModelDeclaration({
 		source: "anthropicModel",
 		details: { reason },
 	});
-
-function addressOf(base: unknown): string {
-	const refused = invalid(
-		"Expected `url` to be an https address, or an http one of this machine, without user, query or fragment.",
-	);
-	let url: URL;
-	try {
-		url = new URL(base as string);
-	} catch {
-		throw refused;
-	}
-	const secure =
-		url.protocol === "https:" ||
-		(url.protocol === "http:" && LOOPBACK.includes(url.hostname));
-	if (!secure || url.username || url.password || url.search || url.hash) {
-		throw refused;
-	}
-	return `${url.origin}${url.pathname.replace(/\/+$/, "")}/v1/messages`;
-}
 
 function ensureEntries(models: unknown): void {
 	for (const [alias, entry] of Object.entries(models ?? {})) {
@@ -142,7 +123,7 @@ export function anthropicModel<Alias extends string>(
 		throw invalid("Expected `apiKey` to be a key, with no spaces.");
 	}
 	const target: Target = {
-		url: addressOf(url ?? URL_OF_THE_API),
+		url: addressOf(url ?? URL_OF_THE_API, "/v1/messages", invalid),
 		key,
 		fetch: options.fetch ?? ((to, init) => fetch(to, init)),
 		timeoutMs,

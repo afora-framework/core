@@ -5,6 +5,7 @@ import {
 	recordPlugin,
 } from "./catalog";
 import { fieldsOfDecl, rootOf } from "./graph";
+import { localizedFields } from "./languages";
 import { type Field, parseField } from "./model";
 import { deriveOf } from "./record-derive";
 import type { Decl, Scope } from "./scope";
@@ -121,6 +122,13 @@ function shapeOf(type: StepType, scope: Scope): Shape | undefined {
 	switch (type.kind) {
 		case "inline":
 			return { kind: "object", fields: type.fields };
+		case "localized":
+			return scope.languages === undefined
+				? undefined
+				: {
+						kind: "object",
+						fields: localizedFields(type.of, scope.languages),
+					};
 		case "enum":
 			return shapeOfEnum(type.values);
 		case "sequence":

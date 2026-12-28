@@ -96,8 +96,9 @@ const BUDGET = {
 		// Raised from 26_260 with `presentation` (#368).
 		// Raised with the sink `messages` (#489), beside the parts of a formula an application replaces (#690).
 		// Raised with the five use cases of files: export, import and their jobs (#665).
-		// Raised from 26_498 with `parts` of a use case (#675).
-		"afora://spec/schema": 26_622,
+		// Raised from 26_498 with `parts` of a use case (#675), and with
+		// `languages` and the localized field (#677).
+		"afora://spec/schema": 26_680,
 		// Raised from 6_100 with the kind `holds` (#363).
 		// Raised from 6_110 with the kind `sequence` (#353).
 		// Raised from 6_180 with the plugin and the three use cases of the email link (#560).
@@ -423,7 +424,9 @@ const SAMPLE_BUDGET = {
 		// Raised with the writes over many rows (#664).
 		// Raised with live (#369).
 		// Raised from 2_595 with `presentation` (#368).
-		'afora_schema {"kind":"useCase"}': 2_670,
+		// Raised from 2_670 with `parts` (#675) and the localized field (#677)
+		// together.
+		'afora_schema {"kind":"useCase"}': 2_680,
 		'afora_docs {"search":"owner"}': 685,
 	} as Record<string, number>,
 	/** The lean call, then what afora_catalog answers with no arguments. */

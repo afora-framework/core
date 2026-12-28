@@ -1,4 +1,5 @@
 /** The server-sent events of a streamed message. */
+import { dataOf } from "../transport";
 import type { ModelReply } from "../types";
 import { type Exchange, failed } from "./http";
 
@@ -6,34 +7,16 @@ import { type Exchange, failed } from "./http";
 // biome-ignore lint/suspicious/noExplicitAny: JSON of the API, checked as it is read
 type Json = any;
 
-/** The data of each event, as its chunks arrive. */
+/** Each event, as its chunks arrive. */
 async function* eventsOf(exchange: Exchange): AsyncGenerator<Json> {
-	// Kept between chunks, so that a character cut in two is one.
-	const decoder = new TextDecoder();
-	let pending = "";
-	let data: string[] = [];
-	for (;;) {
-		const chunk = await exchange.read();
-		if (!chunk) return;
-		const lines = (pending + decoder.decode(chunk, { stream: true })).split(
-			"\n",
-		);
-		pending = lines.pop() as string;
-		for (const given of lines) {
-			const line = given.endsWith("\r") ? given.slice(0, -1) : given;
-			if (line.startsWith("data:")) {
-				data.push(line.slice(line[5] === " " ? 6 : 5));
-			} else if (line === "" && data.length > 0) {
-				let event: Json;
-				try {
-					event = JSON.parse(data.join("\n"));
-				} catch {
-					throw failed("invalid_reply");
-				}
-				data = [];
-				yield event;
-			}
+	for await (const data of dataOf(exchange)) {
+		let event: Json;
+		try {
+			event = JSON.parse(data);
+		} catch {
+			throw failed("invalid_reply");
 		}
+		yield event;
 	}
 }
 
