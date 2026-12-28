@@ -3704,7 +3704,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type RouteDeclaration = RouteFields & (({ readonly method: Exclude<RouteMethod, "delete">; } & RouteBody<"get">) | ({ readonly method: "delete"; } & RouteBody<"delete">));",
   ],
   "RouteFields": [
-    "export interface RouteFields { readonly path?: string; readonly status?: RouteSuccessStatus; readonly statuses?: readonly number[]; readonly query?: readonly string[]; readonly headers?: { readonly [inputKey: string]: string; }; readonly cookie?: { readonly [inputKey: string]: string; }; readonly setCookie?: { readonly [responseKey: string]: RouteCookie; }; }",
+    "export interface RouteFields { readonly path?: string; readonly status?: RouteSuccessStatus; readonly statuses?: readonly number[]; readonly query?: readonly string[]; readonly headers?: { readonly [inputKey: string]: string; }; readonly cookie?: { readonly [inputKey: string]: string; }; readonly setCookie?: { readonly [responseKey: string]: RouteCookie; }; readonly cache?: "no-store"; }",
   ],
   "RouteOptions": [
     "export interface RouteOptions { readonly basePath?: string; readonly route?: { readonly [operationId: string]: { readonly path?: string; readonly status?: RouteStatus; readonly statuses?: readonly number[]; } & ({ readonly method?: Exclude<OpenAPIMethod, "delete">; readonly body?: never; } | { readonly method?: "delete"; readonly body?: boolean; }); }; readonly responses?: { readonly [operationId: string]: { readonly headers?: { readonly [name: string]: string; }; }; }; readonly requestId?: true | string; readonly security?: { readonly schemes: { readonly [name: string]: OpenAPISecurityScheme; }; readonly operations?: { readonly [operationId: string]: SecurityRequirement | false; }; readonly default?: SecurityRequirement; }; }",
@@ -4924,7 +4924,7 @@ exports[`client entry (contract) 1`] = `
     "export interface RouteCookie { readonly name: string; readonly httpOnly?: boolean; readonly secure?: boolean; readonly sameSite?: "strict" | "lax" | "none"; readonly path?: string; readonly domain?: string; readonly maxAge?: number; }",
   ],
   "(internal) RouteFields": [
-    "export interface RouteFields { readonly path?: string; readonly status?: RouteSuccessStatus; readonly statuses?: readonly number[]; readonly query?: readonly string[]; readonly headers?: { readonly [inputKey: string]: string; }; readonly cookie?: { readonly [inputKey: string]: string; }; readonly setCookie?: { readonly [responseKey: string]: RouteCookie; }; }",
+    "export interface RouteFields { readonly path?: string; readonly status?: RouteSuccessStatus; readonly statuses?: readonly number[]; readonly query?: readonly string[]; readonly headers?: { readonly [inputKey: string]: string; }; readonly cookie?: { readonly [inputKey: string]: string; }; readonly setCookie?: { readonly [responseKey: string]: RouteCookie; }; readonly cache?: "no-store"; }",
   ],
   "(internal) RouteSettings": [
     "export type RouteSettings = RouteFields & (({ readonly method: Exclude<RouteMethod, "delete"> | Uppercase<Exclude<RouteMethod, "delete">>; } & RouteBody<"get">) | ({ readonly method: "delete" | "DELETE"; } & RouteBody<"delete">));",
@@ -5946,7 +5946,7 @@ exports[`adapters entry (contract) 1`] = `
     "export type RouteDeclaration = RouteFields & (({ readonly method: Exclude<RouteMethod, "delete">; } & RouteBody<"get">) | ({ readonly method: "delete"; } & RouteBody<"delete">));",
   ],
   "(internal) RouteFields": [
-    "export interface RouteFields { readonly path?: string; readonly status?: RouteSuccessStatus; readonly statuses?: readonly number[]; readonly query?: readonly string[]; readonly headers?: { readonly [inputKey: string]: string; }; readonly cookie?: { readonly [inputKey: string]: string; }; readonly setCookie?: { readonly [responseKey: string]: RouteCookie; }; }",
+    "export interface RouteFields { readonly path?: string; readonly status?: RouteSuccessStatus; readonly statuses?: readonly number[]; readonly query?: readonly string[]; readonly headers?: { readonly [inputKey: string]: string; }; readonly cookie?: { readonly [inputKey: string]: string; }; readonly setCookie?: { readonly [responseKey: string]: RouteCookie; }; readonly cache?: "no-store"; }",
   ],
   "(internal) RouteMethod": [
     "export type RouteMethod = "get" | "post" | "put" | "patch" | "delete";",
@@ -7377,6 +7377,9 @@ exports[`experimental entry (not contract) 1`] = `
   "(internal) LocalizedDefault": [
     "export interface LocalizedDefault { readonly [Localized]: true; }",
   ],
+  "(internal) LocalizedInfo": [
+    "export interface LocalizedInfo { readonly default: string; readonly others: readonly string[]; readonly fallback: Readonly<Record<string, readonly string[]>>; }",
+  ],
   "(internal) LogFields": [
     "export type LogFields = Readonly<Record<string, unknown>>;",
   ],
@@ -7855,7 +7858,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export type RouteDeclaration = RouteFields & (({ readonly method: Exclude<RouteMethod, "delete">; } & RouteBody<"get">) | ({ readonly method: "delete"; } & RouteBody<"delete">));",
   ],
   "(internal) RouteFields": [
-    "export interface RouteFields { readonly path?: string; readonly status?: RouteSuccessStatus; readonly statuses?: readonly number[]; readonly query?: readonly string[]; readonly headers?: { readonly [inputKey: string]: string; }; readonly cookie?: { readonly [inputKey: string]: string; }; readonly setCookie?: { readonly [responseKey: string]: RouteCookie; }; }",
+    "export interface RouteFields { readonly path?: string; readonly status?: RouteSuccessStatus; readonly statuses?: readonly number[]; readonly query?: readonly string[]; readonly headers?: { readonly [inputKey: string]: string; }; readonly cookie?: { readonly [inputKey: string]: string; }; readonly setCookie?: { readonly [responseKey: string]: RouteCookie; }; readonly cache?: "no-store"; }",
   ],
   "(internal) RouteMethod": [
     "export type RouteMethod = "get" | "post" | "put" | "patch" | "delete";",
@@ -8438,7 +8441,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export interface FormulaCatalogEntry { readonly name: string; readonly module?: string; readonly export: string; readonly version: string; readonly description?: string; readonly options?: Readonly<Record<string, FormulaOptionData>>; readonly requires?: FormulaRequirements; readonly sensitive?: Readonly<Record<string, string>>; readonly keeps?: FormulaKeeps; readonly drops?: readonly string[]; readonly upgrade?: true; readonly recordPlugins?: readonly (string | FormulaRecordPluginData)[]; readonly requiredPlugins?: readonly FormulaRecordPluginData[]; readonly useCasePlugins?: readonly FormulaUseCasePluginData[]; readonly gives?: FormulaPartsData; }",
   ],
   "FormulaConflict": [
-    "FormulaConflict: import("../../index.js").DeclaredExceptionClass<{ readonly formula: string; readonly part: string; readonly name: string; readonly owner: string; }>",
+    "FormulaConflict: import("../../index.js").DeclaredExceptionClass<{ readonly formula: string; readonly part: string; readonly name: string; readonly owner: string; readonly why?: string; }>",
   ],
   "FormulaDescriptor": [
     "export interface FormulaDescriptor { readonly name: string; readonly version: string; readonly options?: Readonly<Record<string, unknown>>; readonly without?: readonly string[]; readonly replace?: Readonly<Record<string, FormulaReplacementDescriptor>>; readonly before?: Readonly<Record<string, FormulaHookDescriptor>>; readonly after?: Readonly<Record<string, FormulaHookDescriptor>>; readonly operations?: FormulaParts["operations"]; readonly sensitive?: Readonly<Record<string, string>>; }",
@@ -9137,6 +9140,9 @@ exports[`experimental entry (not contract) 1`] = `
   "deliveryContract": [
     "export declare function deliveryContract(runner: ContractRunner, makeProvider: () => IRepositoryProvider | Promise<IRepositoryProvider>, options?: DeliveryContractOptions): void;",
   ],
+  "entityClassesOf": [
+    "export declare function entityClassesOf(properties: IBlueprintCollection): ReadonlySet<AnyRepositoryEntity>;",
+  ],
   "eventPolicyDescriptionOf": [
     "export declare function eventPolicyDescriptionOf(handler: unknown): EventPolicyDescription | undefined;",
   ],
@@ -9182,6 +9188,9 @@ exports[`experimental entry (not contract) 1`] = `
   "idempotencyKeysOf": [
     "export declare function idempotencyKeysOf(settings?: { readonly provider?: IRepositoryProvider; }): import("../core/repository/types/repository.interface.js").RepositoryOf<typeof IdempotencyKey, readonly [ "findById", "findMany", "count", "explain", "create", "update", "delete" ], Readonly<Record<never, never>>>;",
   ],
+  "inLanguage": [
+    "export declare function inLanguage(field: BlueprintField, value: unknown, lang: string | readonly string[]): { readonly value: unknown; readonly used: readonly string[]; };",
+  ],
   "inMemoryFlags": [
     "export declare function inMemoryFlags(): FlagStore;",
   ],
@@ -9206,8 +9215,14 @@ exports[`experimental entry (not contract) 1`] = `
   "liveTopicsOf": [
     "export declare function liveTopicsOf(operation: { readonly input: AnyBlueprint; readonly live?: LiveDeclaration; }, input: unknown): readonly string[];",
   ],
+  "localizedFieldsOf": [
+    "export declare function localizedFieldsOf(field: BlueprintField, seen?: Set<unknown>): readonly LocalizedInfo[];",
+  ],
   "localizedPluginOf": [
     "export declare function localizedPluginOf<const Default extends string, const Other extends string>(options: LocalizedPluginOptions<Default, Other>): LocalizedPlugin<Default, Other>;",
+  ],
+  "mapLocalized": [
+    "export declare function mapLocalized(field: BlueprintField, value: unknown, visit: (info: LocalizedInfo, values: Readonly<Record<string, unknown>>, path: string) => unknown, options?: { readonly absent?: boolean; }): unknown;",
   ],
   "memoryCounter": [
     "export declare function memoryCounter(options?: MemoryCounterOptions): LimitCounter;",
@@ -9884,7 +9899,7 @@ exports[`steps entry (not contract) 1`] = `
     "export type RouteDeclaration = RouteFields & (({ readonly method: Exclude<RouteMethod, "delete">; } & RouteBody<"get">) | ({ readonly method: "delete"; } & RouteBody<"delete">));",
   ],
   "(internal) RouteFields": [
-    "export interface RouteFields { readonly path?: string; readonly status?: RouteSuccessStatus; readonly statuses?: readonly number[]; readonly query?: readonly string[]; readonly headers?: { readonly [inputKey: string]: string; }; readonly cookie?: { readonly [inputKey: string]: string; }; readonly setCookie?: { readonly [responseKey: string]: RouteCookie; }; }",
+    "export interface RouteFields { readonly path?: string; readonly status?: RouteSuccessStatus; readonly statuses?: readonly number[]; readonly query?: readonly string[]; readonly headers?: { readonly [inputKey: string]: string; }; readonly cookie?: { readonly [inputKey: string]: string; }; readonly setCookie?: { readonly [responseKey: string]: RouteCookie; }; readonly cache?: "no-store"; }",
   ],
   "(internal) RouteMethod": [
     "export type RouteMethod = "get" | "post" | "put" | "patch" | "delete";",
@@ -11115,7 +11130,7 @@ exports[`testing entry (contract) 1`] = `
     "export type RouteDeclaration = RouteFields & (({ readonly method: Exclude<RouteMethod, "delete">; } & RouteBody<"get">) | ({ readonly method: "delete"; } & RouteBody<"delete">));",
   ],
   "(internal) RouteFields": [
-    "export interface RouteFields { readonly path?: string; readonly status?: RouteSuccessStatus; readonly statuses?: readonly number[]; readonly query?: readonly string[]; readonly headers?: { readonly [inputKey: string]: string; }; readonly cookie?: { readonly [inputKey: string]: string; }; readonly setCookie?: { readonly [responseKey: string]: RouteCookie; }; }",
+    "export interface RouteFields { readonly path?: string; readonly status?: RouteSuccessStatus; readonly statuses?: readonly number[]; readonly query?: readonly string[]; readonly headers?: { readonly [inputKey: string]: string; }; readonly cookie?: { readonly [inputKey: string]: string; }; readonly setCookie?: { readonly [responseKey: string]: RouteCookie; }; readonly cache?: "no-store"; }",
   ],
   "(internal) RouteMethod": [
     "export type RouteMethod = "get" | "post" | "put" | "patch" | "delete";",
@@ -16531,6 +16546,10 @@ exports[`afora.json schema 1`] = `
                       "description": "Only on a delete: true reads the input keys with no other place from a JSON body instead of the query (an empty body is {}). A get never reads a body, and a post, put or patch always does.",
                       "type": "boolean",
                     },
+                    "cache": {
+                      "const": "no-store",
+                      "type": "string",
+                    },
                     "cookie": {
                       "description": "Scalar input keys read from cookies: { "session": "sid" }.",
                       "patternProperties": {
@@ -16933,6 +16952,10 @@ exports[`afora.json schema 1`] = `
                       "default": false,
                       "description": "Only on a delete: true reads the input keys with no other place from a JSON body instead of the query (an empty body is {}). A get never reads a body, and a post, put or patch always does.",
                       "type": "boolean",
+                    },
+                    "cache": {
+                      "const": "no-store",
+                      "type": "string",
                     },
                     "cookie": {
                       "description": "Scalar input keys read from cookies: { "session": "sid" }.",

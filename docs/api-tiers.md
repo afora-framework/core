@@ -273,6 +273,10 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `LiveLinkRequest` | type | experimental | `@afora/core/experimental` | What a `LiveLink` is asked to follow. |
 | `liveTopicsOf` | value | experimental | `@afora/core/experimental` | The topics of a live query for an input. |
 | `sensitivePathOf` | value | experimental | `@afora/core/experimental` | The path of the first sensitive or encrypted key of a blueprint, at any depth. |
+| `entityClassesOf` | value | experimental | `@afora/core/experimental` | The entity classes the properties of a blueprint hold, at any depth. |
+| `inLanguage` | value | experimental | `@afora/core/experimental` | A value of a field read in one language. |
+| `localizedFieldsOf` | value | experimental | `@afora/core/experimental` | The languages of each localized field of a field, at any depth. |
+| `mapLocalized` | value | experimental | `@afora/core/experimental` | A value with each localized one in it replaced. |
 | `StreamOperation` | type | experimental | `@afora/core/experimental` | An operation as the caller of a stream may read it. |
 | `StageStream` | type | experimental | `@afora/core/experimental` | What the `stream` of a transform gives. |
 | `StreamCaller` | type | experimental | `@afora/core/experimental` | Who asked for a stream. |
@@ -925,6 +929,10 @@ Every export of the entry (#305), with the condition its `// promote when:` comm
 | `LiveLinkRequest` | type | What a `LiveLink` is asked to follow. | With `LiveLink`. |
 | `liveTopicsOf` | value | The topics of a live query for an input. | With `LiveLink`. |
 | `sensitivePathOf` | value | The path of the first sensitive or encrypted key of a blueprint, at any depth. | With `LiveLink`, for a sink that sends what a blueprint describes. |
+| `entityClassesOf` | value | The entity classes the properties of a blueprint hold, at any depth. | With `sensitivePathOf`, for a formula that copies the values of an entity. |
+| `inLanguage` | value | A value of a field read in one language. | With `localizedPluginOf`, for a package that reads localized values. |
+| `localizedFieldsOf` | value | The languages of each localized field of a field, at any depth. | With `localizedPluginOf`, for a package that reads localized values. |
+| `mapLocalized` | value | A value with each localized one in it replaced. | With `localizedPluginOf`, for a package that reads localized values. |
 | `uncountedCallOf` | value | The options of a call that does not count in the `limits` of its use case. | With `LiveLink`, for a sink that reads a query again. |
 | `StreamOperation` | type | An operation as the caller of a stream may read it. | With `sse` of `@afora/ws`. |
 | `StageStream` | type | What the `stream` of a transform gives. | With `sse` of `@afora/ws`. |

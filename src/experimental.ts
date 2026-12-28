@@ -320,6 +320,9 @@ export type {
 } from "./core/property/types/property-options.interface";
 // promote when: with `LiveLink`, for a sink that sends what a blueprint describes.
 export { sensitivePathOf } from "./core/record/sensitive";
+// promote when: with `sensitivePathOf`, for a formula that copies the values of
+// an entity and so cannot take one that holds another inside.
+export { entityClassesOf } from "./core/repository/references";
 // promote when: the use cases of a team are promoted, once a second application
 // has run on them (#643).
 export {
@@ -399,6 +402,11 @@ export type {
 
 // promote when: with `flagOf`, how `describe` gives a flag.
 export type { FlagDescription } from "./core/application/types/application.interface";
+// promote when: with `localizedPluginOf`, for a formula that reads stored values
+// of localized fields, as one that publishes the languages one by one.
+export { localizedFieldsOf } from "./core/blueprint/has-localized";
+// promote when: with `localizedFieldsOf`.
+export { inLanguage, mapLocalized } from "./core/blueprint/in-language";
 // promote when: with `localizedPluginOf`, the client of contracts that answer localized fields.
 export type { LocalizedClientOf } from "./core/client/types/client.interface";
 // promote when: with `Delivery`, what the engine raises and reads.

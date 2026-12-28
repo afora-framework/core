@@ -1888,6 +1888,7 @@ const UseCaseRoute = Type.Object(
 					"Scalar response keys sent as cookies instead of in the body. An empty text removes the cookie.",
 			}),
 		),
+		cache: Type.Optional(Type.Literal("no-store")),
 		body: Type.Optional(
 			Type.Boolean({
 				default: false,

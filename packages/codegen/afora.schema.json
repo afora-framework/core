@@ -2413,6 +2413,10 @@
 											},
 											"description": "Scalar response keys sent as cookies instead of in the body. An empty text removes the cookie."
 										},
+										"cache": {
+											"type": "string",
+											"const": "no-store"
+										},
 										"body": {
 											"type": "boolean",
 											"default": false,
@@ -2958,6 +2962,10 @@
 												}
 											},
 											"description": "Scalar response keys sent as cookies instead of in the body. An empty text removes the cookie."
+										},
+										"cache": {
+											"type": "string",
+											"const": "no-store"
 										},
 										"body": {
 											"type": "boolean",
