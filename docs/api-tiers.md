@@ -921,7 +921,7 @@ Every export of the entry (#305), with the condition its `// promote when:` comm
 | `LiveLinkRequest` | type | What a `LiveLink` is asked to follow. | With `LiveLink`. |
 | `liveTopicsOf` | value | The topics of a live query for an input. | With `LiveLink`. |
 | `sensitivePathOf` | value | The path of the first sensitive or encrypted key of a blueprint, at any depth. | With `LiveLink`, for a sink that sends what a blueprint describes. |
-| `entityClassesOf` | value | The entity classes the properties of a blueprint hold, at any depth. | With `localizedPluginOf`, for a package that reads localized values. |
+| `entityClassesOf` | value | The entity classes the properties of a blueprint hold, at any depth. | With `sensitivePathOf`, for a formula that copies the values of an entity. |
 | `inLanguage` | value | A value of a field read in one language. | With `localizedPluginOf`, for a package that reads localized values. |
 | `localizedFieldsOf` | value | The languages of each localized field of a field, at any depth. | With `localizedPluginOf`, for a package that reads localized values. |
 | `mapLocalized` | value | A value with each localized one in it replaced. | With `localizedPluginOf`, for a package that reads localized values. |

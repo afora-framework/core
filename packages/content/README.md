@@ -38,6 +38,6 @@ In an `afora.json` they are `"formulas": ["revisioned"]`, once the package is in
 | `scheduled`   | the same                                   | `schedule` and its two jobs                                                                       |
 | `translated`  | the same                                   | `publishLanguage`, `unpublishLanguage`, `missing`                                                 |
 | `previewable` | the same                                   | `previewLink`, `preview`, signed by the service `previewSigner`                                   |
-| `tree`        | an entity with a `slug`                    | `children`, `byPath`, `move`, `reorder`, `removePage`                                             |
+| `tree`        | an entity with a `slug`                    | `addPage`, `children`, `byPath`, `move`, `reorder`, `removePage`                                  |
 
 What it does not do is in [Limits](../../docs/limits.md#content).

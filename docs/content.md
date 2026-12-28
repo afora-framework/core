@@ -13,7 +13,7 @@ bun add @afora/core @afora/content
 
 ## Revisions
 
-The entry is what editors change. A revision is a copy of it, numbered 1, 2, 3, stored on an entity of its own, which has `revisioned` and a key `entry`. Readers read a revision, never the entry: what was not published cannot be read by mistake.
+The entry is what editors change. A revision is a copy of the keys it declares, numbered 1, 2, 3, stored on an entity of its own, which has `revisioned` and a key `entry`. Readers read a revision, never the entry: what was not published cannot be read by mistake.
 
 ```ts
 import { blueprintOf, entityOf, optionalOf, repositoryOf } from "@afora/core";
@@ -58,15 +58,20 @@ The use cases come with the [resource](std-use-cases.md#a-resource-in-one-line) 
 | ---------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------- |
 | `revise`                     | `PUT /{entryId}`                           | Updates the entry, as the standard `update` does, and stores what it became as the next revision. |
 | `revisions`, `revision`      | `GET /{entryId}/revisions`, `.../{number}` | The revisions of an entry, the newest first, or one.                                              |
-| `revert`                     | `POST /{entryId}/revert`                   | Gives the entry the values of an earlier revision, as a new one. A 409 when they no longer fit.   |
+| `revert`                     | `POST /{entryId}/revert`                   | Gives the entry the values of an earlier revision, as a new one. A 409 when it cannot give all.   |
 | `publish`, `unpublish`       | `POST /{entryId}/publish`, `/unpublish`    | Makes the latest revision, or the one of `number`, the published one, or takes it off.            |
 | `published`, `publishedList` | `GET /{entryId}/published`, `/published`   | What readers read. No id of the revision and no author.                                           |
 
-Editing takes the scope `content:write`. `published` and `publishedList` have no default access: a resource has to say who may call them, `{ "public": true }` for a site.
+Editing takes the scope `content:write`. `published` and `publishedList` have no default access: a resource has to say who may call them, `{ "public": true }` for a site. They, `preview` and the jobs of a schedule are the only operations of this package that may be public: declaring another one so is refused.
+
+**What a revision holds, and what is read of it.** Keys that formulas add to the entry (`tags` of `taggable`, the date of `publishable`) are not in a revision, so `published`, `preview` and `revert` do not have them; `describe()` lists them. A stored revision is read by the declaration of today: a key or a nested key that is no longer declared, a removed language, and a value its key no longer takes are left out of every answer.
+
+`revert` writes the keys in `change`. It is a 409 that names the keys when the revision differs from the entry in another one, a reference to an entity included, rather than give half of a revision.
 
 A revision is a copy of the entry, so some entries are refused when the application is declared:
 
 - one with a sensitive or encrypted key, at any depth;
+- one that `expires`, since its revisions would stay after it;
 - one with an entity inside a blueprint key (hold it by a key of its own);
 - one that is `ownable`, whose owner these use cases do not check;
 - one whose repository deletes for good: give it `deletion: "soft"`, or no `delete` action. A soft-deleted entry keeps its published revision, and `unpublish` takes it off.
@@ -81,11 +86,11 @@ An end stays with what is public: a revision that takes the place of the publish
 
 ## Languages
 
-With [localized fields](localized.md) on the entry, `translated` publishes the languages one at a time. The default language goes with the published revision; the others are added with `publishLanguage` and taken off with `unpublishLanguage` (`POST /{entryId}/languages/publish` and `/unpublish`), on the published revision and on the latest one, or on the one of `number`. A new revision keeps what was published.
+With [localized fields](localized.md) on the entry, `translated` publishes the languages one at a time. The default language goes with the published revision; the others are added with `publishLanguage` and taken off with `unpublishLanguage` (`POST /{entryId}/languages/publish` and `/unpublish`), on the published revision and on the latest one, or on the one of `number`. A new revision keeps what was published. Each revision keeps its own languages: publishing an older one answers those it was published with, one taken off later included.
 
 `published` and `publishedList` answer only the languages that are published, in `languages` and in `values`. `?lang=` picks one, and one that is not published falls back by the chain of the application, among the published ones.
 
-`missing` (`GET /missing`, by page) lists, for each entry, the declared languages a localized key has no value in.
+`missing` (`GET /missing`, by page) lists, for each entry, the declared languages a localized key has no value in, a key that was never filled included.
 
 ## Preview links
 
@@ -101,7 +106,7 @@ const services = {
 };
 ```
 
-A token that ended, was changed, or is of another entry or tenant gets the same 403, and both routes answer with `Cache-Control: no-store`. Nothing is stored, so:
+A token that ended, was changed, or is of another entry, entity or tenant gets the same 403, and both routes answer with `Cache-Control: no-store`. Nothing is stored, so:
 
 - **A link cannot be taken back before it ends.** Keep it short.
 - **There is one secret.** Changing it ends every link given before.
@@ -111,15 +116,16 @@ A token that ended, was changed, or is of another entry or tenant gets the same 
 
 `tree` gives an entity with a `slug` a parent, a position among its siblings, a path (`a/b/c`) and a depth. The entity must be `versioned`, its repository not `deletion: "soft"`, and `slug` out of `change`.
 
-| Operation    | Route             | What it does                                                                                                                   |
-| ------------ | ----------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `children`   | `GET /children`   | The pages under `parent`, or at the root, in order.                                                                            |
-| `byPath`     | `GET /by-path`    | The page of a path.                                                                                                            |
-| `move`       | `POST /{id}/move` | Puts a page under `parent` (`null` is the root), at `position`, with `slug`, and rewrites every path below it, all or nothing. |
-| `reorder`    | `POST /reorder`   | Orders the pages of one parent by the list of all their ids.                                                                   |
-| `removePage` | `DELETE /{id}`    | Removes a page with none under it, else a 409.                                                                                 |
+| Operation    | Route             | What it does                                                                                                                             |
+| ------------ | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `addPage`    | `POST /add`       | Creates a page under `parent`, at `position`, with its path; without `parent`, at the root. A 404 for no parent, a 409 for a taken path. |
+| `children`   | `GET /children`   | The pages under `parent`, or at the root, in order.                                                                                      |
+| `byPath`     | `GET /by-path`    | The page of a path.                                                                                                                      |
+| `move`       | `POST /{id}/move` | Puts a page under `parent` (`null` is the root), at `position`, with `slug`, and rewrites every path below it, all or nothing.           |
+| `reorder`    | `POST /reorder`   | Orders the pages of one parent by the list of all their ids.                                                                             |
+| `removePage` | `DELETE /{id}`    | Removes a page with none under it, else a 409.                                                                                           |
 
-A page is created at the root and then moved. `move` and `reorder` are a 409 when the tree changed while they ran: read it and ask again. A resource cannot serve the standard `delete` of a tree, which would leave the pages under one without a parent; a `repository.delete` written by hand does not check it either.
+Make pages with `addPage`: the standard `create` puts one at the root, where its slug may be taken. A slug has no `/` and no control character, and a path is at most 1,024 characters (2,048 bytes of UTF-8). `children` and `byPath` answer the pages as they are edited, so they are not public: for a site, write the use case that answers what it may show. `addPage`, `move`, `reorder`, `removePage` and `delete` are not left out with `without`. `move` and `reorder` are a 409 when the tree changed while they ran: read it and ask again. A resource cannot serve the standard `delete` of a tree, which would leave the pages under one without a parent; a `repository.delete` written by hand does not check it either.
 
 ## In an `afora.json`
 

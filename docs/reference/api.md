@@ -9912,7 +9912,9 @@ Post.safeParse({ title: { pt: "Olá", en: "Hello" } });
 `value`, of `field`, with what `visit` gives in the place of every localized
 value, at any depth: it is told the languages of the field, the value by
 language and the keys that lead to it, as `seo.title` (the items of a list
-share the path of the list). `value` is not changed.
+share the path of the list). With `absent`, `visit` is told of the declared
+localized fields that have no value at all too, with no language; what it
+gives for them is left out. `value` is not changed.
 
 ### memoryCounter
 

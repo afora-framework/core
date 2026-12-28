@@ -195,9 +195,12 @@ Of [`@afora/content`](content.md):
 
 - **It needs a provider that holds rows while it writes:** memory and `@afora/drizzle`, not `@afora/dynamodb`. See [Content](content.md).
 - **A plain `update` of an entry stores no revision.** Only `revise` and `revert` do. See [Revisions](content.md#revisions).
-- **An entry that has revisions is not deleted for good,** and an `ownable` one, or one with a sensitive key, takes no revisions. See [Revisions](content.md#revisions).
+- **A revision has the keys the entry declares, not those its formulas add,** such as tags. See [Revisions](content.md#revisions).
+- **Publishing an older revision answers the languages that revision was published with.** See [Languages](content.md#languages).
+- **An entry that has revisions is not deleted for good,** and an `ownable` one, or one with a sensitive key or that `expires`, takes no revisions. See [Revisions](content.md#revisions).
 - **A preview link cannot be taken back before it ends,** changing its secret ends all of them, and the token is in the URL. See [Preview links](content.md#preview-links).
 - **A move rewrites at most 1,000 pages below the one it moves,** and a reorder places at most 1,000. See [A tree of pages](content.md#a-tree-of-pages).
+- **A tree has no public reading of its own:** `children` and `byPath` answer pages as they are edited. A path is at most 1,024 characters. See [A tree of pages](content.md#a-tree-of-pages).
 - **Only the resource keeps a delete from leaving pages without a parent:** `repository.delete` called by code of yours does not check it. See [A tree of pages](content.md#a-tree-of-pages).
 
 ## Plans and seats

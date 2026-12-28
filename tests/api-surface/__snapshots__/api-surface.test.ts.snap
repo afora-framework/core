@@ -8423,7 +8423,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export interface FormulaCatalogEntry { readonly name: string; readonly module?: string; readonly export: string; readonly version: string; readonly description?: string; readonly options?: Readonly<Record<string, FormulaOptionData>>; readonly requires?: FormulaRequirements; readonly sensitive?: Readonly<Record<string, string>>; readonly keeps?: FormulaKeeps; readonly drops?: readonly string[]; readonly upgrade?: true; readonly recordPlugins?: readonly (string | FormulaRecordPluginData)[]; readonly requiredPlugins?: readonly FormulaRecordPluginData[]; readonly useCasePlugins?: readonly FormulaUseCasePluginData[]; readonly gives?: FormulaPartsData; }",
   ],
   "FormulaConflict": [
-    "FormulaConflict: import("../../index.js").DeclaredExceptionClass<{ readonly formula: string; readonly part: string; readonly name: string; readonly owner: string; }>",
+    "FormulaConflict: import("../../index.js").DeclaredExceptionClass<{ readonly formula: string; readonly part: string; readonly name: string; readonly owner: string; readonly why?: string; }>",
   ],
   "FormulaDescriptor": [
     "export interface FormulaDescriptor { readonly name: string; readonly version: string; readonly options?: Readonly<Record<string, unknown>>; readonly without?: readonly string[]; readonly replace?: Readonly<Record<string, FormulaReplacementDescriptor>>; readonly before?: Readonly<Record<string, FormulaHookDescriptor>>; readonly after?: Readonly<Record<string, FormulaHookDescriptor>>; readonly operations?: FormulaParts["operations"]; readonly sensitive?: Readonly<Record<string, string>>; }",
@@ -9189,7 +9189,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export declare function localizedPluginOf<const Default extends string, const Other extends string>(options: LocalizedPluginOptions<Default, Other>): LocalizedPlugin<Default, Other>;",
   ],
   "mapLocalized": [
-    "export declare function mapLocalized(field: BlueprintField, value: unknown, visit: (info: LocalizedInfo, values: Readonly<Record<string, unknown>>, path: string) => unknown): unknown;",
+    "export declare function mapLocalized(field: BlueprintField, value: unknown, visit: (info: LocalizedInfo, values: Readonly<Record<string, unknown>>, path: string) => unknown, options?: { readonly absent?: boolean; }): unknown;",
   ],
   "memoryCounter": [
     "export declare function memoryCounter(options?: MemoryCounterOptions): LimitCounter;",
