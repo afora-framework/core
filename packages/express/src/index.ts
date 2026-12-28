@@ -383,6 +383,15 @@ export const express = sinkOf<Express, ExpressOptions, ExpressHooks>({
 			});
 		}
 		// The streams of the stages before this one, such as `sse`.
+		// The sitemap and the feeds of the options, `HEAD` included.
+		for (const { path, handle } of table.documents ?? []) {
+			app.get(path, ...middlewares, (request, response, next) => {
+				handle(requestOf(request, response))
+					.then((result) => send(response, result))
+					.catch(next);
+			});
+		}
+
 		for (const stream of table.streams ?? []) {
 			app.get(stream.path, ...middlewares, async (request, response) => {
 				let left = false;

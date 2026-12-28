@@ -326,6 +326,15 @@ export const fastify = sinkOf<FastifyInstance, FastifyOptions, FastifyHooks>({
 				);
 			}
 			// The streams of the stages before this one, such as `sse`.
+			// The sitemap and the feeds of the options, `HEAD` included.
+			for (const { path, handle } of table.documents ?? []) {
+				scope.get(path, (request, reply) =>
+					handle(requestOf(request, reply)).then((result) =>
+						send(reply, result),
+					),
+				);
+			}
+
 			for (const stream of table.streams ?? []) {
 				scope.get(stream.path, async (request, reply) =>
 					send(reply, await stream.handle(requestOf(request, reply))),
