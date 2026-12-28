@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `afora_project` shows the keys of each part of a use case that answers in parts (#675).
+- `afora_project` names the localized fields of each entity, and the schema of `afora.json` has `languages` and `localized` (#677).
 
 ## 27.2.0-beta.6 — 2026-12-27
 

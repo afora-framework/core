@@ -62,8 +62,11 @@ export function etagOf(key: string, value: unknown): string | undefined {
 	return typeof version === "number" ? `"${version}"` : undefined;
 }
 
-/** A version as the server writes it in `ETag`; a proxy that compresses the answer marks it weak. */
-const TAG = /^(?:W\/)?"([1-9]\d{0,15})"$/;
+/**
+ * A version as the server writes it in `ETag`, with the languages of an answer
+ * read in some after it; a proxy that compresses the answer marks it weak.
+ */
+const TAG = /^(?:W\/)?"([1-9]\d{0,15})(?:;[a-z0-9+-]*)?"$/;
 
 /**
  * The version `If-Match` asks for: `undefined` for `*`, which any stored

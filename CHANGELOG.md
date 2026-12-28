@@ -26,6 +26,12 @@
 - **A use case can answer in parts,** experimental: with `parts`, `execute` may be `async *execute()`. Each part is checked and masked, `command.run` takes `onPart` and `signal`, and an aborted call is a `CallAborted`; the events of what it wrote are delivered once its generator settles. See [Answers in parts](docs/parts.md) (#675).
 - The HTTP sinks send them as server-sent events to a request that asks for `text/event-stream`, and `@afora/ws` under the id of the call. `clientOf` has `api.Name.parts`, the OpenAPI document and the served contracts describe them, and `afora.json` declares them with `useCases.<Name>.parts` (#675).
 
+### Languages
+
+- **Localized fields,** experimental: `localizedPluginOf` and `ctx.localizedOf` declare one value per language, the standard `update` changes the languages it is given, `?lang=` (and `Accept-Language`, with `languages.negotiate`) answers in one, and `where`, `orderBy` and `indexes` take a path as `title.pt`. See [Localized fields](docs/localized.md) (#677).
+- **OpenAPI says both shapes of such a response,** and `clientOf` takes `lang` and types the answer in one language (#677).
+- **`afora.json` declares them** with `languages` and `{ "localized": ... }` (#677).
+
 ## 27.2.0-beta.6 — 2026-12-27
 
 The sixth beta of 27.2 covers what a whole product needs, as declarations: a store and its orders, plans and seats for teams, sign-in with an identity provider, live queries and rooms, queues outside the database, an audit log, encrypted keys, files and a cache. Every new feature is experimental ([API tiers](docs/api-tiers.md)), and was tested against local servers, not against the hosted services of Google, AWS, Stripe or Redis. What behaves differently comes first.

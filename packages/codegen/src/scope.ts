@@ -2,6 +2,7 @@ import { auditDeclarations } from "./audit";
 import { catalog } from "./catalog";
 import { resumeFormulasOf } from "./formula-installed";
 import { type JobDecl, jobsInScope } from "./jobs";
+import { type Languages, languagesOf } from "./languages";
 import type { Field } from "./model";
 import { repositoryRenameFix } from "./repair";
 import { isDeclarationName, isObject } from "./spec/field";
@@ -63,6 +64,8 @@ export interface Scope {
 	 * `undefined` for an inherited one.
 	 */
 	readonly serviceNames: ReadonlyMap<string, unknown>;
+	/** The top-level `languages` of the spec, which its localized fields have. */
+	readonly languages?: Languages;
 	/** Whether the spec has a `delivery` of its own, which generates the repository `Deliveries`. */
 	readonly delivery: boolean;
 	/** The `jobs`, its own and inherited ones (at any depth, as an application inherits them). */
@@ -430,6 +433,7 @@ export function scopeOf(
 		publisherKeys,
 		serviceNames,
 		delivery: spec.delivery !== undefined,
+		languages: languagesOf(spec.languages),
 		jobs: jobsInScope(spec, extendedRefs),
 		teams,
 	};

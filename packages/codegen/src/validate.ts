@@ -34,6 +34,8 @@ import {
 import { checkIdempotency } from "./idempotency";
 import { numericChangeKeysOf } from "./increment";
 import { keeperOf } from "./kept-keys";
+import { checkLanguages } from "./languages";
+import { checkLocalized, localizedPath } from "./localized-check";
 import { isManyKind } from "./many-kinds";
 import { checkManyAction } from "./many-step";
 import { checkMessages } from "./messages";
@@ -126,6 +128,7 @@ const TOP_LEVEL_KEYS = [
 	"$schema",
 	"version",
 	"name",
+	"languages",
 	"extends",
 	"output",
 	"provider",
@@ -324,6 +327,10 @@ function checkField(
 				),
 			);
 		}
+		return;
+	}
+	if (field.kind === "localized") {
+		checkLocalized(field.of, path, scope, owner, issues);
 		return;
 	}
 	if (field.kind === "inline") {
@@ -1152,7 +1159,12 @@ function checkIndexes(
 				: [[[...here, "startsWith"], startsWith] as [Path, string]]),
 		];
 		for (const [at, key] of named) {
-			if (keys && !keys.has(key)) {
+			// One language of a localized field, as "title.pt".
+			const path = localizedPath(key, fields, scope);
+			if (path?.refusal !== undefined) {
+				issues.push(issue(at, "unknown_index_key", path.refusal));
+				valid = false;
+			} else if (keys && !keys.has(path?.base ?? key)) {
 				issues.push(
 					issue(
 						at,
@@ -1161,7 +1173,7 @@ function checkIndexes(
 					),
 				);
 				valid = false;
-			} else if (at.at(-1) === "orderBy" && sensitive.has(key)) {
+			} else if (at.at(-1) === "orderBy" && sensitive.has(path?.base ?? key)) {
 				issues.push(
 					issue(
 						at,
@@ -1829,6 +1841,7 @@ function check(
 		}
 	}
 
+	checkLanguages(input.languages, issues);
 	const scope = scopeOf(input, extended, issues);
 	checkServices(
 		input.services,

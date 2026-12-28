@@ -6,8 +6,12 @@ import {
 	isEntityClass,
 	jsonSchemaOf,
 } from "@afora/core";
-import { ENTITY_IDENTITY_KEYS, orderKindOf } from "@afora/core/adapters";
-import { and, ColumnBuilder, is } from "drizzle-orm";
+import {
+	ENTITY_IDENTITY_KEYS,
+	localizedPathOf,
+	orderKindOf,
+} from "@afora/core/adapters";
+import { and, ColumnBuilder, is, sql } from "drizzle-orm";
 import {
 	bigint,
 	boolean,
@@ -29,6 +33,7 @@ import {
 	uniqueIndex as sqliteUniqueIndex,
 } from "drizzle-orm/sqlite-core";
 import { foldedNameOf, unfilledOf } from "./folded";
+import { languageExpression, languageKindOf } from "./localized";
 import { pendingNameOf, snakeCaseOf } from "./migrate";
 import { uniqueNameOf } from "./names";
 import { entityNameOf } from "./provider";
@@ -511,11 +516,19 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 		)
 			invalid(`The index "${name}" must have where, a list of keys.`);
 		for (const key of keys) {
-			if (typeof key !== "string" || !(key in columns))
+			const path =
+				typeof key === "string" && !(key in columns)
+					? localizedPathOf(entity as never, key)
+					: undefined;
+			if (typeof key !== "string" || (!(key in columns) && !path))
 				invalid(
 					`The index "${name}" names "${String(key)}", not a key of ${entityName}.`,
 				);
-			if (isEncrypted(key))
+			if (path !== undefined && columns[path.base]?.config.dataType !== "json")
+				invalid(
+					`The index "${name}" names "${key}", which is read from the JSON of "${path.base}": give it a JSON column.`,
+				);
+			if (isEncrypted(path?.base ?? key))
 				invalid(`The index "${name}" names "${key}", which is encrypted.`);
 		}
 		const { startsWith, orderBy } = declared as DrizzleTableIndex;
@@ -527,26 +540,45 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 				`The index "${name}" serves the start of "${startsWith}", which the option text does not have.`,
 			);
 	}
+	/** The column of `key`, or the expression of one language of a localized field. */
+	const indexed = (table: Record<string, unknown>, key: string): unknown => {
+		if (key in table) return table[key];
+		const { base, language } = localizedPathOf(entity as never, key) as {
+			base: string;
+			language: string;
+		};
+		return languageExpression(
+			table[base],
+			language,
+			languageKindOf(entity, base, language),
+			dialect === "postgres",
+		);
+	};
 	const declaredIndexes = (table: Record<string, unknown>) =>
 		indexes.map(([name, { where, startsWith, orderBy: declared }]) => {
 			const orderBy =
 				startsWith === undefined ? declared : folded.get(startsWith);
 			const make = dialect === "postgres" ? pgIndex : sqliteIndex;
-			const equal = where.map((key) => table[key]);
+			const equal = where.map((key) => indexed(table, key));
 			const indexName = `${tableName}_${snakeCaseOf(name)}`;
 			if (dialect !== "postgres" || orderBy === undefined)
 				return make(indexName).on(
 					...([
 						...equal,
-						...(orderBy === undefined ? [] : [table[orderBy]]),
+						...(orderBy === undefined ? [] : [indexed(table, orderBy)]),
 					] as [never, ...never[]]),
 				);
 			// The order the provider asks for, so that the index serves it.
+			const ordered =
+				orderBy in table
+					? orderedColumns(table[orderBy], table.id)
+					: [
+							sql`${indexed(table, orderBy)} ASC NULLS FIRST`,
+							// The id alone, as `orderedColumns` writes it for a key that is it.
+							...orderedColumns(table.id, table.id),
+						];
 			return pgIndex(indexName).on(
-				...([...equal, ...orderedColumns(table[orderBy], table.id)] as [
-					never,
-					...never[],
-				]),
+				...([...equal, ...ordered] as [never, ...never[]]),
 			);
 		});
 	const scopedUnique = (table: Record<string, unknown>) =>
