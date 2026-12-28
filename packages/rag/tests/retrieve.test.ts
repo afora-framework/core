@@ -129,9 +129,12 @@ function appOf(options: Partial<RetrieverOptions> = {}, scoped = false) {
 			embedder: () => ({
 				name: fake.name,
 				dimensions: fake.dimensions,
-				embed: (texts: readonly string[]) => {
+				embed: (
+					texts: readonly string[],
+					options?: { readonly as?: "query" | "document" },
+				) => {
 					embeds++;
-					return fake.embed(texts);
+					return fake.embed(texts, options);
 				},
 			}),
 			vectorStore: () => store,
@@ -175,10 +178,30 @@ function appOf(options: Partial<RetrieverOptions> = {}, scoped = false) {
 	};
 	// biome-ignore lint/suspicious/noExplicitAny: the answer of either operation
 	const any = call as any;
-	return { app, store, ask, titles, add, call: any, embeds: () => embeds };
+	const asked = () => fake.calls.map((call) => call.as);
+	return {
+		app,
+		store,
+		ask,
+		titles,
+		add,
+		call: any,
+		embeds: () => embeds,
+		asked,
+	};
 }
 
 describe("retrieverOf", () => {
+	test("embeds what is indexed as a document and what is asked as a query (#398)", async () => {
+		const { app, ask, add, asked } = appOf();
+		await add("Refunds are slow", "ana");
+		await app.commands.Content.run("rebuild", {});
+		expect(new Set(asked())).toEqual(new Set(["document"]));
+		const before = asked().length;
+		await ask("ana");
+		expect(asked().slice(before)).toEqual(["query"]);
+	});
+
 	test("refuses a filter the formula does not declare, naming the declared ones (#402)", async () => {
 		const { ask, embeds } = appOf();
 		const before = embeds();

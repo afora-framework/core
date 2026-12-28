@@ -40,7 +40,7 @@ export interface SqliteVectorStore extends VectorStore {
 	ids(
 		filter: Filter,
 		options: { readonly after?: string; readonly limit: number },
-	): Promise<readonly string[]>;
+	): Promise<string[]>;
 	/** Releases the file; the next call opens it again. */
 	close(): void;
 }
