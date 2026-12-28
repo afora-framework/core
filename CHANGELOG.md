@@ -52,6 +52,10 @@
 - **An HTTP output serves the values of the visible flags at `<contracts path>/flags`,** per caller and never cached; a flag that is not visible appears in nothing a client reads.
 - **`flags` is in `afora.json`,** in `describe()` and in `afora_project`.
 
+### Notifications
+
+- **`@afora/notifications`, a new package (experimental).** One notice declared with `notificationOf` and sent over mail (`@afora/mail`), a box in the application with live queries, web push (Web Crypto, VAPID) and SMS as an interface: no template reads a sensitive key, receivers choose what they get, and the outbox sends after the commit, retrying each channel on its own. [docs/notifications.md](docs/notifications.md) (#372).
+
 ## 27.2.0-beta.6 — 2026-12-27
 
 The sixth beta of 27.2 covers what a whole product needs, as declarations: a store and its orders, plans and seats for teams, sign-in with an identity provider, live queries and rooms, queues outside the database, an audit log, encrypted keys, files and a cache. Every new feature is experimental ([API tiers](docs/api-tiers.md)), and was tested against local servers, not against the hosted services of Google, AWS, Stripe or Redis. What behaves differently comes first.

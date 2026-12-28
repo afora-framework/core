@@ -98,6 +98,11 @@
 					"type": "guide"
 				},
 				{
+					"title": "Notifications",
+					"path": "docs/notifications.md",
+					"type": "guide"
+				},
+				{
 					"title": "File storage",
 					"path": "docs/storage.md",
 					"type": "guide"

@@ -22,3 +22,5 @@ export const OrderShipped = notificationOf({
 	},
 });
 ```
+
+The guide, with sending, preferences, the box, web push and the limits: [docs/notifications.md](https://github.com/afora-framework/core/blob/main/docs/notifications.md).
