@@ -24,7 +24,7 @@ export { TREE_KEYS, Tree, TreeRecord } from "./tree-records";
 import { move, reorder } from "./move";
 import { revise, revision, revisions } from "./revisions";
 import { schedule, scheduledPublish, scheduledUnpublish } from "./schedule";
-import { byPath, children } from "./tree";
+import { byPath, children, removePage } from "./tree";
 import { TREE_KEYS, Tree } from "./tree-records";
 
 export {
@@ -42,6 +42,7 @@ export {
 	published,
 	publishedList,
 	publishRevision,
+	removePage,
 	reorder,
 	revert,
 	revise,
@@ -162,8 +163,9 @@ export const tree = formulaOf("tree", {
 		"A tree of pages: each has a parent, an order among its siblings and a path of its own.",
 	requires: { keys: { slug: "text" } },
 	plugins: [Tree],
-	// A create that took them would write a path no parent has.
-	keeps: ["create"],
+	// A create that took them would write a path no parent has; the standard
+	// delete would leave the pages under one without a parent.
+	keeps: ["create", "delete"],
 	useCases: {
 		children: {
 			plugin: children,
@@ -185,13 +187,26 @@ export const tree = formulaOf("tree", {
 			route: { method: "post", path: "/reorder" },
 			access: SCOPES,
 		},
+		// The route of the standard delete: serving both is refused.
+		removePage: {
+			plugin: removePage,
+			route: { method: "delete", path: "/{id}" },
+			access: SCOPES,
+		},
 	},
 	// What `children` and `move` read: the pages of a parent, and of the root.
 	indexes: {
 		byParent: { where: ["parent"], orderBy: "position" },
 		byDepth: { where: ["depth"], orderBy: "position" },
 	},
-	operations: { create: { omit: TREE_KEYS } },
+	operations: {
+		create: { omit: TREE_KEYS },
+		// What keeps a delete written by hand out, and says what to serve.
+		delete: {
+			description:
+				'A page of a tree is removed by "removePage", which keeps one with pages under it.',
+		},
+	},
 } as const);
 
 /**

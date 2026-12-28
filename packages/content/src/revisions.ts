@@ -8,7 +8,11 @@ import {
 	UseCaseEntityNotFound,
 	useCasePluginOf,
 } from "@afora/core";
-import { sensitivePathOf, useCaseTargetOf } from "@afora/core/experimental";
+import {
+	entityClassesOf,
+	sensitivePathOf,
+	useCaseTargetOf,
+} from "@afora/core/experimental";
 import { REVISION_KEYS } from "./records";
 import { fields, inputs, metaOf, type RunOptions, type Target } from "./shared";
 
@@ -102,8 +106,20 @@ export function entryOf(target: Target, actions: readonly string[]) {
 			`its repository and that of ${entry.entityName} must have the same scope: a revision is of the tenant of its entry`,
 		);
 	}
-	for (const { key, identity } of entry.fields) {
+	for (const { key, kind, identity } of entry.fields) {
 		if (identity) continue;
+		// Held whole, it would be copied into the revision, with what it has.
+		if (
+			kind !== "entity" &&
+			kind !== "entity-list" &&
+			entityClassesOf({
+				[key]: (entry.entity.blueprint.properties as never)[key],
+			}).size > 0
+		) {
+			target.unavailable(
+				`"${key}" of ${entry.entityName} has an entity inside a blueprint, and a revision is a copy of the entry: hold it by a key of its own`,
+			);
+		}
 		const path = sensitivePathOf(entry.entity as never, [key]);
 		if (path !== undefined) {
 			target.unavailable(

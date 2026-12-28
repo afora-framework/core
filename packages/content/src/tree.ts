@@ -2,6 +2,7 @@ import {
 	listOf,
 	optionalOf,
 	StringProperty,
+	UseCaseEntityConflict,
 	UseCaseEntityNotFound,
 	useCasePluginOf,
 } from "@afora/core";
@@ -31,6 +32,7 @@ export interface Pages {
 	findMany(query: object): Promise<readonly Page[]>;
 	findPage(query: object): Promise<object>;
 	update(page: Page): Promise<Page>;
+	delete(page: Page): Promise<Page>;
 }
 
 export const pagesOf = ({ dependencies }: RunOptions): Pages =>
@@ -126,6 +128,49 @@ export const byPath = useCasePluginOf("byPath", {
 			steps: [
 				{ find: "repository.findByPath", args: ["$input.path"], as: "item" },
 				{ ensure: "exists", value: "$item", error: UseCaseEntityNotFound },
+				{ return: { item: "$item" } },
+			],
+		};
+	},
+});
+
+/** Removes a page that has none under it. */
+export const removePage = useCasePluginOf("removePage", {
+	description:
+		"Removes a page of a tree: refused while there is a page under it.",
+	requires: { actions: ["findById", "findMany", "delete"], plugins: ["tree"] },
+	compile: (target, options) => {
+		checkTree(target);
+		const drop = async (page: Page, run: RunOptions) => {
+			const pages = pagesOf(run);
+			// The page is held: a move under it waits, and then finds it gone.
+			const under = await pages.findMany({
+				where: { parent: page.id },
+				limit: 1,
+			});
+			if (under.length > 0) {
+				throw new UseCaseEntityConflict({
+					source: "removePage",
+					message: "There are pages under this one: move or remove them first.",
+				});
+			}
+			return pages.delete(page);
+		};
+		return {
+			...metaOf(target, options, "RemovePage"),
+			blueprint: fields(() => ({ id: target.field("id").field })),
+			response: fields(() => ({ item: target.entity })),
+			dependencies: { repository: target.repository },
+			errors: [UseCaseEntityNotFound, UseCaseEntityConflict],
+			steps: [
+				{
+					find: "repository.findById",
+					args: ["$input.id"],
+					lock: true,
+					as: "page",
+				},
+				{ ensure: "exists", value: "$page", error: UseCaseEntityNotFound },
+				{ run: "drop", fn: drop, args: ["$page"], as: "item" },
 				{ return: { item: "$item" } },
 			],
 		};

@@ -306,6 +306,9 @@ export type {
 } from "./core/property/types/property-options.interface";
 // promote when: with `LiveLink`, for a sink that sends what a blueprint describes.
 export { sensitivePathOf } from "./core/record/sensitive";
+// promote when: with `sensitivePathOf`, for a formula that copies the values of
+// an entity and so cannot take one that holds another inside.
+export { entityClassesOf } from "./core/repository/references";
 // promote when: the use cases of a team are promoted, once a second application
 // has run on them (#643).
 export {

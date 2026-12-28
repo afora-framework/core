@@ -16,6 +16,7 @@ const { revisioned } = ContentFormulas.context;
 function declare(
 	Entry: unknown,
 	scoped: { entry?: boolean; revision?: boolean } = {},
+	relations: readonly unknown[] = [],
 ) {
 	const scope = { key: "tenantId", context: "tenantId" } as const;
 	class Revision extends entityOf(
@@ -28,6 +29,7 @@ function declare(
 	const Entries = repositoryOf({
 		entity: Entry as never,
 		actions: ["findById", "update"],
+		relations,
 		...(scoped.entry ? { scope } : {}),
 	} as never);
 	const Revisions = repositoryOf({
@@ -109,4 +111,30 @@ test("an entry that is ownable is refused: no use case of a revision checks an o
 		{ name: "Mine", change, formulas: (ctx) => [ctx.ownable] },
 	) {}
 	expect(reasonOf(declare(Mine))).toContain('is "ownable"');
+});
+
+test("an entry with an entity inside one of its blueprints is refused, with the key named (#657)", () => {
+	class Writer extends entityOf(
+		blueprintOf((ctx) => ({ name: ctx.text })),
+		{ name: "Writer" },
+	) {}
+	class Story extends entityOf(
+		blueprintOf((ctx) => ({
+			title: ctx.text,
+			credits: blueprintOf(() => ({ by: Writer })),
+		})),
+		{ name: "Story", change },
+	) {}
+	class Letter extends entityOf(
+		blueprintOf((ctx) => ({
+			title: ctx.text,
+			signers: blueprintOf((inner) => ({
+				all: inner.listOf(blueprintOf(() => ({ by: Writer }))),
+			})),
+		})),
+		{ name: "Letter", change },
+	) {}
+	const Writers = repositoryOf({ entity: Writer, actions: ["findById"] });
+	expect(reasonOf(declare(Story, {}, [Writers]))).toContain('"credits"');
+	expect(reasonOf(declare(Letter, {}, [Writers]))).toContain('"signers"');
 });

@@ -451,7 +451,8 @@
 					}
 				},
 				"keeps": [
-					"create"
+					"create",
+					"delete"
 				],
 				"recordPlugins": [
 					{
@@ -540,6 +541,19 @@
 						"plugins": [
 							"tree"
 						]
+					},
+					{
+						"name": "removePage",
+						"version": "1.0.0",
+						"description": "Removes a page of a tree: refused while there is a page under it.",
+						"actions": [
+							"findById",
+							"findMany",
+							"delete"
+						],
+						"plugins": [
+							"tree"
+						]
 					}
 				],
 				"gives": {
@@ -591,6 +605,18 @@
 									"content:write"
 								]
 							}
+						},
+						"removePage": {
+							"plugin": "removePage",
+							"route": {
+								"method": "delete",
+								"path": "/{id}"
+							},
+							"access": {
+								"scopes": [
+									"content:write"
+								]
+							}
 						}
 					},
 					"operations": {
@@ -601,6 +627,9 @@
 								"path",
 								"depth"
 							]
+						},
+						"delete": {
+							"description": "A page of a tree is removed by \"removePage\", which keeps one with pages under it."
 						}
 					},
 					"indexes": {

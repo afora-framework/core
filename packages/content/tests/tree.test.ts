@@ -79,6 +79,7 @@ test("a tree is refused on an entity that is not versioned, or whose place can b
 				"findPage",
 				"create",
 				"update",
+				"delete",
 			] as never,
 		});
 		return () =>
@@ -113,6 +114,7 @@ test("move and reorder are refused in a command without a transaction (#657)", (
 			"findPage",
 			"create",
 			"update",
+			"delete",
 		],
 	});
 	expect(() =>

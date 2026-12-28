@@ -260,5 +260,34 @@ for (const database of databases.filter(({ name }) => name === "Postgres")) {
 			}
 			expect(await brokenIn(site)).toEqual([]);
 		}, 60_000);
+
+		test("a page created and put under a branch while the branch moves ends where its parent ends (#657)", async () => {
+			const site = await opened(database);
+			for (let round = 0; round < ROUNDS; round++) {
+				const branch = await site.page(`branch${round}`);
+				const into = await site.page(`into${round}`);
+				const add = async () =>
+					move(site, await site.page(`new${round}`), branch);
+				const statuses = await atOnce(add(), move(site, branch, into));
+				expect(
+					statuses.every((status) => status === 200 || status === 409),
+				).toBe(true);
+				expect(await brokenIn(site)).toEqual([]);
+			}
+		}, 60_000);
+
+		test("a page removed while another is moved under it: one of the two is refused (#657)", async () => {
+			const site = await opened(database);
+			for (let round = 0; round < ROUNDS; round++) {
+				const parent = await site.page(`parent${round}`);
+				const child = await site.page(`child${round}`);
+				const statuses = await atOnce(
+					site.run("removePage", { id: parent }),
+					move(site, child, parent),
+				);
+				expect(statuses.filter((status) => status === 200).length).toBe(1);
+				expect(await brokenIn(site)).toEqual([]);
+			}
+		}, 60_000);
 	});
 }

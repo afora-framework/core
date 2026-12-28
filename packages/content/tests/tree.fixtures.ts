@@ -30,6 +30,7 @@ export function siteOf(provider: IRepositoryProvider = inMemoryProvider()) {
 			"findPage",
 			"create",
 			"update",
+			"delete",
 		],
 	});
 	const Site = commandOf({
@@ -44,6 +45,7 @@ export function siteOf(provider: IRepositoryProvider = inMemoryProvider()) {
 				update: { public: true },
 				move: { public: true },
 				reorder: { public: true },
+				removePage: { public: true },
 			},
 		} as never),
 	});
