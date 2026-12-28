@@ -8,6 +8,8 @@
 			"@afora/core/testing": ["../../src/testing/index.ts"],
 			"@afora/codegen": ["../codegen/src/index.ts"],
 			"@afora/codegen/cli": ["../codegen/src/main.ts"],
+			"@afora/codegen/chunks": ["../codegen/src/chunks.ts"],
+			"@afora/rag/experimental": ["../rag/src/experimental.ts"],
 			"@afora/mcp/cli": ["../mcp/src/cli.ts"]
 		}
 	},
