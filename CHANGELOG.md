@@ -7,6 +7,10 @@
 - **`@afora/ai`, a new package, calls a language model from a use case,** experimental (#370): models by an alias of your own, output checked against a blueprint, `stream`, the operations of an application as tools (`modelTools`, with their `access` and masking), limits per call and per caller, and `fakeModel` and `modelContract` to test. It ships no adapter for a provider yet.
 - **`operationToolsOf`, from `@afora/core/experimental`,** gives the operations as tools, as `mcpTools` serves them; `mcpTools` is built on it (#370).
 
+### Retrieval
+
+- **`@afora/rag`,** a new package, experimental: the ports `Embedder`, `VectorStore`, `Reranker` and `Retriever`, `inMemoryVectorStore`, `lexicalRanker` (BM25), `hybridRetriever`, which fuses a ranking by words with one by vectors, and `fakeEmbedder` for tests. A store opened with another embedder is an error that says to rebuild the index. See [Retrieval](docs/rag.md) (#395).
+
 ## 27.2.0-beta.6 — 2026-12-27
 
 The sixth beta of 27.2 covers what a whole product needs, as declarations: a store and its orders, plans and seats for teams, sign-in with an identity provider, live queries and rooms, queues outside the database, an audit log, encrypted keys, files and a cache. Every new feature is experimental ([API tiers](docs/api-tiers.md)), and was tested against local servers, not against the hosted services of Google, AWS, Stripe or Redis. What behaves differently comes first.

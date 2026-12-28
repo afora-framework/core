@@ -286,6 +286,18 @@
         "typebox": "^1",
       },
     },
+    "packages/rag": {
+      "name": "@afora/rag",
+      "version": "27.2.0-beta.6",
+      "devDependencies": {
+        "@types/bun": "^1.4.4",
+        "typebox": "^1.4.3",
+      },
+      "peerDependencies": {
+        "@afora/core": ">=27.2.0-beta.6",
+        "typebox": "^1",
+      },
+    },
     "packages/sqs": {
       "name": "@afora/sqs",
       "version": "27.2.0-beta.6",
@@ -378,6 +390,8 @@
     "@afora/otel": ["@afora/otel@workspace:packages/otel"],
 
     "@afora/payments": ["@afora/payments@workspace:packages/payments"],
+
+    "@afora/rag": ["@afora/rag@workspace:packages/rag"],
 
     "@afora/sqs": ["@afora/sqs@workspace:packages/sqs"],
 

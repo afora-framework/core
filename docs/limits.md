@@ -53,6 +53,17 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 - **No writes over many rows on D1 and `neon-http`,** which cannot undo a statement. See [the package](../packages/drizzle/README.md).
 - **A call that waits for its own SQLite transaction is refused after 5 seconds, not at once,** and on `inMemoryProvider` it still waits. In a use case, use `this.dependencies`, not `app.repositories`. See [Transactions](../packages/drizzle/README.md#transactions).
 
+## `@afora/rag`
+
+- **No model ships with it.** Give your own `Embedder`; `fakeEmbedder` is for tests and knows nothing of meaning. See [Retrieval](rag.md).
+- **Nothing indexes for you,** and the retriever reads its `chunks` once, when it is made. Write the vectors to the store yourself, and make a new retriever for new chunks. See [Retrieval](rag.md).
+- **`inMemoryVectorStore` compares every item and keeps nothing** when the process stops. See [Retrieval](rag.md).
+- **The lexical index is large in memory:** 50,000 chunks of 100 words take about 500 MB and a couple of seconds to index. Queries stay fast. See [Retrieval](rag.md).
+- **The vector ranking has no threshold,** so it gives the nearest chunks even when none answers the query. See [Retrieval](rag.md).
+- **A filter is equality only.** See [Filters](rag.md#filters).
+- **A store is asked for 1,000 hits at most,** so past a `limit` of 200 the vector ranking is shorter than the lexical one. Only the 1,000 nearest rows count: rows with no chunk, old metadata or a filter on a key the store lacks can leave a chunk out. See [The hybrid retriever](rag.md#the-hybrid-retriever).
+- **Words are matched whole,** with no stemming and no typos, and a language written without spaces is not split into words. See [The hybrid retriever](rag.md#the-hybrid-retriever).
+
 ## Commands, events and delivery
 
 - **`transaction` applies to a whole command,** reads included, and every repository it reaches must share one provider. Put the use cases that write to several aggregates in a command of their own. See [Commands](commands.md).
@@ -172,4 +183,4 @@ Of [`@afora/payments/plans`](plans-and-seats.md):
 An experimental part may change in any release, outside [the compatibility policy](../VERSIONING.md#what-is-not-the-contract). Pin the version if you depend on one. [API tiers](api-tiers.md) lists the tier of every export.
 
 - **Experimental in the core:** [formulas](formulas.md), [teams](teams.md), [full-text search](repositories.md#full-text-search), [`aggregate`](repositories.md#aggregate), [writes over many rows](repositories.md#writes-over-many-rows), jobs, schedules, deliveries, subscriptions and idempotency ([#670](https://github.com/afora-framework/core/issues/670), [tiers](api-tiers.md)), outgoing webhooks, the newer [accounts features](auth.md) (password reset, verified email, the sessions of a caller, the second factor, API keys, sign-in with an identity provider), [encrypted keys](entities.md#encrypted-keys), the [audit log](audit.md), [export and import](std-use-cases.md#files-export-and-import), [queues with a backend](jobs.md#a-queue-outside-the-database), [messages from another system](queue-messages.md), [presentation](presentation.md), `limits` and `attempts`, views and `include`, and the newer [forms of steps](use-cases.md).
-- **Experimental in the packages:** the Stripe, API Pix and SMTP adapters ([#671](https://github.com/afora-framework/core/issues/671), [payments](payments.md), [mail](mail.md)), `@afora/sqs` ([jobs](jobs.md#a-queue-outside-the-database)), the storage backends ([#485](https://github.com/afora-framework/core/issues/485), [storage](storage.md)), `uploadUrl` and `stat` of a storage, [`@afora/payments/plans`](plans-and-seats.md), [`@afora/store`](store.md), the `redisHub`, `sse`, live queries and rooms of [`@afora/ws`](real-time.md), the whole of [`@afora/cache`](cache.md) and of [`@afora/ai`](ai.md), [`@afora/lambda`](recipes/lambda.md) and [code mode](building-with-an-agent.md) of the MCP server.
+- **Experimental in the packages:** the Stripe, API Pix and SMTP adapters ([#671](https://github.com/afora-framework/core/issues/671), [payments](payments.md), [mail](mail.md)), `@afora/sqs` ([jobs](jobs.md#a-queue-outside-the-database)), the storage backends ([#485](https://github.com/afora-framework/core/issues/485), [storage](storage.md)), `uploadUrl` and `stat` of a storage, [`@afora/payments/plans`](plans-and-seats.md), [`@afora/store`](store.md), the `redisHub`, `sse`, live queries and rooms of [`@afora/ws`](real-time.md), the whole of [`@afora/cache`](cache.md), of [`@afora/ai`](ai.md) and of [`@afora/rag`](rag.md), [`@afora/lambda`](recipes/lambda.md) and [code mode](building-with-an-agent.md) of the MCP server.

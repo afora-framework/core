@@ -162,6 +162,15 @@
 				"tests/workerd/worker.ts"
 			],
 			"project": ["src/**/*.ts", "tests/**/*.ts"]
+		},
+		"packages/rag": {
+			"entry": [
+				"src/index.ts",
+				"src/experimental.ts",
+				"src/testing.ts",
+				"tests/**/*.test.ts"
+			],
+			"project": ["src/**/*.ts", "tests/**/*.ts"]
 		}
 	}
 }
