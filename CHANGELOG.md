@@ -54,6 +54,10 @@
 - **`@afora/content`, a new package, gives content as formulas,** experimental (#657): `revisioned` keeps the published version apart from the one being edited, `scheduled` publishes at a time, `translated` publishes languages one by one, `previewable` shows a draft by a signed link that ends, and `tree` keeps pages with a parent, an order and a path (`addPage`, `move`, `removePage`). No write and no draft of them can be declared public, and a stored revision is read by the declaration of today. All are declared in `afora.json` too. See [Content](docs/content.md).
 - **A route takes `cache: "no-store"`,** experimental, sent with every answer of it, refusals included (#657).
 
+### Data and files
+
+- **Images of an entity,** experimental: `@afora/storage/images` declares a field with `imageOf` or `ctx.image`, and the formula `illustrated` gives `setImage` and `removeImage`. A job after the commit rewrites the original without its metadata and makes the variants; The original that is kept is encoded again, with little loss, and the file sent is removed. A refused file is a 400 with an issue at `file`; a job that fails for good is logged. `imageUrls` gives the addresses, signed or under a `publicUrl`; the objects of an image replaced, removed or of a deleted row are removed. `ImageProcessor` is the port, with `memoryImageProcessor` and `imageProcessorContract` to test, and `sharpImageProcessor` in `@afora/storage/images/sharp`, with `sharp` `>=0.33.0 <1` as an optional peer, one image at a time in a process. `afora.json` cannot declare them yet, and says so. See [Images](docs/images.md) (#678).
+
 ### Feature flags
 
 - **`flagOf` declares a value read per call from rules,** experimental (#373): `flags` and `flagProvider` of an application, `this.flags` and `$flags`, rules by subject, scope, tenant, claim and percent, `inMemoryFlags`, `repositoryFlags` and `flagProviderContract`. See [Feature flags](docs/flags.md).

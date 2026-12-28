@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `@afora/storage/images`, experimental: `imageOf`, `imagePlugin` (`ctx.image`), the formula `illustrated`, `imageUrls`, `imageInfoOf`, the port `ImageProcessor` and `InvalidImage`. See [Images](../../docs/images.md) (#678).
+- `@afora/storage/images/sharp`: `sharpImageProcessor`, with `sharp` `>=0.33.0 <1` as an optional peer (#678).
+- `memoryImageProcessor` and `imageProcessorContract` in `@afora/storage/testing` (#678).
+
 ## 27.2.0-beta.6 — 2026-12-27
 
 - `uploadUrl(key, { contentType, bytes, expiresIn? })`, experimental: what a browser needs to send one object straight to the storage, which refuses another size or type, and a second object under the key. `s3Storage` signs it; `memoryStorage` and `localStorage` give `undefined` (#487).

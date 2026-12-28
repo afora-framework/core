@@ -41,6 +41,16 @@
 			"import": "./dist/std.js",
 			"default": "./dist/std.js"
 		},
+		"./images": {
+			"types": "./dist/images.d.ts",
+			"import": "./dist/images.js",
+			"default": "./dist/images.js"
+		},
+		"./images/sharp": {
+			"types": "./dist/images/sharp.d.ts",
+			"import": "./dist/images/sharp.js",
+			"default": "./dist/images/sharp.js"
+		},
 		"./package.json": "./package.json"
 	},
 	"files": [
@@ -141,17 +151,24 @@
 	},
 	"scripts": {
 		"typecheck": "bun check",
-		"build": "rm -rf dist && bun build ./src/index.ts ./src/testing.ts ./src/std.ts --outdir ./dist --target node --format esm --splitting --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
+		"build": "rm -rf dist && bun build ./src/index.ts ./src/testing.ts ./src/std.ts ./src/images.ts ./src/images/sharp.ts --root ./src --outdir ./dist --target node --format esm --splitting --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
 		"test": "bun test"
 	},
 	"devDependencies": {
 		"@afora/hono": "workspace:*",
 		"@types/bun": "^1.4.4",
 		"hono": "^5.0.3",
+		"sharp": "^0.35.6",
 		"typebox": "^1.4.3"
 	},
 	"peerDependencies": {
 		"@afora/core": ">=27.2.0-beta.6",
+		"sharp": ">=0.33.0 <1",
 		"typebox": "^1"
+	},
+	"peerDependenciesMeta": {
+		"sharp": {
+			"optional": true
+		}
 	}
 }

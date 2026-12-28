@@ -118,6 +118,11 @@
 					"type": "guide"
 				},
 				{
+					"title": "Images",
+					"path": "docs/images.md",
+					"type": "guide"
+				},
+				{
 					"title": "Cache",
 					"path": "docs/cache.md",
 					"type": "guide"

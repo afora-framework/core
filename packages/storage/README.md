@@ -7,7 +7,7 @@ bun add @afora/core @afora/storage
 # or: npm install @afora/core @afora/storage
 ```
 
-`@afora/core` and `typebox` are peer dependencies. No module of the package imports a module of a given runtime when it loads, so it runs on Bun, Node >= 22, browsers and Workers.
+`@afora/core` and `typebox` are peer dependencies, and `sharp` an optional one, for images. No module of the package imports a module of a given runtime when it loads, so it runs on Bun, Node >= 22, browsers and Workers.
 
 ## Example
 
@@ -49,5 +49,6 @@ await new UploadAvatar({ avatar }).execute({ storage: memoryStorage() });
 - **`@afora/storage`**: the contract (`StorageService`: `put`, `get`, `delete`, `exists`, `url`, and the experimental `uploadUrl` and `stat`), the service `Storage`, `storageOf` (a storage from what a backend implements, with every key checked first), `keyOf`, `storageKeyIssue`, `getOrThrow`, and the exceptions of the layer `service`. A key with `..`, an absolute path, a backslash or NUL is refused with `InvalidStorageKey` by every backend.
 - **`@afora/storage/testing`**: `memoryStorage()` and `storageContract`, the contract test kit every backend runs.
 - **`@afora/storage/std`** (experimental): `localStorage({ directory })`, files in a directory: every key resolves inside it, a symbolic link that leaves it is refused, and a write goes through a temporary file and a rename. And `s3Storage({ bucket, region, credentials, endpoint?, forcePathStyle?, insecure? })`, S3 and compatible services over `fetch`, signed with SigV4 through Web Crypto, with presigned URLs; an `http:` endpoint is accepted only on loopback, or elsewhere with `insecure: true`, which sends everything in the clear. `localStorageService` and `s3StorageService` are their catalog builders, named in the package's `"afora".services` field. `localStorage` is promoted to stable when the kit passes on Linux, macOS and Windows paths in CI, and `s3Storage` when it passes against a real S3-compatible server (MinIO) in a required CI job.
+- **`@afora/storage/images`** (experimental): an image of an entity, checked before it is stored, rewritten without its metadata and resized into variants by a job after the commit. `@afora/storage/images/sharp` is the processor on `sharp`, an optional peer. See [Images](../../docs/images.md).
 
 The upload of a file from a multipart body to the storage is the recipe [Uploading a file to a storage](../../docs/recipes/file-upload.md). With `s3Storage`, `uploadUrl` signs the upload of one object, of one size and type, that a browser sends [straight to the storage](../../docs/recipes/direct-upload.md).
