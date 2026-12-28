@@ -15,7 +15,7 @@ export const LAST = 20;
 const MAX_CHARACTERS = 60_000;
 
 /** What an incomplete message ends with, so that the model knows. */
-const CUT = "\n\n[This message was cut off before its end.]";
+const CUT = "[This message was cut off before its end.]";
 
 /** A stored message as far as the history reads it. */
 export interface Said {
@@ -37,7 +37,8 @@ export function historyOf(
 	const kept: ModelMessage[] = [];
 	let size = summary?.length ?? 0;
 	for (const { role, text, status } of newest.slice(0, last)) {
-		const content = status === "incomplete" ? `${text}${CUT}` : text;
+		const content =
+			status === "incomplete" ? [text, CUT].filter(Boolean).join("\n\n") : text;
 		// An answer with no text is nothing to send.
 		if (content === "") continue;
 		size += content.length;

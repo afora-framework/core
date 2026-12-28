@@ -203,7 +203,7 @@ A thread is its owner's: every use case reads and writes it by its id, the `user
 
 `messageSend` takes `{ threadId, text }`, stores the message, asks the model and answers in [parts](parts.md) `{ text }`, then with the stored answer. It is not in a transaction, so a command with `transaction: true` refuses it. A thread answers one message at a time: another one is a `ThreadBusy`, a 409. The mark that holds a thread expires after two minutes unless renewed, so a process that dies frees it.
 
-When the model fails, the call is aborted, the client leaves or `onPart` throws, the text that arrived is stored as an `incomplete` message, which the history of the next call marks as cut. Nothing is stored when nothing arrived.
+When the model fails, the call is aborted, the client leaves or `onPart` throws, the text that arrived is stored as an `incomplete` message, which the history of the next call marks as cut. Nothing is stored when nothing arrived and no tool ran; when tools ran and no text arrived, the message has an empty text and their names.
 
 | Option | What it is |
 | --- | --- |
@@ -215,7 +215,9 @@ When the model fails, the call is aborted, the client leaves or `onPart` throws,
 | `tools` | The ids of the operations the model may call, as `"Orders.find"`. |
 | `maxTokens` | The output of one request: 1024. |
 | `maxTurns` | The requests of a loop of tools: 5, from 1 to 50. |
-| `limits` | `[{ max: 20, window: { hours: 1 } }]`: the messages a caller may send in a window, then a 429. Counted through an output, as [the limits of a use case](use-cases.md). |
+| `limits` | `[{ max: 20, window: { hours: 1 } }]`: the messages a caller may send in a window, then a 429. Counted through an output only, as [the limits of a use case](use-cases.md). |
+
+**Only through an output.** The limits are counted and the principal is known only for a call that comes through an output, such as HTTP: `command.run` in process is not limited, and its tools act for an anonymous caller.
 
 **Tools.** The model calls them as the caller of `messageSend`: with their principal and the context of the call, so that `access`, validation and masking are those of any call. An output with [`modelTools`](#operations-as-tools) says which operations there are, and the service `chatTools` gives them to the chat:
 

@@ -200,6 +200,31 @@ describe.each(databases)("the tools of a chat in $name", ({ make }) => {
 		expect(await chat.orders()).toBe(1);
 	});
 
+	test("what a tool did is recorded when the answer fails with no text (#676)", async () => {
+		const chat = await started(
+			[
+				calls("orders_add", { total: 5 }),
+				{ error: new Error("down") },
+				{ text: "ok" },
+			],
+			undefined,
+			["orders:write"],
+		);
+		await chat.send("Add an order");
+		expect(await chat.orders()).toBe(1);
+		const [, answer] = await chat.stored();
+		expect(answer).toMatchObject({
+			role: "assistant",
+			status: "incomplete",
+			text: "",
+			tools: ["orders_add"],
+		});
+		await chat.send("Did you?");
+		const sent = chat.model.requests.at(-1)?.messages ?? [];
+		expect(sent.map(({ role }) => role)).toEqual(["user", "assistant", "user"]);
+		expect(sent[1]?.content).toBe("[This message was cut off before its end.]");
+	});
+
 	test("only the operations of the option tools are offered (#676)", async () => {
 		const chat = await started(
 			[calls("orders_add", { total: 5 }), { text: "No." }],

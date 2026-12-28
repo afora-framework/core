@@ -176,7 +176,8 @@ export const messageSend = useCasePluginOf("messageSend", {
 							...(used.length === 0 ? {} : { tools: [...used] }),
 						}) as const;
 					keep = async () => {
-						if (said !== "") await store(reply(false));
+						// A tool that ran may have changed something: its name is kept.
+						if (said !== "" || used.length > 0) await store(reply(false));
 					};
 					for await (const part of call) {
 						if (part.type === "tool") {
