@@ -41,6 +41,9 @@ export async function makeProject(
 				],
 				"@afora/mail": [join(ROOT, "packages/mail/src/index.ts")],
 				"@afora/mail/smtp": [join(ROOT, "packages/mail/src/smtp.ts")],
+				"@afora/hono": [join(ROOT, "packages/hono/src/index.ts")],
+				"@afora/ws": [join(ROOT, "packages/ws/src/index.ts")],
+				"@afora/mail/testing": [join(ROOT, "packages/mail/src/testing.ts")],
 				"@afora/payments": [join(ROOT, "packages/payments/src/index.ts")],
 				"@afora/payments/plans": [join(ROOT, "packages/payments/src/plans.ts")],
 				"@afora/payments/testing": [
