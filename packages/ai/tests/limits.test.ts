@@ -144,7 +144,7 @@ describe("limits of a call", () => {
 	test("ModelLimitReached is a 429 (#370)", () => {
 		const error = new ModelLimitReached({
 			source: "model",
-			details: { limit: "calls", resetsAt: 1 },
+			details: { limit: "calls", resetsAt: 1, retryAfter: 1 },
 		});
 		expect(statusOf(error)).toBe(429);
 	});

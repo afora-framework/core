@@ -7210,7 +7210,8 @@ unless `debug` is set. `current` is the stored entity, masked, when the
 standard update, delete or restore the operation invokes expected another
 version of it (not one of its dependencies, nor a repository call written
 by hand), unless a transform replaced the `invoke` of `operation`. `code`
-and `retryAfter` are those of a `UseCaseLimitReached`.
+and `retryAfter` are those of a `UseCaseLimitReached`, and `retryAfter`
+that of the `ModelLimitReached` of `@afora/ai`.
 
 ### propertyLineageOf
 

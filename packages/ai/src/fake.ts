@@ -1,6 +1,9 @@
 import { InvalidModelDeclaration } from "./exceptions";
 import { modelOf, ownErrors } from "./model";
 import type {
+	ModelBudget,
+	ModelCaller,
+	ModelCallerLimits,
 	ModelReply,
 	ModelRequest,
 	ModelService,
@@ -36,6 +39,10 @@ export type FakeScript<Alias extends string = string> =
 export interface FakeModelOptions<Alias extends string = string> {
 	/** The aliases it has. `fast` and `careful` by default. */
 	readonly models?: readonly Alias[];
+	/** As in `modelOf`. */
+	readonly limits?: ModelCallerLimits;
+	readonly budget?: ModelBudget;
+	readonly scope?: ModelCaller;
 }
 
 /** A fake model, with what was asked of it. */
@@ -157,8 +164,12 @@ export function fakeModel<Alias extends string = "fast" | "careful">(
 		return given as FakeReply;
 	}
 
+	const { limits, budget, scope } = options;
 	const model = modelOf<Alias, Alias>({
 		name: "fake",
+		...(limits === undefined ? {} : { limits }),
+		...(budget === undefined ? {} : { budget }),
+		...(scope === undefined ? {} : { scope }),
 		models: Object.fromEntries(
 			aliases.map((alias) => [alias, alias]),
 		) as Record<Alias, Alias>,

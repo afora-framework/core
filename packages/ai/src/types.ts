@@ -1,4 +1,4 @@
-import type { AnyBlueprint } from "@afora/core";
+import type { AnyBlueprint, EntityDuration, ServiceScope } from "@afora/core";
 
 /** One message of a conversation with a model. */
 export type ModelMessage =
@@ -173,4 +173,51 @@ export interface ModelIssue {
 	readonly path: readonly (string | number)[];
 	readonly code: string;
 	readonly message: string;
+}
+
+/** What a limit per caller counts by: their subject, or a key of the context. */
+export type ModelLimitPer = "subject" | `context.${string}`;
+
+/** A limit per caller in a window of time, which starts at its first request. */
+export interface ModelCallerLimit {
+	/** Requests, or tokens of input and output, in one window. */
+	readonly max: number;
+	/**
+	 * What each count is for. A list is one count for the values together:
+	 * `["subject", "context.team"]` is per caller and team.
+	 */
+	readonly per: ModelLimitPer | readonly ModelLimitPer[];
+	/** How long the window lasts, 1 second to 366 days: `{ days: 1 }`. */
+	readonly window: EntityDuration;
+}
+
+/** The limits of each caller of a model, over all their calls. */
+export interface ModelCallerLimits {
+	/** Requests to the provider, retries and turns of tools included. */
+	readonly calls?: ModelCallerLimit;
+	/** Tokens of input and output. */
+	readonly tokens?: ModelCallerLimit;
+}
+
+/** Who calls, as the scope of a service says it. */
+export type ModelCaller = Pick<ServiceScope, "principal" | "context">;
+
+/** Where the counts of the limits per caller live. The keys are digests. */
+export interface ModelBudget {
+	/**
+	 * Takes `amount` of `key`, unless that would pass `max` in its window of
+	 * `windowMs`: then `ok` is false and nothing is taken. In one atomic
+	 * operation. `resetsAt` is when the window ends, in epoch milliseconds.
+	 */
+	reserve(
+		key: string,
+		amount: number,
+		windowMs: number,
+		max: number,
+	): Promise<{ readonly ok: boolean; readonly resetsAt: number }>;
+	/**
+	 * Adds `delta`, which may be negative, to `key`, in the window that ends at
+	 * `resetsAt`, never below 0. Nothing when that window ended.
+	 */
+	settle(key: string, resetsAt: number, delta: number): Promise<void>;
 }

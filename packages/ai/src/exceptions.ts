@@ -63,13 +63,18 @@ export const ModelTurnsReached = exceptionOf({
 	}) => `The model did not finish in ${turns} requests.`,
 });
 
-/** The caller reached a limit of calls or of tokens. */
+/**
+ * The caller reached a limit of calls or of tokens: a 429. `resetsAt` is when
+ * the window ends, in epoch milliseconds, and `retryAfter` the seconds until
+ * then. Nothing of what was spent.
+ */
 export const ModelLimitReached = exceptionOf({
 	layer: ExceptionLayers.Service,
 	name: "ModelLimitReached",
 	message: (_details: {
 		readonly limit: "calls" | "tokens";
 		readonly resetsAt: number;
+		readonly retryAfter: number;
 	}) => "The limit of the model was reached: try again later.",
 });
 

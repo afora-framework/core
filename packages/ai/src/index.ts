@@ -6,6 +6,7 @@
 import { serviceOf } from "@afora/core";
 import type { ModelService } from "./types";
 
+export { memoryModelBudget } from "./budget";
 export {
 	InvalidModelDeclaration,
 	InvalidModelSchema,
@@ -30,7 +31,12 @@ export type {
 	GenerateOptions,
 	ModelAnswer,
 	ModelBackend,
+	ModelBudget,
+	ModelCaller,
+	ModelCallerLimit,
+	ModelCallerLimits,
 	ModelIssue,
+	ModelLimitPer,
 	ModelLimits,
 	ModelMessage,
 	ModelOutput,

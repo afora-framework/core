@@ -1,4 +1,5 @@
 import type { AnyBlueprint } from "@afora/core";
+import { type Meter, meterOf } from "./budget";
 import {
 	InvalidModelDeclaration,
 	ModelAborted,
@@ -15,6 +16,9 @@ import type {
 	GenerateOptions,
 	ModelAnswer,
 	ModelBackend,
+	ModelBudget,
+	ModelCaller,
+	ModelCallerLimits,
 	ModelLimits,
 	ModelMessage,
 	ModelOutput,
@@ -36,6 +40,12 @@ export interface ModelDeclaration<Alias extends string, Entry> {
 	/** What each alias of the application stands for, as the backend reads it. */
 	readonly models: Readonly<Record<Alias, Entry>>;
 	readonly backend: ModelBackend<Entry>;
+	/** The limits of each caller. They need `scope`. */
+	readonly limits?: ModelCallerLimits;
+	/** Where their counts live. {@link memoryModelBudget} of the process by default. */
+	readonly budget?: ModelBudget;
+	/** The scope of the service: who `limits` count. */
+	readonly scope?: ModelCaller;
 }
 
 const SOURCE = "modelOf";
@@ -238,6 +248,8 @@ interface Loop<Entry> {
 	readonly turns: number;
 	/** One request to the provider. */
 	ask(request: ModelRequest<Entry>): Promise<ModelReply>;
+	/** What holds the limits of the caller around each request. */
+	readonly meter: Meter;
 	/** The value of a final text, or why it is refused. */
 	read(text: string): ReturnType<OutputShape["read"]>;
 	onTool?(name: string): void;
@@ -250,6 +262,7 @@ async function loopOf<Entry, Value>({
 	retries,
 	turns: most,
 	ask,
+	meter,
 	read,
 	onTool,
 }: Loop<Entry>): Promise<ModelAnswer<Value>> {
@@ -260,7 +273,7 @@ async function loopOf<Entry, Value>({
 	let usage: ModelUsage | undefined;
 	let corrections = 0;
 	for (let turns = 1; ; turns++) {
-		const reply = await ask(request);
+		const reply = await meter(request, () => ask(request));
 		usage = sumOf(usage, reply.usage);
 		ensureAnswer(reply, usage);
 		const calls = callsOf(reply, offered.size > 0);
@@ -323,6 +336,14 @@ const asText = (text: string) => ({ value: text });
  * the last turn, as in `generate`: what the model wrote before a call of a
  * tool is in the parts and in `answer.messages`, not in `answer.text`.
  *
+ * With `limits`, each request to the provider is counted for the caller the
+ * `scope` says: one call, and the tokens of the request (its input estimated
+ * as a third of its characters, plus `maxTokens`), settled with the usage of
+ * the reply. So input above the estimate passes a limit by one request at
+ * most. A request that was sent and gave no reply stays reserved until the
+ * window ends. Past a limit, `ModelLimitReached`; the tools already run are
+ * not undone. Without the value a limit counts by, `Forbidden`.
+ *
  * `limits.maxTokens` bounds the output of one request (1024 by default),
  * `limits.retries` the requests made again for an invalid output (1 by
  * default), and `limits.turns` all the requests of a tool loop, retries
@@ -356,6 +377,12 @@ export function modelOf<Alias extends string, Entry = unknown>(
 		throw invalid("Expected a backend with `request` and `stream`.");
 	}
 	const aliases = Object.freeze([...entries.keys()] as Alias[]);
+	const meter = meterOf(
+		name,
+		declaration.limits,
+		declaration.budget,
+		declaration.scope,
+	);
 
 	/** The request of a call, once everything it asks but `output` was accepted. */
 	function requestOf(
@@ -452,6 +479,7 @@ export function modelOf<Alias extends string, Entry = unknown>(
 				offered,
 				retries: limits?.retries ?? RETRIES,
 				turns: limits?.turns ?? TURNS,
+				meter: await meter(),
 				ask: async (asked) =>
 					checked(await guarded(asked.signal, () => backend.request(asked))),
 				read: shape ? shape.read : asText,
@@ -486,6 +514,7 @@ export function modelOf<Alias extends string, Entry = unknown>(
 						offered,
 						retries: 0,
 						turns: options.limits?.turns ?? TURNS,
+						meter: await meter(),
 						ask: (asked) =>
 							streamed(asked, (text) => push({ type: "text", text })),
 						read: asText,
