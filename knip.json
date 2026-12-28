@@ -173,6 +173,28 @@
 			],
 			"project": ["src/**/*.ts", "tests/**/*.ts"]
 		},
+		"packages/embed-local": {
+			"entry": [
+				"src/index.ts",
+				"src/ollama.ts",
+				"src/std.ts",
+				"tests/**/*.test.ts",
+				"tests/no-runtime.ts"
+			],
+			"project": ["src/**/*.ts", "tests/**/*.ts"]
+		},
+		"packages/vector-sqlite": {
+			"entry": [
+				"src/index.ts",
+				"src/std.ts",
+				"tests/**/*.test.ts",
+				"tests/node-contract.ts",
+				"tests/writer.ts",
+				"scripts/*.mjs"
+			],
+			"project": ["src/**/*.ts", "tests/**/*.ts", "scripts/*.mjs"],
+			"ignoreDependencies": ["better-sqlite3"]
+		},
 		"packages/rag": {
 			"entry": [
 				"src/index.ts",
