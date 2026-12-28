@@ -99,7 +99,9 @@ const BUDGET = {
 		// Raised from 26_498 with `parts` of a use case (#675), and with
 		// `languages` and the localized field (#677).
 		// Raised from 26_680 with `flags` and `access.flag` (#373).
-		"afora://spec/schema": 26_930,
+		// Raised from 26_930 with `notifications`, `notificationChannels` and
+		// `recipients` (#372).
+		"afora://spec/schema": 27_615,
 		// Raised from 6_100 with the kind `holds` (#363).
 		// Raised from 6_110 with the kind `sequence` (#353).
 		// Raised from 6_180 with the plugin and the three use cases of the email link (#560).
