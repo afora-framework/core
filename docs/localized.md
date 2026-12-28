@@ -36,6 +36,13 @@ The value of `title` is `{ pt: string; en?: string; es?: string }`: the default 
 
 The standard `update` changes the languages it is given and keeps the others. `null` removes an optional language; `null` for the default is an issue.
 
+<!-- docs:code context
+declare const id: string;
+declare const UpdatePost: new (input: {
+	id: string;
+	title: { en?: string; es?: null };
+}) => { execute(): Promise<unknown> };
+-->
 ```ts
 await new UpdatePost({ id, title: { en: "Hello", es: null } }).execute();
 ```
@@ -56,6 +63,12 @@ In the [OpenAPI document](openapi.md), each localized field of such a response i
 
 `clientOf` takes `lang` for a contract whose response has a localized field, and types the answer in one language. A live call takes none.
 
+<!-- docs:code context
+declare const id: string;
+declare const api: {
+	GetPost(input: { id: string }, options: { lang: string }): Promise<{ title: string }>;
+};
+-->
 ```ts
 const post = await api.GetPost({ id }, { lang: "en" }); // post.title: string
 ```
@@ -64,8 +77,17 @@ const post = await api.GetPost({ id }, { lang: "en" }); // post.title: string
 
 `where`, `orderBy` and the `indexes` of a repository name one language by a path, `title.pt`, typed and checked against the declared languages.
 
+<!-- docs:code continue -->
 ```ts
-await Posts.findMany({ where: { "title.pt": "Olá" }, orderBy: { "title.pt": "asc" } });
+import { inMemoryProvider, repositoryOf } from "@afora/core";
+
+const Posts = repositoryOf({
+	entity: Post,
+	actions: ["findMany"],
+	provider: inMemoryProvider(),
+});
+
+await Posts.findMany({ where: { "title.pt": "Olá" }, orderBy: [{ key: "title.pt" }] });
 ```
 
 A row without a value in that language matches nothing and is ordered as any absent optional value is. There is no fallback in a query.
