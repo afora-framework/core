@@ -1,0 +1,84 @@
+export type MetadataValue = string | number | boolean;
+
+/** What is known of a chunk besides its text, and what a search filters by. */
+export type Metadata = Readonly<
+	Record<string, MetadataValue | readonly string[]>
+>;
+
+/**
+ * Equality on metadata: every key must match, and a key that is missing
+ * matches nothing. Against a list, the value matches when the list contains it.
+ */
+export type Filter = Readonly<Record<string, MetadataValue>>;
+
+/** Turns texts into vectors, one per text and in the same order. */
+export interface Embedder {
+	/** The model id, stored with the index. */
+	readonly name: string;
+	readonly dimensions: number;
+	embed(texts: readonly string[]): Promise<number[][]>;
+}
+
+/** Which embedder the vectors of an index came from. */
+export interface IndexIdentity {
+	embedder: string;
+	dimensions: number;
+}
+
+/** A match of a vector store. */
+export interface Hit {
+	id: string;
+	/** A similarity, not a distance: the higher, the closer. */
+	score: number;
+	metadata: Metadata;
+}
+
+export interface VectorStore {
+	/** `undefined` while the index is empty and was never claimed. */
+	identity(): Promise<IndexIdentity | undefined>;
+	/**
+	 * The first writer sets the identity; the same one again changes nothing,
+	 * and another one throws `EmbedderMismatch`.
+	 */
+	claim(identity: IndexIdentity): Promise<void>;
+	upsert(
+		items: readonly { id: string; vector: number[]; metadata: Metadata }[],
+	): Promise<void>;
+	/** The nearest items that pass the filter, best first. */
+	search(
+		vector: number[],
+		options: { limit: number; filter?: Filter },
+	): Promise<Hit[]>;
+	remove(ids: readonly string[]): Promise<void>;
+	/** Removes everything, the identity too. */
+	clear(): Promise<void>;
+}
+
+/** A piece of text that can be retrieved. */
+export interface Chunk {
+	id: string;
+	kind: string;
+	name: string;
+	text: string;
+	/** The ids of the chunks this one refers to. */
+	refs: readonly string[];
+	source?: { file: string; line?: number };
+	metadata?: Metadata;
+}
+
+/** A hit with its chunk, and whether it matched or was referred to. */
+export interface RetrievedHit extends Hit {
+	chunk: Chunk;
+	via: "match" | "ref";
+}
+
+export interface Reranker {
+	rerank(query: string, hits: readonly RetrievedHit[]): Promise<RetrievedHit[]>;
+}
+
+export interface Retriever {
+	retrieve(
+		query: string,
+		options?: { limit?: number; filter?: Filter },
+	): Promise<RetrievedHit[]>;
+}

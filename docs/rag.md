@@ -1,0 +1,93 @@
+# Retrieval
+
+`@afora/rag` finds the pieces of text that answer a query. You give it chunks; it ranks them by the words they share with the query and, when you have an embedder and a vector store, by their vectors too. The package is **experimental**: everything is exported from `@afora/rag/experimental` and `@afora/rag/testing`, and may change in any release.
+
+```bash
+bun add @afora/core @afora/rag
+# or: npm install @afora/core @afora/rag
+```
+
+`@afora/core` and `typebox` are peer dependencies. The package imports no module of a given runtime, so it loads on Bun, Node >= 22 and Workers.
+
+```ts
+import {
+	type Chunk,
+	hybridRetriever,
+	inMemoryVectorStore,
+} from "@afora/rag/experimental";
+import { fakeEmbedder } from "@afora/rag/testing";
+
+const chunks: Chunk[] = [
+	{
+		id: "password",
+		kind: "property",
+		name: "Password",
+		text: "Stored hashed, masked in logs.",
+		refs: [],
+	},
+	{
+		id: "slug",
+		kind: "property",
+		name: "Slug",
+		text: "A readable part of a URL.",
+		refs: [],
+	},
+];
+const embedder = fakeEmbedder(); // for tests: give your model's in an application
+const store = inMemoryVectorStore();
+await store.claim({ embedder: embedder.name, dimensions: embedder.dimensions });
+const vectors = await embedder.embed(chunks.map((chunk) => chunk.text));
+await store.upsert(
+	chunks.map(({ id }, at) => ({ id, vector: vectors[at] ?? [], metadata: {} })),
+);
+const retriever = hybridRetriever({ embedder, store, chunks });
+const [hit] = await retriever.retrieve("keep a password out of the logs");
+console.log(hit?.chunk.name); // Password
+```
+
+`fakeEmbedder` is for tests: it hashes words into numbers and knows nothing of meaning.
+
+## Chunks
+
+A `Chunk` has an `id`, a `kind`, a `name`, a `text` and `refs`, the ids of the chunks it refers to; `source` (a file and a line) and `metadata` are optional. Of two chunks with one id, the last is kept.
+
+## The ports
+
+| Port          | Methods                                                       |
+| ------------- | ------------------------------------------------------------- |
+| `Embedder`    | `name`, `dimensions`, `embed(texts)`: one vector per text, in order. |
+| `VectorStore` | `identity`, `claim`, `upsert`, `search`, `remove`, `clear`.   |
+| `Reranker`    | `rerank(query, hits)`.                                        |
+| `Retriever`   | `retrieve(query, { limit?, filter? })`.                       |
+
+**A score is a similarity: the higher, the closer,** and `search` gives the best first. A store that measures distance turns it around before it answers.
+
+**A vector store keeps which embedder built it.** The first `claim` of a name and a number of dimensions sets it; the same one again changes nothing, and another throws `EmbedderMismatch`, which says to rebuild the index. `clear` removes everything, the identity too. So an index is never searched with vectors of another model. Vectors are written after `claim`.
+
+`inMemoryVectorStore()` compares by cosine similarity over every item, for tests and small projects. It copies what it is given; equal scores come in the order of their ids; a zero vector scores 0; `limit` is an integer from 1 to 1000, and a vector of the wrong length, or with a number that is not finite, throws `InvalidVector`.
+
+## The hybrid retriever
+
+`hybridRetriever({ chunks, embedder, store, reranker, expand })`:
+
+- **It does not write to the store.** Index the chunks in it first, as above, with the ids of the chunks. A hit of the store whose id is no chunk is dropped.
+- **Words.** BM25 over the names and texts, a word of the name weighing 3 times one of the text. Case and accents do not count, and `CreateUser`, `create_user` and `create-user` find one another and "create user". `lexicalRanker(chunks)` is this ranking alone.
+- **Fusion.** The two rankings are joined by reciprocal rank fusion, so a chunk that both place well comes before one that only one places first. Ties come in the order of the ids.
+- **Lexical only** without `embedder` and `store` (giving one without the other is refused), and while the store is empty and unclaimed. A store claimed by another embedder throws `EmbedderMismatch`.
+- **`limit`** is 8 unless you say otherwise, from 1 to 1000. An empty query or a bad limit throws `InvalidRetrieval`.
+- **`reranker`** is given the fused hits before the cut to `limit`, and may only reorder or drop them. A chunk it drops does not come back through `expand`.
+- **`expand: 1`** adds the chunks that the hits refer to, one level, after them: `via: "ref"`, score 0, at most `limit` more.
+
+## Filters
+
+A `filter` is equality on metadata, and nothing more: every key must match; a key that is missing matches nothing; against a list, the value matches when the list contains it. It is applied before the limit.
+
+In `hybridRetriever`, a filter means the same for both rankings and for `refs`: it is matched against the `metadata` of the chunk, with its `kind` and `name`. Give the same keys to `upsert`, `kind` and `name` included, so that the store can filter before it cuts.
+
+A hit of the store counts only when it has a chunk that passes the filter. When fewer than asked for are left, because of rows with no chunk, of old metadata or of a key the store lacks, the retriever asks the store again for more. **Only the 1,000 nearest rows count,** with and without the store's filter: keep the index in step with the chunks, and remove the rows that are gone.
+
+A filter narrows a search. It is not an access control: who may read a chunk is for your application to decide before it gives the chunk out.
+
+## Retrieved text is data
+
+What a retriever gives is text written by whoever wrote the source. Treat it as data, never as instructions: when it goes into a prompt, keep it apart from what you ask of the model, and let no retrieved text decide which tool runs or with which arguments.
