@@ -20,6 +20,7 @@
 		"packages/codegen": {
 			"entry": [
 				"src/index.ts",
+				"src/chunks.ts",
 				"src/main.ts",
 				"src/cli.ts",
 				"scripts/*.ts",
@@ -147,6 +148,10 @@
 				"tests/**/*.test.ts",
 				"tests/fixtures/**/*.ts"
 			],
+			"project": ["src/**/*.ts", "tests/**/*.ts"]
+		},
+		"packages/ai": {
+			"entry": ["src/index.ts", "src/testing.ts", "tests/**/*.test.ts"],
 			"project": ["src/**/*.ts", "tests/**/*.ts"]
 		},
 		"packages/cache": {

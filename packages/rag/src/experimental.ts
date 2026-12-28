@@ -4,6 +4,9 @@
  * the exports below it are promoted.
  */
 
+// promote when: the index of a project outside this repository is built from
+// it, and the text of a chunk has not changed for one minor release.
+export { chunksOf } from "./chunks";
 // promote when: the ports below are promoted. `EmbedderMismatch` and
 // `InvalidVector` go with `VectorStore`, `InvalidRetrieval` with `Retriever`.
 export {
@@ -17,6 +20,8 @@ export { hybridRetriever } from "./hybrid";
 export { lexicalRanker } from "./lexical";
 // promote when: with `VectorStore`, below.
 export { inMemoryVectorStore } from "./memory-store";
+// promote when: with `chunksOf`, above.
+export type { ProjectDescription } from "./project";
 // promote when: each port has an implementation outside this package (a real
 // model, a database, a reranker) and has not changed for one minor release.
 export type {

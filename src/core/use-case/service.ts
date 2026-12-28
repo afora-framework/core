@@ -5,6 +5,8 @@ import type {
 import { frozenJson, type JsonValue } from "../json";
 import type { ILogger } from "../logger/logger";
 import { Kind } from "../symbols/kind";
+import type { TraceAttributes } from "../tracing/tracing";
+import { type ServiceSpan, serviceTrace } from "./service-trace";
 import type { Principal } from "./types/access.interface";
 import { InvalidUseCaseDeclaration } from "./use-case";
 
@@ -63,6 +65,15 @@ export interface ServiceScope {
 	 * @experimental
 	 */
 	readonly signal?: AbortSignal;
+	/**
+	 * Starts a span that is a child of the span of the call, that of the use
+	 * case that asked for the service first. Absent when nothing traces. Its attributes are strings, numbers and booleans;
+	 * anything else is dropped. One left open ends with the call. It never
+	 * throws. Put no value of the call in it: no input, answer or key.
+	 *
+	 * @experimental
+	 */
+	startSpan?(name: string, attributes?: TraceAttributes): ServiceSpan;
 	/** The variables of `environment` for this call. */
 	environment<Environment extends AnyEnvironment>(
 		environment: Environment,
@@ -93,6 +104,14 @@ export function requestIdOf(context: unknown): string {
 export type ServiceFactory<Value = unknown> = (
 	scope: ServiceScope,
 ) => Value | Promise<Value>;
+
+/** Key of the tracing of a service, on its declaration. */
+export const ServiceTraceKey: unique symbol = Symbol("afora.service.trace");
+
+/** A service declaration with its tracing, as `serviceOf` makes it. */
+export interface TracedServiceDeclaration {
+	readonly [ServiceTraceKey]?: typeof serviceTrace;
+}
 
 /** The factories of the services of an application, by service name. */
 export type ServiceFactories = Readonly<Record<string, ServiceFactory>>;
@@ -144,7 +163,11 @@ export function serviceOf<Value>(name: string): ServiceDeclaration<Value> {
 			},
 		});
 	}
-	return Object.freeze({ [Kind]: "service" as const, name });
+	return Object.freeze({
+		[Kind]: "service" as const,
+		name,
+		[ServiceTraceKey]: serviceTrace,
+	});
 }
 
 /** Whether `value` is a service made by {@link serviceOf}. */

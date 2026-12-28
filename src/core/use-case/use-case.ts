@@ -163,9 +163,10 @@ import {
 	requestIdOf,
 	type ServiceDeclaration,
 	type ServiceScope,
+	ServiceTraceKey,
 	serviceFactoriesOf,
+	type TracedServiceDeclaration,
 } from "./service";
-import { tracedService } from "./service-trace";
 import { takeStatus } from "./status";
 import type { Step } from "./steps/actions";
 import {
@@ -1440,6 +1441,10 @@ function serviceOfCall(
 			environment: (environment) =>
 				(scope.environments?.get(environment) ?? environment.load()) as never,
 		};
+		const startSpan = (service as TracedServiceDeclaration)[
+			ServiceTraceKey
+		]?.startSpanOf(made, () => state);
+		if (startSpan) Object.assign(serviceScope, { startSpan });
 		value = Promise.resolve().then(() => factory(serviceScope));
 		// Awaited by the use cases that read it; never an unhandled rejection.
 		value.catch(() => {});
@@ -1828,6 +1833,14 @@ export abstract class AbstractUseCase<
 					context: state.scope?.context ?? state.context,
 				};
 			}
+			// The outermost use case of a call ends the spans its services
+			// left open: it marks the values of the services under `""`.
+			const made = state.scope?.services as Map<string, unknown> | undefined;
+			const outermost = made?.has("") === false;
+			if (outermost) made?.set("", undefined);
+			const endServiceSpans = () => {
+				if (outermost) (made?.get("") as (() => void) | undefined)?.();
+			};
 			// Its span starts before the dependencies are resolved, so that
 			// their failures show.
 			const tracer = resolveTracer(state.scope?.tracer, state.owner);
@@ -1966,6 +1979,7 @@ export abstract class AbstractUseCase<
 				resolved = dependencies;
 			} catch (error) {
 				if (tracer !== undefined) {
+					endServiceSpans();
 					failSpan(span, error, ExceptionLayers.UseCase);
 					untrace(state);
 				}
@@ -1980,12 +1994,14 @@ export abstract class AbstractUseCase<
 					(resolved as Record<string, unknown>)[key] =
 						span === undefined
 							? made
-							: tracedService(
+							: ((declaration.dependencies[key] as TracedServiceDeclaration)[
+									ServiceTraceKey
+								]?.view(
 									made,
 									(declaration.dependencies[key] as AnyService).name,
 									source,
 									() => (state.active ? state : undefined),
-								);
+								) ?? made);
 				}
 				state.resolved = Object.freeze(resolved);
 				if (declaration.steps !== undefined) {
@@ -2055,6 +2071,7 @@ export abstract class AbstractUseCase<
 					outcome: "ok",
 					ms: elapsed(started),
 				});
+				endServiceSpans();
 				endSpan(span);
 				// Read by the command that runs it for an output; `execute`
 				// gives the body only.
@@ -2067,6 +2084,7 @@ export abstract class AbstractUseCase<
 					{ useCase: source, ms: elapsed(started) },
 					error,
 				);
+				endServiceSpans();
 				failSpan(span, error, ExceptionLayers.UseCase);
 				throw error;
 			} finally {
