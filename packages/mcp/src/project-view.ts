@@ -47,6 +47,8 @@ interface UseCaseFacts {
 	readonly idempotent?: true;
 	readonly limits?: readonly unknown[];
 	readonly live?: LiveView;
+	/** The flags it reads. */
+	readonly flags?: readonly unknown[];
 	readonly input?: readonly string[];
 	/** The keys of each part of an answer given in parts. */
 	readonly parts?: readonly string[];
@@ -84,7 +86,7 @@ function idViewOf(strategy: IdStrategy): EntityIdView {
 interface ProjectFacts {
 	readonly namedViews: Pick<
 		ProjectView,
-		"queues" | "jobs" | "schedules" | "teams"
+		"queues" | "jobs" | "schedules" | "flags" | "teams"
 	>;
 	readonly name?: string;
 	readonly entities: Readonly<Record<string, Json>>;
@@ -205,6 +207,8 @@ export interface ProjectView {
 	readonly jobs?: readonly NamedView[];
 	/** What enqueues its jobs by itself, and when; left out when it declares none. */
 	readonly schedules?: readonly NamedView[];
+	/** The flags, their default and whether a client may be told of them; left out when it declares none. */
+	readonly flags?: readonly NamedView[];
 	/** Who is in a tenant and with which role; left out when it declares none. */
 	readonly teams?: readonly NamedView[];
 	readonly operations: readonly {
@@ -227,6 +231,8 @@ export interface ProjectView {
 		readonly access?: Json;
 		readonly idempotent?: true;
 		readonly limits?: readonly unknown[];
+		/** The flags it reads. */
+		readonly flags?: readonly unknown[];
 		/** For a use case of a formula: what replaces it or runs around it; what it lets through that the formula would not is in `notes`. */
 		readonly around?: readonly string[];
 		readonly live?: LiveView;
@@ -308,9 +314,14 @@ export function kebab(text: string): string {
 	);
 }
 
+/** Whether `accessText` says anyone may call, behind a flag or not. */
+const isPublicText = (access: string): boolean =>
+	access === "public" || access.startsWith("public; ");
+
 function accessText(access: Json | undefined): string {
 	if (!access) return "open";
-	if (access.public === true) return "public";
+	const flag = typeof access.flag === "string" ? [`flag: ${access.flag}`] : [];
+	if (access.public === true) return ["public", ...flag].join("; ");
 	const scopes = Array.isArray(access.scopes) ? access.scopes : [];
 	const parts = [
 		scopes.length > 0 ? `scopes: ${scopes.join(", ")}` : "authenticated",
@@ -320,7 +331,7 @@ function accessText(access: Json | undefined): string {
 	if (isObject(access.owner))
 		parts.push(`owner: ${String(access.owner.input)}`);
 	if (access.verified === true) parts.push("verified email");
-	return parts.join("; ");
+	return [...parts, ...flag].join("; ");
 }
 
 /** The backend of a queue, the same from a spec and from a description: one of the catalog with its options, or written by hand. */
@@ -330,7 +341,7 @@ function backendViewOf({ use, options, opaque }: Json): unknown {
 	return { use, ...(given ? { options } : {}) };
 }
 
-/** The `queues`, `jobs`, `schedules` and `teams` of a spec or a description, when there are any. */
+/** The `queues`, `jobs`, `schedules`, `flags` and `teams` of a spec or a description, when there are any. */
 function namedViewsOf(source: Json): ProjectFacts["namedViews"] {
 	const views = (declared: unknown): NamedView[] =>
 		Object.entries(isObject(declared) ? declared : {}).map(
@@ -347,8 +358,11 @@ function namedViewsOf(source: Json): ProjectFacts["namedViews"] {
 	);
 	const jobs = views(source.jobs);
 	const schedules = views(source.schedules);
+	// What its value is reads differently in a spec and in a description.
+	const flags = views(source.flags).map(({ field: _, ...flag }) => flag);
 	const teams = views(source.teams);
 	return {
+		...(flags.length > 0 ? { flags } : {}),
 		...(queues.length > 0 ? { queues } : {}),
 		...(jobs.length > 0 ? { jobs } : {}),
 		...(schedules.length > 0 ? { schedules } : {}),
@@ -517,6 +531,7 @@ function viewOf(facts: ProjectFacts): ProjectView {
 				ids: known?.ids ?? { input: {}, response: {} },
 				...(known?.route ? { route: known.route } : {}),
 				...(known?.access ? { access: known.access } : {}),
+				...(known?.flags ? { flags: known.flags } : {}),
 				...(known?.idempotent ? { idempotent: true as const } : {}),
 				...(known?.limits ? { limits: known.limits } : {}),
 				...(around ? { around: around.around } : {}),
@@ -568,7 +583,7 @@ function viewOf(facts: ProjectFacts): ProjectView {
 		}
 		if (http || sink?.name === "mcpTools" || sink?.name === "websocket") {
 			const guarded = routes.filter(
-				(route) => route.access !== "open" && route.access !== "public",
+				(route) => route.access !== "open" && !isPublicText(route.access),
 			);
 			if (guarded.length > 0 && !hasAuth && sink?.name !== "openapi") {
 				notes.push(
@@ -784,6 +799,7 @@ export function projectViewOfSpec(
 				: {}),
 			...(isObject(value.route) ? { route: value.route } : {}),
 			...(isObject(value.access) ? { access: value.access } : {}),
+			...(Array.isArray(value.flags) ? { flags: value.flags } : {}),
 			...(value.idempotent === true ? { idempotent: true as const } : {}),
 			...(Array.isArray(value.limits) ? { limits: value.limits } : {}),
 			...liveViewOf(value),
@@ -1062,6 +1078,7 @@ export function projectViewOfDescription(description: unknown): ProjectView {
 				: {}),
 			...(isObject(value.route) ? { route: value.route } : {}),
 			...(isObject(value.access) ? { access: value.access } : {}),
+			...(Array.isArray(value.flags) ? { flags: value.flags } : {}),
 			...(value.idempotent === true ? { idempotent: true as const } : {}),
 			...(Array.isArray(value.limits) ? { limits: value.limits } : {}),
 			...liveViewOf(value),
@@ -1277,6 +1294,7 @@ export function projectDifferences(
 		["queue", "queues"],
 		["job", "jobs"],
 		["schedule", "schedules"],
+		["flag", "flags"],
 		["team", "teams"],
 		["subscription", "subscriptions"],
 	] as const) {
@@ -1306,6 +1324,7 @@ export function projectDifferences(
 			"idempotent",
 			"limits",
 			"live",
+			"flags",
 		] as const) {
 			// Topics an application derives are not in its file.
 			if (key === "live" && inApp.live?.derived) continue;

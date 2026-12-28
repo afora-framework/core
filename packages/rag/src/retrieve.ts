@@ -232,7 +232,7 @@ export const retrieve = useCasePluginOf<"retrieve", RetrieverMaker>(
 						},
 					});
 				}
-				const [vector] = await embedder.embed([query]);
+				const [vector] = await embedder.embed([query], { as: "query" });
 				const wanted = limit ?? 8;
 				const filter: Filter = {
 					...filters,

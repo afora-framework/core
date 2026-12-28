@@ -253,6 +253,11 @@
 					"path": "docs/schedules.md",
 					"type": "concept"
 				},
+				{
+					"title": "Feature flags",
+					"path": "docs/flags.md",
+					"type": "guide"
+				},
 				{ "title": "Logging", "path": "docs/logging.md", "type": "concept" },
 				{ "title": "Tracing", "path": "docs/tracing.md", "type": "concept" },
 				{
@@ -444,6 +449,16 @@
 				{
 					"title": "@afora/rag",
 					"path": "packages/rag/README.md",
+					"type": "reference"
+				},
+				{
+					"title": "@afora/embed-local",
+					"path": "packages/embed-local/README.md",
+					"type": "reference"
+				},
+				{
+					"title": "@afora/vector-sqlite",
+					"path": "packages/vector-sqlite/README.md",
 					"type": "reference"
 				},
 				{

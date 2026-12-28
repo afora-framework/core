@@ -168,6 +168,12 @@ export function listingOf(
 		refuse(source, `The output has no operation "${from}".`);
 	}
 	const { access } = operation;
+	if (access?.flag !== undefined) {
+		refuse(
+			source,
+			`"${from}" asks for a flag: a listing behind one is not read for a site.`,
+		);
+	}
 	if (
 		(access !== undefined &&
 			!(Object.keys(access).length === 1 && access.public === true)) ||

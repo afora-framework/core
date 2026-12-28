@@ -19,6 +19,7 @@ import {
 } from "../entity-events";
 import { canonicalExpires } from "../entity-expires";
 import { canonicalEntitySchema } from "../entity-schema";
+import { flagExportOf } from "../flags";
 import { aroundInCode, aroundInEntry } from "../formula-around";
 import { visible } from "../formula-data";
 import { installedFormulas, type PackageExport } from "../formula-installed";
@@ -344,6 +345,17 @@ class Emitter {
 		const names = this.local.get(file) ?? new Set<string>();
 		this.local.set(file, names.add(name));
 		return name;
+	}
+
+	/** The flag `name`, from `flags.ts` or from the extended spec that has it. */
+	flag(name: string): string {
+		const via = this.scope.flags.get(name)?.via;
+		if (via === undefined) {
+			return this.generated("flags.ts", flagExportOf(name));
+		}
+		const names = this.extended.get(via) ?? new Set<string>();
+		this.extended.set(via, names.add(flagExportOf(name)));
+		return flagExportOf(name);
 	}
 
 	/** The team `name`, from `teams.ts` or from the extended spec that has it. */
@@ -1603,6 +1615,12 @@ function useCaseDoc(
 	if (spec.context !== undefined) {
 		props.push(["context", blueprintRefDoc(spec.context, e)]);
 	}
+	if (Array.isArray(spec.flags) && spec.flags.length > 0) {
+		props.push([
+			"flags",
+			listDoc((spec.flags as string[]).map((name) => e.flag(name))),
+		]);
+	}
 	if (spec.parts !== undefined) {
 		props.push(["parts", blueprintRefDoc(spec.parts, e)]);
 	}
@@ -2308,6 +2326,7 @@ export function generate(
 		taken: new Set([
 			...catalog().reservedDeclarationNames,
 			...takenNames,
+			...[...scope.flags.keys()].map(flagExportOf),
 			...(spec.delivery === undefined ? [] : [DELIVERIES]),
 			...(spec.idempotency === undefined ? [] : [IDEMPOTENCY_KEYS]),
 			...(spec.audit === undefined ? [] : [AUDIT_ENTRIES]),
@@ -2628,6 +2647,40 @@ export function generate(
 		]);
 	}
 
+	const flags = Object.entries(spec.flags ?? {}).sort(([a], [b]) =>
+		a < b ? -1 : 1,
+	);
+	if (flags.length > 0) {
+		const e = emitterOf("flags.ts");
+		emitters.set("flags.ts", e);
+		bodies.set(
+			"flags.ts",
+			flags.map(([name, flag]) => [
+				"export const ",
+				flagExportOf(name),
+				" = ",
+				callWithObject(
+					e.bind(EXPERIMENTAL, "flagOf", providers.taken),
+					objectDoc(
+						[
+							["name", literal(name)],
+							["field", returnsDoc(flag.field, e)],
+							[
+								"default",
+								flag.default === undefined
+									? "undefined"
+									: literal(flag.default as Json),
+							],
+							...(flag.visible === true ? [["visible", "true"] as const] : []),
+						],
+						true,
+					),
+				),
+				";",
+			]),
+		);
+	}
+
 	const teams = Object.entries(spec.teams ?? {});
 	if (teams.length > 0) {
 		const e = emitterOf("teams.ts");
@@ -2858,6 +2911,17 @@ export function generate(
 			),
 		]);
 	}
+	if (flags.length > 0) {
+		props.push([
+			"flags",
+			objectDoc(
+				flags.map(([name]) => [
+					name,
+					app.generated("flags.ts", flagExportOf(name)),
+				]),
+			),
+		]);
+	}
 	for (const [key, kind] of [
 		["properties", "property"],
 		["blueprints", "blueprint"],
@@ -2939,6 +3003,13 @@ export function generate(
 	for (const { name, via } of scope.teams.values()) {
 		if (via === undefined) continue;
 		inheritedByRef.set(via, [...(inheritedByRef.get(via) ?? []), name]);
+	}
+	for (const [name, { via }] of scope.flags) {
+		if (via === undefined) continue;
+		inheritedByRef.set(via, [
+			...(inheritedByRef.get(via) ?? []),
+			flagExportOf(name),
+		]);
 	}
 	for (const [ref, names] of inheritedByRef) {
 		const info = extendedInfo.get(ref) as { from: string };

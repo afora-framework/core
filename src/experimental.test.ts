@@ -28,7 +28,7 @@ function exportsWithComments(): { line: string; comment: string[] }[] {
 describe("@afora/core/experimental", () => {
 	test("every export has a promote when: comment right above it (#305)", () => {
 		const exports = exportsWithComments();
-		expect(exports.length).toBe(105);
+		expect(exports.length).toBe(112);
 		const missing = exports
 			.filter(
 				({ comment }) =>
@@ -96,6 +96,7 @@ describe("@afora/core/experimental", () => {
 			"EmailNotVerified",
 			"EncryptedValueUnreadable",
 			"EncryptionKeyRequired",
+			"FlagUnavailable",
 			"FormulaConflict",
 			"FormulaRequirementMissing",
 			"FormulaSensitiveKey",
@@ -107,6 +108,8 @@ describe("@afora/core/experimental", () => {
 			"InvalidDeliveryRequest",
 			"InvalidEncryptedKey",
 			"InvalidEncryptionKeys",
+			"InvalidFlagDeclaration",
+			"InvalidFlagRules",
 			"InvalidFormula",
 			"InvalidFormulaOption",
 			"InvalidIdempotencyKey",
@@ -141,6 +144,7 @@ describe("@afora/core/experimental", () => {
 			"eventStreamComment",
 			"eventStreamFrame",
 			"feed",
+			"flagOf",
 			"formulaCatalogOf",
 			"formulaChangesOf",
 			"formulaEntriesOf",
@@ -151,6 +155,7 @@ describe("@afora/core/experimental", () => {
 			"formulasOf",
 			"idempotencyContract",
 			"idempotencyKeysOf",
+			"inMemoryFlags",
 			"jobOf",
 			"joinedFormulaOptions",
 			"joinedPresentedKeys",
@@ -174,6 +179,8 @@ describe("@afora/core/experimental", () => {
 			"queueBackendOf",
 			"queueContract",
 			"recentTracer",
+			"repositoryFlags",
+			"ruleSetOf",
 			"scheduleProblemOf",
 			"sensitivePathOf",
 			"sitemap",

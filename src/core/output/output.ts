@@ -3,6 +3,7 @@ import { isCommand } from "../command/command";
 import type { AnyCommand } from "../command/types/command.interface";
 import type { CurrentDeliveryInfo } from "../delivery/current";
 import { ExceptionLayers } from "../exception/enums/exception-layers";
+import type { FlagsHeld } from "../flags/key";
 import { resolveLogger } from "../logger/logger";
 import { presentationEntryOf } from "../presentation/presentation";
 import type { UseCasePresentation } from "../presentation/types/presentation.interface";
@@ -25,6 +26,7 @@ import {
 	CallerSpanKey,
 	type CheckedTenant,
 	CurrentDeliveryKey,
+	FlagsKey,
 	OriginKey,
 	StatusKey,
 	TenantScopesKey,
@@ -35,8 +37,14 @@ import { withStatus } from "../use-case/status";
 import { scopeContextKeysOf } from "../use-case/tenant";
 import type { LiveDeclaration } from "../use-case/types/live.interface";
 import type { AnyUseCaseClass } from "../use-case/use-case";
-import { accessGuardOf, guardedInvoke, handedContext } from "./access";
+import {
+	accessGuardOf,
+	flagGateOf,
+	guardedInvoke,
+	handedContext,
+} from "./access";
 import { DuplicateOperation, InvalidOutputStage } from "./exceptions";
+import { OperationUseCaseKey } from "./flag-client";
 import { idempotentRunOf, type KeyedRunOptions } from "./idempotency";
 import { limitGuardOf } from "./limits";
 import { replacedInvoke } from "./problem";
@@ -151,7 +159,9 @@ function withOrigin(
 	options: OperationCallOptions | undefined,
 	isAudited: boolean,
 	tenant?: CheckedTenant,
+	flags?: FlagsHeld,
 ): KeyedRunOptions {
+	const held = flags === undefined ? run : { ...run, [FlagsKey]: flags };
 	if (
 		options === undefined ||
 		(options.principal === undefined &&
@@ -159,10 +169,10 @@ function withOrigin(
 			options.idempotencyKey === undefined)
 	) {
 		// The audit log tells a request without a caller from the process itself.
-		return isAudited ? { ...run, [OriginKey]: {} } : run;
+		return isAudited ? { ...held, [OriginKey]: {} } : held;
 	}
 	return {
-		...run,
+		...held,
 		...(options.idempotencyKey === undefined
 			? {}
 			: { idempotencyKey: options.idempotencyKey }),
@@ -352,6 +362,7 @@ function operationsOfCommand(
 						UseCase.blueprint,
 						UseCase.dependencies,
 					);
+		const gate = flagGateOf(id, UseCase, command.context);
 		const limits = useCaseLimitsOf(UseCase);
 		const live = useCaseLiveOf(UseCase);
 		const limit =
@@ -402,6 +413,7 @@ function operationsOfCommand(
 			...(isVersionedUseCase(UseCase) ? { versioned: true } : {}),
 			...(useCaseOriginOf(UseCase)?.postOnly ? { postOnly: true } : {}),
 			meta: Object.freeze({}),
+			[OperationUseCaseKey]: UseCase,
 			invoke: tracedInvoke(
 				output,
 				id,
@@ -411,6 +423,15 @@ function operationsOfCommand(
 					? async (input, given, span) => {
 							const options = await withTenantScopes(guard, given);
 							const call = guard.check(input, options);
+							// Only a flag the access asks for is awaited.
+							const flags =
+								gate === undefined
+									? undefined
+									: await gate(
+											options?.principal,
+											call.options?.context,
+											call.tenant,
+										);
 							await limitOf(given)?.({
 								input,
 								context: call.options?.context,
@@ -422,7 +443,13 @@ function operationsOfCommand(
 								withPartsOf(
 									withSpanOf(
 										withDeliveryOf(
-											withOrigin(call.options, options, isAudited, call.tenant),
+											withOrigin(
+												call.options,
+												options,
+												isAudited,
+												call.tenant,
+												flags,
+											),
 											options,
 										),
 										span,

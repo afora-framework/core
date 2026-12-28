@@ -5,6 +5,7 @@
 ### What behaves differently from beta 6
 
 - **`signal` is a new member of a use case,** so a property or method of that name in a subclass of yours now clashes with it: rename it (#675).
+- **`flags` is a new member of a use case that declares flags,** and a refusal of `access` may have `details.reason: "flag"` for the server: a `switch` over the reasons has one more case (#373).
 
 ### Language models
 
@@ -18,9 +19,11 @@
 
 ### Retrieval
 
-- **`@afora/rag`,** a new package, experimental: the ports `Embedder`, `VectorStore`, `Reranker` and `Retriever`, `inMemoryVectorStore`, `lexicalRanker` (BM25), `hybridRetriever`, which fuses a ranking by words with one by vectors, and `fakeEmbedder` for tests. A store opened with another embedder is an error that says to rebuild the index. See [Retrieval](docs/rag.md) (#395).
+- **`@afora/rag`,** a new package, experimental: the ports `Embedder`, `VectorStore`, `Reranker` and `Retriever`, `inMemoryVectorStore`, `lexicalRanker` (BM25), `hybridRetriever`, which fuses a ranking by words with one by vectors, and `fakeEmbedder` for tests. `embed` is told what its texts are, `{ as: "query" }` for what is asked and a document when left out, for a model that tells them apart. A store opened with another embedder is an error that says to rebuild the index. See [Retrieval](docs/rag.md) (#395).
 - **Contract kits for a vector store and an embedder,** experimental: `vectorStoreContract` and `embedderContract` in `@afora/rag/testing` check a store or an embedder of your own against the port. See [the kits](docs/rag.md#checking-your-own-store-or-embedder) (#397).
 - **The declarations of a project as chunks,** experimental: `chunksOf` in `@afora/rag/experimental` reads `app.describe()`, and `chunksOfSpec` in the new entry `@afora/codegen/chunks` reads an `afora.json`. No default, example, environment value or content of a sensitive key is in them. See [Chunks of a project](docs/rag.md#chunks-of-a-project) (#396).
+- **`@afora/embed-local`,** a new package, experimental: `localEmbedder` runs a small multilingual model on the machine with Transformers.js (an optional peer), downloaded only when you ask and checked by hash, and `ollamaEmbedder` (`./ollama`) uses a server of Ollama. An `afora.json` names both, from the catalog of `./std`. See [the package](packages/embed-local/README.md) (#398).
+- **`@afora/vector-sqlite`,** a new package, experimental: `sqliteVectorStore` keeps vectors in a SQLite file with `sqlite-vec` (an optional peer), on Bun and Node, with an exact search inside the filter. See [the package](packages/vector-sqlite/README.md) (#398).
 - **`afora rag index`,** experimental: keeps an index of the chunks of a project, embedding only what changed, with `--dry-run`, `--watch` and `--force`. A change of embedder rebuilds it and says so. See [The index](docs/rag.md#the-index) and [the command](docs/cli.md#afora-rag-index) (#400).
 - `@afora/rag/domain` (experimental): the formula `retrievable` indexes the rows of an entity by events, and `retrieverOf` finds them for a query, limited to what the caller may read, by owner and tenant. Both can be named in an `afora.json`. See [Retrieval over entities](docs/rag.md#retrieval-over-entities) (#402, #403).
 - A subscription of a formula may say `tenant: true`: it runs in the tenant the event holds (#402).
@@ -35,6 +38,13 @@
 - **Localized fields,** experimental: `localizedPluginOf` and `ctx.localizedOf` declare one value per language, the standard `update` changes the languages it is given, `?lang=` (and `Accept-Language`, with `languages.negotiate`) answers in one, and `where`, `orderBy` and `indexes` take a path as `title.pt`. See [Localized fields](docs/localized.md) (#677).
 - **OpenAPI says both shapes of such a response,** and `clientOf` takes `lang` and types the answer in one language (#677).
 - **`afora.json` declares them** with `languages` and `{ "localized": ... }` (#677).
+
+### Feature flags
+
+- **`flagOf` declares a value read per call from rules,** experimental (#373): `flags` and `flagProvider` of an application, `this.flags` and `$flags`, rules by subject, scope, tenant, claim and percent, `inMemoryFlags`, `repositoryFlags` and `flagProviderContract`. See [Feature flags](docs/flags.md).
+- **`access: { flag }` opens an operation only while the flag is on,** with the same 403 as any other refusal, and a 503 (`FlagUnavailable`) when the flag or its saved rules cannot be read. `accessChangesOf` counts losing it as weaker.
+- **An HTTP output serves the values of the visible flags at `<contracts path>/flags`,** per caller and never cached; a flag that is not visible appears in nothing a client reads.
+- **`flags` is in `afora.json`,** in `describe()` and in `afora_project`.
 
 ### Sites
 

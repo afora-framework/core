@@ -245,6 +245,12 @@ describe("a listing that is not for anyone", () => {
 		expect(() => declare({ access: { public: true } })).not.toThrow();
 	});
 
+	test("nor one behind a flag, whoever its access lets in (#679)", () => {
+		expect(() => declare({ access: { public: true, flag: "beta" } })).toThrow(
+			/asks for a flag/,
+		);
+	});
+
 	test("an undeclared access follows access.required (#679)", () => {
 		expect(() => declare({}, undefined, true)).toThrow(/declares no access/);
 		expect(() => declare({})).not.toThrow();

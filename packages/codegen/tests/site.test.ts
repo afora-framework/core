@@ -87,6 +87,22 @@ describe("sitemap and feed in afora.json", () => {
 		]);
 	});
 
+	test("refuse a listing behind a flag (#679)", () => {
+		const flagged = {
+			...spec(undefined, undefined, {
+				access: { public: true, flag: "newList" },
+			}),
+			flags: { newList: { field: "boolean", default: false } },
+		};
+		const found = validateSpec(flagged as never).filter(({ message }) =>
+			message.includes("asks for a flag"),
+		);
+		expect(found.map(({ path }) => path.join("."))).toEqual([
+			"outputs.News.pipe.0.options.from",
+			"outputs.Seo.pipe.0.options.entries.0.from",
+		]);
+	});
+
 	test("are generated with their options (#679)", () => {
 		const files = JSON.stringify(generate(spec() as never));
 		expect(files).toContain("@afora/core/experimental");

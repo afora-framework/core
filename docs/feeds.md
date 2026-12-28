@@ -127,7 +127,7 @@ export async function site(request: Request): Promise<Response> {
 
 The listing is called as a request with no principal: the same coercion, the same `access`, no cookie and no header. Its `limits` do not count these calls, since the document is kept. What it answers is what is listed, so a draft stays out because the listing leaves it out, a soft-deleted row because no query gives it, and a sensitive key is masked as in any answer.
 
-- **Only for anyone.** A listing whose `access` is anything but `{ public: true }` is refused when the output is declared. One with no `access` is refused under `access.required`, and else read, with a warning in the log (`output.undeclared_access`).
+- **Only for anyone.** A listing whose `access` is anything but `{ public: true }` is refused when the output is declared, one behind a [flag](flags.md) included. One with no `access` is refused under `access.required`, and else read, with a warning in the log (`output.undeclared_access`).
 - **Only a listing.** A list, or a page: `{ items, total, limit, offset }`, followed by `offset`, or `{ items, next }`, followed by `after`. The input needs that key. A route that is not a `get` is refused.
 - **Addresses** start with `origin`, never with a header of the request. `origin` is `https://site.example`, with no path; `http` only for localhost.
 

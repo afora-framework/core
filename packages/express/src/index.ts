@@ -376,6 +376,12 @@ export const express = sinkOf<Express, ExpressOptions, ExpressHooks>({
 				send(response, served.handle(requestOf(request, response)));
 			});
 		}
+		const { flags } = table;
+		if (flags) {
+			app.get(flags.path, ...middlewares, async (request, response) => {
+				send(response, await flags.handle(requestOf(request, response)));
+			});
+		}
 		// The streams of the stages before this one, such as `sse`.
 		for (const stream of table.streams ?? []) {
 			app.get(stream.path, ...middlewares, async (request, response) => {

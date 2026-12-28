@@ -287,6 +287,16 @@ export interface RouteTable {
 		handle(request?: Pick<HttpRequest, "header">): HttpResult;
 	};
 	/**
+	 * The route of the values of the visible flags for who asks, a `GET` of
+	 * `<contracts path>/flags`, when `contracts` is set and the application
+	 * declares a visible flag. Experimental.
+	 */
+	readonly flags?: {
+		readonly path: string;
+		/** Never rejects: an error is a problem result. */
+		handle(request: HttpRequest): Promise<HttpResult>;
+	};
+	/**
 	 * The streams of the stages of the output, each a `GET` of `path`, for a
 	 * sink that gives `streams` to `compileRoutes`. Experimental.
 	 */

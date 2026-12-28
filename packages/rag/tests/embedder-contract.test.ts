@@ -136,3 +136,33 @@ describe("embedderContract fails an embedder that (#397)", () => {
 		expect(await failed(short)).toEqual([batches]);
 	});
 });
+
+describe("embedderContract fails an embedder that, told what a text is (#398)", () => {
+	test("gives another length for a query (#398)", async () => {
+		const short = broken(async (texts, options) => {
+			const vectors = await fake.embed(texts);
+			return options?.as === "query"
+				? vectors.map((vector) => vector.slice(1))
+				: vectors;
+		});
+		expect(await failed(short)).toEqual([
+			"gives vectors of its dimensions for a query and for a document",
+		]);
+	});
+
+	test("does not take a text for a document when `as` is left out (#398)", async () => {
+		const query = broken(async (texts, options) => {
+			const vectors = await fake.embed(texts);
+			return (options?.as ?? "query") === "query"
+				? vectors.map((vector) => [...vector].reverse())
+				: vectors;
+		});
+		expect(await failed(query)).toEqual([
+			"embeds a document when `as` is left out",
+		]);
+	});
+
+	test("takes one argument, and passes (#398)", async () => {
+		expect(await failed(broken((texts) => fake.embed(texts)))).toEqual([]);
+	});
+});

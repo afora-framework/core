@@ -1903,15 +1903,23 @@ const UseCaseRoute = Type.Object(
 	},
 );
 
+const AccessFlag = Type.Optional(
+	Type.String({
+		description:
+			"A boolean flag of flags that must be on for the caller: off is a 403. Experimental.",
+	}),
+);
+
 const UseCaseAccess = Type.Union(
 	[
 		Type.Object(
-			{ public: Type.Literal(true) },
+			{ public: Type.Literal(true), flag: AccessFlag },
 			{ additionalProperties: false, description: "Anyone may call." },
 		),
 		Type.Object(
 			{
 				public: Type.Optional(Type.Literal(false)),
+				flag: AccessFlag,
 				scopes: Type.Optional(
 					StringList("Scopes the caller must have, all of them."),
 				),
@@ -2055,6 +2063,11 @@ const WrittenUseCaseDeclaration = Type.Object(
 		limits: Type.Optional(UseCaseLimits),
 		live: Type.Optional(UseCaseLive),
 		presentation: Presentation,
+		flags: Type.Optional(
+			StringList(
+				"The flags it reads, in this.flags or $flags.<name>. Experimental.",
+			),
+		),
 		versioned: Type.Optional(
 			Type.Boolean({
 				default: false,
@@ -2416,6 +2429,23 @@ export const specSchema = Type.Object(
 		queues: Type.Optional(Queues),
 		jobs: Type.Optional(Jobs),
 		schedules: Type.Optional(Schedules),
+		flags: Type.Optional(
+			Type.Record(
+				Type.String({ pattern: KEY }),
+				Type.Object(
+					{
+						field: FieldRef,
+						default: Type.Optional(Type.Unknown()),
+						visible: Type.Optional(Type.Boolean({ default: false })),
+					},
+					{ additionalProperties: false },
+				),
+				{
+					description:
+						'Flags by name: { "newCheckout": { "field": "boolean", "default": false, "visible": true } }. A visible flag is told to clients. Experimental.',
+				},
+			),
+		),
 		teams: Type.Optional(Teams),
 		subscriptions: Type.Optional(Subscriptions),
 		services: Type.Optional(Services),

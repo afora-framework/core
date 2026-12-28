@@ -95,6 +95,7 @@ export function rootTypesOf(
 	input: Fields | undefined,
 	context: Fields | undefined,
 	dependencies: ReadonlyMap<string, Decl>,
+	flags?: Fields,
 ): ReadonlyMap<string, StepType> {
 	const environments = [...dependencies].flatMap(([name, decl]) =>
 		decl?.kind === "environment"
@@ -107,6 +108,7 @@ export function rootTypesOf(
 		["env", objectOfTypes(Object.fromEntries(environments))],
 		["delivery", objectOfTypes({ id: string, attempt: integer }, true)],
 		["now", string],
+		...(flags ? [["flags", objectOfTypes(flags)] as const] : []),
 	]);
 }
 

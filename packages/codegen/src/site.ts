@@ -25,9 +25,16 @@ function sourcesOf(
 /** Why the listing of `useCase` cannot be read for a site, or `undefined`. */
 function refusalOf(id: string, useCase: Decl): string | undefined {
 	const { access, route } = useCase.spec;
+	if (isObject(access) && access.flag !== undefined) {
+		return `"${id}" asks for a flag: a listing behind one is not read for a site.`;
+	}
 	if (
 		access !== undefined &&
-		!(isObject(access) && Object.keys(access).join() === "public")
+		!(
+			isObject(access) &&
+			access.public === true &&
+			Object.keys(access).length === 1
+		)
 	) {
 		return `"${id}" asks who calls: only a listing whose access is { "public": true } can be read for a site.`;
 	}
