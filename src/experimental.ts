@@ -291,7 +291,9 @@ export {
 } from "./core/output/operation-tools";
 // promote when: with `LiveLink`, for a sink that reads a query again.
 export { uncountedCallOf } from "./core/output/output";
+// promote when: with `feed`.
 export { sitemap } from "./core/output/sitemap";
+// promote when: with `sitemap` and `feed`.
 export type {
 	FeedOptions,
 	FeedValue,
