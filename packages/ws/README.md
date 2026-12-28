@@ -484,6 +484,8 @@ Invalid options throw `InvalidOutputStage` when the stage is made.
 | Client sends                    | Server answers                                                              |
 | ------------------------------- | --------------------------------------------------------------------------- |
 | `{ id?, op, input? }`           | `{ id, value }` or `{ id, problem }`                                        |
+| `{ id, op, input?, parts: true }` | `{ id, part }` for each part, then `{ id, value }` or `{ id, problem }`   |
+| `{ cancel: id }`                | the call of that `id` ends with a 499 `CallAborted`; nothing for an `id` that is not running |
 | `{ id?, subscribe: topic }`     | `{ id, subscribed: topic }` or `{ id, problem }`                            |
 | `{ id?, unsubscribe: topic }`   | `{ id, unsubscribed: topic }`                                               |
 | `{ id?, live, input? }`         | `{ id, live: key }`, then `{ live: key }` each time the answer changes, or `{ live: key, end }` |
@@ -497,6 +499,7 @@ Invalid options throw `InvalidOutputStage` when the stage is made.
 | (an event published to a topic) | `{ topic, event: { name, command, operation, entity }, eventId? }` to its subscribers |
 
 - **Calls.** `op` is an operation id. The input is validated by the operation (a 400 problem with `issues`), the response goes through `outputValueOf` (sensitive values masked), and an error is `problemOf` with the status of `statusOf` and the output `statuses`; a 5xx says `"Internal error."` unless `debug` is on or the output declares the exception. An unknown `op` is a 404 `NotFound` problem.
+- **Parts.** An operation with `parts` sends them to a call with `parts: true`, which needs an `id` no running call has; each is masked as a response. Without it the value comes alone. The next part waits while the socket holds over 1 MiB unsent, on a socket that says so (`getBufferedAmount` of Bun, `bufferedAmount`); on one that does not, as on Workers, nothing holds it back. Closing the session aborts every call. `handle` has no connection: it answers the value. Experimental.
 - **`id`** is a non-empty string or a number, echoed in the reply; `null` when the request had none.
 - **`eventId`** is the id of the stored delivery of an event that comes from `outboxEvents`, the same when it is sent again; absent for the others.
 - **Invalid messages.** Text that is not UTF-8 or JSON, a frame that is not an object, an unknown key, not exactly one of the verbs above, `state` without `join` or `update`, `input` without `op` or `live`, `idempotencyKey` without `op`, an `idempotencyKey` that is not a text or is sent to an operation that is not `idempotent`, a `subscribe` or `unsubscribe` topic over 512 bytes (UTF-8), or a message over `maxMessageBytes`: a 400 problem `InvalidWsMessage`, whose `detail` says why.

@@ -36,6 +36,7 @@ import {
 import {
 	parseWsMessage,
 	type WsLivePush,
+	type WsPart,
 	type WsReply,
 	type WsRequest,
 	type WsRequestId,
@@ -44,6 +45,7 @@ import {
 import { type RoomRequest, roomSessionsOf } from "./room-session";
 import { type Rooms, roomsHostOf } from "./rooms";
 import { sse } from "./sse";
+import { after } from "./timer";
 import { areTopicPatterns, type TopicAuthorizer, topicGateOf } from "./topics";
 
 /** The options of the `websocket` sink. JSON, so the stage can live in an `afora.json`. */
@@ -158,6 +160,12 @@ export interface WebSocketEndpoint {
 
 type Obj = Record<string, unknown>;
 
+/** What a session hands a call: the signal that stops it, and what takes its parts. */
+interface Taking {
+	readonly signal: AbortSignal;
+	readonly onPart?: (part: unknown) => Promise<void>;
+}
+
 function isObject(value: unknown): value is Obj {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -232,6 +240,40 @@ const AUTHORIZE_MS = 30_000;
 /** How often a followed query is read with no event. */
 const CHECK_MS = 60_000;
 
+/**
+ * The most bytes a socket holds unsent before the next part of a call waits:
+ * what one slow client makes the process keep.
+ */
+const MAX_BUFFERED = 1_048_576;
+
+/** How a socket says what it has not sent: Bun by a method, others by a property. */
+interface Buffering {
+	getBufferedAmount?(): number;
+	readonly bufferedAmount?: number;
+	/** The socket of the runtime, under that of an adapter such as Hono's. */
+	readonly raw?: Buffering;
+}
+
+/** The bytes `socket` has not sent yet; 0 where it does not say. */
+function bufferedOf(socket: WsSocket): number {
+	const given = socket as WsSocket & Buffering;
+	const of: Buffering = given.raw ?? given;
+	return of.getBufferedAmount?.() ?? of.bufferedAmount ?? 0;
+}
+
+/**
+ * Resolves once `socket` holds little enough unsent, or `signal` is aborted.
+ * Never at once: a cancel, or the close, has to be heard from a generator
+ * that does not wait for anything.
+ */
+async function drained(socket: WsSocket, signal: AbortSignal): Promise<void> {
+	let wait = 0;
+	do {
+		await new Promise<void>((resolve) => after(wait, resolve));
+		wait = Math.min(Math.max(1, wait * 2), 100);
+	} while (!signal.aborted && bufferedOf(socket) > MAX_BUFFERED);
+}
+
 const ROOM_STATUSES: Readonly<Record<string, number>> = {
 	RoomForbidden: 403,
 	NotInRoom: 409,
@@ -265,6 +307,12 @@ interface Pending {
  * - An operation with an `access` checks the caller before it runs (a 401
  *   or 403 problem): the `principal` the session was opened with, else the
  *   `authenticator` hook; with neither it always answers 401.
+ * - `parts: true`, beside `op` and with an `id`, asks for the parts of an
+ *   operation that answers in them: `{ id, part }` for each, masked, then
+ *   the reply. The next part waits while the socket holds over 1 MiB unsent,
+ *   where it says so (`getBufferedAmount`, `bufferedAmount`). `{ cancel: id }`
+ *   aborts that call, which ends with a 499 `CallAborted`, and closing the
+ *   session aborts every call. Experimental.
  * - `idempotencyKey`, beside `op`, is the key of a call to an `idempotent`
  *   operation: a repeat gets the stored answer. A 400 for any other one.
  * - The context comes from the values of the session through the `context`
@@ -340,6 +388,7 @@ export const websocket = sinkOf<
 			id: WsRequestId | null,
 			values: WsValues,
 			known?: Principal | null,
+			taking?: Taking,
 		): Promise<WsReply> => {
 			const operation = served.get(request.op);
 			if (!operation) {
@@ -371,6 +420,8 @@ export const websocket = sinkOf<
 					values,
 					known,
 					idempotencyKey,
+					false,
+					taking,
 				);
 				return { id, value };
 			} catch (error) {
@@ -410,12 +461,18 @@ export const websocket = sinkOf<
 			known: Principal | null | undefined,
 			idempotencyKey?: string,
 			again = false,
+			taking?: Taking,
 		): Promise<unknown> => {
 			const options_: {
 				context?: unknown;
 				principal?: Principal | null;
 				idempotencyKey?: string;
-			} = idempotencyKey === undefined ? {} : { idempotencyKey };
+				onPart?: Taking["onPart"];
+				signal?: AbortSignal;
+			} = {
+				...taking,
+				...(idempotencyKey === undefined ? {} : { idempotencyKey }),
+			};
 			if (operation.context) {
 				const raw: Record<string, string | undefined> = {};
 				for (const key of Object.keys(operation.context.properties)) {
@@ -499,6 +556,7 @@ export const websocket = sinkOf<
 				const read_ = read(message);
 				if ("reply" in read_) return read_.reply;
 				const { request, id } = read_;
+				// With no connection there is nowhere to send parts: the value alone.
 				if ("op" in request)
 					return await call(request, id, extra?.values ?? {}, extra?.principal);
 				return unavailable(id);
@@ -523,7 +581,12 @@ export const websocket = sinkOf<
 			let closed = false;
 			/** Says that the session is gone to the queries it opens and follows. */
 			const over = new AbortController();
-			const send = (reply: WsReply | WsLivePush | WsRoomEnd | string) => {
+			/** The calls with `parts`, by their id, and how many others each id has. */
+			const streaming = new Map<WsRequestId, AbortController>();
+			const calling = new Map<WsRequestId, number>();
+			const send = (
+				reply: WsReply | WsLivePush | WsRoomEnd | WsPart | string,
+			) => {
 				if (closed) return;
 				try {
 					socket.send(
@@ -635,6 +698,58 @@ export const websocket = sinkOf<
 				}
 			};
 
+			/** A call of an operation, whose parts are sent when it asks for them. */
+			const answer = async (
+				request: Extract<WsRequest, { op: string }>,
+				id: WsRequestId | null,
+			): Promise<void> => {
+				const { principal } = sessionOptions;
+				const asks = request.parts === true;
+				if (id !== null && (streaming.has(id) || (asks && calling.has(id)))) {
+					const reason = "A call with this id is still running.";
+					return send({
+						id,
+						problem: problem(
+							new InvalidWsMessage({
+								source: "websocket",
+								details: { reason },
+							}),
+							400,
+						),
+					});
+				}
+				if (!asks || id === null) {
+					if (id !== null) calling.set(id, (calling.get(id) ?? 0) + 1);
+					try {
+						return send(
+							await call(request, id, values, principal, {
+								signal: over.signal,
+							}),
+						);
+					} finally {
+						const others = (id === null ? 0 : (calling.get(id) ?? 0)) - 1;
+						if (others > 0) calling.set(id as WsRequestId, others);
+						else if (id !== null) calling.delete(id);
+					}
+				}
+				const aborter = new AbortController();
+				const { signal } = aborter;
+				streaming.set(id, aborter);
+				try {
+					const reply = await call(request, id, values, principal, {
+						signal,
+						onPart: async (part) => {
+							signal.throwIfAborted();
+							send({ id, part: outputValueOf(part) });
+							await drained(socket, signal);
+						},
+					});
+					send(reply);
+				} finally {
+					streaming.delete(id);
+				}
+			};
+
 			return {
 				async message(data) {
 					if (closed) return;
@@ -643,10 +758,10 @@ export const websocket = sinkOf<
 						const read_ = read(data);
 						if ("reply" in read_) return send(read_.reply);
 						const { request, id } = read_;
-						if ("op" in request) {
-							return send(
-								await call(request, id, values, sessionOptions.principal),
-							);
+						if ("op" in request) return await answer(request, id);
+						if ("cancel" in request) {
+							streaming.get(request.cancel)?.abort();
+							return;
 						}
 						if ("live" in request) return await follow(request, id);
 						if ("unfollow" in request) {
@@ -689,6 +804,7 @@ export const websocket = sinkOf<
 					if (closed) return;
 					closed = true;
 					over.abort();
+					for (const aborter of streaming.values()) aborter.abort();
 					for (const topic of topics) hub?.unsubscribe(topic, socket);
 					topics.clear();
 					for (const stop of queries.values()) stop?.();

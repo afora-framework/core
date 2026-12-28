@@ -573,9 +573,22 @@ function transformed(
 								input: unknown,
 								options?: OperationCallOptions,
 							) {
+								// What it passes on as a part is masked by `parts` too.
+								const { parts } = operation;
+								const onPart = options?.onPart;
 								return respondedWith(
 									operation.response,
-									await invoke.call(this, input, options),
+									await invoke.call(
+										this,
+										input,
+										parts === undefined || onPart === undefined
+											? options
+											: {
+													...options,
+													onPart: (part: unknown) =>
+														onPart(respondedWith(parts, part)),
+												},
+									),
 								);
 							},
 						});
