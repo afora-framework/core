@@ -1,6 +1,5 @@
 import { clearablePathOf } from "../blueprint/clearable-path";
 import { isFileField } from "../blueprint/files";
-import { isSensitiveLocalized } from "../blueprint/localized-info";
 import type {
 	AnyBlueprint,
 	IBlueprint,
@@ -24,6 +23,7 @@ import { isMarked } from "./marks";
 import { markSensitiveKeys } from "./mask";
 import { declareRecordName, isRecordName } from "./name";
 import { applyPlugins, keptKeysOf, RecordPlugins } from "./plugin";
+import { isSensitiveLocalized } from "./sensitive-localized";
 import type {
 	AnyRecordPlugin,
 	IRecordPluginCatalog,

@@ -1,5 +1,5 @@
 import { clearedFieldOf } from "../blueprint/cleared";
-import { hasLocalized } from "../blueprint/in-language";
+import { hasLocalized } from "../blueprint/has-localized";
 import { isBlueprint } from "../blueprint/is-blueprint";
 import { isBlueprintList } from "../blueprint/list";
 import { localizedInfoOf } from "../blueprint/localized-info";

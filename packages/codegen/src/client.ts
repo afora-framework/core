@@ -180,7 +180,15 @@ export function generateClient(
 	);
 	const clientFile = [
 		BANNER,
-		'import { type ClientOf, clientOf, type Transport } from "@afora/core/client";',
+		// A call that answers localized fields takes `lang`, which `ClientOf` lacks.
+		...(writer.localized
+			? [
+					'import { clientOf, type Transport } from "@afora/core/client";',
+					'import type { LocalizedClientOf } from "@afora/core/experimental";',
+				]
+			: [
+					'import { type ClientOf, clientOf, type Transport } from "@afora/core/client";',
+				]),
 		...(live
 			? ['import type { LiveLink } from "@afora/core/experimental";']
 			: []),
@@ -190,7 +198,7 @@ export function generateClient(
 		"export function client(options: {",
 		"\treadonly transport: Transport;",
 		...(live ? ["\treadonly live?: LiveLink;"] : []),
-		"}): ClientOf<typeof contracts> {",
+		`}): ${writer.localized ? "LocalizedClientOf" : "ClientOf"}<typeof contracts> {`,
 		"\treturn clientOf(contracts, options);",
 		"}",
 		"",

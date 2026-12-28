@@ -1022,6 +1022,7 @@ Every export of the entry (#305), with the condition its `// promote when:` comm
 | `LocalizedFactory` | type | Type of `ctx.localizedOf`. | With `localizedPluginOf`. |
 | `LocalizedProperties` | type | The keys of a localized field. | With `localizedPluginOf`. |
 | `LocalizedPathOf` | type | The keys a query reads in one language, `title.pt`. | With `localizedPluginOf`. |
+| `LocalizedClientOf` | type | What `clientOf` returns: `ClientOf`, with `lang` on the calls that answer localized fields. | With `localizedPluginOf`. |
 
 ## `@afora/core/steps`
 

@@ -1,5 +1,5 @@
 import { blueprintFromProperties } from "../blueprint/blueprint";
-import { hasLocalized } from "../blueprint/in-language";
+import { hasLocalized } from "../blueprint/has-localized";
 import { isBlueprint } from "../blueprint/is-blueprint";
 import { invalidValueOf } from "../blueprint/parse";
 import type {
@@ -18,8 +18,8 @@ import { ContractCallFailed, InvalidClientDeclaration } from "./exceptions";
 import { answersOf } from "./live";
 import { oneLanguageOf } from "./one-language";
 import type {
-	ClientOf,
 	ContractProblem,
+	LocalizedClientOf,
 	Transport,
 	TransportRequest,
 } from "./types/client.interface";
@@ -103,7 +103,7 @@ export function clientOf<
 		 */
 		readonly live?: LiveLink;
 	},
-): ClientOf<Contracts> {
+): LocalizedClientOf<Contracts> {
 	const invalid = (reason: string): never => {
 		throw new InvalidClientDeclaration({
 			source: "clientOf",
@@ -152,7 +152,7 @@ export function clientOf<
 						live: liveCallOf(contract, call, transport as Transport, link),
 					});
 	}
-	return Object.freeze(client) as ClientOf<Contracts>;
+	return Object.freeze(client) as LocalizedClientOf<Contracts>;
 }
 
 /** The answers of `contract`, read with `call` each time `link` says so. */

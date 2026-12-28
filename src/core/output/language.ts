@@ -2,7 +2,8 @@
  * One language of the localized fields of a response: `?lang=` and, with
  * `languages.negotiate`, `Accept-Language`.
  */
-import { hasLocalized, inLanguage } from "../blueprint/in-language";
+import { hasLocalized } from "../blueprint/has-localized";
+import { inLanguage } from "../blueprint/in-language";
 import { PROBLEM_MEDIA_TYPE } from "./problem";
 import type {
 	HttpOptions,

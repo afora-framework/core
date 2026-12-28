@@ -7444,7 +7444,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 330 exports.
+Tier: experimental (may change in any release). 331 exports.
 
 ### AbstractProperty
 
@@ -8329,6 +8329,15 @@ of `clientOf`.
 *interface* · tier: experimental · `import type { LiveLinkRequest } from "@afora/core/experimental"`
 
 What `clientOf` asks of a {@link LiveLink}: to follow one live query.
+
+### LocalizedClientOf
+
+*type* · tier: experimental · `import type { LocalizedClientOf } from "@afora/core/experimental"`
+
+What `clientOf` returns: {@link ClientOf} and, when a contract answers
+localized fields, a call of it that takes `lang` and answers in one
+language. Apart from `ClientOf`, so that code generic over a contract is
+not made invariant in it.
 
 ### LocalizedFactories
 

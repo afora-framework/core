@@ -223,7 +223,26 @@ export type ClientOf<
 		Record<string, AnyContract & { readonly route: { readonly path: string } }>
 	>,
 > = {
-	readonly [Key in keyof Contracts]: LocalizedCallOf<Contracts[Key]> &
-		ClientCall<Contracts[Key]> &
+	readonly [Key in keyof Contracts]: ClientCall<Contracts[Key]> &
 		LiveCallOf<Contracts[Key]>;
 };
+
+/**
+ * What `clientOf` returns: {@link ClientOf} and, when a contract answers
+ * localized fields, a call of it that takes `lang` and answers in one
+ * language. Apart from `ClientOf`, so that code generic over a contract is
+ * not made invariant in it.
+ *
+ * @experimental
+ */
+export type LocalizedClientOf<
+	Contracts extends Readonly<
+		Record<string, AnyContract & { readonly route: { readonly path: string } }>
+	>,
+> = true extends {
+	[Key in keyof Contracts]: TakesLang<Contracts[Key]>;
+}[keyof Contracts]
+	? {
+			readonly [Key in keyof Contracts]: LocalizedCallOf<Contracts[Key]>;
+		} & ClientOf<Contracts>
+	: ClientOf<Contracts>;
