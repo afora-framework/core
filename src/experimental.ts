@@ -417,6 +417,24 @@ export type {
 // still change; `app.describe()` is the stable read of `versioned` and `expires`.
 // promote when: a stable signature needs to name it.
 export type { EntityStorageSettings } from "./core/entity/types/entity.interface";
+// promote when: with the `flags` of an application, how a flag is declared and
+// its rules are checked have not changed for one minor release.
+export { InvalidFlagDeclaration } from "./core/flags/exceptions";
+// promote when: with `InvalidFlagDeclaration`, what `flags` of an application takes.
+export { flagOf } from "./core/flags/flag";
+// promote when: with `flagOf`, the shape of a rule set.
+export { ruleSetOf } from "./core/flags/rules";
+// promote when: with `flagOf`.
+export type {
+	AnyFlag,
+	Flag,
+	FlagClaimValue,
+	FlagCondition,
+	FlagInputOf,
+	FlagRule,
+	FlagRuleSet,
+	FlagValueOf,
+} from "./core/flags/types/flags.interface";
 // promote when: with `presentationIssuesOf`, the keys it checks against.
 export type {
 	PresentationIssue,
