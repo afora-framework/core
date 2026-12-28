@@ -22,9 +22,12 @@ export interface SharpImageProcessorOptions {
 /** What is used of `sharp`, so that its types are no dependency. */
 interface Pipeline {
 	metadata(): Promise<{
-		readonly autoOrient: { readonly width: number; readonly height: number };
+		readonly width: number;
+		readonly height: number;
+		readonly orientation?: number;
 	}>;
-	autoOrient(): Pipeline;
+	/** With no angle, what the orientation of the source says. */
+	rotate(): Pipeline;
 	resize(options: object): Pipeline;
 	flatten(options: object): Pipeline;
 	toFormat(format: string, options?: object): Pipeline;
@@ -121,14 +124,19 @@ export function sharpImageProcessor({
 					animated: false,
 				};
 				try {
-					const source = (await sharp(bytes, input).metadata()).autoOrient;
-					const size = sizeOf(source.width, source.height, {
+					// `autoOrient` is not in every version of the range of the peer.
+					const read = await sharp(bytes, input).metadata();
+					const turned = (read.orientation ?? 1) >= 5;
+					const shown = turned
+						? { width: read.height, height: read.width }
+						: read;
+					const size = sizeOf(shown.width, shown.height, {
 						width,
 						...(height !== undefined && { height }),
 						fit,
 					});
 					let image = sharp(bytes, input)
-						.autoOrient()
+						.rotate()
 						.resize({
 							...size,
 							// The size is already that of `inside`.
