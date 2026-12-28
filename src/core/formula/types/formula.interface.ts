@@ -79,8 +79,14 @@ export interface FormulaParts {
 	readonly jobs?: Readonly<
 		Record<string, Omit<JobSettings, "run"> & { readonly run: string }>
 	>;
-	/** The subscriptions of those applications; `on` names an event of the entity, `run` a use case of the formula. */
-	readonly subscriptions?: Readonly<Record<string, SubscriptionSettings>>;
+	/**
+	 * The subscriptions of those applications; `on` names an event of the
+	 * entity, `run` a use case of the formula. With `tenant`, the context of
+	 * the run is given the tenant of the row, for a repository with a `scope`.
+	 */
+	readonly subscriptions?: Readonly<
+		Record<string, SubscriptionSettings & { readonly tenant?: true }>
+	>;
 	/** The views of those applications, given the entity, by name. */
 	readonly views?: Readonly<
 		Record<string, (entity: FormulaEntity) => AnyBlueprint>

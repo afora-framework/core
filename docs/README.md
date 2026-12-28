@@ -87,7 +87,7 @@ A property validates one value, a blueprint is a shape made of properties, a rec
 | [Cache](cache.md)                                   | Caching JSON values in memory or Redis, with `@afora/cache`.                       |
 | [Language models](ai.md)                            | Calling a model from a use case, its output, tools and limits, with `@afora/ai`.   |
 | [Threads and messages](chat.md)                     | A chat whose threads belong to a caller, answered by a model in parts (experimental). |
-| [Retrieval](rag.md)                                 | Finding the chunks of text that answer a query, with `@afora/rag` (experimental).  |
+| [Retrieval](rag.md)                                 | Finding the text, or the rows, that answer a query, with `@afora/rag` (experimental). |
 | [Testing an application](testing.md)                | Testing records, use cases, an application and its HTTP API, without a database.   |
 | [Conformance suite](conformance.md)                 | Cases, as data, for what a spec gives: values and issues, readable by any runner.  |
 | [Guarantees by provider](guarantees.md)            | What holds on each provider with calls at once, and when a process stops halfway. |

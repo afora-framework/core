@@ -1634,7 +1634,22 @@ const saidIn = (entry: object): string => {
 		package: _package,
 		...said
 	} = entry as Json;
-	return textOf(said);
+	// a package may tell plugins an afora.json names that no formula uses
+	const { useCasePlugins, gives } = said as {
+		useCasePlugins?: readonly { name: string }[];
+		gives?: { useCases?: Record<string, { plugin: string }> };
+	};
+	const used = new Set(
+		Object.values(gives?.useCases ?? {}).map(({ plugin }) => plugin),
+	);
+	return textOf({
+		...said,
+		...(useCasePlugins === undefined
+			? {}
+			: {
+					useCasePlugins: useCasePlugins.filter(({ name }) => used.has(name)),
+				}),
+	});
 };
 
 /** Whether a spec can list the formula of `descriptor`: a standard one, by itself and not by its name, or one of a package that says of itself what the package tells. */
