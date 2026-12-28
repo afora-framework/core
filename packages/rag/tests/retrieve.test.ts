@@ -12,6 +12,7 @@ import {
 	resourceOf,
 	useCaseOf,
 } from "@afora/core";
+import { compileRoutes } from "@afora/core/adapters";
 import {
 	Delivery,
 	deliveriesOf,
@@ -99,9 +100,23 @@ function appOf(options: Partial<RetrieverOptions> = {}, scoped = false) {
 			})(ctx),
 		})) as never,
 	});
+	const ByStep = useCaseOf({
+		name: "ByStep",
+		blueprint: blueprintOf((ctx) => ({ query: ctx.string })),
+		response: blueprintOf((ctx) => ({ count: ctx.number })),
+		dependencies: { docs: Find },
+		access: { public: true },
+		steps: [
+			{ call: "docs", input: { query: "$input.query" }, as: "found" },
+			{ return: { count: "$found.items.length" } },
+		],
+		...(scoped
+			? { context: blueprintOf((ctx) => ({ shopId: ctx.string })) }
+			: {}),
+	} as never);
 	const Search = commandOf({
 		name: "Search",
-		useCases: { docs: Find, ask: Ask } as never,
+		useCases: { docs: Find, ask: Ask, byStep: ByStep } as never,
 	});
 	const app = applicationOf({
 		name: "docs",
@@ -164,6 +179,83 @@ function appOf(options: Partial<RetrieverOptions> = {}, scoped = false) {
 }
 
 describe("retrieverOf", () => {
+	test("refuses a filter the formula does not declare, naming the declared ones (#402)", async () => {
+		const { ask, embeds } = appOf();
+		const before = embeds();
+		const answer = await ask("ana", { filters: { title: "a" } });
+		expect(answer.problem.status).toBe(400);
+		expect(JSON.stringify(answer)).toContain("filters takes only: status");
+		expect(embeds()).toBe(before);
+	});
+
+	test("is called by a step, for the caller of the use case (#402)", async () => {
+		const { ask, add } = appOf();
+		await add("Refunds are slow", "ana");
+		await add("Refunds are fast", "bo");
+		const answer = await ask("ana", {}, "search_by_step");
+		expect(answer.value.count).toBe(2);
+		expect((await ask(null, {}, "search_by_step")).problem.status).toBe(401);
+	});
+
+	test("is served by a route (#402)", async () => {
+		const { app, add } = appOf({
+			route: { method: "post", path: "/search" },
+		});
+		await add("Refunds are slow", "ana");
+		const table = compileRoutes(
+			outputOf({ name: "Http", commands: [app.commands.Search] }).operations,
+			{},
+			{ output: { name: "Http", statuses: {} } },
+			{
+				source: "test",
+				authenticator: (request) =>
+					request.header("x-who")
+						? { subject: request.header("x-who") as string, scopes: ["read"] }
+						: null,
+			},
+		);
+		const route = table.routes.find(({ path }) => path.endsWith("/search"));
+		const post = async (who?: string) => {
+			const result = await route?.handle({
+				param: () => undefined,
+				query: () => ({}),
+				header: (name) =>
+					({ "content-type": "application/json", "x-who": who })[
+						name.toLowerCase()
+					],
+				text: () => JSON.stringify({ query: "refunds" }),
+			});
+			return {
+				status: result?.status,
+				body: JSON.parse(String(result?.body)),
+			};
+		};
+		expect((await post("ana")).body.items).toHaveLength(1);
+		expect((await post("bo")).body.items).toHaveLength(1);
+		expect((await post()).status).toBe(401);
+	});
+
+	test("asks a verified email when the access does (#403)", async () => {
+		const { ask, add, embeds, call } = appOf({
+			access: { scopes: ["read"], verified: true },
+		});
+		await add("Refunds", "ana");
+		const before = embeds();
+		const refused = await ask("ana");
+		expect(refused.problem.status).toBe(403);
+		expect(embeds()).toBe(before);
+		const verified = await call(
+			"search_docs",
+			{ query: "refunds" },
+			{
+				principal: { subject: "ana", scopes: ["read"], emailVerified: true },
+			},
+		);
+		expect(verified.value.items).toHaveLength(1);
+		// the same when it is a dependency of a public use case
+		expect((await ask("ana", {}, "search_ask")).problem.status).toBe(403);
+	});
+
 	test("gives the entities with their scores, the best first (#402)", async () => {
 		const app = appOf();
 		await app.add("refunds refunds");

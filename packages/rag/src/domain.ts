@@ -287,6 +287,8 @@ export const RagFormulas = formulaCatalogOf(retrievable);
 
 // promote when: retrieval over entities has been used by an application for one minor
 export {
+	type RetrieveFilters,
+	type RetrieverMaker,
 	type RetrieverOptions,
 	retrievalSearch,
 	retrieve,
