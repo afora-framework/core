@@ -83,6 +83,13 @@ jobs:
           RUN_NUMBER: ${{ github.run_number }}
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
+      - name: Check who can publish each package
+        # npm user names from the public registry, with no token (GOVERNANCE.md,
+        # Continuity): a prerelease warns, a stable version stops here
+        if: steps.channel.outputs.publish == 'true'
+        run: bun scripts/publishers.ts "$VERSION"
+        env:
+          VERSION: ${{ steps.channel.outputs.version }}
       - name: Dry run
         if: inputs.dry-run
         run: echo "::notice::dry run, nothing is published"

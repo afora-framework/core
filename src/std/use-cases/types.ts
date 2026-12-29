@@ -950,11 +950,24 @@ export type SearchMaker = <
 	OwnerContext<Repository, Options>
 >;
 
+/** The option `clear` of `update`. */
+interface StdClearOption {
+	/**
+	 * What clears an optional key: `null`, or with `"empty"` an empty text
+	 * too, as a form sends an emptied field.
+	 *
+	 * @default "null"
+	 * @experimental
+	 */
+	readonly clear?: "null" | "empty";
+}
+
 /** `update`: for a repository with `findById` and `update`. */
 export type UpdateMaker = <
 	Repository extends AnyRepository,
 	const Options extends StdEntityOptions<Repository> &
-		Pick<StdCreateOptions<Repository>, "relations"> = None,
+		Pick<StdCreateOptions<Repository>, "relations"> &
+		StdClearOption = None,
 	const Omitted extends KeyOf<Repository> = never,
 	const Owner = undefined,
 	const Dependencies extends UseCaseCollection = None,

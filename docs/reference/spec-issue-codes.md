@@ -39,7 +39,8 @@ There is no fix when no repository is involved, or when the new name is already 
 | `invalid_spec`        | The spec (or the document of a remote) is not a JSON object.                                                                                                       |
 | `outside_project`     | A path of the spec (an `import`, an `extends` entry or `output.dir`) is absolute, goes through `..` or a symbolic link out of the project, or points into `node_modules` or `.git`. |
 | `unresolved_extends`  | A spec named in `extends` was not loaded; give a relative path to its `afora.json` or a package that ships one.                                                   |
-| `unsupported_version` | `version` is not `1`.                                                                                                                                              |
+| `unsupported_core_version` | A warning of `check`, at the root: the installed `@afora/core` is on a line with an [end date](../../VERSIONING.md#supported-versions). |
+| `unsupported_version` | `version` is not `1`. |
 
 ## Formulas
 

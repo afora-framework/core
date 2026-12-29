@@ -1,0 +1,14 @@
+{
+	"name": "stored-recorder-27.1.0-rc.4",
+	"private": true,
+	"type": "module",
+	"dependencies": {
+		"@afora/core": "27.1.0-rc.4",
+		"@afora/drizzle": "27.1.0-rc.4",
+		"@afora/dynamodb": "27.1.0-rc.4",
+		"@aws-sdk/client-dynamodb": "3.1169.0",
+		"@aws-sdk/lib-dynamodb": "3.1169.0",
+		"drizzle-orm": "0.45.4",
+		"typebox": "1.4.7"
+	}
+}

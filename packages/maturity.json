@@ -588,7 +588,8 @@
 				"StepSpec.patchMany",
 				"StepSpec.incrementMany",
 				"StepSpec.deleteMany",
-				"StepSpec.service"
+				"StepSpec.service",
+				"ServiceImportSpec.methods"
 			]
 		},
 		"account": {
