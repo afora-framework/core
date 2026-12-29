@@ -567,12 +567,13 @@ const EntityEvents = Type.Object(
 		onCreate: Type.Optional(EntityEventList),
 		onUpdate: Type.Optional(EntityEventList),
 		onDelete: Type.Optional(EntityEventList),
+		onRestore: Type.Optional(EntityEventList),
 		emits: Type.Optional(EntityEventList),
 	},
 	{
 		additionalProperties: false,
 		description:
-			'Entities only: the events each cycle raises and, in emits, those its methods raise (this.emit), generated as <Name>Events with eventOf. An event is a name ("created"), raised for a policy such as publishEvents, or { "name": "created", "handler": { "import": "./events.ts#onCreated" } }. With a "payload" (a blueprint, by name or in place) it carries that instead of the whole entity.',
+			'Entities only: the events each cycle raises (onRestore when the restore of a repository writes the row back) and, in emits, those its methods raise (this.emit), generated as <Name>Events with eventOf. An event is a name ("created"), raised for a policy such as publishEvents, or { "name": "created", "handler": { "import": "./events.ts#onCreated" } }. With a "payload" (a blueprint, by name or in place) it carries that instead of the whole entity.',
 	},
 );
 
