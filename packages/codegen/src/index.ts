@@ -171,6 +171,7 @@ export type {
 	SequenceField,
 	SequenceOptionsSpec,
 	ServiceCatalogEntry,
+	ServiceImportSpec,
 	ServiceSpec,
 	ServiceUseSpec,
 	Spec,

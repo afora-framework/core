@@ -30,6 +30,11 @@
 			"import": "./dist/index.js",
 			"default": "./dist/index.js"
 		},
+		"./queue": {
+			"types": "./dist/queue.d.ts",
+			"import": "./dist/queue.js",
+			"default": "./dist/queue.js"
+		},
 		"./package.json": "./package.json"
 	},
 	"files": [
@@ -46,7 +51,7 @@
 	},
 	"scripts": {
 		"typecheck": "bun check",
-		"build": "rm -rf dist && bun build ./src/index.ts --outdir ./dist --target node --format esm --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
+		"build": "rm -rf dist && bun build ./src/index.ts ./src/queue.ts --outdir ./dist --target node --format esm --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
 		"test": "bun test"
 	},
 	"devDependencies": {

@@ -417,9 +417,32 @@ const ServiceUse = Type.Object(
 	{ additionalProperties: false },
 );
 
+const ArgumentCount = Type.Integer({ minimum: 0 });
+
+/** A factory written by hand: what `ImportRef` is, and the methods it may declare. */
+const ServiceImport = Type.Object(
+	{
+		import: ImportRef.properties.import,
+		methods: Type.Optional(
+			Type.Record(
+				Type.String({ pattern: "^[A-Za-z_][A-Za-z0-9_]*$" }),
+				Type.Union([
+					ArgumentCount,
+					Type.Array(ArgumentCount, { minItems: 2, maxItems: 2 }),
+				]),
+				{
+					description:
+						'Experimental. The methods of the value and how many arguments each takes, a count or [fewest, most]: { "index": 1, "remove": [1, 2] }. With it, a service step naming another method, or with another number of args, is reported.',
+				},
+			),
+		),
+	},
+	{ additionalProperties: false },
+);
+
 const Services = Type.Record(
 	Type.String({ pattern: PUBLISHER_KEY }),
-	Type.Union([ImportRef, ServiceUse]),
+	Type.Union([ServiceImport, ServiceUse]),
 	{
 		description:
 			'The services of the use cases, by name (applicationOf({ services })): the factory written by hand that makes the value of each per call, { "import": "./services.ts#cache" }, or a builder of the service catalog given to codegen, { "use": "smtpMail", "options": { ... } }. A use case names one in its dependencies.',

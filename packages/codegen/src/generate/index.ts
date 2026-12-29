@@ -1857,14 +1857,23 @@ function catalogServiceOf(
 	return typeof use === "string" ? providers.services.get(use) : undefined;
 }
 
-/** `services.<name>` in the application: the factory imported as it is, or the builder of the catalog called with its options. */
+/** `services.<name>` in the application: the factory imported as it is (in `serviceWithMethodsOf` when it declares `methods`), or the builder of the catalog called with its options. */
 function serviceFactoryDoc(
 	service: unknown,
 	e: Emitter,
 	providers: Providers,
 ): Doc {
 	const entry = catalogServiceOf(service, providers);
-	if (entry === undefined) return importedDoc(service, e, providers);
+	if (entry === undefined) {
+		const factory = importedDoc(service, e, providers);
+		const { methods } = service as { methods?: Record<string, unknown> };
+		return methods === undefined
+			? factory
+			: call(e.bind(EXPERIMENTAL, "serviceWithMethodsOf", providers.taken), [
+					factory,
+					literal(methods as Json),
+				]);
+	}
 	const builder = e.bind(entry.module, entry.export, providers.taken);
 	const { options } = service as { options?: Record<string, unknown> };
 	return options !== undefined && Object.keys(options).length > 0

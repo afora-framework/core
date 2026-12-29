@@ -913,6 +913,29 @@
 									"type": "string",
 									"pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
 									"description": "A hand-written export: \"./file.ts#name\" or \"package#name\", relative to the output directory. Never evaluated by the validator."
+								},
+								"methods": {
+									"type": "object",
+									"patternProperties": {
+										"^[A-Za-z_][A-Za-z0-9_]*$": {
+											"anyOf": [
+												{
+													"type": "integer",
+													"minimum": 0
+												},
+												{
+													"type": "array",
+													"items": {
+														"type": "integer",
+														"minimum": 0
+													},
+													"minItems": 2,
+													"maxItems": 2
+												}
+											]
+										}
+									},
+									"description": "Experimental. The methods of the value and how many arguments each takes, a count or [fewest, most]: { \"index\": 1, \"remove\": [1, 2] }. With it, a service step naming another method, or with another number of args, is reported."
 								}
 							},
 							"additionalProperties": false
