@@ -72,6 +72,11 @@ An application stops at start when it gives `smtpMail` an option it does not tak
 
 - [`examples/memberships`](examples/memberships/README.md): a paid newsletter in one `afora.json`, with payments by webhook, jobs, schedules, subscriptions, the outbox and mail, eleven invariants in memory and on SQLite, and what it does not do (#344).
 
+### Contributing
+
+- **One command from a clone to green tests,** `bun run setup`, which CI runs on a clean clone with no cache (#702).
+- **A pull request from outside the maintainers, not a draft and not a bot's, gets a first answer within 7 calendar days.** The kinds of work to start with are in [CONTRIBUTING.md](CONTRIBUTING.md#a-first-contribution), and the changelog template names contributors (#702).
+
 ## 27.2.0-beta.7 — 2026-12-28
 
 The seventh beta of 27.2 lets a use case call a language model, search by meaning and answer in parts, and adds chat threads, content, localized fields, images, feature flags, notifications, and a sitemap and feed. The new packages and features are experimental ([API tiers](docs/api-tiers.md)). The adapters of Anthropic and OpenRouter were not tested against the services, nor web push against a real browser. What behaves differently comes first.
