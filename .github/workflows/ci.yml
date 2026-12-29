@@ -92,6 +92,8 @@ jobs:
       # the channels of release.yml (scripts/release-channel.ts)
       - run: bun run test:release
       - run: bun run test:packages
+      # the check of ecosystem.yml: the list, the runner and the workflows
+      - run: bun run test:ecosystem
       # every example with a package.json is a row of examples/README.md
       - run: bun run test:examples-index
       # test:interop also runs vitest and jest (examples/interop/*.vitest.ts, *.jest.ts) on Node
@@ -316,6 +318,16 @@ jobs:
       - run: bun run test:types
         if: matrix.node == 24
 
+  ecosystem:
+    # The packages of ecosystem.json against the core of a release pull request
+    # (VERSIONING.md). Not run when release.yml calls this workflow.
+    if: github.event_name == 'pull_request' && (github.base_ref == 'main' || startsWith(github.base_ref, 'release/'))
+    permissions:
+      contents: read
+    uses: $/.github/workflows/ecosystem.yml
+    with:
+      ref: ${{ github.event.pull_request.head.sha }}
+
   embed-model:
     # embedderContract against localEmbedder with its real model, about 135 MB
     # kept in the cache of Actions under its revision. Every other job runs
@@ -361,22 +373,82 @@ jobs:
         working-directory: packages/embed-local
         run: AFORA_EMBED_MODEL_DIR="$HOME/.cache/afora/models" bun test tests/model.test.ts
 
+  storage-s3:
+    # The kit of s3Storage (@afora/storage/s3, stable) against a real
+    # S3-compatible server. A required check: the rulesets name it, so it is
+    # never renamed, and it has no continue-on-error. Not run when release.yml
+    # calls this workflow: the pull request into the branch already passed it,
+    # and an image that cannot be pulled must not hold a publish.
+    # If the image leaves the registry this job blocks merges until the digest
+    # is changed: there is no fallback that skips the kit.
+    # The same test file runs uploadUrl and stat, which are experimental, so
+    # their cases block a merge too.
+    name: Storage (s3Storage against MinIO)
+    if: github.workflow == 'CI'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # The MinIO image is a community build: the job gets only read access to
+    # the repository, no secret, and that container no network out (below).
+    permissions:
+      contents: read
+    env:
+      STORAGE_INTEGRATION: "1"
+      STORAGE_S3_BUCKET: afora-kit
+      STORAGE_S3_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: afora-kit
+      AWS_SECRET_ACCESS_KEY: afora-kit-secret
+      MINIO_IMAGE: pgsty/minio@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      # MinIO needs `server /data` as its command, which `services:` cannot
+      # pass, so it runs here. The official images are no longer published;
+      # this is the community build of MinIO RELEASE.2026-08-04, by digest.
+      # The image is pulled first, then the container runs on an internal
+      # network: the runner reaches it by its address, it reaches nothing
+      # beyond the runner.
+      - name: Start MinIO
+        run: |
+          for attempt in 1 2 3; do
+            docker pull "$MINIO_IMAGE" && break
+            sleep 10
+          done
+          docker network create --internal minio
+          docker run -d --name minio --network minio \
+            -e MINIO_ROOT_USER="$AWS_ACCESS_KEY_ID" \
+            -e MINIO_ROOT_PASSWORD="$AWS_SECRET_ACCESS_KEY" \
+            "$MINIO_IMAGE" server /data
+          address="$(docker inspect -f '{{(index .NetworkSettings.Networks "minio").IPAddress}}' minio)"
+          echo "STORAGE_S3_ENDPOINT=http://$address:9000" >> "$GITHUB_ENV"
+          for i in $(seq 1 30); do
+            curl -fsS "http://$address:9000/minio/health/live" && exit 0
+            sleep 1
+          done
+          docker logs minio
+          exit 1
+      - name: storageContract against s3Storage and MinIO
+        run: bun test --cwd packages/storage tests/s3-integration.test.ts
+
   integration:
     # Informative: outside the required checks of dev, main and release/**, and
     # not run when release.yml calls this workflow, so it never holds a release.
     # It runs the contract kits of the adapters against real servers in
     # containers; an adapter is promoted from experimental to stable when its
-    # kit passes here. smtpMail of @afora/mail runs against Mailpit, with
-    # STARTTLS required and AUTH; s3Storage of @afora/storage runs against
-    # MinIO; sqsQueue of @afora/sqs runs against ElasticMQ. Each kit has its
-    # own step, and one failing does not skip the other.
+    # kit passes in a job that is required. smtpMail of @afora/mail runs
+    # against Mailpit, with STARTTLS required and AUTH; sqsQueue of @afora/sqs
+    # runs against ElasticMQ. Each kit has its own step, and one failing does
+    # not skip the other. s3Storage is stable and has a job of its own,
+    # `storage-s3`.
     name: Integration (adapters against real servers)
     if: github.workflow == 'CI'
     runs-on: ubuntu-latest
     continue-on-error: true
     timeout-minutes: 20
-    # The MinIO image is a community build: the job gets only read access to
-    # the repository, no secret, and that container no network out (below).
     permissions:
       contents: read
     services:
@@ -402,12 +474,6 @@ jobs:
       MAIL_INTEGRATION_PASS: integration-only
       SQS_INTEGRATION: "1"
       SQS_ENDPOINT: http://localhost:9324
-      STORAGE_INTEGRATION: "1"
-      STORAGE_S3_BUCKET: afora-kit
-      STORAGE_S3_REGION: us-east-1
-      AWS_ACCESS_KEY_ID: afora-kit
-      AWS_SECRET_ACCESS_KEY: afora-kit-secret
-      MINIO_IMAGE: pgsty/minio@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -430,35 +496,9 @@ jobs:
           done
           openssl x509 -in "$RUNNER_TEMP/mailpit.pem" -noout -subject
           echo "MAIL_INTEGRATION_CA=$RUNNER_TEMP/mailpit.pem" >> "$GITHUB_ENV"
-      # MinIO needs `server /data` as its command, which `services:` cannot
-      # pass, so it runs here. The official images are no longer published;
-      # this is the community build of MinIO RELEASE.2026-08-04, by digest.
-      # The image is pulled first, then the container runs on an internal
-      # network: the runner reaches it by its address, it reaches nothing
-      # beyond the runner.
-      - name: Start MinIO
-        if: ${{ !cancelled() }}
-        run: |
-          docker pull "$MINIO_IMAGE"
-          docker network create --internal minio
-          docker run -d --name minio --network minio \
-            -e MINIO_ROOT_USER="$AWS_ACCESS_KEY_ID" \
-            -e MINIO_ROOT_PASSWORD="$AWS_SECRET_ACCESS_KEY" \
-            "$MINIO_IMAGE" server /data
-          address="$(docker inspect -f '{{(index .NetworkSettings.Networks "minio").IPAddress}}' minio)"
-          echo "STORAGE_S3_ENDPOINT=http://$address:9000" >> "$GITHUB_ENV"
-          for i in $(seq 1 30); do
-            curl -fsS "http://$address:9000/minio/health/live" && exit 0
-            sleep 1
-          done
-          docker logs minio
-          exit 1
       - name: mailContract against smtpMail and Mailpit
         if: ${{ !cancelled() }}
         run: bun test --cwd packages/mail tests/smtp-integration.test.ts
-      - name: storageContract against s3Storage and MinIO
-        if: ${{ !cancelled() }}
-        run: bun test --cwd packages/storage tests/s3-integration.test.ts
       - name: queueContract against sqsQueue and ElasticMQ
         if: ${{ !cancelled() }}
         run: bun test --cwd packages/sqs tests/sqs-integration.test.ts
