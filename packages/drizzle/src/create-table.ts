@@ -7,11 +7,10 @@ import {
 	SQL,
 	sql,
 } from "drizzle-orm";
-import { getTableConfig as pgConfigOf } from "drizzle-orm/pg-core";
-import { getTableConfig as sqliteConfigOf } from "drizzle-orm/sqlite-core";
+import { dialectOfColumns, dialectOfTable, type SqlDialect } from "./dialect";
+import { sqliteDialect } from "./dialect/sqlite";
 import { uniqueNameOf } from "./names";
 import type { DrizzleTable } from "./provider";
-import { searchStatementsOf } from "./words";
 
 /** The part of a Drizzle dialect the DDL needs; that of the database, for its `casing`. */
 export interface DdlDialect {
@@ -34,7 +33,7 @@ interface IndexKey {
 }
 
 /** What `getTableConfig` gives of a table, in either dialect. */
-interface TableConfig {
+export interface TableConfig {
 	readonly name: string;
 	readonly schema?: string;
 	readonly columns: readonly Column[];
@@ -97,34 +96,21 @@ function invalid(reason: string): never {
 }
 
 /** A SQL identifier. */
-export const quote = (name: string): string =>
-	`"${name.replaceAll('"', '""')}"`;
-
-const text = (value: string): string => `'${value.replaceAll("'", "''")}'`;
-
-const configOf = (table: DrizzleTable, postgres: boolean): TableConfig =>
-	(postgres
-		? pgConfigOf(table)
-		: sqliteConfigOf(table)) as unknown as TableConfig;
+export const quote = (name: string): string => sqliteDialect.quote(name);
 
 /** Whether the columns of `table` are those of Postgres. */
 export const isPostgresTable = (columns: readonly Column[]): boolean =>
-	columns.some((column) => column.columnType.startsWith("Pg"));
+	dialectOfColumns(columns).name === "postgres";
 
 /** The schema a Postgres table is declared in (`pgSchema`), if any. */
-export const schemaOf = (
-	table: DrizzleTable,
-	postgres: boolean,
-): string | undefined => configOf(table, postgres).schema;
+export const schemaOf = (table: DrizzleTable): string | undefined =>
+	dialectOfTable(table).tableConfig(table).schema;
 
 /** The tables the foreign keys of `table` point to, itself included. */
-export const referencedTablesOf = (
-	table: DrizzleTable,
-	postgres: boolean,
-): DrizzleTable[] =>
-	configOf(table, postgres).foreignKeys.map(
-		(key) => key.reference().foreignTable,
-	);
+export const referencedTablesOf = (table: DrizzleTable): DrizzleTable[] =>
+	dialectOfTable(table)
+		.tableConfig(table)
+		.foreignKeys.map((key) => key.reference().foreignTable);
 
 /** The SQL name of a column, by the `casing` of the database when it declares none. */
 export const columnNameOf = (column: Column, dialect: DdlDialect): string =>
@@ -139,8 +125,9 @@ export function defaultOf(
 	table: string,
 	column: Column,
 	dialect: DdlDialect,
-	postgres: boolean,
 ): string {
+	const own = dialectOfColumns([column]);
+	const text = own.literal;
 	const expression = (value: SQL): string => expressionOf(value, dialect);
 	if (is(column.default, SQL)) return expression(column.default);
 	if (column.default === null) return "NULL";
@@ -149,15 +136,14 @@ export function defaultOf(
 	if (typeof stored === "bigint") return String(stored);
 	if (typeof stored === "number")
 		return Number.isFinite(stored) ? String(stored) : text(String(stored));
-	if (typeof stored === "boolean")
-		return postgres ? String(stored) : stored ? "1" : "0";
+	if (typeof stored === "boolean") return own.booleanLiteral(stored);
 	if (typeof stored === "string") return text(stored);
 	if (stored instanceof Date) return text(stored.toISOString());
 	if (stored instanceof Uint8Array) {
 		const hex = [...stored]
 			.map((byte) => byte.toString(16).padStart(2, "0"))
 			.join("");
-		return postgres ? `'\\x${hex}'` : `X'${hex}'`;
+		return own.bytesLiteral(hex);
 	}
 	if (typeof stored === "object" && stored !== null)
 		return text(JSON.stringify(stored));
@@ -182,11 +168,11 @@ export interface TableIndex {
 export function declaredIndexesOf(
 	table: DrizzleTable,
 	dialect: DdlDialect,
-	postgres: boolean,
 ): TableIndex[] {
-	const config = configOf(table, postgres);
+	const own = dialectOfTable(table);
+	const config = own.tableConfig(table);
 	const nameOf = (column: Column): string => columnNameOf(column, dialect);
-	const kind = postgres ? "constraint" : "index";
+	const kind = own.uniqueConstraints ? "constraint" : "index";
 	return [
 		...config.columns
 			.filter((column) => column.isUnique)
@@ -247,13 +233,13 @@ function indexStatementOf(
 	config: TableConfig,
 	index: TableConfig["indexes"][number]["config"],
 	dialect: DdlDialect,
-	postgres: boolean,
+	own: SqlDialect,
 ): string {
 	const { name } = config;
 	const keys = index.columns.map((key) =>
 		is(key, SQL)
 			? expressionOf(key, dialect)
-			: `${quote(keyNameOf(key, config.columns, dialect))}${postgres ? orderOf(key) : ""}`,
+			: `${own.quote(keyNameOf(key, config.columns, dialect))}${own.orderOf(key)}`,
 	);
 	const label =
 		index.name ??
@@ -263,7 +249,7 @@ function indexStatementOf(
 				is(key, SQL) ? null : keyNameOf(key, config.columns, dialect),
 			),
 		);
-	const using = postgres ? ` USING ${index.method ?? "btree"}` : "";
+	const using = own.using(index.method);
 	const settings = Object.entries(index.with ?? {});
 	const storage =
 		settings.length === 0
@@ -273,7 +259,7 @@ function indexStatementOf(
 		index.where === undefined
 			? ""
 			: ` WHERE ${expressionOf(index.where, dialect)}`;
-	return `CREATE ${index.unique ? "UNIQUE " : ""}INDEX ${quote(label)} ON ${quote(name)}${using} (${keys.join(", ")})${storage}${where};`;
+	return `CREATE ${index.unique ? "UNIQUE " : ""}INDEX ${own.quote(label)} ON ${own.quote(name)}${using} (${keys.join(", ")})${storage}${where};`;
 }
 
 /** The statements that create the indexes of `table` with one of `names`. */
@@ -281,14 +267,12 @@ export function indexStatementsOf(
 	table: DrizzleTable,
 	names: ReadonlySet<string>,
 	dialect: DdlDialect,
-	postgres: boolean,
 ): string[] {
-	const config = configOf(table, postgres);
+	const own = dialectOfTable(table);
+	const config = own.tableConfig(table);
 	return config.indexes
 		.filter(({ config: { name } }) => name !== undefined && names.has(name))
-		.map(({ config: index }) =>
-			indexStatementOf(config, index, dialect, postgres),
-		);
+		.map(({ config: index }) => indexStatementOf(config, index, dialect, own));
 }
 
 /**
@@ -305,8 +289,11 @@ export function indexStatementsOf(
 export function createStatementsOf(
 	tables: readonly DrizzleTable[],
 	dialect: DdlDialect,
-	postgres: boolean,
 ): string[] {
+	const [first] = tables;
+	if (first === undefined) return [];
+	const own = dialectOfTable(first);
+	const { quote } = own;
 	const created: string[] = [];
 	const indexes: string[] = [];
 	const foreignKeys: string[] = [];
@@ -320,7 +307,7 @@ export function createStatementsOf(
 		let base = details;
 		while (base.baseColumn !== undefined)
 			base = base.baseColumn as unknown as ColumnDetails;
-		if (postgres && base.enum?.enumName !== undefined)
+		if (own.enumTypes && base.enum?.enumName !== undefined)
 			invalid(
 				`The column "${column.name}" of the table "${table}" is of the enum type "${base.enum.enumName}", which createTables does not create: create the table with drizzle-kit, or a migration of your own.`,
 			);
@@ -328,12 +315,12 @@ export function createStatementsOf(
 		if (alone) parts.push("PRIMARY KEY");
 		if (alone && details.autoIncrement === true) parts.push("AUTOINCREMENT");
 		if (column.default !== undefined)
-			parts.push(`DEFAULT ${defaultOf(table, column, dialect, postgres)}`);
+			parts.push(`DEFAULT ${defaultOf(table, column, dialect)}`);
 		const { generated, generatedIdentity: identity } = details;
 		if (generated !== undefined) {
 			const as =
 				typeof generated.as === "function" ? generated.as() : generated.as;
-			const mode = postgres ? "stored" : (generated.mode ?? "virtual");
+			const mode = own.generatedMode(generated.mode);
 			parts.push(
 				`GENERATED ALWAYS AS (${is(as, SQL) ? expression(as) : as}) ${mode.toUpperCase()}`,
 			);
@@ -341,6 +328,7 @@ export function createStatementsOf(
 		if (column.notNull) parts.push("NOT NULL");
 		if (identity !== undefined) {
 			const options = identityOptionsOf(
+				own,
 				identity.sequenceName,
 				identity.sequenceOptions,
 			);
@@ -348,7 +336,7 @@ export function createStatementsOf(
 				`GENERATED ${identity.type === "always" ? "ALWAYS" : "BY DEFAULT"} AS IDENTITY${options}`,
 			);
 		}
-		if (postgres && column.isUnique)
+		if (own.uniqueConstraints && column.isUnique)
 			parts.push(
 				`CONSTRAINT ${quote(column.uniqueName as string)} UNIQUE${details.uniqueType === "not distinct" ? " NULLS NOT DISTINCT" : ""}`,
 			);
@@ -356,7 +344,7 @@ export function createStatementsOf(
 	};
 
 	for (const table of tables) {
-		const config = configOf(table, postgres);
+		const config = own.tableConfig(table);
 		const { name } = config;
 		if (config.schema !== undefined)
 			invalid(
@@ -366,7 +354,7 @@ export function createStatementsOf(
 			invalid(
 				`The table "${name}" has row level security, which createTables does not create: create it with drizzle-kit, or a migration of your own.`,
 			);
-		const own = quote(name);
+		const written = quote(name);
 		// A key of one column is written on it; with two or more, on the table.
 		const composite = config.primaryKeys.filter(
 			(key) => key.columns.length > 1,
@@ -388,17 +376,17 @@ export function createStatementsOf(
 		}
 		const unique = (label: string, columns: readonly Column[]) =>
 			indexes.push(
-				`CREATE UNIQUE INDEX ${quote(label)} ON ${own} (${list(columns)});`,
+				`CREATE UNIQUE INDEX ${quote(label)} ON ${written} (${list(columns)});`,
 			);
 		// As drizzle-kit does: a constraint on Postgres (above), an index on SQLite.
-		if (!postgres)
+		if (!own.uniqueConstraints)
 			for (const column of config.columns)
 				if (column.isUnique) unique(column.uniqueName as string, [column]);
 		for (const constraint of config.uniqueConstraints) {
 			const label =
 				constraint.getName() ??
 				uniqueNameOf(name, constraint.columns.map(nameOf));
-			if (!postgres) unique(label, constraint.columns);
+			if (!own.uniqueConstraints) unique(label, constraint.columns);
 			else
 				lines.push(
 					`CONSTRAINT ${quote(label)} UNIQUE${constraint.nullsNotDistinct === true ? " NULLS NOT DISTINCT" : ""} (${list(constraint.columns)})`,
@@ -410,7 +398,7 @@ export function createStatementsOf(
 			);
 		for (const key of config.foreignKeys) {
 			const reference = key.reference();
-			const target = configOf(reference.foreignTable, postgres);
+			const target = own.tableConfig(reference.foreignTable);
 			const label =
 				reference.name ??
 				`${[name, ...reference.columns.map(nameOf), target.name, ...reference.foreignColumns.map(nameOf)].join("_")}_fk`;
@@ -423,41 +411,25 @@ export function createStatementsOf(
 				key.onUpdate === undefined ? "" : ` ON UPDATE ${key.onUpdate}`,
 			].join("");
 			const constraint = `CONSTRAINT ${quote(label)} FOREIGN KEY (${list(reference.columns)}) REFERENCES ${targetName} (${list(reference.foreignColumns)})${actions}`;
-			if (postgres) foreignKeys.push(`ALTER TABLE ${own} ADD ${constraint};`);
+			if (own.alterForeignKeys)
+				foreignKeys.push(`ALTER TABLE ${written} ADD ${constraint};`);
 			else lines.push(constraint);
 		}
-		created.push(`CREATE TABLE ${own} (\n\t${lines.join(",\n\t")}\n);`);
+		created.push(`CREATE TABLE ${written} (\n\t${lines.join(",\n\t")}\n);`);
 
 		for (const { config: index } of config.indexes)
-			indexes.push(indexStatementOf(config, index, dialect, postgres));
+			indexes.push(indexStatementOf(config, index, dialect, own));
 	}
-	const searches = postgres
-		? []
-		: tables.flatMap((table) =>
-				searchStatementsOf(table, getTableColumns(table), dialect),
-			);
+	// Empty where the search is an index of the table, made above.
+	const searches = tables.flatMap((table) =>
+		own.searchStatements(table, getTableColumns(table), dialect),
+	);
 	return [...created, ...indexes, ...foreignKeys, ...searches];
-}
-
-/**
- * The operator class and the order of a key of a Postgres index. The
- * operator class of an index of `drizzleTableOf` holds its collation and its
- * whole order (`COLLATE "C" ASC NULLS FIRST`), which is not written twice.
- */
-function orderOf(key: IndexKey): string {
-	const { order = "asc", nulls, opClass } = key.indexConfig ?? {};
-	const operator = opClass === undefined ? "" : ` ${opClass}`;
-	if (/\s(ASC|DESC|NULLS (FIRST|LAST))$/i.test(operator)) return operator;
-	const direction = order === "desc" ? " DESC" : "";
-	// What Postgres does without it: last ascending, first descending.
-	const usual = order === "desc" ? "first" : "last";
-	return nulls === undefined || nulls === usual
-		? `${operator}${direction}`
-		: `${operator}${direction} NULLS ${nulls.toUpperCase()}`;
 }
 
 /** The sequence of an identity column: what is declared, Postgres giving the rest. */
 function identityOptionsOf(
+	{ quote }: SqlDialect,
 	name: string | undefined,
 	options: Readonly<Record<string, unknown>> = {},
 ): string {
@@ -475,8 +447,8 @@ function identityOptionsOf(
 }
 
 /** The SQL name of a table, with its schema when it declares one. */
-export const labelOf = (table: DrizzleTable, postgres: boolean): string => {
-	const schema = schemaOf(table, postgres);
+export const labelOf = (table: DrizzleTable): string => {
+	const schema = schemaOf(table);
 	return schema === undefined
 		? getTableName(table)
 		: `${schema}.${getTableName(table)}`;

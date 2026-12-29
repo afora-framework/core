@@ -285,7 +285,12 @@ async function operations(store: Store): Promise<void> {
 			}),
 		);
 		await provider.insert(acme, doc(2));
-		await provider.insert(tallies, { id: uid(20), createdAt: past, name: "a", hits: 1 });
+		await provider.insert(tallies, {
+			id: uid(20),
+			createdAt: past,
+			name: "a",
+			hits: 1,
+		});
 		await provider.insert(tickets, { createdAt: past, folder: "f", number: 1 });
 	});
 	await step("insert taken", () =>
@@ -294,7 +299,11 @@ async function operations(store: Store): Promise<void> {
 	await step("insert numbered", async () => {
 		await provider.insert(numbered, { createdAt: past, folder: "f" });
 		await provider.insert(numbered, { createdAt: past, folder: "f" });
-		await provider.insert(numbered, { createdAt: past, folder: "f", number: 9 });
+		await provider.insert(numbered, {
+			createdAt: past,
+			folder: "f",
+			number: 9,
+		});
 	});
 	await step("findOne", async () => {
 		await provider.findOne(acme);
@@ -309,7 +318,11 @@ async function operations(store: Store): Promise<void> {
 		missing: { body: null },
 		tenant: { tenant: "acme" },
 		tenants: { tenant: { in: ["acme", 7] } },
-		range: { votes: { gt: 1, lte: 2 ** 40 }, price: { gte: 1.5 }, slug: { gte: "a", lt: "z" } },
+		range: {
+			votes: { gt: 1, lte: 2 ** 40 },
+			price: { gte: 1.5 },
+			slug: { gte: "a", lt: "z" },
+		},
 		ids: { id: { gt: uid(0) } },
 		due: { due: { gt: past }, day: { lte: "2020-02-01" } },
 		startsWith: { title: { startsWith: "Tí" } },
@@ -513,19 +526,34 @@ async function operations(store: Store): Promise<void> {
 	await step("transaction", async () => {
 		await provider.transaction(async (tx: Any) => {
 			await tx.findOne(tallies, { where: { id: uid(21) } });
-			await tx.insert(tallies, { id: uid(30), createdAt: past, name: "t", hits: 1 });
+			await tx.insert(tallies, {
+				id: uid(30),
+				createdAt: past,
+				name: "t",
+				hits: 1,
+			});
 			await tx.insert(numbered, { createdAt: past, folder: "g" });
 			await tx.transaction(async (inner: Any) => {
 				await inner.remove(tallies, uid(30));
 			});
 			await attempt(store, () =>
 				tx.transaction(async (inner: Any) => {
-					await inner.insert(tallies, { id: uid(31), createdAt: past, name: "t", hits: 1 });
+					await inner.insert(tallies, {
+						id: uid(31),
+						createdAt: past,
+						name: "t",
+						hits: 1,
+					});
 				}),
 			);
 		});
 		await provider.transaction(async (tx: Any) => {
-			await tx.insert(tallies, { id: uid(32), createdAt: past, name: "u", hits: 1 });
+			await tx.insert(tallies, {
+				id: uid(32),
+				createdAt: past,
+				name: "u",
+				hits: 1,
+			});
 			throw new Error("undo");
 		});
 	});
@@ -713,11 +741,9 @@ describe("the SQL of SQLite and Postgres is unchanged (#681)", () => {
 		it(`${dialect}: the tables drizzleTableOf gives`, () => {
 			const tables = Object.values(tablesOf(dialect));
 			const of = drizzleDialect();
+			expect(createStatementsOf(tables as never, of)).toMatchSnapshot();
 			expect(
-				createStatementsOf(tables as never, of, postgres),
-			).toMatchSnapshot();
-			expect(
-				tables.map((table) => declaredIndexesOf(table as never, of, postgres)),
+				tables.map((table) => declaredIndexesOf(table as never, of)),
 			).toMatchSnapshot();
 		});
 
@@ -777,10 +803,8 @@ describe("the SQL of SQLite and Postgres is unchanged (#681)", () => {
 				],
 			);
 			const of = drizzleDialect();
-			expect(
-				createStatementsOf([child, parent], of, postgres),
-			).toMatchSnapshot();
-			expect(declaredIndexesOf(child, of, postgres)).toMatchSnapshot();
+			expect(createStatementsOf([child, parent], of)).toMatchSnapshot();
+			expect(declaredIndexesOf(child, of)).toMatchSnapshot();
 		});
 	}
 });

@@ -11,34 +11,17 @@ import {
 	localizedPathOf,
 	orderKindOf,
 } from "@afora/core/adapters";
-import { and, ColumnBuilder, is, sql } from "drizzle-orm";
-import {
-	bigint,
-	boolean,
-	doublePrecision,
-	jsonb,
-	type PgTableWithColumns,
-	index as pgIndex,
-	pgTable,
-	text as pgText,
-	uniqueIndex as pgUniqueIndex,
-} from "drizzle-orm/pg-core";
-import {
-	integer,
-	real,
-	type SQLiteTableWithColumns,
-	index as sqliteIndex,
-	sqliteTable,
-	text as sqliteText,
-	uniqueIndex as sqliteUniqueIndex,
-} from "drizzle-orm/sqlite-core";
+import { and, ColumnBuilder, is } from "drizzle-orm";
+import type { PgTableWithColumns } from "drizzle-orm/pg-core";
+import type { SQLiteTableWithColumns } from "drizzle-orm/sqlite-core";
+import { type Builder, dialectNamed, type SqlDialect } from "./dialect";
 import { foldedNameOf, unfilledOf } from "./folded";
 import { languageExpression, languageKindOf } from "./localized";
 import { pendingNameOf, snakeCaseOf } from "./migrate";
 import { uniqueNameOf } from "./names";
 import { entityNameOf } from "./provider";
 import { scopeOfTable, searchOfTable, textOfTable } from "./scope-registry";
-import { searchNameOf, vectorOf, wordsNameOf } from "./words";
+import { searchNameOf, wordsNameOf } from "./words";
 
 /** The SQL dialects `drizzleTableOf` builds a table for. */
 export type DrizzleDialect = "sqlite" | "postgres";
@@ -120,7 +103,7 @@ export type DrizzleTableOf<Dialect extends DrizzleDialect> =
 			SQLiteTableWithColumns<any>;
 
 /** What a key is stored as. */
-type Kind = "text" | "integer" | "real" | "boolean" | "json";
+export type ColumnKind = "text" | "integer" | "real" | "boolean" | "json";
 
 type Schema = Readonly<Record<string, unknown>>;
 
@@ -140,7 +123,7 @@ const isObject = (value: unknown): value is Schema =>
 const sqlNameOf = (column: Builder): string => column.config.name;
 
 /** The kind of a JSON value, for `const` and `enum`. */
-function kindOfValue(value: unknown): Kind {
+function kindOfValue(value: unknown): ColumnKind {
 	if (typeof value === "string") return "text";
 	if (typeof value === "boolean") return "boolean";
 	if (typeof value === "number")
@@ -149,7 +132,9 @@ function kindOfValue(value: unknown): Kind {
 }
 
 /** One kind for all of `kinds`: the scalar they share, JSON otherwise. */
-function joined(kinds: readonly (Kind | undefined)[]): Kind | undefined {
+function joined(
+	kinds: readonly (ColumnKind | undefined)[],
+): ColumnKind | undefined {
 	if (kinds.includes(undefined)) return undefined;
 	const [first] = kinds;
 	if (first === undefined) return "json";
@@ -169,7 +154,7 @@ function kindOf(
 	schema: Schema,
 	defs: Readonly<Record<string, Schema>>,
 	seen: ReadonlySet<string> = new Set(),
-): Kind | undefined {
+): ColumnKind | undefined {
 	const ref = schema.$ref;
 	if (typeof ref === "string") {
 		const name = ref.replace(/^#\/\$defs\//, "");
@@ -197,7 +182,7 @@ function kindOf(
 }
 
 /** The kind of a JSON Schema `type`; `undefined` for one that is not JSON (`bigint`). */
-function kindOfType(type: unknown): Kind | undefined {
+function kindOfType(type: unknown): ColumnKind | undefined {
 	switch (type) {
 		case "string":
 			return "text";
@@ -212,39 +197,6 @@ function kindOfType(type: unknown): Kind | undefined {
 			return "json";
 		default:
 			return undefined;
-	}
-}
-
-// biome-ignore lint/suspicious/noExplicitAny: a column builder of either dialect
-type Builder = any;
-
-/** The Drizzle column of a kind, by dialect. */
-function builderOf(dialect: DrizzleDialect, kind: Kind, name: string): Builder {
-	if (dialect === "postgres") {
-		switch (kind) {
-			case "text":
-				return pgText(name);
-			case "integer":
-				return bigint(name, { mode: "number" });
-			case "real":
-				return doublePrecision(name);
-			case "boolean":
-				return boolean(name);
-			case "json":
-				return jsonb(name);
-		}
-	}
-	switch (kind) {
-		case "text":
-			return sqliteText(name);
-		case "integer":
-			return integer(name);
-		case "real":
-			return real(name);
-		case "boolean":
-			return integer(name, { mode: "boolean" });
-		case "json":
-			return sqliteText(name, { mode: "json" });
 	}
 }
 
@@ -284,8 +236,8 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 		invalid("Expected an entity class, made by entityOf.");
 	if (!isObject(options))
 		invalid('Expected options, e.g. { dialect: "sqlite" }.');
-	const { dialect } = options;
-	if (dialect !== "sqlite" && dialect !== "postgres")
+	const own: SqlDialect =
+		dialectNamed(options.dialect) ??
 		invalid('Expected dialect to be "sqlite" or "postgres".');
 	const entityName = entityNameOf(entity);
 	const tableName = options.name ?? snakeCaseOf(entityName);
@@ -328,7 +280,7 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 		typed[EntitySettings]?.encryption?.keys.has(key) === true;
 
 	/** The kind of `key`: of the id of the entity it references, or of its value. */
-	const kindOfKey = (key: string, schema: Schema): Kind | undefined => {
+	const kindOfKey = (key: string, schema: Schema): ColumnKind | undefined => {
 		if (isEncrypted(key)) return "text";
 		const target = referencedEntityOf(fields[key]);
 		if (target === undefined) return kindOf(schema, defs);
@@ -364,19 +316,9 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 	for (const [key, schema] of Object.entries(properties)) {
 		declare(key, key, (name) => {
 			if (key === "id") {
-				if (serial) {
-					return dialect === "postgres"
-						? bigint(name, { mode: "number" })
-								.primaryKey()
-								.generatedAlwaysAsIdentity()
-						: integer(name).primaryKey({ autoIncrement: true });
-				}
+				if (serial) return own.serialColumn(name);
 				const kind = kindOf(schema, defs) ?? "text";
-				return builderOf(
-					dialect,
-					kind === "json" ? "text" : kind,
-					name,
-				).primaryKey();
+				return own.column(kind === "json" ? "text" : kind, name).primaryKey();
 			}
 			const kind = kindOfKey(key, schema);
 			if (kind === undefined) {
@@ -384,7 +326,7 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 					`"${key}" of ${entityName} has no SQL mapping (its value is not JSON): give it a column in overrides.`,
 				);
 			}
-			let column = builderOf(dialect, kind, name);
+			let column = own.column(kind, name);
 			// Always written: createdAt, version; the other identity keys and
 			// expiresAt may be missing, and so may an optional key.
 			const notNull =
@@ -404,7 +346,7 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 				`${entityName} declares "${key}" and a schema version, whose column the table keeps under that key: rename the key.`,
 			);
 		declare(key, options.schemaVersionColumn ?? "schema_version", (name) =>
-			builderOf(dialect, "integer", name),
+			own.column("integer", name),
 		);
 	}
 
@@ -448,8 +390,7 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 			);
 		folded.set(key, name);
 	}
-	for (const name of folded.values())
-		columns[name] = builderOf(dialect, "text", name);
+	for (const name of folded.values()) columns[name] = own.column("text", name);
 
 	const declaredAll = Object.entries(options.indexes ?? {});
 	const isSearch = ([, index]: (typeof declaredAll)[number]) =>
@@ -489,12 +430,11 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 			);
 		words.set(key, name);
 	}
-	for (const name of words.values())
-		columns[name] = builderOf(dialect, "text", name);
+	for (const name of words.values()) columns[name] = own.column("text", name);
 	const searchName = searchNameOf(
 		tableName,
 		[...words.values()],
-		dialect === "postgres",
+		own.name === "postgres",
 		language,
 	);
 
@@ -551,51 +491,41 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 			table[base],
 			language,
 			languageKindOf(entity, base, language),
-			dialect === "postgres",
+			own.name === "postgres",
 		);
 	};
 	const declaredIndexes = (table: Record<string, unknown>) =>
 		indexes.map(([name, { where, startsWith, orderBy: declared }]) => {
 			const orderBy =
 				startsWith === undefined ? declared : folded.get(startsWith);
-			const make = dialect === "postgres" ? pgIndex : sqliteIndex;
 			const equal = where.map((key) => indexed(table, key));
-			const indexName = `${tableName}_${snakeCaseOf(name)}`;
-			if (dialect !== "postgres" || orderBy === undefined)
-				return make(indexName).on(
-					...([
-						...equal,
-						...(orderBy === undefined ? [] : [indexed(table, orderBy)]),
-					] as [never, ...never[]]),
-				);
-			// The order the provider asks for, so that the index serves it.
-			const ordered =
-				orderBy in table
-					? orderedColumns(table[orderBy], table.id)
-					: [
-							sql`${indexed(table, orderBy)} ASC NULLS FIRST`,
-							// The id alone, as `orderedColumns` writes it for a key that is it.
-							...orderedColumns(table.id, table.id),
-						];
-			return pgIndex(indexName).on(
-				...([...equal, ...ordered] as [never, ...never[]]),
+			return own.orderedIndex(
+				`${tableName}_${snakeCaseOf(name)}`,
+				equal,
+				orderBy === undefined
+					? undefined
+					: {
+							value: indexed(table, orderBy),
+							expression: !(orderBy in table),
+							id: table.id,
+						},
 			);
 		});
 	const scopedUnique = (table: Record<string, unknown>) =>
 		scope === undefined
 			? []
 			: [...unique].filter(scoped).map((key) => {
-					const make =
-						dialect === "postgres" ? pgUniqueIndex : sqliteUniqueIndex;
 					const [first, second] = [table[scope], table[key]] as {
 						name: string;
 					}[];
-					return make(
-						uniqueNameOf(tableName, [
-							(first as { name: string }).name,
-							(second as { name: string }).name,
-						]),
-					).on(...([first, second] as [never, never]));
+					return own
+						.uniqueIndex(
+							uniqueNameOf(tableName, [
+								(first as { name: string }).name,
+								(second as { name: string }).name,
+							]),
+						)
+						.on(...([first, second] as [never, never]));
 				});
 	const pendingName = (key: string, kept: "folded" | "words" = "folded") =>
 		pendingNameOf(tableName, key, kept);
@@ -605,7 +535,8 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 			...[...folded].map(([key, name]) => [key, name, "folded"] as const),
 			...[...words].map(([key, name]) => [key, name, "words"] as const),
 		].map(([key, name, kept]) =>
-			(dialect === "postgres" ? pgIndex : sqliteIndex)(pendingName(key, kept))
+			own
+				.index(pendingName(key, kept))
 				.on(table.id as never)
 				.where(
 					and(
@@ -616,24 +547,14 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 	const extra = (table: Record<string, unknown>) => [
 		...declaredIndexes(table),
 		...pendingIndexes(table),
-		// On SQLite it is no index of the table: `searchStatementsOf` makes it.
-		...(dialect === "postgres" && words.size > 0
-			? [
-					pgIndex(searchName).using(
-						"gin",
-						vectorOf(
-							[...words.values()].map((name) => table[name]),
-							language,
-						) as never,
-					),
-				]
-			: []),
+		...own.searchIndexes(
+			searchName,
+			[...words.values()].map((name) => table[name]),
+			language,
+		),
 		...scopedUnique(table),
 	];
-	const table =
-		dialect === "postgres"
-			? pgTable(tableName, columns, extra as never)
-			: sqliteTable(tableName, columns, extra as never);
+	const table = own.table(tableName, columns, extra);
 	if (scope !== undefined) scopeOfTable.set(table, scope);
 	if (words.size > 0)
 		searchOfTable.set(table, {
@@ -646,43 +567,11 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 		indexes: new Set([
 			...[...folded.keys()].map((key) => pendingName(key)),
 			...[...words.keys()].map((key) => pendingName(key, "words")),
-			...(dialect === "postgres" && words.size > 0 ? [searchName] : []),
+			...(own.searchIsIndex && words.size > 0 ? [searchName] : []),
 			...indexes
 				.filter(([, { startsWith }]) => startsWith !== undefined)
 				.map(([name]) => `${tableName}_${snakeCaseOf(name)}`),
 		]),
 	});
 	return table as DrizzleTableOf<Dialect>;
-}
-
-/** Whether a Postgres column is text, which `COLLATE "C"` applies to. */
-const isPgText = (column: unknown): boolean =>
-	/^Pg(Text|Varchar|Char)/.test((column as { columnType: string }).columnType);
-
-/**
- * The tail of a Postgres index that serves an `orderBy` as the provider asks
- * for it (`orderOf` in provider.ts): the key ascending with missing values
- * first (read backwards it is descending with them last), then the id. Text
- * is bytewise, `COLLATE "C"`, as in the query; other types carry no
- * collation. A collated key is an expression, whose order drizzle-kit writes
- * as it is given. The id is never missing, so it is ordered without saying
- * where missing values go, in the query too.
- */
-function orderedColumns(key: unknown, id: unknown): unknown[] {
-	const last = isPgText(id)
-		? (id as { op(value: string): unknown }).op('COLLATE "C"')
-		: id;
-	// The key can be the id itself (the same column object): once is enough.
-	if (key === id) return [last];
-	const ordered = (column: unknown) =>
-		(column as { asc(): { nullsFirst(): unknown } }).asc().nullsFirst();
-	// `.op()` writes the collation as the operator class of the column, which
-	// drizzle-kit reads back as the same index; a `sql` expression would read
-	// back as a plain column, and `push` would drop and recreate it on each run.
-	const head = isPgText(key)
-		? (ordered(key) as { op(value: string): unknown }).op(
-				'COLLATE "C" ASC NULLS FIRST',
-			)
-		: ordered(key);
-	return [head, last];
 }

@@ -129,7 +129,7 @@ const PG_DDL = `CREATE TABLE reading (id text PRIMARY KEY, "createdAt" text, "up
 /** The DDL of `table`, as `createTables` runs it. */
 const statementsOf = (db: object, table: unknown): string[] => {
 	const { dialect } = db as { dialect: DdlDialect };
-	return createStatementsOf([table], dialect, !("resultKind" in db));
+	return createStatementsOf([table], dialect);
 };
 
 interface Store {

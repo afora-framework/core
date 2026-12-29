@@ -403,7 +403,7 @@ export async function copiesInClearOf(
 ): Promise<CopiesInClear | undefined> {
 	const { table, postgres } = mapping;
 	const tableName = getTableName(table);
-	const schema = schemaOf(table, postgres);
+	const schema = schemaOf(table);
 	const named = copyColumnsOf(mapping, keys, dialect);
 	const there = await run((exec) =>
 		textColumnsOf(exec, tableName, postgres, schema),
@@ -423,7 +423,7 @@ export async function copiesInClearOf(
 				(each) =>
 					each !== table &&
 					getTableName(each) === tableName &&
-					schemaOf(each, postgres) === schema,
+					schemaOf(each) === schema,
 			),
 		],
 		text,
@@ -572,12 +572,7 @@ export async function fillFolded(
 	const id = mapping.columns.id as Column;
 	const existing = new Set(
 		await run((exec) =>
-			existingColumns(
-				exec,
-				getTableName(table),
-				postgres,
-				schemaOf(table, postgres),
-			),
+			existingColumns(exec, getTableName(table), postgres, schemaOf(table)),
 		),
 	);
 	const keys = mapping.kept.map((kept) => {

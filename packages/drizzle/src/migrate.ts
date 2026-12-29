@@ -200,7 +200,7 @@ export function snakeCaseOf(key: string): string {
 function definitionOf(input: MigrationInput, column: Column): string {
 	const type = column.getSQLType();
 	if (!isFilled(column)) return type;
-	const fill = defaultOf(input.table, column, input.dialect, input.postgres);
+	const fill = defaultOf(input.table, column, input.dialect);
 	return column.notNull
 		? `${type} NOT NULL DEFAULT ${fill}`
 		: `${type} DEFAULT ${fill}`;
@@ -844,7 +844,7 @@ async function exists(
 		db,
 		getTableName(table),
 		postgres,
-		schemaOf(table, postgres),
+		schemaOf(table),
 	);
 	return columns.length > 0;
 }
@@ -875,12 +875,12 @@ async function lackingOf(
 	const queue = [...roots];
 	for (const table of queue) {
 		const postgres = isPostgres(table);
-		const label = labelOf(table, postgres);
+		const label = labelOf(table);
 		if (seen.has(label) || written.has(label)) continue;
 		seen.add(label);
 		if (await exists(db, table)) continue;
 		const elsewhere =
-			postgres && schemaOf(table, postgres) === undefined
+			postgres && schemaOf(table) === undefined
 				? await elsewhereOf(db, getTableName(table))
 				: undefined;
 		// An empty table in the current schema would hide the one in use.
@@ -889,17 +889,17 @@ async function lackingOf(
 				`The table "${label}" is in the schema "${elsewhere}", found through the search_path, and migrate works on the current schema only: make "${elsewhere}" the first of the search_path, or migrate the table with drizzle-kit.`,
 			);
 		tables.push(table);
-		for (const target of referencedTablesOf(table, postgres)) {
+		for (const target of referencedTablesOf(table)) {
 			if (provided.has(target)) queue.push(target);
 			else if (
 				!(await exists(db, target)) &&
 				// A foreign key finds a table through the search_path too.
 				(!postgres ||
-					schemaOf(target, postgres) !== undefined ||
+					schemaOf(target) !== undefined ||
 					(await elsewhereOf(db, getTableName(target))) === undefined)
 			)
 				outside.push(
-					`The table "${label}" has a foreign key to "${labelOf(target, postgres)}", which does not exist and is not one of the tables of the provider: create it first, or add it to tables.`,
+					`The table "${label}" has a foreign key to "${labelOf(target)}", which does not exist and is not one of the tables of the provider: create it first, or add it to tables.`,
 				);
 		}
 	}
@@ -1394,7 +1394,7 @@ async function foldedStatementsOf(
 				const kept = quote(columnNameOf(column, dialect));
 				return `UPDATE ${quote(name)} SET ${kept} = NULL WHERE ${kept} IS NOT NULL;`;
 			}),
-			...indexStatementsOf(table, indexes, dialect, postgres),
+			...indexStatementsOf(table, indexes, dialect),
 			...(searches.lacking
 				? searchStatementsOf(table, columnsOf(table), dialect)
 				: []),
@@ -1486,10 +1486,8 @@ function migrateOf(
 		postgres: boolean,
 	): Promise<{ statements: string[]; names: string[] }> => {
 		const dialect = db.dialect as DdlDialect;
-		const statements = createStatementsOf(tables, dialect, postgres);
-		const declared = tables.map((table) =>
-			declaredIndexesOf(table, dialect, postgres),
-		);
+		const statements = createStatementsOf(tables, dialect);
+		const declared = tables.map((table) => declaredIndexesOf(table, dialect));
 		const names = declared.flat().map((index) => index.name);
 		if (tables.length === 0) return { statements, names };
 		const taken = await namesTaken(db, postgres);
@@ -1537,7 +1535,7 @@ function migrateOf(
 			);
 			try {
 				await apply(source, db, statements, postgres);
-				for (const table of tables) fresh.add(labelOf(table, postgres));
+				for (const table of tables) fresh.add(labelOf(table));
 				return;
 			} catch (error) {
 				// Another process may have created some of them meanwhile: go on
@@ -1568,7 +1566,7 @@ function migrateOf(
 		);
 		const postgres = isPostgres(table);
 		const name = getTableName(table);
-		const label = labelOf(table, postgres);
+		const label = labelOf(table);
 		const read = () =>
 			shielded(context.name, "migrate", () =>
 				existingColumns(db, name, postgres),
@@ -1638,11 +1636,11 @@ function migrateOf(
 				);
 				statements.push(...made.statements);
 				for (const each of made.names) indexed.add(each);
-				for (const each of tables) fresh.add(labelOf(each, postgres));
+				for (const each of tables) fresh.add(labelOf(each));
 			}
 		}
 		if (existing.length === 0 && !fresh.has(label)) {
-			const own = schemaOf(table, postgres);
+			const own = schemaOf(table);
 			if (own !== undefined)
 				invalid(
 					`The table "${name}" of ${plan.entity} is declared in the schema "${own}", and migrate works on the current schema only: migrate it with drizzle-kit, or a migration of your own.`,
