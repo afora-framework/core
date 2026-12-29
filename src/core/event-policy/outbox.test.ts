@@ -599,9 +599,20 @@ describe("outboxEvents: no silent way around it", () => {
 		const Written: EventDefinition = eventOf("written", Doc);
 		const Docs = repositoryOf({ entity: Doc, actions: ["create"] });
 		const Deliveries = deliveriesOf();
+		/** Returns a new document it never stores, whose events still count. */
+		class Make extends useCaseOf({
+			name: "make",
+			blueprint: blueprintOf((ctx) => ({ title: ctx.string, data: ctx.json })),
+			response: blueprintOf(() => ({ doc: Doc })),
+			dependencies: { docs: Docs },
+		}) {
+			override async execute() {
+				return { doc: new Doc(this.input) };
+			}
+		}
 		const Write = commandOf({
 			name: "Write",
-			useCases: (ctx) => ({ write: ctx.create(Docs) }),
+			useCases: (ctx) => ({ write: ctx.create(Docs), make: Make }),
 			transaction: true,
 			events: outboxEvents(policy),
 		});
@@ -626,7 +637,8 @@ describe("outboxEvents: no silent way around it", () => {
 
 	test("stores text that is not well formed as text a store takes (#334)", async () => {
 		const { app, got } = documents();
-		await app.commands.Write.run("write", {
+		// Not stored: a repository refuses to write half a surrogate pair.
+		await app.commands.Write.run("make", {
 			title: "a\ud800b",
 			data: { "k\udfff": "\\ud800 \ud83d\ude00" },
 		});
