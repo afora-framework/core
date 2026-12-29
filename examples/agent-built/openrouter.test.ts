@@ -272,6 +272,21 @@ describe("the second provider", () => {
 		);
 	});
 
+	test("arguments that are not JSON run no tool and are counted (#699)", async () => {
+		const broken = writeApp();
+		Object.assign(broken.tool_calls[0]?.function ?? {}, {
+			arguments: '{"path": "app.ts", ',
+		});
+		const { client, sent } = fake(reply(broken), reply(done));
+		await make(client, "unread", new Budget(10));
+		expect(existsSync(join(dirOf("unread"), "app.ts"))).toBe(false);
+		expect((await json("unread", "run.json")).unparsedInputs).toBe(1);
+		expect(sent[1]?.body.messages.at(-1)).toMatchObject({
+			role: "tool",
+			content: expect.stringContaining("not a JSON object"),
+		});
+	});
+
 	test("both keys leave the environment, their files are removed, and both are looked for (#699)", async () => {
 		const env: Record<string, string> = {
 			ANTHROPIC_API_KEY: "sk-ant-fake",

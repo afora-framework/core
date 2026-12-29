@@ -9,6 +9,7 @@ import { appendFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type Anthropic from "@anthropic-ai/sdk";
 import Ajv from "ajv";
+import { unreadable } from "../../../packages/ai/src/loop.ts";
 import { reachedCheapPath } from "../eval/cold.ts";
 import { costOfResponse, type Meter } from "./budget.ts";
 import { baseParams, type ModelOptions } from "./claude.ts";
@@ -261,11 +262,16 @@ export async function toolLoop(input: LoopInput): Promise<LoopResult> {
 				const detail = unparsed.has(use.id)
 					? undefined
 					: checkers.get(use.name)?.(use.input ?? {});
+				// another provider marks arguments that are not a JSON object
+				const unread = unreadable.has(use.input as object);
+				if (unread) unparsedInputs++;
 				const problem =
 					unparsed.get(use.id) ??
-					(detail
-						? `The input does not match the input schema of ${use.name}: ${detail}`
-						: undefined);
+					(unread
+						? `The arguments of ${use.name} are not a JSON object.`
+						: detail
+							? `The input does not match the input schema of ${use.name}: ${detail}`
+							: undefined);
 				if (problem !== undefined) {
 					results.push({
 						type: "tool_result",
