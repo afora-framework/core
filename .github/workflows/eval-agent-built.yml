@@ -1,7 +1,7 @@
 name: Evaluate agent-built
 
 # The scripted evaluation of examples/agent-built (#325): N runs per side,
-# model, brief and database, made with the Claude API, then evaluated into
+# model, brief and database, made with the Claude API or OpenRouter, then evaluated into
 # eval/RESULTS.md. Both sides by default; `sides` can name one (afora, say, to
 # measure a new release of afora alone). Runs of one side are not a comparison:
 # eval/RESULTS.md puts runs of other checks, contexts or releases in other rows.
@@ -10,36 +10,50 @@ name: Evaluate agent-built
 #   - starts only by hand (workflow_dispatch), never on a push or a pull request,
 #   - reads the repository and writes nothing to it (the runs come back as artifacts
 #     and a person opens the pull request that commits them),
-#   - gives ANTHROPIC_API_KEY to one step, which writes it to a file only the
-#     runner user can read and runs nothing else; the step that makes the runs
-#     reads that file and removes it before any model-written code runs, so the
-#     key is in no process environment (/proc/<pid>/environ) and no file,
+#   - gives ANTHROPIC_API_KEY and OPENROUTER_API_KEY to one step, which writes
+#     each to a file only the runner user can read and runs nothing else; the
+#     step that makes the runs reads those files and removes them before any
+#     model-written code runs, so a key is in no process environment
+#     (/proc/<pid>/environ) and no file,
+#   - starts no run without a budget: budget_usd has no default, the plan job
+#     fails without one, and each cell is given an equal share of it; a cell
+#     run again ("Re-run failed jobs") fails before the keys are handed over,
+#   - puts no input in the text of a script: each reaches it as an environment
+#     variable,
 #   - runs model-written code (a baseline's app.ts, the check of every run, and
 #     workerd, which runs the code of a code mode run) as another user, afora-app, with an allow-listed environment
 #     (examples/agent-built/scripts/sandbox.ts): it cannot read the memory, the
 #     environment or the files of the runner user, nor use sudo or docker, and
 #     whatever it leaves running is killed before the next step,
-#   - uploads what the runs wrote only once it is known not to hold the key.
+#   - uploads what the runs wrote only once it is known not to hold a key.
 # examples/agent-built/eval-workflow.test.ts fails if any of this changes.
 on:
   workflow_dispatch:
     inputs:
+      budget_usd:
+        description: US dollars the runs of this dispatch may spend, shared equally among the cells (a model, brief and database each); there is no default
+        type: string
+        required: true
       runs:
         description: Runs per side, model, brief and database
         type: string
-        default: "20"
+        default: "3"
       models:
-        description: Models, separated by commas
+        description: Models, separated by commas (a Claude model id, or openrouter:<vendor>/<model>)
         type: string
-        default: claude-opus-5-5,claude-sonnet-5-5
+        default: claude-sonnet-5-5
+      run_cost:
+        description: US dollars one run is held to cost, for a model with no price in scripts/prices.ts (needed for openrouter); empty otherwise
+        type: string
+        default: ""
       briefs:
         description: Versions of the brief, separated by commas (those of examples/agent-built/eval/briefs.ts)
         type: string
-        default: "2,3"
+        default: "6,7,8"
       db:
         description: Databases, separated by commas (memory or sqlite)
         type: string
-        default: memory,sqlite
+        default: memory
       sides:
         description: Sides, separated by commas (afora, baseline)
         type: string
@@ -58,6 +72,11 @@ on:
         type: choice
         options: [full, lean, code, cold, contract]
         default: full
+      formulas:
+        description: Whether afora runs may declare formulas; off and on,off are for briefs 6 to 8 with the full context
+        type: choice
+        options: ["on", "off", "on,off"]
+        default: "on"
       afora_version:
         description: The version of afora the runs are labelled with in eval/RESULTS.md (a release candidate measured on dev before its version bump, like 27.1.0-rc.1); empty for the version of the checkout
         type: string
@@ -74,6 +93,7 @@ jobs:
     outputs:
       cells: ${{ steps.cells.outputs.cells }}
       sides: ${{ steps.cells.outputs.sides }}
+      budget: ${{ steps.cells.outputs.budget }}
     steps:
       # the inputs reach the script as environment variables, never as text of it
       - id: cells
@@ -84,9 +104,12 @@ jobs:
           DBS: ${{ inputs.db }}
           SIDES: ${{ inputs.sides }}
           MAX_TURNS: ${{ inputs.max_turns }}
+          BUDGET_USD: ${{ inputs.budget_usd }}
+          RUN_COST: ${{ inputs.run_cost }}
+          FORMULAS: ${{ inputs.formulas }}
         run: |
           python3 - <<'PY'
-          import itertools, json, os, re, sys
+          import decimal, itertools, json, os, re, sys
 
           def fail(message):
               print(f"::error::{message}")
@@ -101,24 +124,45 @@ jobs:
                       fail(f"{name}: unexpected value")
               return list(dict.fromkeys(values))
 
+          def dollars(name):
+              value = os.environ[name]
+              if not re.fullmatch(r"[0-9]{1,6}(\.[0-9]{1,6})?", value) or float(value) <= 0:
+                  fail(f"{name} must be a number of US dollars above 0")
+              return decimal.Decimal(value)
+
+          budget = dollars("BUDGET_USD")
+          run_cost = os.environ["RUN_COST"]
+          if run_cost:
+              dollars("RUN_COST")
+          if os.environ["FORMULAS"] not in ("on", "off", "on,off"):
+              fail("FORMULAS: unexpected value")
           for name in ("RUNS", "MAX_TURNS"):
               if not re.fullmatch(r"[1-9][0-9]{0,3}", os.environ[name]):
                   fail(f"{name} must be a positive integer")
-          models = items("MODELS", r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+          models = items("MODELS", r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}|openrouter:[A-Za-z0-9._-]{1,64}/[A-Za-z0-9._:-]{1,64}")
+          if not run_cost and any(m.startswith("openrouter:") for m in models):
+              fail("an openrouter model needs run_cost")
           briefs = items("BRIEFS", r"[1-9][0-9]?")
           dbs = items("DBS", r"memory|sqlite")
           sides = items("SIDES", r"afora|baseline")
           # one cell per model, brief and database, with the chosen sides, so
           # that a cell stays well inside the 6 hours a job may take
           cells = [
-              {"model": m, "brief": b, "db": d, "id": f"{m}-b{b}-{d}".replace(".", "_")}
+              {"model": m, "brief": b, "db": d, "id": re.sub(r"[^A-Za-z0-9_-]", "_", f"{m}-b{b}-{d}")}
               for m, b, d in itertools.product(models, briefs, dbs)
           ]
           if len(cells) > 64:
               fail("too many cells")
+          if len({c["id"] for c in cells}) != len(cells):
+              fail("two cells would have the same name")
+          # rounded down, so that the shares never add up to more than the budget
+          share = (budget / len(cells)).quantize(decimal.Decimal("0.0001"), rounding=decimal.ROUND_DOWN)
+          if share <= 0:
+              fail("BUDGET_USD is too small to share among the cells")
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
               out.write(f"cells={json.dumps(cells)}\n")
               out.write(f"sides={','.join(sides)}\n")
+              out.write(f"budget={share}\n")
           PY
 
   cell:
@@ -133,6 +177,15 @@ jobs:
       matrix:
         cell: ${{ fromJSON(needs.plan.outputs.cells) }}
     steps:
+      # "Re-run failed jobs" would give a cell its whole share a second time
+      - name: Refuse a cell run again
+        env:
+          ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          if [ "$ATTEMPT" != "1" ]; then
+            echo "::error::This cell was run before, and its share of the budget may be spent. Dispatch a new round, which names a new budget."
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -165,18 +218,21 @@ jobs:
           if run sudo -n true 2>/dev/null; then echo "::error::afora-app can use sudo"; exit 1; fi
           if run docker info >/dev/null 2>&1; then echo "::error::afora-app can use docker"; exit 1; fi
           if run test -w examples/agent-built/scripts/eval.ts; then echo "::error::afora-app can write the checkout"; exit 1; fi
-      # the one step with the key: it writes it to a file and runs nothing else
+      # the one step with the keys: it writes them to files and runs nothing else
       - name: Hand over the key
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: |
           umask 077
           printf '%s' "$ANTHROPIC_API_KEY" > "$RUNNER_TEMP/anthropic-api-key"
+          printf '%s' "$OPENROUTER_API_KEY" > "$RUNNER_TEMP/openrouter-api-key"
       - name: Make the runs
         working-directory: examples/agent-built
         env:
           # read and removed by scripts/claude.ts before any model-written code runs
           ANTHROPIC_API_KEY_FILE: ${{ runner.temp }}/anthropic-api-key
+          OPENROUTER_API_KEY_FILE: ${{ runner.temp }}/openrouter-api-key
           AFORA_EVAL_SANDBOX_USER: afora-app
           RUNS: ${{ inputs.runs }}
           EFFORT: ${{ inputs.effort }}
@@ -187,17 +243,21 @@ jobs:
           MODEL: ${{ matrix.cell.model }}
           BRIEF: ${{ matrix.cell.brief }}
           DB: ${{ matrix.cell.db }}
+          FORMULAS: ${{ inputs.formulas }}
           # validated by the plan job
+          RUN_COST: ${{ inputs.run_cost }}
           SIDES: ${{ needs.plan.outputs.sides }}
+          BUDGET: ${{ needs.plan.outputs.budget }}
+        # exit 4 (the budget stopped or left out a run) still uploads what was made;
         # --no-eval: the runs are evaluated once, by the last job, which has no key;
         # the script writes .tmp/secret-scan-clean once what the runs wrote holds no key
-        run: bun scripts/eval.ts --runs "$RUNS" --models "$MODEL" --briefs "$BRIEF" --db "$DB" --sides "$SIDES" --effort "$EFFORT" --context "$CONTEXT" --max-turns "$MAX_TURNS" --no-eval
+        run: bun scripts/eval.ts --runs "$RUNS" --models "$MODEL" --briefs "$BRIEF" --db "$DB" --sides "$SIDES" --effort "$EFFORT" --context "$CONTEXT" --max-turns "$MAX_TURNS" --budget "$BUDGET" --formulas "$FORMULAS" ${RUN_COST:+--run-cost "$RUN_COST"} --no-eval
       - name: Stop what model-written code left running
         if: ${{ always() }}
         run: sudo pkill -KILL -u afora-app || true
       - name: Remove the key file
         if: ${{ always() }}
-        run: rm -f "$RUNNER_TEMP/anthropic-api-key"
+        run: rm -f "$RUNNER_TEMP/anthropic-api-key" "$RUNNER_TEMP/openrouter-api-key"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() && hashFiles('examples/agent-built/.tmp/secret-scan-clean') != '' }}
         with:
@@ -277,9 +337,11 @@ jobs:
           EFFORT: ${{ inputs.effort }}
           MAX_TURNS: ${{ inputs.max_turns }}
           CONTEXT: ${{ inputs.context }}
+          FORMULAS: ${{ inputs.formulas }}
+          BUDGET_USD: ${{ inputs.budget_usd }}
         run: |
           {
-            echo "Commit \`$(git rev-parse HEAD)\`, sides $SIDES, runs $RUNS, effort $EFFORT, max turns $MAX_TURNS, context $CONTEXT."
+            echo "Commit \`$(git rev-parse HEAD)\`, sides $SIDES, runs $RUNS, effort $EFFORT, max turns $MAX_TURNS, context $CONTEXT, formulas $FORMULAS, budget \$$BUDGET_USD."
             echo "Download the artifact, commit runs/, baseline/runs/ and eval/RESULTS.md together in a pull request."
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

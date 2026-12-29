@@ -2,7 +2,7 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { BRIEFS } from "./eval/briefs.ts";
-import { INVARIANT_IDS, type Invariant } from "./eval/invariants.ts";
+import { type Invariant, LEGACY_INVARIANT_IDS } from "./eval/invariants.ts";
 import { evaluateAfora, evaluateBaseline, type RunResult } from "./eval/run.ts";
 import type { RecordedCall } from "./scripts/mcp.ts";
 import { planOf } from "./scripts/plan.ts";
@@ -55,7 +55,7 @@ const startingApp = () =>
 
 const failing = ({ checks }: RunResult) =>
 	checks.filter(({ ok }) => !ok).map(({ name }) => name);
-const all = Object.fromEntries(INVARIANT_IDS.map((id) => [id, true]));
+const all = Object.fromEntries(LEGACY_INVARIANT_IDS.map((id) => [id, true]));
 
 /** What the changes drop on purpose: the slug of everyone, and the option that set the organizer, which a step does now. */
 const ACCEPTED = [
