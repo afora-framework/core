@@ -30,6 +30,10 @@
 
 - **[docs/scope.md](docs/scope.md) says what belongs in afora, what does not and what to do instead,** with the questions an addition answers. The feature request template asks them (#706).
 
+### The entry for an agent
+
+- **A large new spec written whole is answered with one line** that names `afora_from_contract` for next time, and `bash scripts/codex-session.sh` sets up a project from a checkout for a session in Codex (#463).
+
 ### Maturity
 
 - **Every package and entry has a level,** experimental, stable or proven, in `packages/maturity.json`, shown in each README and in the list of packages. [VERSIONING.md](VERSIONING.md#maturity) states the conditions to move up (#695). No level changed.
