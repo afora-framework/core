@@ -85,24 +85,49 @@ interface Call {
 	options: ExecOptions;
 }
 
-/** A runner whose commands answer what `answer` says, and are recorded. */
+/**
+ * A runner whose commands are recorded. `answer` says how git ends and what the
+ * command of a container exits with; `docker` how the docker CLI itself ends.
+ */
 function fake(
 	answer: (call: Call, side: string) => number | "timeout" = () => 0,
+	docker: (argv: string[]) => number = () => 0,
 ) {
 	const calls: Call[] = [];
 	const events: string[] = [];
+	const containers = new Map<string, { call: Call; side: string }>();
+	const exits = new Map<string, number>();
 	let side = "";
 	const deps: Deps = {
 		exec: async (argv, options) => {
 			const call = { argv, options };
 			calls.push(call);
 			events.push(`exec ${argv[0]} ${argv[1]}`);
-			if (argv.includes("/runner/prepare.ts"))
-				side = JSON.parse(argv.at(-1) as string).version ? "control" : "new";
-			const code = answer(call, side);
-			return code === "timeout"
-				? { code: 137, timedOut: true }
-				: { code, timedOut: false };
+			const done = (code: number | "timeout") =>
+				code === "timeout"
+					? { code: 137, timedOut: true }
+					: { code, timedOut: false };
+			if (argv[0] !== "docker") return done(answer(call, side));
+			const name = argv.at(-1) as string;
+			if (argv[1] === "create") {
+				if (argv.includes("/runner/prepare.ts"))
+					side = JSON.parse(name).version ? "control" : "new";
+				containers.set(argv[argv.indexOf("--name") + 1] as string, {
+					call,
+					side,
+				});
+			}
+			if (argv[1] === "logs") {
+				const made = containers.get(name);
+				if (!made) throw new Error(`no container ${name}`);
+				const code = answer(made.call, made.side);
+				if (code === "timeout") return done(code);
+				exits.set(name, code);
+			}
+			const failed = docker(argv);
+			return argv[1] === "wait" && failed === 0
+				? { ...done(0), stdout: `${exits.get(name)}\n` }
+				: done(failed);
 		},
 		write: (text) => void events.push(text),
 		latest: async () => "27.0.0",
@@ -110,8 +135,9 @@ function fake(
 	return { deps, calls, events };
 }
 
-const isPrepare = ({ argv }: Call) => argv.includes("/runner/prepare.ts");
-const isTest = ({ argv }: Call) => argv[1] === "run" && argv.includes("sh");
+const isPrepare = ({ argv }: Call) =>
+	argv[1] === "create" && argv.includes("/runner/prepare.ts");
+const isTest = ({ argv }: Call) => argv[1] === "create" && argv.includes("sh");
 
 const run = (deps: Deps, change: object = {}) =>
 	runEntry({
@@ -173,16 +199,28 @@ describe("the runner", () => {
 		expect(hang.calls.filter(isTest)).toHaveLength(2);
 
 		// docker's own failure is no verdict on the package
-		for (const fails of [isTest, isPrepare])
+		for (const command of ["create", "start", "wait", "image"])
 			await expect(
-				run(fake((call) => (fails(call) ? 125 : 0)).deps),
+				run(
+					fake(
+						() => 0,
+						([, sub]) =>
+							sub === command || (command === "image" && sub === "pull")
+								? 1
+								: 0,
+					).deps,
+				),
 			).rejects.toThrow(RunnerError);
-		await expect(
-			run(
-				fake(({ argv }) => (argv[1] === "image" || argv[1] === "pull" ? 1 : 0))
-					.deps,
+
+		// while a test that exits 125 is a test that failed
+		expect(await outcomeOf((call) => (isTest(call) ? 125 : 0))).toBe(
+			"control-failed",
+		);
+		expect(
+			await outcomeOf((call, side) =>
+				isTest(call) && side === "new" ? 125 : 0,
 			),
-		).rejects.toThrow(RunnerError);
+		).toBe("regression");
 
 		const { result } = await run(fake().deps);
 		expect(result).toEqual({
@@ -204,7 +242,7 @@ describe("the runner", () => {
 		for (const { argv, options } of calls) {
 			expect(["git", "docker"]).toContain(argv[0] as string);
 			expect(Object.values(options.env)).not.toContain("host-secret");
-			if (argv[1] !== "run") continue;
+			if (argv[1] !== "create") continue;
 			const text = argv.join(" ");
 			expect(text).toContain("--cap-drop ALL");
 			expect(text).toContain("--security-opt no-new-privileges");
@@ -262,7 +300,7 @@ describe("the runner", () => {
 				open = token;
 			} else if (open && event === `\n::${open}::\n`) open = undefined;
 			// git and the containers print what the package and its server say
-			else if (/^exec (git|docker run)/.test(event)) {
+			else if (/^exec (git|docker logs)/.test(event)) {
 				expect(open).toBeDefined();
 				guarded++;
 			}
@@ -334,7 +372,7 @@ describe("the workflows", () => {
 	test("ecosystem.yml has no write permission, secret, id-token or environment (#345)", () => {
 		const file = workflow("ecosystem.yml");
 		expect(unsafe(file)).toEqual([]);
-		expect(Object.keys(file.jobs)).toEqual(["pack", "run", "gate"]);
+		expect(Object.keys(file.jobs)).toEqual(["pack", "run", "selftest", "gate"]);
 
 		// each rule fails on a copy that breaks it
 		const broken: ((copy: Workflow) => void)[] = [
@@ -386,13 +424,18 @@ describe("the workflows", () => {
 	test("one job of ecosystem.yml says whether the whole check passed (#345)", () => {
 		const { jobs } = workflow("ecosystem.yml");
 		expect(jobs.gate.name).toBe("Ecosystem");
-		expect(jobs.gate.needs).toEqual(["pack", "run"]);
+		expect(jobs.gate.needs).toEqual(["pack", "run", "selftest"]);
 		expect(jobs.gate.if).toBe("always()");
 		const [step] = jobs.gate.steps;
-		expect(Object.keys(step.env)).toEqual(["PACK", "RUN", "NAMES"]);
-		const passes = (PACK: string, RUN: string, NAMES: string) =>
+		expect(Object.keys(step.env)).toEqual(["PACK", "SELFTEST", "RUN", "NAMES"]);
+		const passes = (
+			PACK: string,
+			RUN: string,
+			NAMES: string,
+			SELFTEST = "success",
+		) =>
 			Bun.spawnSync(["bash", "-e", "-c", step.run], {
-				env: { PACK, RUN, NAMES },
+				env: { PACK, RUN, NAMES, SELFTEST },
 			}).exitCode === 0;
 		expect(passes("success", "success", '["a"]')).toBe(true);
 		expect(passes("success", "skipped", "[]")).toBe(true);
@@ -401,6 +444,44 @@ describe("the workflows", () => {
 		expect(passes("success", "cancelled", '["a"]')).toBe(false);
 		expect(passes("failure", "skipped", "")).toBe(false);
 		expect(passes("cancelled", "skipped", "[]")).toBe(false);
+		for (const selftest of ["failure", "cancelled", "skipped"])
+			expect(passes("success", "success", '["a"]', selftest)).toBe(false);
+	});
+
+	test("the runner is tried in containers by this workflow and on a change to its files, never by the unit tests (#345)", () => {
+		const command = "bun scripts/ecosystem.ts selftest";
+		const runs = (job: { steps?: { run?: string }[] }) =>
+			job.steps?.some(({ run }) => run === command);
+		expect(runs(workflow("ecosystem.yml").jobs.selftest)).toBe(true);
+		const ci = workflow("ci.yml");
+		expect(Object.values<Workflow>(ci.jobs).some(runs)).toBeFalsy();
+		expect(
+			ci.jobs.test.steps.some(
+				({ run }: { run?: string }) => run === "bun run test:ecosystem",
+			),
+		).toBe(true);
+		expect(workflow("ecosystem-changes.yml")).toEqual({
+			name: "Ecosystem on a change",
+			on: {
+				pull_request: {
+					// a release pull request is already checked by ci.yml
+					"branches-ignore": ["main", "release/**"],
+					paths: [
+						"ecosystem.json",
+						"scripts/ecosystem*",
+						"tests/ecosystem/**",
+						".github/workflows/ecosystem*",
+					],
+				},
+			},
+			permissions: { contents: "read" },
+			jobs: {
+				ecosystem: {
+					permissions: { contents: "read" },
+					uses: "$/.github/workflows/ecosystem.yml",
+				},
+			},
+		});
 	});
 
 	test("the release pull request runs the check (#345)", () => {
@@ -413,13 +494,5 @@ describe("the workflows", () => {
 			// biome-ignore lint/suspicious/noTemplateCurlyInString: an expression of Actions
 			with: { ref: "${{ github.event.pull_request.head.sha }}" },
 		});
-		const steps: { run?: string; if?: string }[] = ci.jobs.test.steps;
-		expect(steps.some(({ run }) => run === "bun run test:ecosystem")).toBe(
-			true,
-		);
-		// it clones and asks npm: never between a push to main and its publish
-		expect(
-			steps.find(({ run }) => run === "bun scripts/ecosystem.ts selftest")?.if,
-		).toBe("github.workflow == 'CI'");
 	});
 });

@@ -45,13 +45,15 @@ export interface ExecOptions {
 	readonly timeoutMs: number;
 	/** Run when the limit is reached: killing the docker CLI leaves the container. */
 	readonly onTimeout?: readonly string[];
+	/** Returns what the command prints, in place of writing it. */
+	readonly capture?: boolean;
 }
 
 export interface Deps {
 	readonly exec: (
 		argv: string[],
 		options: ExecOptions,
-	) => Promise<{ code: number; timedOut: boolean }>;
+	) => Promise<{ code: number; timedOut: boolean; stdout?: string }>;
 	readonly write: (text: string) => void;
 	/** npm's `latest` of @afora/core. */
 	readonly latest: () => Promise<string>;
@@ -130,12 +132,16 @@ interface Container {
 	readonly command: readonly string[];
 }
 
+/**
+ * One command in one new container. `create`, `start` and `wait` fail only when
+ * docker does, and `wait` prints what the command exited with: a test that
+ * exits 125, which `docker run` also uses for itself, is a failed test.
+ */
 async function container(deps: Deps, options: Container) {
 	const name = `afora-ecosystem-${crypto.randomUUID()}`;
-	const argv = [
+	const create = [
 		"docker",
-		"run",
-		"--rm",
+		"create",
 		"--name",
 		name,
 		...(options.network ? [] : ["--network", "none"]),
@@ -160,17 +166,34 @@ async function container(deps: Deps, options: Container) {
 		IMAGE,
 		...options.command,
 	];
-	const done = await quoted(deps, () =>
-		deps.exec(argv, {
-			env: dockerEnv(),
-			timeoutMs: PHASE_MS,
-			onTimeout: ["docker", "kill", name],
-		}),
-	);
-	// 125 is docker's own failure, not the command's
-	if (done.code === 125 && !done.timedOut)
-		throw new RunnerError("docker run failed (exit 125)");
-	return { passed: done.code === 0 && !done.timedOut, timedOut: done.timedOut };
+	const limit = {
+		env: dockerEnv(),
+		timeoutMs: PHASE_MS,
+		onTimeout: ["docker", "kill", name],
+	};
+	const docker = async (argv: string[], more?: Partial<ExecOptions>) => {
+		const done = await deps.exec(argv, { ...limit, ...more });
+		if (done.code !== 0 && !done.timedOut)
+			throw new RunnerError(`docker ${argv[1]} failed (exit ${done.code})`);
+		return done;
+	};
+	return quoted(deps, async () => {
+		try {
+			await docker(create);
+			await docker(["docker", "start", name]);
+			// its exit is not the container's: it ends when the output does
+			const logs = await deps.exec(["docker", "logs", "-f", name], limit);
+			if (logs.timedOut) return { passed: false, timedOut: true };
+			const ended = await docker(["docker", "wait", name], { capture: true });
+			if (ended.timedOut) return { passed: false, timedOut: true };
+			return { passed: ended.stdout?.trim() === "0", timedOut: false };
+		} finally {
+			await deps.exec(["docker", "rm", "-f", name], {
+				env: dockerEnv(),
+				timeoutMs: PHASE_MS,
+			});
+		}
+	});
 }
 
 async function ensureImage(deps: Deps) {
@@ -325,7 +348,7 @@ const spawnExec: Deps["exec"] = async (argv, options) => {
 	const child = Bun.spawn(argv, {
 		env: options.env,
 		stdin: "ignore",
-		stdout: "inherit",
+		stdout: options.capture ? "pipe" : "inherit",
 		// one stream: the runner reads two in no order, and the line that turns
 		// the commands off has to come first
 		stderr: 1,
@@ -337,9 +360,12 @@ const spawnExec: Deps["exec"] = async (argv, options) => {
 			Bun.spawnSync([...options.onTimeout], { env: options.env });
 		child.kill("SIGKILL");
 	}, options.timeoutMs);
+	const stdout = options.capture
+		? await new Response(child.stdout as ReadableStream).text()
+		: undefined;
 	const code = await child.exited;
 	clearTimeout(timer);
-	return { code, timedOut };
+	return { code, timedOut, stdout };
 };
 
 async function npmLatest(): Promise<string> {
@@ -475,6 +501,12 @@ async function selftest(): Promise<number> {
 			[
 				"a failing control",
 				{ ...fixture, test: "false" },
+				good,
+				"control-failed",
+			],
+			[
+				"a test that exits 125, as docker does for itself",
+				{ ...fixture, test: "exit 125" },
 				good,
 				"control-failed",
 			],
