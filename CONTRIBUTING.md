@@ -12,7 +12,7 @@ cd core
 bun run setup
 ```
 
-`setup` installs the dependencies, with the Husky hooks, and runs the unit tests of `src/`. It needs Bun and no service or account. CI runs the same command on a clean clone, with no cache (the job `Setup on a clean clone`). `bun check` runs the type check.
+`setup` installs the dependencies, with the Husky hooks, and runs the unit tests of `src/`. It needs Bun and no service or account. CI runs the same command on a clean clone, with no cache (the job `Setup on a clean clone`), where it takes about 2 minutes (1m46 on GitHub's `ubuntu-latest` runner). `bun check` runs the type check.
 
 The tests of a package under `packages/` import the built packages, so build them first:
 
@@ -28,7 +28,13 @@ Issues labelled [`good first issue`](https://github.com/afora-framework/core/lab
 - **A recipe** with tested code: a page of [docs/recipes/](docs/recipes), and its example under `examples/interop/`.
 - **A case in a contract kit**, the tests every implementation of a kind passes (`src/testing/*-contract.ts`, and the kits of the packages).
 - **A provider capability**: something a provider could do and its kit does not yet ask.
-- **A formula**, or a provider, sink, service or property in a package of its own: `afora new package` starts one with a passing contract test ([Writing a package](docs/writing-a-package.md)).
+- **A formula**, or a provider, sink, service or property in a package of its own ([Writing a package](docs/writing-a-package.md)). This starts one with a passing contract test:
+
+  ```bash
+  bun run build:packages
+  bun packages/cli/dist/bin.js new package <name> --kind provider   # or sink, service, property, formula
+  ```
+
 - **A translation**: the words of the `afora` command line are in `packages/cli/src/i18n.ts`, in English and Portuguese. Open an issue before adding a language, since every new command then has to keep it.
 
 A pull request from outside the maintainers, not a draft and not a bot's, gets a first answer from a maintainer within **7 calendar days**. It is a promise of an answer, not of a merge.
