@@ -288,7 +288,7 @@ A repository without `scope` has the same indexes and the same SQL as before.
 
 1. Add the tenant column, nullable at first: `ALTER TABLE notes ADD COLUMN "tenantId" text`.
 2. Fill it for every row (`UPDATE notes SET "tenantId" = ...`), then make it `NOT NULL` if the entity requires it.
-3. Create the composite index: `CREATE UNIQUE INDEX CONCURRENTLY "notes_tenantId_email_unique" ON notes ("tenantId", email)` (without `CONCURRENTLY` on SQLite; on Postgres it cannot run inside a transaction).
+3. Create the composite index: `CREATE UNIQUE INDEX CONCURRENTLY "notes_tenantId_email_unique" ON notes ("tenantId", email)` (without `CONCURRENTLY` on SQLite; on Postgres it cannot run between `BEGIN` and `COMMIT`).
 4. Drop the old index or constraint on the key alone (`ALTER TABLE notes DROP CONSTRAINT notes_email_unique` or `DROP INDEX`), once the composite one exists: until then, a value taken in another tenant is still refused. On SQLite a `UNIQUE` written inside `CREATE TABLE` cannot be dropped: rebuild the table (create the new one, copy the rows, drop the old, rename).
 5. Declare the repository with `scope`, and `scope: "tenantId"` in `drizzleTableOf`.
 
