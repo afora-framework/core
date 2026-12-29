@@ -284,6 +284,7 @@ Of [`@afora/payments/plans`](plans-and-seats.md):
 - **A start of `workerOf` that never ends is not replaced.** Its isolate answers 500 until it is evicted, so give the calls of a provider their own timeout. See [When the start fails](recipes/cloudflare-workers.md#when-the-start-fails).
 - **On Workers an environment and a provider are made once per isolate,** from the variables of then. String variables and secrets, and JSON variables as their JSON text, reach `process.env`; other bindings do not. Import a binding that is an object from `cloudflare:workers`. A connection that holds a socket cannot be shared between requests. See [Bindings a provider needs](recipes/cloudflare-workers.md#bindings-a-provider-needs).
 - **`login` keeps one dummy hash per hasher, shared by requests.** On Workers, a hasher whose `hash` waits on I/O of a request that is cancelled can leave it pending, so give a hasher that does no I/O. See [Passwords](recipes/cloudflare-workers.md#passwords).
+- **The load run of the memberships example measures one process,** with its gateway, hub and mailer in memory and its database on the same machine. No number of it has been recorded on an idle machine, and its cost limit was set on a developer's machine. MySQL and more than one process are not run. See [Under load](../examples/memberships/README.md#under-load).
 
 ## The agent-built evaluation
 
