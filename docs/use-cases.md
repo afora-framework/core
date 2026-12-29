@@ -434,6 +434,8 @@ To show the state of each call in a view (`pending`, the response, the error), [
 
 What is not a repository, an environment or another use case (a cache, a file storage, a client of another API, the `waitUntil` of a Worker) is a service: a name and the type of its value, made by `serviceOf`. A use case declares it among its `dependencies`, and an application gives its value per call with `services`, by the same name. (For a cache, [`@afora/cache`](cache.md) has the service `Cache` and its contract; the example below writes one by hand to show how a service is made.)
 
+What a service gets from another API is input like any other: [Parse what another API answers](recipes/parse-another-api.md) checks it with a blueprint and answers a `502` when it does not fit.
+
 ```ts
 import {
 	applicationOf,
