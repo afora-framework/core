@@ -439,7 +439,7 @@ A use case of the same spec can name `Deliveries` in its `dependencies`, for its
 ```json afora
 {
 	"version": 1,
-	"experimental": ["jobs", "queues", "delivery", "@afora/mail/smtp"]
+	"experimental": ["jobs", "queues", "delivery", "@afora/payments/std"]
 }
 ```
 

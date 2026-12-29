@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const root = join(import.meta.dir, "..");
@@ -149,3 +150,210 @@ test("every builder and kit of docs/writing-a-package.md is exported from the en
 		}
 	}
 });
+
+// .github/workflows/adapters-live.yml runs only from main, so what a pull
+// request can prove of it is its shape and its gate script.
+interface LiveStep {
+	readonly run?: string;
+	readonly env?: Record<string, string>;
+}
+interface LiveJob {
+	readonly if?: string;
+	readonly needs?: string;
+	readonly environment?: string;
+	readonly permissions?: Record<string, string>;
+	readonly "continue-on-error"?: unknown;
+	readonly steps: LiveStep[];
+}
+interface LiveWorkflow {
+	readonly on: unknown;
+	readonly permissions?: Record<string, string>;
+	readonly env?: Record<string, string>;
+	readonly jobs: Record<string, LiveJob>;
+}
+
+const live = () => read(".github/workflows/adapters-live.yml");
+const workflowOf = (source: string) => Bun.YAML.parse(source) as LiveWorkflow;
+
+/** What would let a pull request or a writing token reach the live workflow. */
+function triggerProblems(source: string): string[] {
+	const { on, permissions, jobs } = workflowOf(source);
+	const problems: string[] = [];
+	const triggers =
+		typeof on === "string" ? [on] : Object.keys(on as object).sort();
+	if (triggers.join() !== "schedule,workflow_dispatch") {
+		problems.push(`triggers: ${triggers.join()}`);
+	}
+	const readOnly = JSON.stringify({ contents: "read" });
+	if (JSON.stringify(permissions) !== readOnly) problems.push("permissions");
+	for (const [name, job] of Object.entries(jobs)) {
+		if (job.permissions && JSON.stringify(job.permissions) !== readOnly) {
+			problems.push(`${name}: permissions`);
+		}
+		if (!job.if?.includes("github.repository == 'afora-framework/core'")) {
+			problems.push(`${name}: runs in a fork`);
+		}
+		if (job["continue-on-error"] !== undefined) {
+			problems.push(`${name}: continue-on-error`);
+		}
+	}
+	return problems;
+}
+
+/** Where a secret's value is read outside the step that runs a kit. */
+function secretProblems(source: string): string[] {
+	const workflow = workflowOf(source);
+	const problems: string[] = [];
+	const walk = (value: unknown, path: string, kit: boolean): void => {
+		if (typeof value === "string") {
+			const rest = value.replace(/secrets\.\w+ != ''/g, "");
+			if (/\bsecrets\b/.test(rest) && !kit) problems.push(path);
+		} else if (typeof value === "object" && value !== null) {
+			for (const [key, each] of Object.entries(value)) {
+				walk(each, `${path}.${key}`, kit);
+			}
+		}
+	};
+	const { jobs, ...top } = workflow;
+	walk(top, "workflow", false);
+	for (const [name, job] of Object.entries(jobs)) {
+		const { steps, ...rest } = job;
+		walk(rest, name, false);
+		for (const [index, step] of steps.entries()) {
+			const { env, ...others } = step;
+			walk(others, `${name}.${index}`, false);
+			walk(env, `${name}.${index}.env`, /^bun test /.test(step.run ?? ""));
+		}
+		if (
+			JSON.stringify(job).includes("secrets.") &&
+			job.environment !== "live"
+		) {
+			problems.push(`${name}: not in the environment live`);
+		}
+	}
+	return problems;
+}
+
+test("the live workflow has no pull_request trigger and no write (#671)", () => {
+	expect(triggerProblems(live())).toEqual([]);
+	expect(
+		triggerProblems(live().replace("on:\n", "on:\n  pull_request:\n")),
+	).not.toEqual([]);
+	expect(
+		triggerProblems(live().replace("contents: read", "contents: write")),
+	).not.toEqual([]);
+});
+
+test("secrets are only in the step that runs a kit (#671)", () => {
+	expect(secretProblems(live())).toEqual([]);
+	const leaked = live().replace(
+		"permissions:\n",
+		// biome-ignore lint/suspicious/noTemplateCurlyInString: an expression of Actions, not a template
+		"env:\n  KEY: ${{ secrets.STRIPE_SECRET_KEY }}\n\n$&",
+	);
+	expect(secretProblems(leaked)).toEqual(["workflow.env.KEY"]);
+});
+
+/** Runs scripts/live-gate.sh with `set` as the secrets that are set. */
+function gate(mode: "report" | "pix", set: readonly string[]) {
+	const folder = mkdtempSync(join(tmpdir(), "afora-live-gate-"));
+	try {
+		const output = join(folder, "output");
+		const summary = join(folder, "summary");
+		const run = Bun.spawnSync(["bash", "scripts/live-gate.sh", mode], {
+			cwd: root,
+			env: {
+				PATH: process.env.PATH ?? "",
+				GITHUB_OUTPUT: output,
+				GITHUB_STEP_SUMMARY: summary,
+				...Object.fromEntries(set.map((name) => [`HAS_${name}`, "true"])),
+			},
+		});
+		const written = (file: string) => {
+			try {
+				return readFileSync(file, "utf8");
+			} catch {
+				return "";
+			}
+		};
+		return {
+			code: run.exitCode,
+			log: run.stdout.toString(),
+			output: written(output),
+			summary: written(summary),
+		};
+	} finally {
+		rmSync(folder, { recursive: true, force: true });
+	}
+}
+
+const PIX = [
+	"PIX_BASE_URL",
+	"PIX_CLIENT_ID",
+	"PIX_CLIENT_SECRET",
+	"PIX_KEY",
+	"PIX_CERT",
+	"PIX_CERT_KEY",
+];
+
+test("a missing secret skips and a half set fails (#671)", () => {
+	const none = gate("report", []);
+	expect(none.code).toBe(0);
+	expect(none.output).toBe("stripe=false\npix=false\n");
+	expect(none.summary).toContain(
+		"Stripe: not run, STRIPE_SECRET_KEY is not set",
+	);
+	expect(gate("report", ["STRIPE_SECRET_KEY"]).output).toBe(
+		"stripe=true\npix=false\n",
+	);
+
+	// A half set does not fail the gate, which would skip Stripe with it: it
+	// fails in the Pix job.
+	const half = gate("report", ["STRIPE_SECRET_KEY", "PIX_KEY"]);
+	expect(half.code).toBe(0);
+	expect(half.output).toBe("stripe=true\npix=true\n");
+	const refused = gate("pix", ["PIX_KEY"]);
+	expect(refused.code).toBe(1);
+	expect(refused.log).toContain("PIX_BASE_URL");
+	expect(refused.log).not.toContain(" PIX_KEY");
+	expect(gate("pix", PIX).code).toBe(0);
+	expect(gate("report", PIX).output).toBe("stripe=false\npix=true\n");
+
+	const { jobs } = workflowOf(live());
+	for (const service of ["stripe", "pix"]) {
+		const job = jobs[`live-${service}`];
+		expect(job?.needs).toBe("gate");
+		expect(job?.if).toContain(`needs.gate.outputs.${service} == 'true'`);
+	}
+	expect(jobs.gate?.steps.map((step) => step.run)).toContain(
+		"bash scripts/live-gate.sh report",
+	);
+	expect(jobs["live-pix"]?.steps.map((step) => step.run)).toContain(
+		"bash scripts/live-gate.sh pix",
+	);
+});
+
+test("the live Stripe job fails on a key it would skip (#671)", () => {
+	// No `sk_test_` key here: with one the kit would call Stripe.
+	for (const key of ["", "rk_test_not_a_key"]) {
+		const run = Bun.spawnSync(
+			[
+				process.execPath,
+				"test",
+				"--cwd",
+				"packages/payments",
+				"tests/stripe-live.test.ts",
+			],
+			{
+				cwd: root,
+				env: {
+					PATH: process.env.PATH ?? "",
+					GITHUB_JOB: "live-stripe",
+					STRIPE_SECRET_KEY: key,
+				},
+			},
+		);
+		expect(run.stderr.toString()).toContain("(fail) the live job runs the kit");
+		expect(run.exitCode).not.toBe(0);
+	}
+}, 60_000);

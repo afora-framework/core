@@ -194,4 +194,4 @@ Only stable (with its client entry), adapters and testing are the contract of [V
 
 ## Project
 
-[VERSIONING.md](../VERSIONING.md) says what is stable, [CHANGELOG.md](../CHANGELOG.md) lists every change, [Performance](performance.md) explains the benchmarks ([results](../bench/RESULTS.md)), and [FAQ](faq.md), [Troubleshooting](troubleshooting.md) and the [Glossary](glossary.md) answer the common questions. [CONTRIBUTING.md](../CONTRIBUTING.md) covers working on afora itself.
+[Scope](scope.md) says what belongs in afora, [VERSIONING.md](../VERSIONING.md) says what is stable, [CHANGELOG.md](../CHANGELOG.md) lists every change, [Performance](performance.md) explains the benchmarks ([results](../bench/RESULTS.md)), and [FAQ](faq.md), [Troubleshooting](troubleshooting.md) and the [Glossary](glossary.md) answer the common questions. [CONTRIBUTING.md](../CONTRIBUTING.md) covers working on afora itself.
