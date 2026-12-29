@@ -1,3 +1,4 @@
+import { bind } from "./bindings";
 import { InvalidWorkerOptions } from "./exceptions";
 import { type StartFailure, startOnce } from "./start";
 
@@ -75,7 +76,8 @@ const invalid = (reason: string) =>
  * A Cloudflare module worker for `app`, anything with
  * `fetch(request, env, ctx)`: the Hono app an `@afora/hono` output builds, or
  * any other. The app gets the request, the `env` and the context of
- * Cloudflare as they are.
+ * Cloudflare as they are, and a service factory reads them with
+ * `workerBindingsOf(scope.native)`.
  *
  * With `start`, `start.start()` runs before the first request, once per
  * isolate; requests that arrive meanwhile wait for the same attempt. When it
@@ -114,6 +116,7 @@ export function workerOf<Env = unknown>(
 				const failure = await waiting;
 				if (failure !== undefined) return failed(failure);
 			}
+			bind(request, env, ctx);
 			return app.fetch(request, env, ctx);
 		},
 	};

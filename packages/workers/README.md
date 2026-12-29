@@ -36,3 +36,30 @@ With `start` (the application), `start.start()` runs before the first request, a
 - **When it fails,** each waiting request gets a 500 `application/problem+json` that names, at most, the variables of the environment that are missing or rejected, in `variables`; the app is not called. `console.error` gets one line with the name of the error and those names, never a value or a message. The next request tries again; an environment that had loaded is not read again.
 - **When it does not end in time** (`startTimeoutMs`, 30 000 by default), the request gets the 500 without `variables`. The attempt is not abandoned, and a second one is not made: later requests wait for it, and succeed if it ends. An isolate whose start never ends keeps failing until it is evicted, so give the calls of a provider their own timeout.
 - **Once started,** a later `env` is not read again by the environments or the providers. The app still gets the `env` of each request.
+
+## Bindings and `waitUntil`
+
+In a [service](../../docs/use-cases.md#services) factory, `workerBindingsOf(scope.native)` gives the `{ request, env, ctx }` of the request being answered, so a binding (a KV namespace, an R2 bucket, a D1 database) is read from `env`, and work is deferred with `ctx.waitUntil`. It finds them with Hono, also after a middleware replaced the request, and with Elysia or a sink whose native request is the `Request`. It gives `undefined` outside such a worker, as for a call made in process. `Env` is the type you give it, not checked.
+
+<!-- docs:code context
+import { workerBindingsOf } from "@afora/workers";
+-->
+```ts
+interface Env {
+	readonly GREETINGS: {
+		get(key: string): Promise<string | null>;
+		put(key: string, value: string): Promise<void>;
+	};
+}
+
+// In `applicationOf({ services: { greetings } })`.
+const greetings = (scope: { readonly native?: unknown }) => {
+	const worker = workerBindingsOf<Env>(scope.native);
+	return {
+		greet: async (name: string) => {
+			worker?.ctx.waitUntil(worker.env.GREETINGS.put(`last:${name}`, name));
+			return (await worker?.env.GREETINGS.get(name)) ?? null;
+		},
+	};
+};
+```
