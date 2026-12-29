@@ -113,7 +113,7 @@ export function isDeclaredError(
  * `InvalidCommandEnvironment`, a 500); 404 for a missing entity or operation; 409 for
  * a unique violation, a concurrency conflict, an entity that already exists
  * a delete its children restrict or an idempotency key in use; 401 for
- * `UseCaseInvalidCredentials` and `Unauthenticated`; 403 for `Forbidden` and `EmailNotVerified`; 429 for `UseCaseLimitReached` and the
+ * `UseCaseInvalidCredentials` and `Unauthenticated`; 403 for `Forbidden`, `EmailNotVerified` and `SecondFactorRequired`; 429 for `UseCaseLimitReached` and the
  * `ModelLimitReached` of `@afora/ai`; 502 for `IdentityProviderFailed`; 503 for `FlagUnavailable`; 422 for `IdempotencyKeyReused` and a class in `operation.errors`; 499 for `CallAborted`; 500 for the
  * rest, errors that are not exceptions included. Exceptions match by name,
  * or by class for `operation.errors`.
@@ -144,7 +144,13 @@ export function statusOf(
 	if (name === "UseCaseInvalidCredentials" || name === "Unauthenticated") {
 		return 401;
 	}
-	if (name === "Forbidden" || name === "EmailNotVerified") return 403;
+	if (
+		name === "Forbidden" ||
+		name === "EmailNotVerified" ||
+		name === "SecondFactorRequired"
+	) {
+		return 403;
+	}
 	if (name === "UseCaseLimitReached" || name === "ModelLimitReached") {
 		return 429;
 	}

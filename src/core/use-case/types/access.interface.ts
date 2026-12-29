@@ -50,6 +50,8 @@ type PrincipalValue = "subject" | "scopes" | `claims.${string}`;
  *   tenant is refused. Needs `scopes`;
  * - `verified`: the caller proved to have the email of their account, else a
  *   403 `EmailNotVerified`. Experimental.
+ * - `secondFactor`: the caller signed in with a second factor, else a 403
+ *   `SecondFactorRequired`. An API key has none. Experimental.
  */
 export type AccessDeclaration =
 	| {
@@ -71,4 +73,5 @@ export type AccessDeclaration =
 			readonly context?: { readonly [contextKey: string]: PrincipalValue };
 			readonly tenant?: { readonly context: string };
 			readonly verified?: true;
+			readonly secondFactor?: true;
 	  };

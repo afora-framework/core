@@ -141,6 +141,16 @@ export const EmailNotVerified = exceptionOf({
 });
 
 /**
+ * The caller did not sign in with a second factor: an `access` with
+ * `secondFactor`. A 403.
+ */
+export const SecondFactorRequired = exceptionOf({
+	layer: ExceptionLayers.UseCase,
+	name: "SecondFactorRequired",
+	message: "This operation needs a sign-in with a second factor.",
+});
+
+/**
  * The mail service failed to send a message about an account
  * (`passwordResetSend`, `emailVerifySend`), and the job tries again. As in `EmailLinkNotSent`,
  * `details.failure` is the name of its error and its numeric code, since the

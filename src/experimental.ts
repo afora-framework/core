@@ -343,13 +343,14 @@ export type {
 	TeamSettings,
 } from "./core/team/types/team.interface";
 // promote when: with `emailLinkSend`, `passwordResetSend` and
-// `emailVerifySend`, what their jobs fail with; with `access.verified`; and
-// with `oauthStart` and `oauthCallback`, what a provider fails with.
+// `emailVerifySend`, what their jobs fail with; with `access.verified` and
+// `access.secondFactor`; and with `oauthStart` and `oauthCallback`, what a provider fails with.
 export {
 	AccountEmailNotSent,
 	EmailLinkNotSent,
 	EmailNotVerified,
 	IdentityProviderFailed,
+	SecondFactorRequired,
 } from "./core/use-case/exceptions";
 // promote when: with `LiveLink`.
 export { liveTopicsOf } from "./core/use-case/live";
