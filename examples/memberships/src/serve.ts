@@ -5,11 +5,21 @@ import type { App } from "./domain";
 import { expiryOf, sessionOf, untilExpiry } from "./live.ts";
 import "./register.ts";
 
+/** What is served of a started application: its two outputs. */
+export interface Served {
+	readonly outputs: {
+		readonly Api: {
+			build(): { fetch(request: Request): Response | Promise<Response> };
+		};
+		readonly Live: (typeof App)["outputs"]["Live"];
+	};
+}
+
 /**
  * Serves the API and the socket of a started application on `port` (0 takes a
  * free one). It is what `server.ts` runs, and what the load run measures.
  */
-export function serve(app: typeof App, port: number) {
+export function serve(app: Served, port: number) {
 	const api = app.outputs.Api.build();
 	const live = app.outputs.Live.build();
 	const jwt = jwtOf({ secret: { env: "JWT_SECRET" } });

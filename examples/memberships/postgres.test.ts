@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { probeOf, scratch } from "./load/scratch.ts";
+import { scratch } from "./load/scratch.ts";
 import { fill } from "./scenario.ts";
 import { databaseOf } from "./src/database.ts";
 

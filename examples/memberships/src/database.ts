@@ -1,8 +1,8 @@
 import { Database } from "bun:sqlite";
-import { SQL } from "bun";
 import { inMemoryProvider, providerFrom } from "@afora/core";
 import type { IRepositoryProvider } from "@afora/core/adapters";
 import { drizzleProvider } from "@afora/drizzle";
+import { SQL } from "bun";
 import { drizzle as drizzlePostgres } from "drizzle-orm/bun-sql";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { Settings } from "./domain/environments";
