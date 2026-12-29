@@ -5,6 +5,8 @@
 /.github/workflows/ @Hoyasumii @jose15000
 /.github/CODEOWNERS @Hoyasumii @jose15000
 /scripts/release-* @Hoyasumii @jose15000
+/scripts/publishers* @Hoyasumii @jose15000
+/GOVERNANCE.md @Hoyasumii @jose15000
 /package.json @Hoyasumii @jose15000
 /packages/*/package.json @Hoyasumii @jose15000
 /SECURITY.md @Hoyasumii @jose15000

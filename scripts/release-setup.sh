@@ -83,23 +83,21 @@ if ((${#missing[@]})); then
 	trap 'for dir in packages/*/; do cp "$backup/$dir/package.json" "$dir/package.json"; done; rm -rf "$backup"' EXIT
 	bun scripts/release-channel.ts pin-workspace "$VERSION"
 
+	# a new package is published from one login: the other owners are added by
+	# hand, or the next stable version is refused (scripts/publishers.ts). Each
+	# line is printed as soon as its package is out, so a later failure keeps it
+	me="$(npm_ whoami)"
+	others="$(bun scripts/publishers.ts --list | grep -vx "$me" || true)"
+	if [[ -z "$others" ]]; then
+		echo "scripts/publishers.ts names no second npm owner yet (GOVERNANCE.md, Continuity)"
+	fi
+
 	for dir in "${missing[@]}"; do
 		echo "publishing $(name_of "$dir")@$VERSION"
 		# provenance only works inside CI
 		(cd "$dir" && npm_ publish --provenance=false --tag "$DIST_TAG")
-	done
-
-	# a new package is published from one login: the other owners are added here,
-	# or the next stable version is refused (scripts/publishers.ts)
-	echo "==> give the new packages to the other publishers (GOVERNANCE.md):"
-	me="$(npm_ whoami)"
-	others="$(bun scripts/publishers.ts --list | grep -vx "$me" || true)"
-	if [[ -z "$others" ]]; then
-		echo "scripts/publishers.ts names no second npm owner yet"
-	fi
-	for user in $others; do
-		for dir in "${missing[@]}"; do
-			echo "npm owner add $user $(name_of "$dir")"
+		for user in $others; do
+			echo "==> then run: npm owner add $user $(name_of "$dir")"
 		done
 	done
 fi

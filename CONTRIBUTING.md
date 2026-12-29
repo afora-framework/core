@@ -72,7 +72,7 @@ bun run smoke           # the build, run on plain Node
 
 ## Reviewing a change
 
-A pull request from someone who is not a maintainer is reviewed by a maintainer before it is merged. So is a maintainer's own pull request that changes `.github/` or how releases are made, by the other maintainer. A maintainer's other pull requests are merged by their author after the checks pass.
+A pull request from someone who is not a maintainer is reviewed by a maintainer before it is merged. A maintainer's own pull request is merged by its author after the checks pass. Once the second maintainer is confirmed and set up ([Continuity](GOVERNANCE.md#continuity)), one that changes `.github/` or how releases are made is reviewed by the other maintainer first; until then the lead's own changes do not wait for a review.
 
 The reviewer checks that:
 
@@ -123,7 +123,7 @@ The runner is `scripts/ecosystem.ts`. `bun scripts/ecosystem.ts selftest` (needs
 
 ## Releases
 
-Versions follow [VERSIONING.md](VERSIONING.md). A maintainer makes a release, not necessarily the author of the changes; the publish job waits for a reviewer of the `npm` environment ([who that is today](GOVERNANCE.md#continuity)). All the `@afora/*` packages share one version.
+Versions follow [VERSIONING.md](VERSIONING.md). A maintainer makes a release, not necessarily the author of the changes; the publish job waits for a reviewer of the `npm` environment ([Continuity](GOVERNANCE.md#continuity)). All the `@afora/*` packages share one version.
 
 ### Prepare a release in one command
 
@@ -151,7 +151,7 @@ The same command works locally, on a clean checkout of the base: `BRANCH=<base> 
 
 ### Before each release
 
-[`scripts/publishers.ts`](scripts/publishers.ts) runs in the release and reads who owns each package on npm. What it cannot read is checked by hand: that both maintainers are still in the GitHub organization, and are reviewers of the `npm` environment ([Continuity](GOVERNANCE.md#continuity)). A new name on npm goes into the list of the script, and gets each package with `npm owner add <user> <package>`.
+[`scripts/publishers.ts`](scripts/publishers.ts) runs in the release and reads who owns each package on npm. What it cannot read is checked by hand, once the second maintainer is set up ([Continuity](GOVERNANCE.md#continuity)): that both maintainers are still in the GitHub organization, are reviewers of the `npm` environment and can publish a security advisory. A new name on npm goes into the list of the script, and gets each package with `npm owner add <user> <package>`.
 
 ### By hand
 
