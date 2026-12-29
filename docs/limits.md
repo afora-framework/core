@@ -289,6 +289,16 @@ Of [`@afora/payments/plans`](plans-and-seats.md):
 
 - **Briefs 6 to 8, the variant without formulas and the second provider have not been run with a model,** so no rate or cost of them is known. The adapter of OpenRouter was tested with a fake `fetch`, never against the service. The concurrent checks are sent to one process. See [Not yet run](../examples/agent-built/README.md#not-yet-run).
 
+## The ecosystem check
+
+- **Only Bun, only GitHub.** A [listed package](../CONTRIBUTING.md#listing-a-package-in-the-ecosystem-check) is in a GitHub repository and is installed and tested with Bun; a lockfile of another package manager is not read.
+- **No network in the test.** A package whose tests need a server or the internet cannot be listed. The install has network, and may run code of the package even with scripts disabled; it happens in a container with no secret. See [listing a package](../CONTRIBUTING.md#listing-a-package-in-the-ecosystem-check).
+- **Two versions per run.** The control and the ref's core: the weekly run uses `dev`, a release pull request its head. Peer ranges are not judged: the built packages are forced over them ([peer ranges](../VERSIONING.md#channels)).
+- **Only the packages built from this repository are replaced.** A listed package that needs another `@afora/*` package is reported as one that [cannot be tested here](../CONTRIBUTING.md#listing-a-package-in-the-ecosystem-check) and blocks nothing.
+- **Flakiness is retried once**, not detected: a test that fails twice by chance reads as a failure ([outcomes](../CONTRIBUTING.md#listing-a-package-in-the-ecosystem-check)).
+- **`examples/agent-built` is not listed.** Its tests import the sources of this repository, so it [cannot be listed](../CONTRIBUTING.md#listing-a-package-in-the-ecosystem-check).
+- **The weekly run starts from `main`.** Until the check is there, only a pull request runs it ([releases](../CONTRIBUTING.md#releases)).
+
 ## Stability
 
 An experimental part may change in any release, outside [the compatibility policy](../VERSIONING.md#what-is-not-the-contract). Pin the version if you depend on one. [API tiers](api-tiers.md) lists the tier of every export.

@@ -1,0 +1,5 @@
+{
+	"name": "afora-ecosystem-fixture",
+	"test": "bun test",
+	"uses": ["@afora/core"]
+}

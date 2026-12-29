@@ -1,0 +1,18 @@
+{
+	"packages": [
+		{
+			"name": "afora-blog",
+			"repository": "https://github.com/afora-framework/core",
+			"ref": "refs/tags/v27.1.0-rc.4",
+			"directory": "examples/blog",
+			"test": "bun test -t \"start|the API\"",
+			"uses": [
+				"@afora/core",
+				"@afora/codegen",
+				"@afora/hono",
+				"@afora/drizzle"
+			],
+			"control": "27.1.0-rc.4"
+		}
+	]
+}
