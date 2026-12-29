@@ -950,8 +950,8 @@ export type SearchMaker = <
 /** The option `clear` of `update`. */
 interface StdClearOption {
 	/**
-	 * What clears an optional key: `null`, or with `"empty"` an empty or blank
-	 * text too, as a form sends an emptied field.
+	 * What clears an optional key: `null`, or with `"empty"` an empty text
+	 * too, as a form sends an emptied field.
 	 *
 	 * @default "null"
 	 * @experimental

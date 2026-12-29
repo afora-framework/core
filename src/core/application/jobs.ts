@@ -137,6 +137,8 @@ function summaryOf(
 	const { response } = useCase;
 	// A sensitive key becomes a text, which is not counted.
 	const plain = response ? maskValueOf(response, given) : given;
+	// The keys of a list are its places, without bound, and its items values.
+	if (Array.isArray(plain)) return undefined;
 	const counts = Object.entries(plain as object).filter(([, value]) =>
 		Number.isFinite(value),
 	);

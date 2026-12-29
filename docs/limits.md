@@ -4,6 +4,7 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 
 ## Entities and records
 
+- **`clear: "empty"` of the standard `update` does not reach a localized key,** nor one that holds a list or an object: `null` clears those. The OpenAPI document describes the input as the value or `null`, not the empty text it also takes. It clears no blank text, and has no `trim`. See [the standard use cases](std-use-cases.md).
 - **A record is not spreadable.** `{ ...user }` is `{}` and `Object.keys(user)` is `[]`. Use `toJSON()` or read the keys. See [Records](records.md).
 - **A record plugin's class cannot use private (`#`) members.** Its constructor does not run for the record either. See [Records](records.md#plugins).
 
@@ -11,7 +12,6 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 
 ## Localized fields
 
-- **`clear: "empty"` of the standard `update` does not reach a localized key,** nor one that holds a list or an object: `null` clears those. The OpenAPI document describes the input as the value or `null`, not the blank text it also takes. See [the standard use cases](std-use-cases.md).
 See [Localized fields](localized.md).
 
 - **Without `versioned`, two updates of different languages of one value at once may lose one:** the standard update reads the value, merges and stores it whole. Declare the entity `versioned`. See [Localized fields](localized.md).

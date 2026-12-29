@@ -767,8 +767,8 @@ const clearing =
 		value === null ? value : convert(value);
 
 /**
- * The field of a key `clear: "empty"` clears: the clearable one, which reads
- * an empty or blank text as `null`, whatever the rules of the field.
+ * The field of a key `clear: "empty"` clears: it reads `""` as `null`,
+ * whatever the rules of the field.
  */
 function blankAsNull(field: BlueprintField): BlueprintField {
 	if (!isProperty(field)) return field;
@@ -776,9 +776,15 @@ function blankAsNull(field: BlueprintField): BlueprintField {
 	const Blank = derivePropertyOf(optional, optional.type);
 	Object.defineProperty(Blank, "safeParse", {
 		value: (value: unknown) =>
-			typeof value === "string" && value.trim() === ""
-				? { value: null }
-				: optional.safeParse(value),
+			value === "" ? { value: null } : optional.safeParse(value),
+		configurable: true,
+		writable: true,
+	});
+	const narrowing = optional as unknown as {
+		with(options: never): BlueprintField;
+	};
+	Object.defineProperty(Blank, "with", {
+		value: (options: never) => blankAsNull(narrowing.with(options)),
 		configurable: true,
 		writable: true,
 	});
@@ -788,7 +794,7 @@ function blankAsNull(field: BlueprintField): BlueprintField {
 /** Changes the keys the input gives, of those the entity lets change. */
 export const update = useCasePluginOf<"update", UpdateMaker>("update", {
 	description:
-		"Changes the change keys the input gives, leaving the others as they are, and stores the entity.",
+		"Changes the change keys the input gives, leaving the others, and stores the entity.",
 	requires: { actions: ["findById", "update"] },
 	compile: (target, options) => {
 		checkOptions(target, options, [
@@ -837,6 +843,14 @@ export const update = useCasePluginOf<"update", UpdateMaker>("update", {
 		if (owner && plans.some((plan) => plan.key === owner.plan.key)) {
 			target.unavailable(
 				`"${owner.plan.key}" holds the owner, so with owner it cannot be a change key: the caller could give the entity away`,
+			);
+		}
+		if (
+			clear === "empty" &&
+			!plans.some((plan) => plan.optional && isProperty(plan.input.field))
+		) {
+			target.unavailable(
+				'clear "empty" needs an optional change key that holds a single value',
 			);
 		}
 		const meta = metaOf(target, options, "Update");

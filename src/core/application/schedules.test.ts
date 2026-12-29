@@ -7,6 +7,7 @@ import {
 	blueprintOf,
 	type ITracer,
 	inMemoryProvider,
+	listOf,
 	memoryLogProvider,
 	memoryTracer,
 	propertyOf,
@@ -557,5 +558,39 @@ describe("the summary of a scheduled run", () => {
 		await App.deliveries.drain();
 		expect(done()).toHaveLength(1);
 		expect(done()[0]).not.toHaveProperty("summary");
+	});
+});
+
+describe("the summary of an answer that is a list", () => {
+	test("is left out: the numbers of a list are values, not counts (#198)", async () => {
+		const clock = manualClock(START);
+		class Clean extends useCaseOf({
+			name: "Clean",
+			blueprint: Nothing,
+			response: listOf(blueprintOf((ctx) => ({ n: ctx.integer })).properties.n),
+		}) {
+			async execute() {
+				return [52998224725, 9500];
+			}
+		}
+		const Deliveries = deliveriesOf();
+		const log = memoryLogProvider();
+		const App = applicationOf({
+			name: "listing",
+			provider: inMemoryProvider(),
+			runtime: { clock },
+			log: { level: "debug", providers: [log] },
+			entities: { Delivery },
+			repositories: { Deliveries },
+			useCases: { Clean },
+			delivery: { repository: Deliveries, retention: { days: 1 } },
+			jobs: { clean: { run: Clean } },
+			schedules: { nightly: NIGHTLY },
+		});
+		clock.set("2027-03-11T03:00:00Z");
+		await App.deliveries.drain();
+		const done = log.entries.filter(({ event }) => event === "delivery-done");
+		expect(done).toHaveLength(1);
+		expect(done[0]?.fields).not.toHaveProperty("summary");
 	});
 });

@@ -61,7 +61,7 @@ An application stops at start when it gives `smtpMail` an option it does not tak
 
 ### `afora.json`
 
-- **`clear: "empty"` on the standard `update`,** experimental: an empty or blank text clears an optional key, besides `null`. In `afora.json` it is an option of the use case (#357).
+- **`clear: "empty"` on the standard `update`,** experimental: an empty text clears an optional key, besides `null`. In `afora.json` it is an option of the use case (#357).
 
 ### Cloudflare Workers
 

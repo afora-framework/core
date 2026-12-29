@@ -991,6 +991,8 @@ test("SEC-120: relations names a key that holds an entity at any depth, in creat
 
 describe('update with clear: "empty"', () => {
 	const cleared = draft((c) => {
+		c.entities.Post.fields.subtitle = "text?";
+		c.entities.Post.change.push("subtitle");
 		c.useCases.EditPost.options = { clear: "empty" };
 	}) as Spec;
 
@@ -1001,6 +1003,13 @@ describe('update with clear: "empty"', () => {
 			codes(
 				draft((c) => {
 					c.useCases.EditPost.options = { clear: "blank" };
+				}),
+			),
+		).toEqual(["invalid_generic_option@useCases.EditPost.options.clear"]);
+		expect(
+			codes(
+				draft((c) => {
+					c.useCases.EditPost.options = { clear: "empty" };
 				}),
 			),
 		).toEqual(["invalid_generic_option@useCases.EditPost.options.clear"]);
