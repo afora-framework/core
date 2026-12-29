@@ -21,6 +21,12 @@ export interface Principal {
 	 * Experimental.
 	 */
 	readonly emailVerified?: boolean;
+	/**
+	 * Whether the caller signed in with a second factor, read by an `access`
+	 * with `secondFactor`. Only `true` counts. A token of `jwtOf` says it; an
+	 * authenticator written by hand says it itself. Experimental.
+	 */
+	readonly secondFactor?: boolean;
 	/** Anything else the credentials say (a tenant, a role). */
 	readonly claims?: Readonly<Record<string, JsonValue>>;
 }
@@ -44,6 +50,8 @@ type PrincipalValue = "subject" | "scopes" | `claims.${string}`;
  *   tenant is refused. Needs `scopes`;
  * - `verified`: the caller proved to have the email of their account, else a
  *   403 `EmailNotVerified`. Experimental.
+ * - `secondFactor`: the caller signed in with a second factor, else a 403
+ *   `SecondFactorRequired`. An API key has none. Experimental.
  */
 export type AccessDeclaration =
 	| {
@@ -65,4 +73,5 @@ export type AccessDeclaration =
 			readonly context?: { readonly [contextKey: string]: PrincipalValue };
 			readonly tenant?: { readonly context: string };
 			readonly verified?: true;
+			readonly secondFactor?: true;
 	  };

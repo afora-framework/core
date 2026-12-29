@@ -246,6 +246,7 @@ export const PART_DETECTORS: Readonly<Record<string, (spec: Json) => Found>> = {
 			changePassword: ["sessions", "identities", "attempts"],
 		}),
 		access("verified"),
+		access("secondFactor"),
 		plugin(
 			"verifiable",
 			"emailLink",

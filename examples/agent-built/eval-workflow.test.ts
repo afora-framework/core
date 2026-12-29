@@ -32,10 +32,247 @@ const workflow = Bun.YAML.parse(text) as {
 		string,
 		{
 			permissions?: unknown;
-			steps?: { uses?: string; run?: string; env?: Record<string, string> }[];
+			steps?: {
+				name?: string;
+				uses?: string;
+				run?: string;
+				env?: Record<string, string>;
+			}[];
 		}
 	>;
 };
+
+const expression = (of: string): string => ["${{", of, "}}"].join(" ");
+
+const makeStep = () =>
+	(workflow.jobs.cell?.steps ?? []).find((s) =>
+		s.run?.startsWith("bun scripts/eval.ts"),
+	);
+
+/** What a dispatch with these values would give the plan job's script. */
+const PLAN_ENV = {
+	RUNS: "3",
+	MODELS: "claude-sonnet-5-5",
+	BRIEFS: "6,7,8",
+	DBS: "memory",
+	SIDES: "afora,baseline",
+	MAX_TURNS: "60",
+	BUDGET_USD: "10",
+	RUN_COST: "",
+	FORMULAS: "on",
+};
+
+/** Runs the script of a step as the runner would, in an empty directory. */
+async function runStep(
+	script: string,
+	env: Record<string, string>,
+	setup: (dir: string) => Promise<void> = async () => {},
+) {
+	const dir = await mkdtemp(join(tmpdir(), "afora-step-"));
+	try {
+		await setup(dir);
+		const child = Bun.spawn(["bash", "-e", "-o", "pipefail", "-c", script], {
+			cwd: dir,
+			env: {
+				PATH: `${dir}:${process.env.PATH}`,
+				GITHUB_OUTPUT: join(dir, "output"),
+				GITHUB_STEP_SUMMARY: join(dir, "summary"),
+				...env,
+			},
+			stdout: "pipe",
+			stderr: "pipe",
+		});
+		const [code, stdout] = await Promise.all([
+			child.exited,
+			new Response(child.stdout).text(),
+		]);
+		const read = async (name: string) => {
+			const path = join(dir, name);
+			return existsSync(path) ? await readFile(path, "utf8") : "";
+		};
+		const output = await read("output");
+		return {
+			code,
+			stdout,
+			output,
+			argv: (await read("argv")).split("\0").slice(0, -1),
+			canary: existsSync(join(dir, "canary")),
+		};
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+}
+
+const plan = (env: Partial<typeof PLAN_ENV> = {}) =>
+	runStep(workflow.jobs.plan?.steps?.[0]?.run ?? "exit 99", {
+		...PLAN_ENV,
+		...env,
+	});
+
+const outputOf = (output: string, name: string): string =>
+	output
+		.split("\n")
+		.find((line) => line.startsWith(`${name}=`))
+		?.slice(name.length + 1) ?? "";
+
+/** A `bun` that writes down the arguments it was given and does nothing else. */
+const fakeBun = (dir: string) =>
+	writeFile(
+		join(dir, "bun"),
+		'#!/bin/sh\nfor a in "$@"; do printf \'%s\\0\' "$a"; done > argv\n',
+		{ mode: 0o755 },
+	);
+
+/**
+ * Text a shell would run, split or expand if an input ever reached it unquoted
+ * or were evaluated: its first line is commands that parse on their own.
+ */
+const HOSTILE = "x; touch canary\n$(touch canary) `touch canary` * \"' \\";
+
+describe("the budget of the workflow", () => {
+	test("no dispatch input gives a budget by default (#699)", () => {
+		const inputs = (
+			workflow.on.workflow_dispatch as {
+				inputs: Record<string, Record<string, unknown>>;
+			}
+		).inputs;
+		expect(inputs.budget_usd).toMatchObject({ required: true });
+		expect(inputs.budget_usd).not.toHaveProperty("default");
+		// nor does an environment variable the script would read
+		expect(text).not.toContain("AFORA_EVAL_BUDGET_USD");
+		// the script gets the share of its cell, which only the plan job computes
+		const make = makeStep();
+		expect(make?.env?.BUDGET).toBe(expression("needs.plan.outputs.budget"));
+		expect(make?.run).toContain('--budget "$BUDGET"');
+		expect(workflow.jobs.plan?.steps?.[0]?.env?.BUDGET_USD).toBe(
+			expression("inputs.budget_usd"),
+		);
+	});
+
+	test("the plan job fails without a budget, or with one that is not a number above 0 (#699)", async () => {
+		for (const BUDGET_USD of [
+			"",
+			" ",
+			"0",
+			"-1",
+			"1e999",
+			"nan",
+			"inf",
+			"ten",
+			"10\n",
+			"0.0001",
+			HOSTILE,
+		]) {
+			const result = await plan({ BUDGET_USD });
+			expect({ BUDGET_USD, code: result.code }).toEqual({
+				BUDGET_USD,
+				code: 1,
+			});
+			expect(result.output).toBe("");
+			expect(result.canary).toBe(false);
+		}
+	});
+
+	test("a cell run again by GitHub fails before the keys are handed over (#699)", async () => {
+		const steps = workflow.jobs.cell?.steps ?? [];
+		const refusal = steps.findIndex((s) => s.env?.ATTEMPT !== undefined);
+		const keys = steps.findIndex((s) => s.name === "Hand over the key");
+		expect(refusal).toBeGreaterThanOrEqual(0);
+		expect(refusal).toBeLessThan(keys);
+		const step = steps[refusal] as { run?: string; env?: object; if?: string };
+		expect(step.env).toEqual({ ATTEMPT: expression("github.run_attempt") });
+		// nothing may skip it, nor run the next step after it failed
+		expect(step.if).toBeUndefined();
+		expect(step).not.toHaveProperty("continue-on-error");
+		expect(steps[keys]).not.toHaveProperty("if");
+
+		expect((await runStep(step.run ?? "exit 99", { ATTEMPT: "1" })).code).toBe(
+			0,
+		);
+		const again = await runStep(step.run ?? "exit 99", { ATTEMPT: "2" });
+		expect(again.code).toBe(1);
+		expect(again.stdout).toContain("::error::");
+		expect(again.stdout).toContain("Dispatch a new round");
+	});
+
+	test("gives each cell an equal share of the budget, never more than the whole (#699)", async () => {
+		const three = await plan();
+		expect(three.code).toBe(0);
+		expect(outputOf(three.output, "budget")).toBe("3.3333");
+		expect(JSON.parse(outputOf(three.output, "cells"))).toHaveLength(3);
+		const one = await plan({ BRIEFS: "6", BUDGET_USD: "5.85" });
+		expect(outputOf(one.output, "budget")).toBe("5.8500");
+	});
+
+	test("takes an OpenRouter model with a run cost, in a cell an artifact can be named after (#699)", async () => {
+		const MODELS = "claude-sonnet-5-5,openrouter:vendor/model-1.5:free";
+		expect((await plan({ MODELS })).code).toBe(1);
+		const result = await plan({ MODELS, BRIEFS: "6", RUN_COST: "0.5" });
+		expect(result.code).toBe(0);
+		const cells = JSON.parse(outputOf(result.output, "cells")) as {
+			id: string;
+			model: string;
+		}[];
+		expect(cells.map((c) => c.model)).toEqual(MODELS.split(","));
+		for (const { id } of cells) expect(id).toMatch(/^[A-Za-z0-9_-]+$/);
+		for (const wrong of [
+			{ RUN_COST: "0" },
+			{ RUN_COST: "a" },
+			{ FORMULAS: "no" },
+			{ MODELS: "openrouter:vendor" },
+			{ MODELS: "vendor/model" },
+		]) {
+			expect((await plan(wrong)).code).toBe(1);
+		}
+	});
+
+	test("nothing in an input can be read as shell (#699)", async () => {
+		// no expression is ever text of a script
+		for (const job of Object.values(workflow.jobs)) {
+			for (const step of job.steps ?? []) {
+				expect(step.run ?? "").not.toContain("${{");
+			}
+		}
+		// every value of the plan job, hostile
+		for (const name of Object.keys(PLAN_ENV)) {
+			const result = await plan({ [name]: HOSTILE });
+			expect({ name, code: result.code, canary: result.canary }).toEqual({
+				name,
+				code: 1,
+				canary: false,
+			});
+		}
+		// the command of the runs gives each value to the script as one argument
+		const make = makeStep();
+		const names = [
+			...["RUNS", "MODEL", "BRIEF", "DB", "SIDES", "EFFORT", "CONTEXT"],
+			...["MAX_TURNS", "BUDGET", "FORMULAS", "RUN_COST"],
+		];
+		const env = Object.fromEntries(
+			names.map((name) => [name, `${name} ${HOSTILE}`]),
+		);
+		const made = await runStep(make?.run ?? "exit 99", env, fakeBun);
+		expect(made.canary).toBe(false);
+		expect(made.code).toBe(0);
+		for (const value of Object.values(env)) {
+			expect(made.argv).toContain(value);
+		}
+		expect(made.argv).toHaveLength(2 + 2 * names.length);
+		// an empty run cost is no argument at all
+		const without = await runStep(
+			make?.run ?? "exit 99",
+			{ ...env, RUN_COST: "" },
+			fakeBun,
+		);
+		expect(without.argv).not.toContain("--run-cost");
+		expect(without.argv).toHaveLength(2 * names.length);
+		const say = (workflow.jobs.evaluate?.steps ?? []).find(
+			(s) => (s as { name?: string }).name === "Say what was run",
+		);
+		const said = await runStep(say?.run ?? "exit 99", env);
+		expect(said.canary).toBe(false);
+	});
+});
 
 describe("the workflow of the evaluation", () => {
 	test("starts only by hand (#325)", () => {
@@ -46,16 +283,18 @@ describe("the workflow of the evaluation", () => {
 		]);
 	});
 
-	test("takes the inputs of the plan, with its defaults (#325)", () => {
+	test("takes the inputs of the plan, small runs by default (#325) (#699)", () => {
 		const inputs = (
 			workflow.on.workflow_dispatch as {
 				inputs: Record<string, { default: string }>;
 			}
 		).inputs;
-		expect(inputs.runs?.default).toBe("20");
-		expect(inputs.models?.default).toBe("claude-opus-5-5,claude-sonnet-5-5");
-		expect(inputs.briefs?.default).toBe("2,3");
-		expect(inputs.db?.default).toBe("memory,sqlite");
+		expect(inputs.runs?.default).toBe("3");
+		expect(inputs.models?.default).toBe("claude-sonnet-5-5");
+		expect(inputs.briefs?.default).toBe("6,7,8");
+		expect(inputs.db?.default).toBe("memory");
+		expect(inputs.formulas?.default).toBe("on");
+		expect(inputs.run_cost?.default).toBe("");
 		expect(inputs.sides?.default).toBe("afora,baseline");
 		expect(inputs.context?.default).toBe("full");
 		expect(Object.keys(inputs).sort()).toEqual(
@@ -69,6 +308,9 @@ describe("the workflow of the evaluation", () => {
 				"models",
 				"runs",
 				"sides",
+				"budget_usd",
+				"formulas",
+				"run_cost",
 			].sort(),
 		);
 	});
@@ -115,29 +357,51 @@ describe("the workflow of the evaluation", () => {
 		}
 	});
 
-	test("has one secret, ANTHROPIC_API_KEY, in one step that only writes it to a file (#325)", () => {
+	test("has two secrets, the API keys, in one step that only writes them to files (#325) (#699)", () => {
 		const names = [...text.matchAll(/secrets\.([A-Za-z0-9_]+)/g)].map(
 			(m) => m[1],
 		);
-		expect(names.length).toBeGreaterThan(0);
-		expect(new Set(names)).toEqual(new Set(["ANTHROPIC_API_KEY"]));
+		expect(new Set(names)).toEqual(
+			new Set(["ANTHROPIC_API_KEY", "OPENROUTER_API_KEY"]),
+		);
+		expect(names).toHaveLength(2);
 		expect(text).not.toMatch(/secrets\s*:\s*inherit/);
-		expect(text).not.toMatch(/secrets\[/);
+		expect(text).not.toMatch(/secrets\[|toJSON\(\s*secrets/);
+		// no env of the workflow or of a job holds one: only the env of one step
 		const holders = Object.values(workflow.jobs).flatMap((job) =>
 			(job.steps ?? []).filter((step) =>
 				JSON.stringify(step).includes("secrets."),
 			),
 		);
 		expect(holders).toHaveLength(1);
-		// the key is an environment variable of the step, never part of a command,
+		const outside = structuredClone(workflow);
+		for (const job of Object.values(outside.jobs)) delete job.steps;
+		expect(JSON.stringify(outside)).not.toContain("secrets");
+		// the keys are environment variables of the step, never part of a command,
 		// and the step runs nothing: model-written code never shares a process tree
-		// whose environment holds it (/proc/<pid>/environ)
+		// whose environment holds them (/proc/<pid>/environ)
 		expect(holders[0]?.env).toEqual({
-			ANTHROPIC_API_KEY: ["${{", "secrets.ANTHROPIC_API_KEY", "}}"].join(" "),
+			ANTHROPIC_API_KEY: expression("secrets.ANTHROPIC_API_KEY"),
+			OPENROUTER_API_KEY: expression("secrets.OPENROUTER_API_KEY"),
 		});
 		expect(holders[0]?.run?.trim()).toBe(
-			'umask 077\nprintf \'%s\' "$ANTHROPIC_API_KEY" > "$RUNNER_TEMP/anthropic-api-key"',
+			[
+				"umask 077",
+				'printf \'%s\' "$ANTHROPIC_API_KEY" > "$RUNNER_TEMP/anthropic-api-key"',
+				'printf \'%s\' "$OPENROUTER_API_KEY" > "$RUNNER_TEMP/openrouter-api-key"',
+			].join("\n"),
 		);
+		// both files are read by the step that makes the runs, and removed after it
+		const make = makeStep();
+		expect(make?.env?.OPENROUTER_API_KEY_FILE).toBe(
+			`${expression("runner.temp")}/openrouter-api-key`,
+		);
+		const remove = (workflow.jobs.cell?.steps ?? []).find((s) =>
+			s.run?.startsWith("rm -f"),
+		) as { if?: string; run?: string } | undefined;
+		expect(remove?.if).toBe(expression("always()"));
+		expect(remove?.run).toContain('"$RUNNER_TEMP/anthropic-api-key"');
+		expect(remove?.run).toContain('"$RUNNER_TEMP/openrouter-api-key"');
 	});
 
 	test("makes the runs from the key file, and runs model-written code as another user (#325)", () => {

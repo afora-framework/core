@@ -287,6 +287,29 @@ describe("retrieverOf", () => {
 		expect((await ask("ana", {}, "search_ask")).problem.status).toBe(403);
 	});
 
+	test("retrieve as a dependency refuses it (#668)", async () => {
+		const { ask, add, embeds, call } = appOf({
+			access: { scopes: ["read"], secondFactor: true },
+		});
+		await add("Refunds", "ana");
+		const before = embeds();
+		for (const tool of ["search_docs", "search_ask", "search_by_step"]) {
+			const refused = await ask("ana", {}, tool);
+			expect(refused.problem).toMatchObject({
+				title: "SecondFactorRequired",
+				status: 403,
+			});
+		}
+		expect(embeds()).toBe(before);
+		const principal = { subject: "ana", scopes: ["read"], secondFactor: true };
+		const asked = await call(
+			"search_ask",
+			{ query: "refunds" },
+			{ principal },
+		);
+		expect(asked.value.titles).toEqual(["Refunds"]);
+	});
+
 	// only an output asks a flag: the rule of the core for every dependency
 	test("asks the flag of its access through an output, and not as a dependency (#403)", async () => {
 		const search = flagOf({

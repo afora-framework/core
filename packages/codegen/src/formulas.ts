@@ -1524,7 +1524,15 @@ const isByOperation = (access: unknown): boolean =>
 	access === undefined ||
 	(isObject(access) &&
 		!Object.keys(access).some((key) => ACCESS.includes(key)));
-const ACCESS = ["public", "scopes", "owner", "context", "tenant", "verified"];
+const ACCESS = [
+	"public",
+	"scopes",
+	"owner",
+	"context",
+	"tenant",
+	"verified",
+	"secondFactor",
+];
 
 /** The access the formulas of packages in `plan` give each operation of a resource, when it is one. */
 function accessOfPackages(plan: FormulaPlan | undefined): Json {

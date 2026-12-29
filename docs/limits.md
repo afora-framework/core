@@ -121,7 +121,7 @@ See [Localized fields](localized.md).
 - **afora keeps no token of an identity provider,** so it calls none of its APIs for the person, and a sign-out there does not end the session here. An ID token has to be signed with RS256 or ES256. See [An identity provider](auth.md#an-identity-provider).
 - **The TOTP secret is encrypted only when you ask for it,** with `encrypted: ["secret", "pending"]` in the entity of the factors. See [A second factor](auth.md#a-second-factor).
 - **The signing secret of a stored webhook endpoint is not encrypted.** `WebhookEndpoint` is an entity of afora and takes no `encrypted` yet. Protect that table and its backups as you do other secrets. See [Outgoing webhooks](recipes/outgoing-webhooks.md).
-- **No `access` asks for a second factor, and there are no passkeys.** The second factor is asked at sign-in. See [A second factor](auth.md#a-second-factor).
+- **`access.secondFactor` says how the session was signed in, and there are no passkeys.** A session keeps the mark after the factor is turned off or replaced, until it ends; without `sessions` or `token.versionFrom`, nothing ends it before it expires. Jobs, schedules and dependencies check no `access`. See [Asking for it on an operation](auth.md#asking-for-it-on-an-operation).
 - **`mcpTools` has no `auth.check`, `auth.team` or idempotency key.** Check the token and give the `tenants` in an `authenticator`. See [Checking the token on each request](auth.md#checking-the-token-on-each-request) and [Teams](teams.md).
 
 ## Answers in parts
@@ -284,6 +284,10 @@ Of [`@afora/payments/plans`](plans-and-seats.md):
 - **A start of `workerOf` that never ends is not replaced.** Its isolate answers 500 until it is evicted, so give the calls of a provider their own timeout. See [When the start fails](recipes/cloudflare-workers.md#when-the-start-fails).
 - **On Workers an environment and a provider are made once per isolate,** from the variables of then. String variables and secrets, and JSON variables as their JSON text, reach `process.env`; other bindings do not. Import a binding that is an object from `cloudflare:workers`. A connection that holds a socket cannot be shared between requests. See [Bindings a provider needs](recipes/cloudflare-workers.md#bindings-a-provider-needs).
 - **`login` keeps one dummy hash per hasher, shared by requests.** On Workers, a hasher whose `hash` waits on I/O of a request that is cancelled can leave it pending, so give a hasher that does no I/O. See [Passwords](recipes/cloudflare-workers.md#passwords).
+
+## The agent-built evaluation
+
+- **Briefs 6 to 8, the variant without formulas and the second provider have not been run with a model,** so no rate or cost of them is known. The adapter of OpenRouter was tested with a fake `fetch`, never against the service. The concurrent checks are sent to one process. See [Not yet run](../examples/agent-built/README.md#not-yet-run).
 
 ## Stability
 

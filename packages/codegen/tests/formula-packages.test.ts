@@ -150,6 +150,24 @@ describe("a formula of a package in afora.json", () => {
 		);
 	}, 60_000);
 
+	test("a resource with secondFactor alone takes a formula (#668)", async () => {
+		// The package gives its operation the access the resource gives every one.
+		const given = structuredClone(entries);
+		given[0].gives.useCases.review.access = { secondFactor: true };
+		const catalog: CodegenOptions = { formulas: given };
+		const spec = specWith([reviewable]);
+		spec.commands.Desk.resources.Items.access = { secondFactor: true };
+		expect(validateSpec(spec, {}, catalog)).toEqual([]);
+		const project = await buildProject([{ root: ".", spec }], catalog, extra);
+		const { App } = project.domains["."];
+		const { useCases } = App.describe();
+		expect(
+			Object.entries<Any>(useCases)
+				.filter(([name]) => /review/i.test(name))
+				.map(([, { access }]) => access),
+		).toEqual([{ secondFactor: true }]);
+	}, 60_000);
+
 	test("without its package it is unknown, and with it what it requires is checked (#654)", () => {
 		const codes = (spec: Any, options?: CodegenOptions) =>
 			validateSpec(spec, {}, options).map(({ code }) => code);

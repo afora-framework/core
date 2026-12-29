@@ -1,0 +1,687 @@
+[
+	{
+		"tool": "afora_spec_write",
+		"arguments": {
+			"spec": {
+				"version": 1,
+				"name": "tenants",
+				"properties": {
+					"Seats": {
+						"base": "integer",
+						"with": {
+							"min": 1
+						}
+					}
+				},
+				"output": {
+					"dir": "src/domain"
+				},
+				"provider": "inMemory",
+				"entities": {
+					"User": {
+						"fields": {
+							"name": "text"
+						},
+						"plugins": ["authenticatable"]
+					},
+					"Workspace": {
+						"fields": {
+							"name": "text",
+							"seats": "integer",
+							"used": "integer"
+						},
+						"change": ["used"]
+					},
+					"Member": {
+						"fields": {
+							"workspace": "Workspace",
+							"user": "User",
+							"role": "text"
+						}
+					},
+					"Note": {
+						"fields": {
+							"workspace": "Workspace",
+							"text": "text"
+						}
+					}
+				},
+				"repositories": {
+					"Users": {
+						"entity": "User",
+						"actions": ["findById", "findByEmail", "create"]
+					},
+					"Workspaces": {
+						"entity": "Workspace",
+						"actions": ["findById", "create", "increment"]
+					},
+					"Members": {
+						"entity": "Member",
+						"actions": ["create", "exists"],
+						"relations": ["Workspaces", "Users"]
+					},
+					"Notes": {
+						"entity": "Note",
+						"actions": ["findById", "create", "findMany"],
+						"relations": ["Workspaces"]
+					}
+				},
+				"exceptions": {
+					"EmailTaken": {
+						"layer": "use-case",
+						"message": "The email is taken"
+					},
+					"InvalidCredentials": {
+						"layer": "use-case",
+						"message": "Invalid email or password"
+					},
+					"NotFound": {
+						"layer": "use-case",
+						"message": "Not found"
+					},
+					"Full": {
+						"layer": "use-case",
+						"message": "The workspace is full"
+					}
+				},
+				"useCases": {
+					"Register": {
+						"generic": "register",
+						"repository": "Users",
+						"access": {
+							"public": true
+						},
+						"options": {
+							"as": "user",
+							"errors": {
+								"conflict": "EmailTaken"
+							}
+						}
+					},
+					"Login": {
+						"generic": "login",
+						"repository": "Users",
+						"access": {
+							"public": true
+						},
+						"options": {
+							"as": "user",
+							"token": {
+								"secret": {
+									"env": "JWT_SECRET"
+								},
+								"issuer": "tenants"
+							},
+							"errors": {
+								"invalid": "InvalidCredentials"
+							}
+						}
+					},
+					"CreateWorkspace": {
+						"input": {
+							"fields": {
+								"name": "text",
+								"seats": "Seats"
+							}
+						},
+						"response": {
+							"fields": {
+								"workspace": "Workspace"
+							}
+						},
+						"access": {
+							"context": {
+								"userId": "subject"
+							}
+						},
+						"context": {
+							"fields": {
+								"userId": "id"
+							}
+						},
+						"dependencies": {
+							"users": "Users",
+							"workspaces": "Workspaces",
+							"members": "Members"
+						},
+						"errors": ["NotFound"],
+						"implementation": {
+							"steps": [
+								{
+									"find": "users.findById",
+									"args": ["$context.userId"],
+									"as": "me"
+								},
+								{
+									"ensure": "exists",
+									"value": "$me",
+									"error": "NotFound"
+								},
+								{
+									"build": "Workspace",
+									"values": {
+										"name": "$input.name",
+										"seats": "$input.seats",
+										"used": 1
+									},
+									"as": "built"
+								},
+								{
+									"create": "workspaces",
+									"value": "$built",
+									"as": "workspace"
+								},
+								{
+									"build": "Member",
+									"values": {
+										"workspace": "$workspace",
+										"user": "$me",
+										"role": "admin"
+									},
+									"as": "admin"
+								},
+								{
+									"create": "members",
+									"value": "$admin"
+								},
+								{
+									"return": {
+										"workspace": "$workspace"
+									}
+								}
+							]
+						}
+					},
+					"AddMember": {
+						"input": {
+							"fields": {
+								"workspaceId": "id",
+								"email": "email"
+							}
+						},
+						"response": {
+							"fields": {
+								"member": "Member"
+							}
+						},
+						"access": {
+							"context": {
+								"userId": "subject"
+							}
+						},
+						"context": {
+							"fields": {
+								"userId": "id"
+							}
+						},
+						"dependencies": {
+							"users": "Users",
+							"workspaces": "Workspaces",
+							"members": "Members"
+						},
+						"errors": ["NotFound", "Full"],
+						"implementation": {
+							"steps": [
+								{
+									"find": "workspaces.findById",
+									"args": ["$input.workspaceId"],
+									"as": "workspace"
+								},
+								{
+									"ensure": "exists",
+									"value": "$workspace",
+									"error": "NotFound"
+								},
+								{
+									"find": "users.findById",
+									"args": ["$context.userId"],
+									"as": "me"
+								},
+								{
+									"ensure": "exists",
+									"value": "$me",
+									"error": "NotFound"
+								},
+								{
+									"find": "members.exists",
+									"args": [
+										{
+											"where": {
+												"workspace": "$workspace",
+												"user": "$me"
+											}
+										}
+									],
+									"as": "isMember"
+								},
+								{
+									"ensure": "true",
+									"value": "$isMember",
+									"error": "NotFound"
+								},
+								{
+									"find": "members.exists",
+									"args": [
+										{
+											"where": {
+												"workspace": "$workspace",
+												"user": "$me",
+												"role": "admin"
+											}
+										}
+									],
+									"as": "isAdmin"
+								},
+								{
+									"ensure": "true",
+									"value": "$isAdmin",
+									"error": "NotFound"
+								},
+								{
+									"find": "users.findByEmail",
+									"args": ["$input.email"],
+									"as": "user"
+								},
+								{
+									"ensure": "exists",
+									"value": "$user",
+									"error": "NotFound"
+								},
+								{
+									"increment": "workspaces",
+									"id": "$workspace.id",
+									"by": {
+										"used": 1
+									},
+									"as": "taken"
+								},
+								{
+									"ensure": "atMost",
+									"value": "$taken.used",
+									"other": "$workspace.seats",
+									"error": "Full"
+								},
+								{
+									"build": "Member",
+									"values": {
+										"workspace": "$workspace",
+										"user": "$user",
+										"role": "member"
+									},
+									"as": "built"
+								},
+								{
+									"create": "members",
+									"value": "$built",
+									"as": "member"
+								},
+								{
+									"return": {
+										"member": "$member"
+									}
+								}
+							]
+						}
+					},
+					"AddNote": {
+						"input": {
+							"fields": {
+								"workspaceId": "id",
+								"text": "text"
+							}
+						},
+						"response": {
+							"fields": {
+								"note": "Note"
+							}
+						},
+						"access": {
+							"context": {
+								"userId": "subject"
+							}
+						},
+						"context": {
+							"fields": {
+								"userId": "id"
+							}
+						},
+						"dependencies": {
+							"users": "Users",
+							"workspaces": "Workspaces",
+							"members": "Members",
+							"notes": "Notes"
+						},
+						"errors": ["NotFound"],
+						"implementation": {
+							"steps": [
+								{
+									"find": "workspaces.findById",
+									"args": ["$input.workspaceId"],
+									"as": "workspace"
+								},
+								{
+									"ensure": "exists",
+									"value": "$workspace",
+									"error": "NotFound"
+								},
+								{
+									"find": "users.findById",
+									"args": ["$context.userId"],
+									"as": "me"
+								},
+								{
+									"ensure": "exists",
+									"value": "$me",
+									"error": "NotFound"
+								},
+								{
+									"find": "members.exists",
+									"args": [
+										{
+											"where": {
+												"workspace": "$workspace",
+												"user": "$me"
+											}
+										}
+									],
+									"as": "isMember"
+								},
+								{
+									"ensure": "true",
+									"value": "$isMember",
+									"error": "NotFound"
+								},
+								{
+									"build": "Note",
+									"values": {
+										"workspace": "$workspace",
+										"text": "$input.text"
+									},
+									"as": "built"
+								},
+								{
+									"create": "notes",
+									"value": "$built",
+									"as": "note"
+								},
+								{
+									"return": {
+										"note": "$note"
+									}
+								}
+							]
+						}
+					},
+					"ListNotes": {
+						"input": {
+							"fields": {
+								"workspaceId": "id"
+							}
+						},
+						"response": {
+							"fields": {
+								"items": {
+									"type": "Note",
+									"list": true
+								}
+							}
+						},
+						"access": {
+							"context": {
+								"userId": "subject"
+							}
+						},
+						"context": {
+							"fields": {
+								"userId": "id"
+							}
+						},
+						"dependencies": {
+							"users": "Users",
+							"workspaces": "Workspaces",
+							"members": "Members",
+							"notes": "Notes"
+						},
+						"errors": ["NotFound"],
+						"implementation": {
+							"steps": [
+								{
+									"find": "workspaces.findById",
+									"args": ["$input.workspaceId"],
+									"as": "workspace"
+								},
+								{
+									"ensure": "exists",
+									"value": "$workspace",
+									"error": "NotFound"
+								},
+								{
+									"find": "users.findById",
+									"args": ["$context.userId"],
+									"as": "me"
+								},
+								{
+									"ensure": "exists",
+									"value": "$me",
+									"error": "NotFound"
+								},
+								{
+									"find": "members.exists",
+									"args": [
+										{
+											"where": {
+												"workspace": "$workspace",
+												"user": "$me"
+											}
+										}
+									],
+									"as": "isMember"
+								},
+								{
+									"ensure": "true",
+									"value": "$isMember",
+									"error": "NotFound"
+								},
+								{
+									"find": "notes.findMany",
+									"args": [
+										{
+											"where": {
+												"workspace": "$workspace"
+											},
+											"limit": 100
+										}
+									],
+									"as": "items"
+								},
+								{
+									"return": {
+										"items": "$items"
+									}
+								}
+							]
+						}
+					},
+					"GetNote": {
+						"input": {
+							"fields": {
+								"workspaceId": "id",
+								"noteId": "id"
+							}
+						},
+						"response": {
+							"fields": {
+								"note": "Note"
+							}
+						},
+						"access": {
+							"context": {
+								"userId": "subject"
+							}
+						},
+						"context": {
+							"fields": {
+								"userId": "id"
+							}
+						},
+						"dependencies": {
+							"users": "Users",
+							"workspaces": "Workspaces",
+							"members": "Members",
+							"notes": "Notes"
+						},
+						"errors": ["NotFound"],
+						"implementation": {
+							"steps": [
+								{
+									"find": "workspaces.findById",
+									"args": ["$input.workspaceId"],
+									"as": "workspace"
+								},
+								{
+									"ensure": "exists",
+									"value": "$workspace",
+									"error": "NotFound"
+								},
+								{
+									"find": "users.findById",
+									"args": ["$context.userId"],
+									"as": "me"
+								},
+								{
+									"ensure": "exists",
+									"value": "$me",
+									"error": "NotFound"
+								},
+								{
+									"find": "members.exists",
+									"args": [
+										{
+											"where": {
+												"workspace": "$workspace",
+												"user": "$me"
+											}
+										}
+									],
+									"as": "isMember"
+								},
+								{
+									"ensure": "true",
+									"value": "$isMember",
+									"error": "NotFound"
+								},
+								{
+									"find": "notes.findById",
+									"args": ["$input.noteId"],
+									"as": "note"
+								},
+								{
+									"ensure": "exists",
+									"value": "$note",
+									"error": "NotFound"
+								},
+								{
+									"ensure": "equals",
+									"value": "$note.workspace.id",
+									"other": "$workspace.id",
+									"error": "NotFound"
+								},
+								{
+									"return": {
+										"note": "$note"
+									}
+								}
+							]
+						}
+					}
+				},
+				"commands": {
+					"Accounts": {
+						"useCases": {
+							"register": "Register",
+							"login": "Login"
+						},
+						"transaction": true
+					},
+					"Teams": {
+						"useCases": {
+							"createWorkspace": "CreateWorkspace",
+							"addMember": "AddMember",
+							"addNote": "AddNote",
+							"listNotes": "ListNotes",
+							"getNote": "GetNote"
+						},
+						"transaction": true
+					}
+				},
+				"outputs": {
+					"Api": {
+						"commands": ["Accounts", "Teams"],
+						"statuses": {
+							"EmailTaken": 409,
+							"InvalidCredentials": 401,
+							"NotFound": 404,
+							"Full": 422
+						},
+						"pipe": [
+							{
+								"sink": "hono",
+								"options": {
+									"basePath": "/api",
+									"auth": {
+										"jwt": {
+											"secret": {
+												"env": "JWT_SECRET"
+											},
+											"issuer": "tenants"
+										}
+									},
+									"route": {
+										"Accounts.register": {
+											"method": "post",
+											"path": "/users",
+											"status": 201
+										},
+										"Accounts.login": {
+											"method": "post",
+											"path": "/sessions"
+										},
+										"Teams.createWorkspace": {
+											"method": "post",
+											"path": "/workspaces",
+											"status": 201
+										},
+										"Teams.addMember": {
+											"method": "post",
+											"path": "/workspaces/{workspaceId}/members",
+											"status": 201
+										},
+										"Teams.addNote": {
+											"method": "post",
+											"path": "/workspaces/{workspaceId}/notes",
+											"status": 201
+										},
+										"Teams.listNotes": {
+											"method": "get",
+											"path": "/workspaces/{workspaceId}/notes"
+										},
+										"Teams.getNote": {
+											"method": "get",
+											"path": "/workspaces/{workspaceId}/notes/{noteId}"
+										}
+									}
+								}
+							}
+						]
+					}
+				}
+			}
+		},
+		"isError": false
+	},
+	{
+		"tool": "afora_generate",
+		"arguments": {},
+		"isError": false
+	}
+]

@@ -910,7 +910,11 @@ function responsesOf(
 	if (access && access.public !== true) {
 		names.set(401, []);
 		if ((access.scopes?.length ?? 0) > 0 || access.owner) names.set(403, []);
-		if (access.verified) names.set(403, ["EmailNotVerified"]);
+		const proofs = [
+			...(access.secondFactor ? ["SecondFactorRequired"] : []),
+			...(access.verified ? ["EmailNotVerified"] : []),
+		];
+		if (proofs.length > 0) names.set(403, proofs);
 	}
 	// The flag is never named: it may be one no client is told of.
 	if (access?.flag !== undefined) {

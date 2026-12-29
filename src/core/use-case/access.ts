@@ -15,6 +15,7 @@ const ACCESS_KEYS = [
 	"context",
 	"tenant",
 	"verified",
+	"secondFactor",
 	"flag",
 ];
 const PRINCIPAL_VALUE = /^(subject|scopes|claims\.[^.]+)$/;
@@ -72,12 +73,13 @@ export function accessDeclarationOf(
 	blueprint: AnyBlueprint,
 ): AccessDeclaration | string {
 	if (!isObject(access)) {
-		return "Expected access to be { public: true } or { scopes?, owner?, context?, tenant?, verified? }.";
+		return "Expected access to be { public: true } or { scopes?, owner?, context?, tenant?, verified?, secondFactor? }.";
 	}
 	for (const key of Object.keys(access)) {
 		if (!ACCESS_KEYS.includes(key)) return `access has no option "${key}".`;
 	}
-	const { scopes, owner, context, tenant, verified, flag } = access;
+	const { scopes, owner, context, tenant, verified, secondFactor, flag } =
+		access;
 	if (flag !== undefined && (typeof flag !== "string" || flag === "")) {
 		return "Expected access.flag to be the name of a boolean flag.";
 	}
@@ -86,7 +88,7 @@ export function accessDeclarationOf(
 	}
 	if (access.public === true) {
 		if (Object.keys(access).some((key) => key !== "public" && key !== "flag")) {
-			return "access.public leaves no room for scopes, owner, context, tenant or verified: anyone may call.";
+			return "access.public leaves no room for scopes, owner, context, tenant, verified or secondFactor: anyone may call.";
 		}
 		return Object.freeze({
 			public: true as const,
@@ -142,6 +144,9 @@ export function accessDeclarationOf(
 	if (verified !== undefined && verified !== true) {
 		return "Expected access.verified to be true.";
 	}
+	if (secondFactor !== undefined && secondFactor !== true) {
+		return "Expected access.secondFactor to be true.";
+	}
 	return Object.freeze({
 		...(scopes === undefined
 			? {}
@@ -156,6 +161,7 @@ export function accessDeclarationOf(
 			? {}
 			: { tenant: Object.freeze({ ...(tenant as { context: string }) }) }),
 		...(verified === undefined ? {} : { verified }),
+		...(secondFactor === undefined ? {} : { secondFactor }),
 		...(flag === undefined ? {} : { flag }),
 	}) as AccessDeclaration;
 }

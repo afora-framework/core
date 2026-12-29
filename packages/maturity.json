@@ -562,6 +562,7 @@
 			"next": null,
 			"covers": [
 				"AccessSpec.verified",
+				"AccessSpec.secondFactor",
 				"std.sessionList",
 				"std.sessionRevoke",
 				"std.sessionRevokeAll",
