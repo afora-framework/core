@@ -335,6 +335,56 @@ test("the MinIO job is isolated and can fail (#485)", () => {
 	expect(problems(soft)).toContain("continue-on-error");
 });
 
+test("the Mailpit job is isolated and can fail (#671)", () => {
+	const ci = readFileSync(join(root, ".github/workflows/ci.yml"), "utf8");
+	const { jobs } = Bun.YAML.parse(ci) as {
+		jobs: Record<
+			string,
+			CiJob & { services: Record<string, { image: string; env: object }> }
+		>;
+	};
+	const job = jobs["mail-smtp"] as (typeof jobs)[string];
+	expect(job.name).toBe("Mail (smtpMail against Mailpit)");
+	expect(job.if).toBe("github.workflow == 'CI'");
+	expect(job.permissions).toEqual({ contents: "read" });
+	expect(JSON.stringify(job)).not.toContain("secrets.");
+	expect(job.env.MAIL_INTEGRATION).toBe("1");
+	for (const service of Object.values(job.services)) {
+		expect(service.image).toMatch(/@sha256:[0-9a-f]{64}$/);
+		expect(service.env).toMatchObject({
+			MP_SMTP_ALLOWED_RECIPIENTS: "@example\\.com$",
+		});
+	}
+	for (const one of [job, ...job.steps]) {
+		expect(one["continue-on-error"]).toBeUndefined();
+	}
+	for (const step of job.steps) {
+		if (step.uses) expect(step.uses).toMatch(/@[0-9a-f]{40}$/);
+		if (step.uses?.startsWith("actions/checkout")) {
+			expect(step.with?.["persist-credentials"]).toBe(false);
+		}
+	}
+
+	// The checker of the bar takes this job, and refuses it if it may fail.
+	const kit = {
+		job: "mail-smtp",
+		test: "packages/mail/tests/smtp-integration.test.ts",
+	};
+	const folder = fixture();
+	mkdirSync(join(folder, "packages/mail/tests"), { recursive: true });
+	writeFileSync(join(folder, kit.test), "");
+	const problems = (workflow: string) => {
+		writeFileSync(join(folder, ".github/workflows/ci.yml"), workflow);
+		return problemsOf(barWith({ kit }), folder);
+	};
+	expect(problems(ci)).toBe("");
+	const soft = ci.replace(
+		"    name: Mail (smtpMail against Mailpit)\n",
+		"$&    continue-on-error: true\n",
+	);
+	expect(problems(soft)).toContain("continue-on-error");
+});
+
 test("a catalog name exported again needs no second bar (#485)", () => {
 	const name: Entry = {
 		level: "experimental",
