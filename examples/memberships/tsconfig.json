@@ -10,6 +10,8 @@
 			"@afora/hono": ["../../packages/hono/src/index.ts"],
 			"@afora/ws": ["../../packages/ws/src/index.ts"],
 			"@afora/mail": ["../../packages/mail/src/index.ts"],
+			"@afora/mail/smtp": ["../../packages/mail/src/smtp.ts"],
+			"@afora/mail/testing": ["../../packages/mail/src/testing.ts"],
 			"@afora/payments": ["../../packages/payments/src/index.ts"],
 			"@afora/payments/testing": ["../../packages/payments/src/testing.ts"]
 		}

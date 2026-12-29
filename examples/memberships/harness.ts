@@ -5,6 +5,7 @@ import {
 	sequentialIds,
 	testApplicationOf,
 } from "@afora/core/testing";
+import { type MemoryMail, memoryMail } from "@afora/mail/testing";
 import type { PaymentEvent, PaymentWebhookRequest } from "@afora/payments";
 import { type MemoryGateway, memoryGateway } from "@afora/payments/testing";
 import { App } from "./src/domain";
@@ -36,10 +37,13 @@ type Replace = Parameters<typeof App.with>[0];
 export async function worldOf({
 	replace,
 	around = (gateway) => gateway,
+	mails = memoryMail(),
 }: {
 	replace?: Replace;
 	/** Wraps the gateway the application calls: one that waits or fails. */
 	around?: (gateway: MemoryGateway) => MemoryGateway;
+	/** The mail service of the application. */
+	mails?: MemoryMail;
 } = {}) {
 	const gateway: MemoryGateway = memoryGateway({
 		webhookSecret: WEBHOOK_SECRET,
@@ -66,7 +70,11 @@ export async function worldOf({
 	const app = await testApplicationOf(
 		App.with({
 			...replace,
-			services: { payments: () => called, ...replace?.services },
+			services: {
+				payments: () => called,
+				mail: () => mails,
+				...replace?.services,
+			},
 		}),
 		{ provider, runtime: { clock, idGenerator: sequentialIds() } },
 	);
@@ -229,6 +237,7 @@ export async function worldOf({
 		reader,
 		writer,
 		gateway,
+		mails,
 		webhook,
 		deliver,
 		checkout,

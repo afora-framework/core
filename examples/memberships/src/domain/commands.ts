@@ -21,21 +21,10 @@ import {
 	Subscribe,
 } from "./use-cases";
 
-export const Mailing = commandOf({
-	name: "Mailing",
-	useCases: { dispatch: DispatchEdition },
-	transaction: true,
-});
-
 export const Catalog = commandOf({
 	name: "Catalog",
 	useCases: { addPlan: AddPlan, listPlans: ListPlans },
 	transaction: true,
-});
-
-export const Sending = commandOf({
-	name: "Sending",
-	useCases: { deliver: DeliverEdition },
 });
 
 export const Reading = commandOf({
@@ -75,10 +64,21 @@ export const Billing = commandOf({
 	}),
 });
 
+export const Mailing = commandOf({
+	name: "Mailing",
+	useCases: { dispatch: DispatchEdition },
+	transaction: true,
+});
+
 export const Accounts = commandOf({
 	name: "Accounts",
 	useCases: { register: Register, login: Login },
 	transaction: true,
+});
+
+export const Sending = commandOf({
+	name: "Sending",
+	useCases: { deliver: DeliverEdition },
 });
 
 export const Writing = commandOf({

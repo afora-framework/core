@@ -15,6 +15,9 @@
 	"services": {
 		"payments": {
 			"import": "../services.ts#payments"
+		},
+		"mail": {
+			"import": "../services.ts#mail"
 		}
 	},
 	"environments": {
@@ -423,6 +426,13 @@
 			},
 			"response": {
 				"fields": {}
+			},
+			"dependencies": {
+				"editions": "Editions",
+				"memberships": "Memberships",
+				"users": "Users",
+				"mail": "mail",
+				"settings": "Settings"
 			},
 			"implementation": {
 				"import": "../handlers/deliver#DeliverEdition"

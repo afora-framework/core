@@ -11,7 +11,7 @@ import { ReceiveWebhook } from "../handlers/receive";
 import { ActivateMembership, ReconcileNotice } from "../handlers/reconcile";
 import { RecordAnswer } from "../handlers/record";
 import { hub } from "../realtime.ts";
-import { payments } from "../services.ts";
+import { mail, payments } from "../services.ts";
 import { ActivateMembershipBase } from "./activate-membership.use-case";
 import { CloseLapsedBase } from "./close-lapsed.use-case";
 import {
@@ -97,7 +97,7 @@ export const App = applicationOf({
 			input: { noticeId: "$event.id" },
 		},
 	},
-	services: { payments },
+	services: { mail, payments },
 	properties: { EditionStatus, GatewayStatus, MembershipStatus },
 	entities: {
 		BillingNotice,
