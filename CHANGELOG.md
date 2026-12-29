@@ -10,6 +10,7 @@
 - **`applicationOf` refuses a filter of a `presentation` that no repository of its entity can serve** (each with `scans: "reject"`), with `InvalidApplicationDeclaration` and the message `validateSpec` already gave. It was accepted in code (#893).
 - **On `inMemoryProvider`, a call that waits for the transaction it was made from is refused** with `InvalidRepositoryDeclaration` once that transaction has done nothing for 5 seconds, as on SQLite. It never ended (#893).
 - **A text with half a surrogate pair is refused** when a repository writes it (`InvalidRepositoryQuery`; `InvalidRepositoryPatch` and `InvalidRepositoryIncrement` for `patch` and `increment`) and in a `where`: SQL stored another character in its place (#893).
+- **`lambdaQueueHandler` is in `@afora/lambda/queue`,** with `LambdaQueueHandler`, `QueueApp`, `SqsEvent` and `SqsBatchResponse`, and `@afora/lambda` no longer exports them. It was in the 27.2 betas only, and stays experimental. Migration: change the import to `@afora/lambda/queue`. See [what it takes to be stable](packages/lambda/README.md#what-it-takes-to-be-stable) (#680).
 
 ### Repositories
 
@@ -18,19 +19,47 @@
 - **`@afora/drizzle` refuses a key named as a member of every object, such as `constructor`,** as a column the table does not have (#893).
 - **A renamed key takes its folded text with it on SQLite and Postgres,** or the column is dropped when the new key declares none. `app.migrate` left the old column, with its text, in the table (#893).
 
+### Command line
+
+- **`afora models check` sees the `tools` of the formula `message`:** the alias it names must list `tools` (#491).
+
+### Schedules
+
+- **The `delivery-done` line of a tick holds the counts its job answered,** as `summary`: the finite numbers at the top of the answer, no text and no sensitive key. Nothing is stored (#198).
+
 ### Data and files
 
 - **`s3Storage` is stable,** in a new entry of `@afora/storage`, `@afora/storage/s3`, with `s3StorageService` and `S3Credentials`. `@afora/storage/std` exports the same objects, and an `afora.json` generates the same code. `uploadUrl` and `stat` stay experimental. Its kit runs against MinIO in a CI job of its own. See [File storage](docs/storage.md#limits) (#485).
 - **An empty `AWS_SESSION_TOKEN` is no token,** and the default endpoint of a `cn-` region is under `.amazonaws.com.cn` (#485).
 - **`check` tells a step that calls `uploadUrl` or `stat` of an `s3Storage`,** as the experimental part `storage-uploads` (#485).
+### Mail and payments
+
+- **`smtpMail` of `@afora/mail/smtp` is stable,** with no change to its exports or options. Its kit runs against Mailpit, with STARTTLS and with implicit TLS, in a required CI job. What it does not do, a send that may arrive twice among it, is in [Limits](docs/mail.md#limits) (#671).
+- **`smtpMail` refuses more when the service is made,** with `InvalidMailOptions`: an option it does not take (in `tls` and `auth` too), an invalid `from`, a `tls` that is not an object and a `timeout` above 2147483647, which the catalog schema bounds too. See Migration below (#671).
+- **`send` waits at most a second for the answer to `QUIT`,** after the message is accepted (#671).
+- **A weekly run of the adapters against real services** (`.github/workflows/adapters-live.yml`), which starts once it is on `main`. The Stripe and API Pix adapters stay experimental: they have not run against their services, and their jobs are skipped without the secrets (#671).
+
+#### Migration
+
+An application stops at start when it gives `smtpMail` an option it does not take, which was ignored, or a `from` that is not an address, which failed only for a message with no sender of its own. Remove the option, or correct the address (#671).
+
 ### The agent-built evaluation
 
 - **The evaluation has three more applications** (a store, workspaces with seats, a back office), runs models of OpenRouter too, can make an afora run without formulas, and starts no run without a budget. No model has been run on any of this yet. See [the agent-built example](examples/agent-built/README.md#not-yet-run) (#699).
 
+### Stored data
+
+- **What earlier versions stored is tested.** Rows, tokens and cursors recorded by 27.0.0, 27.1.0-rc.4 and 27.2.0-beta.7 are read by each change to afora, and 27.1.0-rc.4 runs beside it on one database. What can and cannot be deployed while the previous version runs is in [While two versions of afora run](docs/schema-evolution.md#while-two-versions-of-afora-run): on DynamoDB, a key added by the application is not such a change (#696).
+
 ### Security
 
-- `access: { secondFactor: true }`, experimental, asks that the caller signed in with a second factor, else a 403 `SecondFactorRequired`. `loginVerify` marks its tokens (the claim `afora_sf`), `refresh` keeps the mark, and a session made before this version counts as made without one. API keys have none, and passkeys are not part of it. `Principal` and `JwtSubject` take `secondFactor`, and `access.secondFactor` is in `afora.json` (#668).
+- `access: { secondFactor: true }`, experimental, asks that the caller signed in with a second factor, else a 403 `SecondFactorRequired`. `loginVerify` marks its tokens (the claim `afora_sf`), `refresh` keeps the mark, and a session made before this version counts as made without one. API keys have none, and passkeys are not part of it. `Principal` and `JwtSubject` take `secondFactor`, and `access.secondFactor` is in `afora.json`. Update `@afora/rag` and `@afora/ws` together with the core (#668).
 - **A recipe parses what another API answers** before a use case trusts it, and gives a `502` when it does not fit. See [Parse what another API answers](docs/recipes/parse-another-api.md) (#274).
+- **[Security](docs/security.md), a page on the OWASP API Security Top 10 (2023):** for each risk, what afora does, the test that shows it and what stays with the application (#277).
+
+### Scope
+
+- **[docs/scope.md](docs/scope.md) says what belongs in afora, what does not and what to do instead,** with the questions an addition answers. The feature request template asks them (#706).
 
 ### The entry for an agent
 
@@ -41,6 +70,10 @@
 - **Every package and entry has a level,** experimental, stable or proven, in `packages/maturity.json`, shown in each README and in the list of packages. [VERSIONING.md](VERSIONING.md#maturity) states the conditions to move up (#695). No level changed.
 - **`check` warns about the experimental parts a spec uses** (`experimental_part`), with the exit code unchanged. The new top-level `experimental` of an `afora.json` lists what the project accepts, and generates nothing (#695).
 
+### `afora.json`
+
+- **`clear: "empty"` on the standard `update`,** experimental: an empty text clears an optional key, besides `null`. In `afora.json` it is an option of the use case (#357).
+
 ### Cloudflare Workers
 
 - **`@afora/workers`, a new package, runs an application as a Cloudflare module worker,** experimental: `workerOf` starts it once per isolate and `workerBindingsOf` gives a service the `env` and `ctx` of its request. See [Running on Cloudflare Workers](docs/recipes/cloudflare-workers.md) (#337).
@@ -49,6 +82,29 @@
 ### Ecosystem check
 
 - The tests of the packages listed in `ecosystem.json` run against the next core, in containers with no secret and, for the test, no network: every week against `dev` and on a release pull request. A package that passes with the published core and fails with the new one turns the check red, which blocks a release once the maintainers require `ecosystem / Ecosystem`; the weekly run opens one issue with the commits since its last pass. See [how a package is added](CONTRIBUTING.md#listing-a-package-in-the-ecosystem-check) (#345).
+
+### Support
+
+- [VERSIONING.md](VERSIONING.md#supported-versions) says which lines get fixes, with a table written from this CHANGELOG, and SECURITY.md links it (#697).
+
+### Project
+
+- [GOVERNANCE.md](GOVERNANCE.md) says who decides, who owns each front and how someone becomes an owner or a maintainer (#701).
+- A release reads the npm owners of every package: a prerelease warns, and a stable version is refused, until each one lists two publishers (#701).
+
+### Docs
+
+- [`examples/memberships`](examples/memberships/README.md): a paid newsletter in one `afora.json`, with payments by webhook, jobs, schedules, subscriptions, the outbox and mail, eleven invariants in memory and on SQLite, and what it does not do (#344).
+
+### `afora.json`
+
+- **`check` knows the methods of a service the project declares,** experimental: `"methods": { "index": 1, "remove": [1, 2] }` beside `import`, so a `service` step naming another method, or with another number of `args`, is reported (`unknown_method`, `invalid_args`), in the specs that extend it too. In code, `serviceWithMethodsOf` of `@afora/core/experimental` declares them, and `describe()` gives them. A spec without `methods` generates the same code; earlier versions refuse one with them (#356).
+
+### Contributing
+
+- **One command from a clone to green tests,** `bun run setup`, which CI runs on a clean clone with no cache (#702).
+- **A pull request from outside the maintainers, not a draft and not a bot's, gets a first answer within 7 calendar days.** The kinds of work to start with are in [CONTRIBUTING.md](CONTRIBUTING.md#a-first-contribution), and the changelog template names contributors (#702).
+- **[Built with afora](docs/built-with.md),** a page of applications in production, listed with consent, and the issue form "Add an application". No application is listed yet (#700).
 
 ## 27.2.0-beta.7 — 2026-12-28
 

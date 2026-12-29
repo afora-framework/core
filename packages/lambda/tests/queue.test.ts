@@ -9,7 +9,7 @@ import {
 } from "@afora/core";
 import { CurrentDelivery, messages } from "@afora/core/experimental";
 import { sqsQueue } from "@afora/sqs";
-import { lambdaQueueHandler, type SqsEvent } from "../src/index";
+import { lambdaQueueHandler, type SqsEvent } from "../src/queue";
 
 const URL_ = "https://sqs.us-east-1.amazonaws.com/123456789012/orders";
 const ARN = "arn:aws:sqs:us-east-1:123456789012:orders";

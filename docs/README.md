@@ -56,7 +56,7 @@ The pages follow the sections of the site, in reading order; [nav.json](nav.json
 
 ## Getting started
 
-The [README](../README.md) says what afora is and when not to use it, installs it on Bun or Node, and has a quick start in TypeScript and in `afora.json`. For projects to read or copy, see the [examples](../examples/README.md). The concepts build on each other the way the code does:
+The [README](../README.md) says what afora is and when not to use it, installs it on Bun or Node, and has a quick start in TypeScript and in `afora.json`. For projects to read or copy, see the [examples](../examples/README.md); [memberships](../examples/memberships/README.md) puts payments, jobs, schedules, subscriptions and mail in one application. The concepts build on each other the way the code does:
 
 property → blueprint → record → entity → repository → use case → command → output → application
 
@@ -117,6 +117,7 @@ One page per concept, the spec of its behavior. Reading them in this order works
 | [Outputs](outputs.md)                                | Stages, the `select` and `openapi` ones, `statusOf` and `problemOf`, catalogs of stages.                   |
 | [HTTP providers](providers.md)                       | Hono, Fastify, Express, Elysia: the same options and hooks, one behavior; writing a provider.              |
 | [Access](auth.md)                                    | `access` and `@Access`: scopes, owner, context from the caller; `Unauthenticated` and `Forbidden`; limits and API keys, experimental. |
+| [Security](security.md) | The OWASP API Security Top 10: what afora does for each risk, the test that shows it, and what stays with you. |
 | [Teams](teams.md) | The people of a tenant: `teamOf`, roles and their scopes, invitations, the API keys of a team. Experimental. |
 | [Applications](applications.md)                      | The manifest of declarations, composition, bound providers, `describe()`.                                  |
 | [Environments](environments.md)                      | Validated environment variables.                                                                           |
@@ -194,4 +195,4 @@ Only stable (with its client entry), adapters and testing are the contract of [V
 
 ## Project
 
-[VERSIONING.md](../VERSIONING.md) says what is stable, [CHANGELOG.md](../CHANGELOG.md) lists every change, [Performance](performance.md) explains the benchmarks ([results](../bench/RESULTS.md)), and [FAQ](faq.md), [Troubleshooting](troubleshooting.md) and the [Glossary](glossary.md) answer the common questions. [CONTRIBUTING.md](../CONTRIBUTING.md) covers working on afora itself.
+[Scope](scope.md) says what belongs in afora, [VERSIONING.md](../VERSIONING.md) says what is stable, [CHANGELOG.md](../CHANGELOG.md) lists every change, [Performance](performance.md) explains the benchmarks ([results](../bench/RESULTS.md)), and [FAQ](faq.md), [Troubleshooting](troubleshooting.md) and the [Glossary](glossary.md) answer the common questions. [CONTRIBUTING.md](../CONTRIBUTING.md) covers working on afora itself.

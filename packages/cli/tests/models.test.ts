@@ -160,6 +160,34 @@ describe("afora models check", () => {
 		]);
 	});
 
+	test("the tools of the message formula are asked of its alias (#491)", async () => {
+		listed();
+		const message = (model: string, tools?: string[]) => ({
+			fields: { thread: "Thread" },
+			formulas: [{ use: "message", model, ...(tools && { tools }) }],
+		});
+		const given = await check(
+			specOf(
+				{
+					fast: { id: "a/plain" },
+					careful: { id: "a/plain" },
+					other: { id: "a/plain" },
+				},
+				{
+					entities: {
+						Message: message("fast", ["Orders.find"]),
+						Note: message("careful"),
+						Reply: message("other", []),
+					},
+				},
+			),
+			"--json",
+		);
+		expect(
+			JSON.parse(given.stdout).problems.map((p: { alias: string }) => p.alias),
+		).toEqual(["fast"]);
+	});
+
 	test("a spec without openRouterModel asks nothing (#491)", async () => {
 		const asked = listed();
 		const given = await check({ version: 1 });

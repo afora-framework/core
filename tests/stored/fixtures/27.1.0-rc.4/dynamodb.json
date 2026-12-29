@@ -1,0 +1,698 @@
+{
+	"table": {
+		"KeySchema": [
+			{
+				"AttributeName": "pk",
+				"KeyType": "HASH"
+			},
+			{
+				"AttributeName": "sk",
+				"KeyType": "RANGE"
+			}
+		],
+		"AttributeDefinitions": [
+			{
+				"AttributeName": "pk",
+				"AttributeType": "S"
+			},
+			{
+				"AttributeName": "sk",
+				"AttributeType": "S"
+			},
+			{
+				"AttributeName": "gsi1pk",
+				"AttributeType": "S"
+			},
+			{
+				"AttributeName": "gsi1sk",
+				"AttributeType": "S"
+			}
+		],
+		"GlobalSecondaryIndexes": [
+			{
+				"IndexName": "gsi1",
+				"KeySchema": [
+					{
+						"AttributeName": "gsi1pk",
+						"KeyType": "HASH"
+					},
+					{
+						"AttributeName": "gsi1sk",
+						"KeyType": "RANGE"
+					}
+				],
+				"Projection": {
+					"ProjectionType": "ALL"
+				}
+			}
+		]
+	},
+	"items": [
+		{
+			"sk": {
+				"S": "01900000-0000-7000-8000-000000000001"
+			},
+			"pk": {
+				"S": "E#ImportedRepository"
+			},
+			"data": {
+				"M": {
+					"createdAt": {
+						"S": "2026-01-01T00:00:00.000Z"
+					},
+					"id": {
+						"S": "01900000-0000-7000-8000-000000000001"
+					},
+					"code": {
+						"S": "A1"
+					},
+					"label": {
+						"S": "moved"
+					}
+				}
+			},
+			"m": {
+				"S": "{\"code\":\"\\\"A1\\\"\"}"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c30f-1edc-70b9-beb0-51f6c2db8679"
+			},
+			"pk": {
+				"S": "E#NoteRepository"
+			},
+			"data": {
+				"M": {
+					"createdAt": {
+						"S": "2026-12-29T18:27:57.788Z"
+					},
+					"$v": {
+						"N": "2"
+					},
+					"id": {
+						"S": "01a2c30f-1edc-70b9-beb0-51f6c2db8679"
+					},
+					"title": {
+						"S": "Olá"
+					},
+					"locale": {
+						"S": "en"
+					}
+				}
+			},
+			"m": {
+				"S": "{}"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c30f-1ef6-74e5-a4c8-83e5221f835b"
+			},
+			"pk": {
+				"S": "E#NoteRepository"
+			},
+			"data": {
+				"M": {
+					"createdAt": {
+						"S": "2026-12-29T18:27:57.814Z"
+					},
+					"$v": {
+						"N": "2"
+					},
+					"id": {
+						"S": "01a2c30f-1ef6-74e5-a4c8-83e5221f835b"
+					},
+					"title": {
+						"S": "Second"
+					},
+					"locale": {
+						"S": "pt"
+					}
+				}
+			},
+			"m": {
+				"S": "{}"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c30f-1dff-7271-b2ef-68578f998c42"
+			},
+			"pk": {
+				"S": "E#PostRepository"
+			},
+			"data": {
+				"M": {
+					"createdAt": {
+						"S": "2026-12-29T18:27:57.567Z"
+					},
+					"id": {
+						"S": "01a2c30f-1dff-7271-b2ef-68578f998c42"
+					},
+					"title": {
+						"S": "First"
+					},
+					"author": {
+						"S": "01a2c30f-16e9-760c-9a9c-8b51a094c44b"
+					},
+					"views": {
+						"N": "7"
+					},
+					"updatedAt": {
+						"S": "2026-12-29T18:27:57.604Z"
+					}
+				}
+			},
+			"gsi1sk": {
+				"S": "3First\u0001\u000101a2c30f-1dff-7271-b2ef-68578f998c42"
+			},
+			"m": {
+				"S": "{}"
+			},
+			"gsi1pk": {
+				"S": "I#PostRepository#byAuthor#[\"01a2c30f-16e9-760c-9a9c-8b51a094c44b\"]"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c30f-1e5a-73fd-a5f7-9416075bb4be"
+			},
+			"pk": {
+				"S": "E#PostRepository"
+			},
+			"data": {
+				"M": {
+					"createdAt": {
+						"S": "2026-12-29T18:27:57.658Z"
+					},
+					"id": {
+						"S": "01a2c30f-1e5a-73fd-a5f7-9416075bb4be"
+					},
+					"title": {
+						"S": "Second"
+					},
+					"author": {
+						"S": "01a2c30f-16e9-760c-9a9c-8b51a094c44b"
+					},
+					"views": {
+						"N": "2"
+					}
+				}
+			},
+			"gsi1sk": {
+				"S": "3Second\u0001\u000101a2c30f-1e5a-73fd-a5f7-9416075bb4be"
+			},
+			"m": {
+				"S": "{}"
+			},
+			"gsi1pk": {
+				"S": "I#PostRepository#byAuthor#[\"01a2c30f-16e9-760c-9a9c-8b51a094c44b\"]"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c30f-1e70-77ee-8d3c-0c37e08a026a"
+			},
+			"pk": {
+				"S": "E#PostRepository"
+			},
+			"data": {
+				"M": {
+					"createdAt": {
+						"S": "2026-12-29T18:27:57.680Z"
+					},
+					"id": {
+						"S": "01a2c30f-1e70-77ee-8d3c-0c37e08a026a"
+					},
+					"title": {
+						"S": "Third"
+					},
+					"author": {
+						"S": "01a2c30f-17f7-7707-8a94-96edeeb8dc88"
+					},
+					"views": {
+						"N": "0"
+					}
+				}
+			},
+			"gsi1sk": {
+				"S": "3Third\u0001\u000101a2c30f-1e70-77ee-8d3c-0c37e08a026a"
+			},
+			"m": {
+				"S": "{}"
+			},
+			"gsi1pk": {
+				"S": "I#PostRepository#byAuthor#[\"01a2c30f-17f7-7707-8a94-96edeeb8dc88\"]"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c30f-16e9-760c-9a9c-8b51a094c44b"
+			},
+			"pk": {
+				"S": "E#UserRepository"
+			},
+			"data": {
+				"M": {
+					"address": {
+						"M": {
+							"zip": {
+								"S": "50000-000"
+							},
+							"city": {
+								"S": "Recife"
+							}
+						}
+					},
+					"active": {
+						"BOOL": true
+					},
+					"version": {
+						"N": "1"
+					},
+					"tags": {
+						"L": [
+							{
+								"S": "a"
+							},
+							{
+								"S": "é ç"
+							},
+							{
+								"S": ""
+							}
+						]
+					},
+					"bornAt": {
+						"S": "1995-04-01T12:00:00.000Z"
+					},
+					"createdAt": {
+						"S": "2026-12-29T18:27:55.753Z"
+					},
+					"password": {
+						"S": "$argon2id$v=19$m=65536,t=2,p=1$R5zUbGlWY7+zfT4tXtTQsjw2NKIuuKL8c2DslB8tI0Q$HKSDupzywKU6+lbrZ5fUKTJ1ns9YNgWnklMWdSt0520"
+					},
+					"balance": {
+						"N": "10.5"
+					},
+					"phone": {
+						"S": "+55 81 00000-0000"
+					},
+					"name": {
+						"S": "Ana"
+					},
+					"nickname": {
+						"S": "aninha"
+					},
+					"id": {
+						"S": "01a2c30f-16e9-760c-9a9c-8b51a094c44b"
+					},
+					"slug": {
+						"S": "ana"
+					},
+					"age": {
+						"N": "31"
+					},
+					"email": {
+						"S": "ana@example.com"
+					}
+				}
+			},
+			"m": {
+				"S": "{\"slug\":\"\\\"ana\\\"\",\"email\":\"\\\"ana@example.com\\\"\"}"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c30f-17f7-7707-8a94-96edeeb8dc88"
+			},
+			"pk": {
+				"S": "E#UserRepository"
+			},
+			"data": {
+				"M": {
+					"createdAt": {
+						"S": "2026-12-29T18:27:56.023Z"
+					},
+					"password": {
+						"S": "$argon2id$v=19$m=65536,t=2,p=1$uteMBniFS2nfrRGaj6q41iaAS1nDVLb5B5xnKDqAgis$UGb6fy1ZOZ0s6ySr4cuVHpQr+6L+S6no2y8MFf8pP+E"
+					},
+					"name": {
+						"S": "Bia"
+					},
+					"id": {
+						"S": "01a2c30f-17f7-7707-8a94-96edeeb8dc88"
+					},
+					"version": {
+						"N": "1"
+					},
+					"slug": {
+						"S": "bia"
+					},
+					"age": {
+						"N": "25"
+					},
+					"email": {
+						"S": "bia@example.com"
+					},
+					"tags": {
+						"L": []
+					}
+				}
+			},
+			"m": {
+				"S": "{\"slug\":\"\\\"bia\\\"\",\"email\":\"\\\"bia@example.com\\\"\"}"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c30f-18f6-72e7-8e51-d5a64e9d6a4b"
+			},
+			"pk": {
+				"S": "E#UserRepository"
+			},
+			"data": {
+				"M": {
+					"createdAt": {
+						"S": "2026-12-29T18:27:56.278Z"
+					},
+					"password": {
+						"S": "$argon2id$v=19$m=65536,t=2,p=1$rKk5/S279utW+DoguMDmtqTX1E/p+sowHJgSJZllKwE$Utj6nLvG79J1YTlTNs0euux+tqwQx/mQOS6zQLJwAnk"
+					},
+					"name": {
+						"S": "Caio Lima"
+					},
+					"id": {
+						"S": "01a2c30f-18f6-72e7-8e51-d5a64e9d6a4b"
+					},
+					"version": {
+						"N": "2"
+					},
+					"slug": {
+						"S": "caio"
+					},
+					"email": {
+						"S": "caio@example.com"
+					},
+					"tags": {
+						"L": []
+					},
+					"updatedAt": {
+						"S": "2026-12-29T18:27:57.340Z"
+					}
+				}
+			},
+			"m": {
+				"S": "{\"slug\":\"\\\"caio\\\"\",\"email\":\"\\\"caio@example.com\\\"\"}"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c30f-1a5b-709d-bd7f-3d9fca895518"
+			},
+			"pk": {
+				"S": "E#UserRepository"
+			},
+			"data": {
+				"M": {
+					"createdAt": {
+						"S": "2026-12-29T18:27:56.635Z"
+					},
+					"password": {
+						"S": "$argon2id$v=19$m=65536,t=2,p=1$Rayjpj7tNIWfC9WB7nvHfuAPgKACy1yvbP/EgYO9hb4$j2QqCm/Z5JNNTVED1dVdzrvaDzWUcXlh4HxfByJ2P0Y"
+					},
+					"name": {
+						"S": "Duda"
+					},
+					"id": {
+						"S": "01a2c30f-1a5b-709d-bd7f-3d9fca895518"
+					},
+					"version": {
+						"N": "3"
+					},
+					"slug": {
+						"S": "duda"
+					},
+					"age": {
+						"N": "40"
+					},
+					"email": {
+						"S": "duda@example.com"
+					},
+					"tags": {
+						"L": []
+					},
+					"updatedAt": {
+						"S": "2026-12-29T18:27:57.520Z"
+					}
+				}
+			},
+			"m": {
+				"S": "{\"slug\":\"\\\"duda\\\"\",\"email\":\"\\\"duda@example.com\\\"\"}"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c30f-1ce4-70da-901a-96d2089114ae"
+			},
+			"pk": {
+				"S": "E#UserRepository"
+			},
+			"data": {
+				"M": {
+					"createdAt": {
+						"S": "2026-12-29T18:27:57.284Z"
+					},
+					"password": {
+						"S": "$argon2id$v=19$m=65536,t=2,p=1$7FFSjHcBZgxixXKQkSzS4WcOBQkeXI51pg04UeZDnTo$2e5YW5nag07oY4v2aeKgI4wB0N+SaffG9IrSwYAV08s"
+					},
+					"deletedAt": {
+						"S": "2026-12-29T18:27:57.403Z"
+					},
+					"name": {
+						"S": "Eva"
+					},
+					"id": {
+						"S": "01a2c30f-1ce4-70da-901a-96d2089114ae"
+					},
+					"version": {
+						"N": "2"
+					},
+					"slug": {
+						"S": "eva"
+					},
+					"age": {
+						"N": "19"
+					},
+					"email": {
+						"S": "eva@example.com"
+					},
+					"tags": {
+						"L": []
+					}
+				}
+			},
+			"m": {
+				"S": "{\"slug\":\"\\\"eva\\\"\",\"email\":\"\\\"eva@example.com\\\"\"}"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c30f-1e91-724a-ab7c-f0f7bcd3d1bf"
+			},
+			"pk": {
+				"S": "E#VoucherRepository"
+			},
+			"data": {
+				"M": {
+					"createdAt": {
+						"S": "2026-12-29T18:27:57.713Z"
+					},
+					"until": {
+						"S": "2100-01-01T00:00:00.000Z"
+					},
+					"id": {
+						"S": "01a2c30f-1e91-724a-ab7c-f0f7bcd3d1bf"
+					},
+					"code": {
+						"S": "LIVE"
+					}
+				}
+			},
+			"m": {
+				"S": "{\"code\":\"\\\"LIVE\\\"\"}"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c30f-1eb6-74d2-b2eb-15edba37a92e"
+			},
+			"pk": {
+				"S": "E#VoucherRepository"
+			},
+			"data": {
+				"M": {
+					"createdAt": {
+						"S": "2026-12-29T18:27:57.750Z"
+					},
+					"until": {
+						"S": "2000-01-01T00:00:00.000Z"
+					},
+					"id": {
+						"S": "01a2c30f-1eb6-74d2-b2eb-15edba37a92e"
+					},
+					"code": {
+						"S": "OVER"
+					}
+				}
+			},
+			"m": {
+				"S": "{\"code\":\"\\\"OVER\\\"\"}"
+			}
+		},
+		{
+			"sk": {
+				"S": "\"A1\""
+			},
+			"pk": {
+				"S": "U#ImportedRepository#code"
+			},
+			"id": {
+				"S": "01900000-0000-7000-8000-000000000001"
+			}
+		},
+		{
+			"sk": {
+				"S": "\"ana@example.com\""
+			},
+			"pk": {
+				"S": "U#UserRepository#email"
+			},
+			"id": {
+				"S": "01a2c30f-16e9-760c-9a9c-8b51a094c44b"
+			}
+		},
+		{
+			"sk": {
+				"S": "\"bia@example.com\""
+			},
+			"pk": {
+				"S": "U#UserRepository#email"
+			},
+			"id": {
+				"S": "01a2c30f-17f7-7707-8a94-96edeeb8dc88"
+			}
+		},
+		{
+			"sk": {
+				"S": "\"caio@example.com\""
+			},
+			"pk": {
+				"S": "U#UserRepository#email"
+			},
+			"id": {
+				"S": "01a2c30f-18f6-72e7-8e51-d5a64e9d6a4b"
+			}
+		},
+		{
+			"sk": {
+				"S": "\"duda@example.com\""
+			},
+			"pk": {
+				"S": "U#UserRepository#email"
+			},
+			"id": {
+				"S": "01a2c30f-1a5b-709d-bd7f-3d9fca895518"
+			}
+		},
+		{
+			"sk": {
+				"S": "\"eva@example.com\""
+			},
+			"pk": {
+				"S": "U#UserRepository#email"
+			},
+			"id": {
+				"S": "01a2c30f-1ce4-70da-901a-96d2089114ae"
+			}
+		},
+		{
+			"sk": {
+				"S": "\"ana\""
+			},
+			"pk": {
+				"S": "U#UserRepository#slug"
+			},
+			"id": {
+				"S": "01a2c30f-16e9-760c-9a9c-8b51a094c44b"
+			}
+		},
+		{
+			"sk": {
+				"S": "\"bia\""
+			},
+			"pk": {
+				"S": "U#UserRepository#slug"
+			},
+			"id": {
+				"S": "01a2c30f-17f7-7707-8a94-96edeeb8dc88"
+			}
+		},
+		{
+			"sk": {
+				"S": "\"caio\""
+			},
+			"pk": {
+				"S": "U#UserRepository#slug"
+			},
+			"id": {
+				"S": "01a2c30f-18f6-72e7-8e51-d5a64e9d6a4b"
+			}
+		},
+		{
+			"sk": {
+				"S": "\"duda\""
+			},
+			"pk": {
+				"S": "U#UserRepository#slug"
+			},
+			"id": {
+				"S": "01a2c30f-1a5b-709d-bd7f-3d9fca895518"
+			}
+		},
+		{
+			"sk": {
+				"S": "\"eva\""
+			},
+			"pk": {
+				"S": "U#UserRepository#slug"
+			},
+			"id": {
+				"S": "01a2c30f-1ce4-70da-901a-96d2089114ae"
+			}
+		},
+		{
+			"sk": {
+				"S": "\"LIVE\""
+			},
+			"pk": {
+				"S": "U#VoucherRepository#code"
+			},
+			"id": {
+				"S": "01a2c30f-1e91-724a-ab7c-f0f7bcd3d1bf"
+			}
+		},
+		{
+			"sk": {
+				"S": "\"OVER\""
+			},
+			"pk": {
+				"S": "U#VoucherRepository#code"
+			},
+			"id": {
+				"S": "01a2c30f-1eb6-74d2-b2eb-15edba37a92e"
+			}
+		}
+	]
+}

@@ -439,7 +439,7 @@ A use case of the same spec can name `Deliveries` in its `dependencies`, for its
 ```json afora
 {
 	"version": 1,
-	"experimental": ["jobs", "queues", "delivery", "@afora/mail/smtp"]
+	"experimental": ["jobs", "queues", "delivery", "@afora/payments/std"]
 }
 ```
 
@@ -675,8 +675,24 @@ What `check` can verify depends on what the spec knows of the service:
 | The service | `check` verifies |
 | --- | --- |
 | Any | That it is one, and that the method has a valid name |
-| `{ "use": ... }`, and its catalog entry has `methods` | Also that the method exists (`unknown_method`) and takes that many `args` (`invalid_args`) |
-| `{ "import": ... }`, a remote, an entry without `methods`, or one inherited through `extends` | No more: a spec does not read code. The TypeScript compiler checks the method, its `args` and their types in the generated file, where the use case has `strictSteps` |
+| `{ "import": ..., "methods": ... }`, one inherited through `extends` too | Also that the method exists (`unknown_method`) and takes that many `args` (`invalid_args`) |
+| `{ "use": ... }`, and its catalog entry has `methods` | The same, for a service the spec itself declares |
+| `{ "import": ... }` without `methods`, a remote, an entry without `methods`, or a `use` inherited through `extends` | No more: a spec does not read code. The TypeScript compiler checks the method, its `args` and their types in the generated file, where the use case has `strictSteps` |
+
+A service written by hand lists its methods beside `import`, each with how many arguments it takes, a count or `[fewest, most]` (experimental):
+
+```json
+{
+	"services": {
+		"search": {
+			"import": "../services.ts#search",
+			"methods": { "index": 1, "remove": [1, 2] }
+		}
+	}
+}
+```
+
+With `methods`, a step may name no other method, and `"methods": {}` allows none. A spec that declares the same service again, over one it extends, replaces the whole declaration, `methods` included. `methods` is not written beside `use`: those come from the catalog entry. The generated application wraps the factory, `serviceWithMethodsOf(search, { index: 1, remove: [1, 2] })` of `@afora/core/experimental`, so a name that is no method of the value is an error of the compiler there, unless the value is typed `any` or `unknown`, and extraction writes `methods` back. A count is only compared with the value where a step calls the method. The types of the arguments stay the compiler's, and the number of arguments of an `args` that is a reference to a list is not checked.
 
 What a transaction does not cover, and when to call a service, is in [A call to a service](use-cases.md#a-call-to-a-service).
 

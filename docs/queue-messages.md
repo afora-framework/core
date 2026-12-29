@@ -103,7 +103,7 @@ await App.start();
 App.queues.start();
 ```
 
-On AWS Lambda, [`lambdaQueueHandler`](recipes/lambda.md#messages-of-a-queue) of `@afora/lambda` takes the batch, and answers with the messages that failed. It answers before the invocation ends, with those that still run among them.
+On AWS Lambda, [`lambdaQueueHandler`](recipes/lambda.md#messages-of-a-queue) of `@afora/lambda/queue` takes the batch, and answers with the messages that failed. It answers before the invocation ends, with those that still run among them.
 
 ## What a message is trusted for
 

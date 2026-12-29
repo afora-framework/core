@@ -31,6 +31,7 @@
  */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { writeVersions } from "./gen-versions";
 
 export type VersionKind = "zero" | "stable" | "alpha" | "beta" | "rc";
 
@@ -1161,6 +1162,8 @@ async function prepare(
 		writeFileSync(path, text);
 		console.error(`${path}: ## ${version} — ${date}`);
 	}
+	// a dated stable release ends a line: the tables say so in the same commit
+	for (const path of writeVersions(root)) console.error(`${path}: versions`);
 	if (flags.install) await Bun.$`bun install`.quiet();
 	return {
 		version,
