@@ -86,8 +86,8 @@
 			}
 		},
 		"Payment": {
-			"id": "key",
 			"fields": {
+				"eventId": "string",
 				"membershipId": "string",
 				"subscriptionId": "string",
 				"status": "GatewayStatus",
@@ -97,11 +97,12 @@
 			"sensitive": ["subscriptionId"],
 			"events": {
 				"onCreate": "paid"
-			}
+			},
+			"unique": ["eventId"]
 		},
 		"BillingNotice": {
-			"id": "key",
 			"fields": {
+				"eventId": "string",
 				"membershipId": "string",
 				"subscriptionId": "string",
 				"status": "GatewayStatus",
@@ -111,7 +112,8 @@
 			"sensitive": ["subscriptionId"],
 			"events": {
 				"onCreate": "noticed"
-			}
+			},
+			"unique": ["eventId"]
 		},
 		"Edition": {
 			"fields": {
@@ -144,11 +146,11 @@
 		},
 		"PaymentLog": {
 			"entity": "Payment",
-			"actions": ["findById", "create"]
+			"actions": ["findById", "findByEventId", "create"]
 		},
 		"Notices": {
 			"entity": "BillingNotice",
-			"actions": ["findById", "create"]
+			"actions": ["findById", "findByEventId", "create"]
 		},
 		"Editions": {
 			"entity": "Edition",
@@ -526,10 +528,98 @@
 			"dependencies": {
 				"payments": "PaymentLog",
 				"notices": "Notices",
-				"memberships": "Memberships"
+				"memberships": "Memberships",
+				"resync": "jobs.resyncMembership",
+				"logger": "Logger"
 			},
 			"implementation": {
 				"import": "../handlers/record#RecordAnswer"
+			}
+		},
+		"ActivateMembership": {
+			"description": "Applies a recorded payment to its membership.",
+			"input": {
+				"fields": {
+					"paymentId": "string"
+				}
+			},
+			"response": {
+				"fields": {}
+			},
+			"dependencies": {
+				"payments": "PaymentLog",
+				"memberships": "Memberships",
+				"resync": "jobs.resyncMembership",
+				"logger": "Logger"
+			},
+			"implementation": {
+				"import": "../handlers/reconcile#ActivateMembership"
+			}
+		},
+		"ReconcileNotice": {
+			"description": "Applies a recorded notice to its membership.",
+			"input": {
+				"fields": {
+					"noticeId": "string"
+				}
+			},
+			"response": {
+				"fields": {}
+			},
+			"dependencies": {
+				"notices": "Notices",
+				"memberships": "Memberships",
+				"resync": "jobs.resyncMembership",
+				"logger": "Logger"
+			},
+			"implementation": {
+				"import": "../handlers/reconcile#ReconcileNotice"
+			}
+		},
+		"ResyncMembership": {
+			"description": "Asks for the gateway to be read again for a membership.",
+			"input": {
+				"fields": {
+					"membershipId": "string",
+					"subscriptionId": "string?"
+				}
+			},
+			"response": {
+				"fields": {}
+			},
+			"implementation": {
+				"steps": [
+					{
+						"enqueue": "syncMembership",
+						"input": {
+							"membershipId": "$input.membershipId",
+							"subscriptionId": "$input.subscriptionId"
+						}
+					},
+					{
+						"return": {}
+					}
+				]
+			}
+		},
+		"SyncMembership": {
+			"description": "Asks the gateway about a membership, outside any transaction.",
+			"input": {
+				"fields": {
+					"membershipId": "string",
+					"subscriptionId": "string?"
+				}
+			},
+			"response": {
+				"fields": {}
+			},
+			"dependencies": {
+				"memberships": "Memberships",
+				"payments": "payments",
+				"recordAnswer": "jobs.recordAnswer"
+			},
+			"implementation": {
+				"import": "../handlers/read-gateway#SyncMembership"
 			}
 		}
 	},
@@ -569,7 +659,16 @@
 		},
 		"Gateway": {
 			"useCases": {
-				"readEvent": "ReadEvent"
+				"readEvent": "ReadEvent",
+				"syncMembership": "SyncMembership"
+			}
+		},
+		"Lifecycle": {
+			"transaction": true,
+			"useCases": {
+				"activate": "ActivateMembership",
+				"reconcile": "ReconcileNotice",
+				"resync": "ResyncMembership"
 			}
 		}
 	},
@@ -616,6 +715,22 @@
 					}
 				}
 			]
+		},
+		"Live": {
+			"commands": ["Reading"],
+			"access": {
+				"required": true
+			},
+			"pipe": [
+				{
+					"sink": "websocket",
+					"options": {
+						"subscriptions": {
+							"topics": ["memberships/*"]
+						}
+					}
+				}
+			]
 		}
 	},
 	"jobs": {
@@ -624,6 +739,33 @@
 		},
 		"recordAnswer": {
 			"run": "Billing.record"
+		},
+		"syncMembership": {
+			"run": "Gateway.syncMembership"
+		},
+		"resyncMembership": {
+			"run": "Lifecycle.resync"
+		}
+	},
+	"publishers": {
+		"realtime": {
+			"import": "../realtime.ts#hub"
+		}
+	},
+	"subscriptions": {
+		"activateOnPaid": {
+			"on": "Payment.paid",
+			"run": "Lifecycle.activate",
+			"input": {
+				"paymentId": "$event.id"
+			}
+		},
+		"reconcileOnNotice": {
+			"on": "BillingNotice.noticed",
+			"run": "Lifecycle.reconcile",
+			"input": {
+				"noticeId": "$event.id"
+			}
 		}
 	}
 }

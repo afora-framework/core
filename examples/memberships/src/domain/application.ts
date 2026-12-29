@@ -3,15 +3,19 @@
 import { applicationOf } from "@afora/core";
 import { checkedUseCase, Delivery } from "@afora/core/experimental";
 import { Membership } from "../handlers/membership";
-import { ReadEvent } from "../handlers/read-gateway";
+import { ReadEvent, SyncMembership } from "../handlers/read-gateway";
 import { ReceiveWebhook } from "../handlers/receive";
+import { ActivateMembership, ReconcileNotice } from "../handlers/reconcile";
 import { RecordAnswer } from "../handlers/record";
+import { hub } from "../realtime.ts";
 import { payments } from "../services.ts";
+import { ActivateMembershipBase } from "./activate-membership.use-case";
 import {
 	Accounts,
 	Billing,
 	Catalog,
 	Gateway,
+	Lifecycle,
 	Reading,
 	Writing,
 } from "./commands";
@@ -27,11 +31,12 @@ import {
 	TooManyEvents,
 	UserAlreadyExists,
 } from "./exceptions";
-import { Api } from "./outputs";
+import { Api, Live } from "./outputs";
 import { EditionStatus, GatewayStatus, MembershipStatus } from "./properties";
 import { Providers } from "./providers";
 import { ReadEventBase } from "./read-event.use-case";
 import { ReceiveWebhookBase } from "./receive-webhook.use-case";
+import { ReconcileNoticeBase } from "./reconcile-notice.use-case";
 import { RecordAnswerBase } from "./record-answer.use-case";
 import {
 	Deliveries,
@@ -42,6 +47,8 @@ import {
 	Plans,
 	Users,
 } from "./repositories";
+import { ResyncMembership } from "./resync-membership.use-case";
+import { SyncMembershipBase } from "./sync-membership.use-case";
 import {
 	AddPlan,
 	Draft,
@@ -56,10 +63,25 @@ export const App = applicationOf({
 	name: "memberships",
 	providers: Providers,
 	provider: Providers.database,
+	publishers: { realtime: hub },
 	delivery: { repository: Deliveries },
 	jobs: {
 		readEvent: { run: "Gateway.readEvent" },
 		recordAnswer: { run: "Billing.record" },
+		resyncMembership: { run: "Lifecycle.resync" },
+		syncMembership: { run: "Gateway.syncMembership" },
+	},
+	subscriptions: {
+		activateOnPaid: {
+			on: "Payment.paid",
+			run: "Lifecycle.activate",
+			input: { paymentId: "$event.id" },
+		},
+		reconcileOnNotice: {
+			on: "BillingNotice.noticed",
+			run: "Lifecycle.reconcile",
+			input: { noticeId: "$event.id" },
+		},
 	},
 	services: { payments },
 	properties: { EditionStatus, GatewayStatus, MembershipStatus },
@@ -93,6 +115,10 @@ export const App = applicationOf({
 		UserAlreadyExists,
 	},
 	useCases: {
+		ActivateMembership: checkedUseCase(
+			ActivateMembership,
+			ActivateMembershipBase,
+		),
 		AddPlan,
 		Draft,
 		ListPlans,
@@ -100,10 +126,21 @@ export const App = applicationOf({
 		Mine,
 		ReadEvent: checkedUseCase(ReadEvent, ReadEventBase),
 		ReceiveWebhook: checkedUseCase(ReceiveWebhook, ReceiveWebhookBase),
+		ReconcileNotice: checkedUseCase(ReconcileNotice, ReconcileNoticeBase),
 		RecordAnswer: checkedUseCase(RecordAnswer, RecordAnswerBase),
 		Register,
+		ResyncMembership,
 		Subscribe,
+		SyncMembership: checkedUseCase(SyncMembership, SyncMembershipBase),
 	},
-	commands: { Accounts, Billing, Catalog, Gateway, Reading, Writing },
-	outputs: { Api },
+	commands: {
+		Accounts,
+		Billing,
+		Catalog,
+		Gateway,
+		Lifecycle,
+		Reading,
+		Writing,
+	},
+	outputs: { Api, Live },
 });

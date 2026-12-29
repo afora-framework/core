@@ -18,12 +18,12 @@ export const Memberships = repositoryOf({
 
 export const Notices = repositoryOf({
 	entity: BillingNotice,
-	actions: ["findById", "create"],
+	actions: ["findById", "findByEventId", "create"],
 });
 
 export const PaymentLog = repositoryOf({
 	entity: Payment,
-	actions: ["findById", "create"],
+	actions: ["findById", "findByEventId", "create"],
 });
 
 export const Plans = repositoryOf({

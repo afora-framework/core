@@ -29,7 +29,8 @@ function idsOf(item: unknown) {
 /**
  * Queues the reading of each event that is not recorded yet. The job has no
  * key: one that died would keep it, and the same event sent again would be
- * lost. What keeps an event recorded once is the record itself.
+ * lost. What keeps an event recorded once is the record itself, unique by its
+ * `eventId`.
  */
 export class ReceiveWebhook extends ReceiveWebhookBase {
 	override async execute() {
@@ -45,8 +46,8 @@ export class ReceiveWebhook extends ReceiveWebhookBase {
 			if (ids === undefined) {
 				outcomes.push("skipped");
 			} else if (
-				(await payments.findById(ids.eventId)) ??
-				(await notices.findById(ids.eventId))
+				(await payments.findByEventId(ids.eventId)) ??
+				(await notices.findByEventId(ids.eventId))
 			) {
 				outcomes.push("recorded");
 			} else {

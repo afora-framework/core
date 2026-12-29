@@ -2,7 +2,25 @@
 
 import { outputOf, select } from "@afora/core";
 import { hono } from "@afora/hono";
+import { websocket } from "@afora/ws";
 import { Accounts, Billing, Catalog, Reading, Writing } from "./commands";
+
+export const Live = outputOf({
+	name: "Live",
+	commands: [Reading],
+	statuses: {
+		AlreadySubscribed: 409,
+		EditionNotDraft: 409,
+		EditionNotFound: 404,
+		InvalidCredentials: 401,
+		MembershipNotFound: 404,
+		PlanNotFound: 404,
+		TooManyEvents: 422,
+		UserAlreadyExists: 409,
+	},
+	access: { required: true },
+	pipe: [websocket({ subscriptions: { topics: ["memberships/*"] } })],
+});
 
 export const Api = outputOf({
 	name: "Api",

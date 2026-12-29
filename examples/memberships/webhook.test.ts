@@ -1,37 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import type {
-	PaymentEvent,
-	PaymentWebhookRequest,
-	Subscription,
-} from "@afora/payments";
+import type { PaymentEvent, PaymentWebhookRequest } from "@afora/payments";
 import type { MemoryGateway } from "@afora/payments/testing";
 import { type Json, worldOf } from "./harness.ts";
 
 type World = Awaited<ReturnType<typeof worldOf>>;
 type Send = (request: PaymentWebhookRequest) => ReturnType<World["webhook"]>;
 
-/** A reader who paid at the gateway, and the event that says it. */
-async function paid(world: World, name = "ana") {
-	const writer = await world.writer();
-	const plan = await world.fetch("POST", "/plans", {
-		token: writer.token,
-		body: { name: "Monthly", price: 1900, gatewayPlanId: "plan_monthly" },
-	});
-	const reader = await world.reader(name);
-	const checkout = await world.fetch("POST", "/memberships/subscribe", {
-		token: reader.token,
-		body: { planId: plan.body.plan.id },
-	});
-	const subscription: Subscription = world.gateway.completeCheckout(
-		checkout.body.redirectUrl.split("/").at(-1),
-	);
-	const event = world.gateway.raise("subscription.started", subscription.id);
-	return { reader, subscription, event };
-}
-
 const recordsOf = async (world: World, id: string) => [
-	await world.app.repositories.PaymentLog.findById(id),
-	await world.app.repositories.Notices.findById(id),
+	await world.app.repositories.PaymentLog.findByEventId(id),
+	await world.app.repositories.Notices.findByEventId(id),
 ];
 
 /** The request with its signature, stamp and body as they were, one of them wrong. */
@@ -62,7 +39,7 @@ const forged: Record<
 
 /** 401, and nothing queued nor recorded. */
 async function refused(world: World, send: Send, kind: keyof typeof forged) {
-	const { event } = await paid(world);
+	const { event } = await world.subscriber();
 	const answer = await send(await forged[kind](world.gateway, event));
 	expect(answer.status).toBe(401);
 	expect(answer.text).toContain("InvalidWebhookSignature");
@@ -96,7 +73,7 @@ describe("webhook", () => {
 
 	test("the same event twice is recorded once (#344)", async () => {
 		const world = await worldOf();
-		const { event } = await paid(world);
+		const { event } = await world.subscriber();
 		for (let sent = 0; sent < 2; sent++) {
 			const answer = await world.webhook(
 				await world.gateway.webhookOf([event]),
@@ -125,7 +102,7 @@ describe("webhook", () => {
 				},
 			}),
 		});
-		const { event } = await paid(world);
+		const { event } = await world.subscriber();
 		await world.webhook(await world.gateway.webhookOf([event]));
 		let dead = 0;
 		for (let attempt = 0; attempt < 20 && dead === 0; attempt++) {
@@ -143,7 +120,7 @@ describe("webhook", () => {
 
 	test("the status in the body is not believed (#344)", async () => {
 		const world = await worldOf();
-		const { subscription } = await paid(world);
+		const { subscription } = await world.subscriber();
 		const failed = world.gateway.raise(
 			"subscription.payment_failed",
 			subscription.id,
@@ -165,7 +142,7 @@ describe("webhook", () => {
 
 	test("an unknown subscription is 200 and records nothing (#344)", async () => {
 		const world = await worldOf();
-		const { event } = await paid(world);
+		const { event } = await world.subscriber();
 		const unknown = {
 			type: "subscription.cancelled",
 			id: "evt_unknown",
@@ -243,7 +220,7 @@ describe("webhook", () => {
 				},
 			}),
 		});
-		const { event } = await paid(world);
+		const { event } = await world.subscriber();
 		await world.webhook(await world.gateway.webhookOf([event]));
 		const draining = world.drain();
 		await asked.promise;

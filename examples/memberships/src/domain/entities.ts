@@ -5,7 +5,6 @@ import {
 	type EventDefinition,
 	entityOf,
 	eventOf,
-	Key,
 } from "@afora/core";
 import { EditionStatus, GatewayStatus } from "./properties";
 
@@ -25,6 +24,7 @@ export class Edition extends entityOf(
 
 export class BillingNotice extends entityOf(
 	blueprintOf((ctx) => ({
+		eventId: ctx.string,
 		membershipId: ctx.string,
 		subscriptionId: ctx.string,
 		status: GatewayStatus,
@@ -33,8 +33,8 @@ export class BillingNotice extends entityOf(
 	})),
 	{
 		name: "BillingNotice",
+		unique: ["eventId"],
 		sensitive: ["subscriptionId"],
-		id: Key,
 		onCreate: () => BillingNoticeEvents.noticed,
 	},
 ) {}
@@ -45,6 +45,7 @@ export const BillingNoticeEvents: { readonly noticed: EventDefinition } = {
 
 export class Payment extends entityOf(
 	blueprintOf((ctx) => ({
+		eventId: ctx.string,
 		membershipId: ctx.string,
 		subscriptionId: ctx.string,
 		status: GatewayStatus,
@@ -53,8 +54,8 @@ export class Payment extends entityOf(
 	})),
 	{
 		name: "Payment",
+		unique: ["eventId"],
 		sensitive: ["subscriptionId"],
-		id: Key,
 		onCreate: () => PaymentEvents.paid,
 	},
 ) {}

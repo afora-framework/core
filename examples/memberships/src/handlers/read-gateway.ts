@@ -1,5 +1,6 @@
 import { PaymentNotFound, type Subscription } from "@afora/payments";
 import { ReadEventBase } from "../domain/read-event.use-case";
+import { SyncMembershipBase } from "../domain/sync-membership.use-case";
 
 /** What `ask` answers, or `undefined` when the gateway does not know it. */
 async function known(
@@ -36,6 +37,32 @@ export class ReadEvent extends ReadEventBase {
 			subscriptionId,
 			status: now.status,
 			currentPeriodEnd: now.currentPeriodEnd?.toISOString(),
+			revision: membership.revision,
+		});
+		return {};
+	}
+}
+
+/**
+ * Queues what the gateway says of a membership's subscription now, or of the
+ * one given: the one an answer was refused about, which the membership may not
+ * hold yet. It runs outside any transaction.
+ */
+export class SyncMembership extends SyncMembershipBase {
+	override async execute() {
+		const { memberships, payments, recordAnswer } = this.dependencies;
+		const { membershipId } = this.input;
+		const membership = await memberships.findById(membershipId);
+		const subscriptionId =
+			this.input.subscriptionId ?? membership?.subscriptionId;
+		if (membership === undefined || subscriptionId === undefined) return {};
+		const now = await known(() => payments.findSubscription(subscriptionId));
+		if (now !== undefined && now.reference !== membershipId) return {};
+		await recordAnswer.enqueue({
+			membershipId,
+			subscriptionId,
+			status: now?.status,
+			currentPeriodEnd: now?.currentPeriodEnd?.toISOString(),
 			revision: membership.revision,
 		});
 		return {};

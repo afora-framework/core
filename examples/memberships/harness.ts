@@ -4,7 +4,7 @@ import {
 	sequentialIds,
 	testApplicationOf,
 } from "@afora/core/testing";
-import type { PaymentWebhookRequest } from "@afora/payments";
+import type { PaymentEvent, PaymentWebhookRequest } from "@afora/payments";
 import { type MemoryGateway, memoryGateway } from "@afora/payments/testing";
 import { App } from "./src/domain";
 import { addWriter } from "./src/seed.ts";
@@ -91,6 +91,34 @@ export async function worldOf({
 		return { status: response.status, text, body: JSON.parse(text) as Json };
 	}
 
+	/** Signs `events` as the gateway does and sends them. */
+	async function deliver(...events: PaymentEvent[]) {
+		return webhook(await gateway.webhookOf(events));
+	}
+
+	/** A reader opens the checkout of a plan and pays it at the gateway. */
+	async function checkout(planId: string, token: string) {
+		const opened = await fetch("POST", "/memberships/subscribe", {
+			token,
+			body: { planId },
+		});
+		return gateway.completeCheckout(opened.body.redirectUrl.split("/").at(-1));
+	}
+
+	/** A new reader who paid a plan at the gateway, and the event that says it. */
+	async function subscriber(name = "ana") {
+		const { token } = await writer();
+		const added = await fetch("POST", "/plans", {
+			token,
+			body: { name: "Monthly", price: 1900, gatewayPlanId: "plan_monthly" },
+		});
+		const planId = added.body.plan.id as string;
+		const who = await reader(name);
+		const subscription = await checkout(planId, who.token);
+		const event = gateway.raise("subscription.started", subscription.id);
+		return { reader: who, planId, subscription, event };
+	}
+
 	/** Runs what is queued, and what that queues, until nothing is left to run now. */
 	async function drain() {
 		const total = { done: 0, failed: 0, dead: 0 };
@@ -141,7 +169,11 @@ export async function worldOf({
 		writer,
 		gateway,
 		webhook,
+		deliver,
+		checkout,
+		subscriber,
 		drain,
+		now: () => clock.now(),
 		advance: (ms: number) => clock.advance(ms),
 	};
 }

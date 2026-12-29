@@ -12,9 +12,13 @@ import {
 } from "./exceptions";
 import { Editions, Memberships, Plans, Users } from "./repositories";
 
+export { ActivateMembershipBase } from "./activate-membership.use-case";
 export { ReadEventBase } from "./read-event.use-case";
 export { ReceiveWebhookBase } from "./receive-webhook.use-case";
+export { ReconcileNoticeBase } from "./reconcile-notice.use-case";
 export { RecordAnswerBase } from "./record-answer.use-case";
+export { ResyncMembership } from "./resync-membership.use-case";
+export { SyncMembershipBase } from "./sync-membership.use-case";
 
 export const Draft = StdUseCases.context.create(Editions, {
 	name: "Draft",
