@@ -55,6 +55,7 @@ test("recipes: each page shows the code of its file", async () => {
 		"domain-events",
 		"outbox",
 		"outgoing-webhooks",
+		"parse-another-api",
 		"custom-property",
 		"custom-provider",
 		"custom-sink-or-stage",
@@ -502,6 +503,16 @@ describe("direct upload", () => {
 });
 
 describe("parse another API", () => {
+	test("parse another API: the page shows the code and use-cases.md links it (#274)", async () => {
+		const source = await read("./recipes/parse-another-api.ts");
+
+		expect(await read("../../docs/recipes/parse-another-api.md")).toContain(
+			source.trim(),
+		);
+		expect(await read("../../docs/use-cases.md")).toContain(
+			"(recipes/parse-another-api.md)",
+		);
+	});
 	const key = "catalog-key-that-must-not-leak";
 	const savedKey = process.env.CATALOG_API_KEY;
 	beforeAll(() => {
