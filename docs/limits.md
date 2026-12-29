@@ -280,8 +280,9 @@ Of [`@afora/payments/plans`](plans-and-seats.md):
 - **`per: "subject"` alone is one count for a person in all their tenants.** Add the context key of the tenant to `per`. See [Limits per caller](ai.md#limits-per-caller).
 - **`@afora/lambda` covers HTTP events and batches of SQS only,** with no response streaming. See [Not covered](recipes/lambda.md#not-covered).
 - **`@afora/workers` covers HTTP requests only:** no `scheduled` or `queue` handler, so nothing there runs the jobs, schedules and deliveries of an application. See [Not covered](recipes/cloudflare-workers.md#not-covered).
+- **The Elysia output runs on Workers only with `precompile: true`** and a compatibility date of `2025-06-01` or later, and then does not add its `onError`. See [With Elysia](../packages/workers/README.md#with-elysia).
 - **A start of `workerOf` that never ends is not replaced.** Its isolate answers 500 until it is evicted, so give the calls of a provider their own timeout. See [When the start fails](recipes/cloudflare-workers.md#when-the-start-fails).
-- **On Workers an environment and a provider are made once per isolate,** from the variables of then, and only string variables and secrets reach `process.env`. Import a binding that is an object from `cloudflare:workers`. A connection that holds a socket cannot be shared between requests. See [Bindings a provider needs](recipes/cloudflare-workers.md#bindings-a-provider-needs).
+- **On Workers an environment and a provider are made once per isolate,** from the variables of then. String variables and secrets, and JSON variables as their JSON text, reach `process.env`; other bindings do not. Import a binding that is an object from `cloudflare:workers`. A connection that holds a socket cannot be shared between requests. See [Bindings a provider needs](recipes/cloudflare-workers.md#bindings-a-provider-needs).
 - **`login` keeps one dummy hash per hasher, shared by requests.** On Workers, a hasher whose `hash` waits on I/O of a request that is cancelled can leave it pending, so give a hasher that does no I/O. See [Passwords](recipes/cloudflare-workers.md#passwords).
 
 ## Stability

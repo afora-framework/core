@@ -39,7 +39,7 @@ With `start` (the application), `start.start()` runs before the first request, a
 
 ## Bindings and `waitUntil`
 
-In a [service](../../docs/use-cases.md#services) factory, `workerBindingsOf(scope.native)` gives the `{ request, env, ctx }` of the request being answered, so a binding (a KV namespace, an R2 bucket, a D1 database) is read from `env`, and work is deferred with `ctx.waitUntil`. It finds them with Hono, also after a middleware replaced the request, and with Elysia or a sink whose native request is the `Request`. It gives `undefined` outside such a worker, as for a call made in process. `Env` is the type you give it, not checked.
+In a [service](../../docs/use-cases.md#services) factory, `workerBindingsOf(scope.native)` gives the `{ request, env, ctx }` of the request being answered, so a binding (a KV namespace, an R2 bucket, a D1 database) is read from `env`, and work is deferred with `ctx.waitUntil`. It finds them with Hono, also after a middleware replaced the request, with [Elysia](#with-elysia) and with a sink whose native request is the `Request`. It gives `undefined` outside such a worker, as for a call made in process. `Env` is the type you give it, not checked.
 
 <!-- docs:code context
 import { workerBindingsOf } from "@afora/workers";
@@ -63,3 +63,24 @@ const greetings = (scope: { readonly native?: unknown }) => {
 	};
 };
 ```
+
+## With Elysia
+
+Elysia builds functions from strings, which Workers refuses while it answers a request: with `elysia()` alone, every request is a 500. Give the sink an app that builds them while the worker loads, and set a `compatibility_date` of `2025-06-01` or later, from which the platform allows that:
+
+<!-- docs:code context
+import { commandOf, outputOf } from "@afora/core";
+const Api = commandOf({ name: "Api", useCases: {} });
+-->
+```ts
+import { elysia } from "@afora/elysia";
+import { Elysia } from "elysia";
+
+const Http = outputOf({
+	name: "Http",
+	commands: [Api],
+	pipe: [elysia({}, { app: new Elysia({ precompile: true }) })],
+});
+```
+
+With an `app` of your own, the sink does not add its `onError`: a path no operation serves gets the 404 of Elysia in place of that of afora, and an error Elysia itself raises is answered its way. The errors of an operation are the same problem documents. Add an `onError` to the app for the rest.

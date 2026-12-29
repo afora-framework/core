@@ -59,15 +59,17 @@ const callsOf = (isolate: string, what: string) =>
 	calls.filter((call) => call === `${isolate}/${what}`).length;
 
 const dir = await mkdtemp(join(tmpdir(), "afora-workers-workerd-"));
-const built = await Bun.build({
-	entrypoints: [join(import.meta.dir, "worker.ts")],
-	target: "browser",
-	format: "esm",
-});
-await writeFile(
-	join(dir, "worker.js"),
-	await (built.outputs[0] as Blob).text(),
-);
+for (const name of ["worker", "elysia"]) {
+	const built = await Bun.build({
+		entrypoints: [join(import.meta.dir, `${name}.ts`)],
+		target: "browser",
+		format: "esm",
+	});
+	await writeFile(
+		join(dir, `${name}.js`),
+		await (built.outputs[0] as Blob).text(),
+	);
+}
 
 const running: { kill(signal: "SIGKILL"): void; exited: Promise<number> }[] =
 	[];
@@ -81,7 +83,7 @@ afterAll(async () => {
 let isolates = 0;
 
 /** A new workerd, so a new isolate with an application not yet started. */
-async function start(date: string) {
+async function start(date: string, module = "worker") {
 	const isolate = `i${++isolates}`;
 	const port = freePort();
 	const config = join(dir, `${isolate}.capnp`);
@@ -97,7 +99,7 @@ const config :Workerd.Config = (
   sockets = [ (name = "http", address = "127.0.0.1:${port}", http = (), service = "main") ],
 );
 const worker :Workerd.Worker = (
-  modules = [ (name = "worker.js", esModule = embed "worker.js") ],
+  modules = [ (name = "worker.js", esModule = embed "${module}.js") ],
   compatibilityDate = "${date}",
   compatibilityFlags = ["nodejs_compat"],
   bindings = [
@@ -123,7 +125,7 @@ const greeter :Workerd.Worker = (
 	for (let i = 0; ; i++) {
 		try {
 			await fetch(`${base}/ping`);
-			return { isolate, url: `${base}/read` };
+			return { isolate, base, url: `${base}/read` };
 		} catch (error) {
 			if (i > 100) throw error;
 			await Bun.sleep(100);
@@ -250,5 +252,32 @@ describe("workerOf in workerd", () => {
 				expect(callsOf(isolate, "connect")).toBe(1);
 			}, 20_000);
 		});
+	}
+
+	// `precompile` builds its functions while the worker loads, which workerd
+	// allows from this date on.
+	for (const date of ["2025-06-01", CURRENT]) {
+		test(`in workerd the Elysia output answers with the date ${date} (#337)`, async () => {
+			const { base, url } = await start(date, "elysia");
+			const database = "https://db.example.com";
+			expect(await ask(url)).toEqual({ status: 200, body: { database } });
+			const post = async (body: unknown) => {
+				const response = await fetch(`${base}/notes`, {
+					method: "post",
+					headers: { "content-type": "application/json" },
+					body: JSON.stringify(body),
+					signal: AbortSignal.timeout(5_000),
+				});
+				return { status: response.status, body: await response.json() };
+			};
+			expect(await post({ title: "first" })).toEqual({
+				status: 200,
+				body: { title: "first", database },
+			});
+			expect(await post({ title: 1 })).toMatchObject({
+				status: 400,
+				body: { issues: [{ path: ["title"] }] },
+			});
+		}, 20_000);
 	}
 });

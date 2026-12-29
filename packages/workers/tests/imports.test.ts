@@ -7,7 +7,8 @@ test("the bundle of the package has no node: import and no Buffer (#337)", async
 		target: "browser",
 		format: "esm",
 		// By name: the `paths` of the tsconfig would inline the source of the core.
-		external: ["@afora/core", "typebox"],
+		// A runtime module is kept too, or the bundler stubs it out of sight.
+		external: ["@afora/core", "typebox", "node:*", "bun:*"],
 	});
 	const code = await (built.outputs[0] as Blob).text();
 	// Every `import ... from "x"`, `export ... from "x"`, `import("x")` and

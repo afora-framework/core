@@ -32,8 +32,8 @@ const find = (key: unknown) =>
 
 /**
  * The `{ request, env, ctx }` of the request a `workerOf` worker is answering,
- * from the `native` of a service scope: with Hono, its context; with Elysia,
- * its context too; else the `Request` or the context of Cloudflare themselves.
+ * from the `native` of a service scope: with Hono, its context; with Elysia
+ * (which runs on Workers only with `precompile: true`), its context too; else the `Request` or the context of Cloudflare themselves.
  * `undefined` outside such a worker.
  *
  * `env` is that of this request. `Env` is not checked: it is what you say the

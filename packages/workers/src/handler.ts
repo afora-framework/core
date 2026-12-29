@@ -90,6 +90,22 @@ const invalid = (reason: string) =>
  *
  * Experimental: stable once a maintainer has deployed the recipe.
  */
+// For an app written in the call, whose `ctx` is always there.
+export function workerOf<Env = unknown>(
+	app: {
+		fetch(
+			request: Request,
+			env: Env,
+			ctx: ExecutionContextLike,
+		): Response | Promise<Response>;
+	},
+	options?: WorkerOptions,
+): WorkerHandler<Env>;
+// For any `FetchApp`, as Hono's, whose context is optional.
+export function workerOf<Env = unknown>(
+	app: FetchApp<Env>,
+	options?: WorkerOptions,
+): WorkerHandler<Env>;
 export function workerOf<Env = unknown>(
 	app: FetchApp<Env>,
 	options: WorkerOptions = {},

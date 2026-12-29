@@ -133,6 +133,8 @@ curl -X POST http://localhost:8787/notes -H "content-type: application/json" -d 
 
 `start: App` runs `App.start()` before the first request, once per isolate, and requests that arrive meanwhile wait for the same attempt. If it fails, each gets a 500 `application/problem+json` naming at most the variables that are missing or rejected, `console.error` gets those names with the name of the error, and the next request tries again. A request waits `startTimeoutMs` (30 000 by default); an attempt that never ends is not replaced, so give the calls of a provider their own timeout.
 
+With the Elysia output in place of Hono, the app needs `precompile: true` and a later date: see [With Elysia](../../packages/workers/README.md#with-elysia).
+
 ## Bindings a provider needs
 
 `workerBindingsOf` is for a service, during a request. A [`providerFrom`](../applications.md) runs at the start and gets the variables of its environment, which are strings. For a binding that is an object, such as Hyperdrive or D1, import it there with `import { env } from "cloudflare:workers"`. A connection that holds a socket cannot be shared between requests in Workers: give the provider a client that opens its own per request, or one that speaks HTTP.
