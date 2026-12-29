@@ -116,7 +116,7 @@ const MOVED = {
 	afora_spec_upsert: [
 		"`{ base, with? }`",
 		"`{ opaque, import }`",
-		"`events?: { onCreate?, onUpdate?, onDelete?, emits? }`",
+		"`events?: { onCreate?, onUpdate?, onDelete?, onRestore?, emits? }`",
 		"deletion?: hard | soft",
 		"`{ layer, message?, status? }`",
 		'`"Logger"`',

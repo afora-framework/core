@@ -8,6 +8,18 @@ export const InvalidOutputStage = exceptionOf({
 	message: ({ reason }: { readonly reason: string }) => reason,
 });
 
+/**
+ * The caller did not sign in with a second factor: an `access` with
+ * `secondFactor`. A 403.
+ * Here, and not with those of the use case, since no step runs it: the bundle
+ * of `@afora/core/steps` does not carry it.
+ */
+export const SecondFactorRequired = exceptionOf({
+	layer: ExceptionLayers.UseCase,
+	name: "SecondFactorRequired",
+	message: "This operation needs a sign-in with a second factor.",
+});
+
 /** Two operations of an output share an id. */
 export const DuplicateOperation = exceptionOf({
 	layer: ExceptionLayers.Output,

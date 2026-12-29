@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### What behaves differently from beta 7
+
+- **A `restore` of a row the entity rejects, or that misses a relation, writes nothing:** it throws `InvalidRepositoryData` as before, and the row stays deleted. It was written alive first (#913).
+- **`EntityLifecycleCycle` has one more member, `"onRestore"`:** a `switch` or a `Record` over it has one more case (#913).
+- **The formula `retrievable` of `@afora/rag` is 1.1.0** and raises `retrievableRestored`. A command whose `publishEvents` has no `events` filter publishes it, and a live route of the entity follows its topic. In `afora.json`, `afora check` reports the new version and `afora upgrade-formula retrievable` records it (#913).
+
+### Repositories
+
+- **`onRestore`, a new lifecycle option of an entity,** experimental: queued when the `restore` of a repository has written the row, not `onUpdate`. It is in `describe()`, in the events a formula gives, in subscriptions and in `afora.json` (#913).
+
 ### Security
 
 - `access: { secondFactor: true }`, experimental, asks that the caller signed in with a second factor, else a 403 `SecondFactorRequired`. `loginVerify` marks its tokens (the claim `afora_sf`), `refresh` keeps the mark, and a session made before this version counts as made without one. API keys have none, and passkeys are not part of it. `Principal` and `JwtSubject` take `secondFactor`, and `access.secondFactor` is in `afora.json` (#668).

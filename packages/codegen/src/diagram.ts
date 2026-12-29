@@ -342,7 +342,13 @@ function operationsGraph(scope: Scope): Graph {
 
 // --- events -----------------------------------------------------------------
 
-const CYCLES = ["onCreate", "onUpdate", "onDelete", "emits"] as const;
+const CYCLES = [
+	"onCreate",
+	"onUpdate",
+	"onDelete",
+	"onRestore",
+	"emits",
+] as const;
 
 /** The names of the events of an entity, each with the cycle that raises it. */
 function eventsOfEntity(

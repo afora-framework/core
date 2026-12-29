@@ -1816,7 +1816,7 @@ The token says it. `loginVerify` signs the access token, and the refresh token w
 **What it does not do.** It has no tenant: the repository of the factors cannot have a [`scope`](repositories.md#tenants), nor its entity `expires`, since a row that is not found would sign in without the code. Deleting an account leaves its row: [delete it with the account](#deleting-an-account). Passkeys are not covered.
 
 <!-- card: second-factor | keywords: second factor, two factor, 2fa, mfa, totp, authenticator app, recovery codes, otpauth, qr code | names: Factor=entity, Users=repository, Factors=repository, Login=useCase, LoginVerify=useCase, StartFactor=useCase, ConfirmFactor=useCase -->
-`login` answers `{ challenge }` alone when it is on; `loginVerify` takes it with a `code`. `totpStop` and `totpRecovery` take the options of `totpConfirm`. `"access": { "secondFactor": true }` asks, on another operation, for a sign-in that used it.
+`login` answers `{ challenge }` alone when it is on; `loginVerify` takes it with a `code`. `totpStop` and `totpRecovery` take the options of `totpConfirm`.
 
 ```json afora:partial
 {

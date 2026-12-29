@@ -21,7 +21,7 @@ import {
 	isPublicAccess,
 	isTenantValue,
 } from "../use-case/access";
-import { EmailNotVerified, SecondFactorRequired } from "../use-case/exceptions";
+import { EmailNotVerified } from "../use-case/exceptions";
 import type { CheckedTenant } from "../use-case/scope";
 import { scopeContextKeysOf, tenantAccessIssue } from "../use-case/tenant";
 import type {
@@ -34,6 +34,7 @@ import {
 	FlagUnavailable,
 	Forbidden,
 	InvalidOutputStage,
+	SecondFactorRequired,
 	Unauthenticated,
 } from "./exceptions";
 import type { OperationCallOptions } from "./types/output.interface";

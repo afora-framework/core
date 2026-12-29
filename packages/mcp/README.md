@@ -104,7 +104,7 @@ The descriptions an agent sees are short, since they go with every request; this
 - **`afora_spec_upsert`.** It costs less than resending the spec. Declare what a declaration references first: a blueprint before the entity that uses it, the entity before its repository. The `declaration` of each `kind` (its shape: `afora_schema` with that `kind`):
   - `property`: `{ base, with? }`, `{ enum }`, `{ file }`, `{ money }` or `{ opaque, import }`;
   - `blueprint`, `environment`: `{ fields }`;
-  - `record`, `entity`: `{ fields, unique?, sensitive?, change?, plugins?, implementation?: { import } }`. An entity also takes `events?: { onCreate?, onUpdate?, onDelete?, emits? }`, each `"name"`, `{ name, handler?: { import } }` or a list of them;
+  - `record`, `entity`: `{ fields, unique?, sensitive?, change?, plugins?, implementation?: { import } }`. An entity also takes `events?: { onCreate?, onUpdate?, onDelete?, onRestore?, emits? }`, each `"name"`, `{ name, handler?: { import } }` or a list of them;
   - `repository`: `{ entity, actions?, provider?, deletion?: hard | soft, relations?, environments?, indexes?, scans?, parents?, scope?: { key, context } }`;
   - `exception`: `{ layer, message?, status? }`;
   - `useCase`: `{ description?, tags?, deprecated?, input, response, context?, dependencies?, errors?, implementation: { steps: [...] } | { import: "../handlers/x.ts#Name" } }`;

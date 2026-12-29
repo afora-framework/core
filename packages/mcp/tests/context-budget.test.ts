@@ -105,8 +105,9 @@ const BUDGET = {
 		// Raised from 26_930 with `route.cache` (#657), with the sinks `sitemap`
 		// and `feed` (#679), and with `notifications`, `notificationChannels` and
 		// `recipients` (#372).
-		// Raised from 28_122 with `access.secondFactor` (#668).
-		"afora://spec/schema": 28_184,
+		// Raised from 28_122 with `events.onRestore` (#913).
+		// Raised from 28_204 with `access.secondFactor` (#668).
+		"afora://spec/schema": 28_266,
 		// Raised from 6_100 with the kind `holds` (#363).
 		// Raised from 6_110 with the kind `sequence` (#353).
 		// Raised from 6_180 with the plugin and the three use cases of the email link (#560).

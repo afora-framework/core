@@ -818,7 +818,8 @@ after its class.
 
 The lifecycle events of an entity, the options of {@link entityOf }:
 `onCreate` is queued when a new entity is built, `onUpdate` after each
-change, and `onDelete` when it is destroyed.
+change, `onDelete` when it is destroyed, and `onRestore` when the
+`restore` of its repository has written it back.
 
 ### EntityExpires
 
@@ -9086,6 +9087,8 @@ written, whatever it says.
 
 The caller did not sign in with a second factor: an `access` with
 `secondFactor`. A 403.
+Here, and not with those of the use case, since no step runs it: the bundle
+of `@afora/core/steps` does not carry it.
 
 ### SiteDocument
 

@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `access.secondFactor`, experimental: in the schema, validated (refused with `public`, and on an operation a queue message runs), generated, extracted back, shown in the diagram and told by `diff` when an operation stops asking for it. The packages of this version need the core of this version (#668).
+- `events.onRestore` of an entity, experimental: in the schema, validated, generated, extracted back and shown in the preview and the diagrams; a formula of a package may give it (#913).
 
 ## 27.2.0-beta.7 — 2026-12-28
 
