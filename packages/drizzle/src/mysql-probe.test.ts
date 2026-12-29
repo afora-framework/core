@@ -474,7 +474,7 @@ function exactSum(values: readonly number[]): string {
 // required job pass with the suites of the servers skipped.
 test("the required job really reaches both servers (#681)", () => {
 	if (process.env.GITHUB_JOB !== "packages") return;
-	for (const { url } of MYSQL_SERVERS) expect(url).toBeDefined();
+	for (const { url } of MYSQL_SERVERS) expect(url).toBeTruthy();
 });
 
 test("the CI job sets both databases (#681)", async () => {
