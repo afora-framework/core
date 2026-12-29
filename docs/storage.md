@@ -7,13 +7,14 @@ bun add @afora/core @afora/storage
 # or: npm install @afora/core @afora/storage
 ```
 
-`@afora/core` and `typebox` are peer dependencies. No module of the package imports a module of a given runtime when it loads: the S3 backend signs with Web Crypto over `fetch`, and the local backend reaches `node:fs` through `process.getBuiltinModule` only when it is first used. So the package loads on Bun, Node >= 22, browsers and Workers. It has three entries:
+`@afora/core` and `typebox` are peer dependencies. No module of the package imports a module of a given runtime when it loads: the S3 backend signs with Web Crypto over `fetch`, and the local backend reaches `node:fs` through `process.getBuiltinModule` only when it is first used. So the package loads on Bun, Node >= 22, browsers and Workers. It has these entries:
 
 | Entry                    | What it has                                                                                             | Tier         |
 | ------------------------ | ------------------------------------------------------------------------------------------------------- | ------------ |
 | `@afora/storage`         | The contract (`StorageService`, the service `Storage`), `storageOf`, `keyOf`, the exceptions.           | stable       |
 | `@afora/storage/testing` | `memoryStorage()` and the contract test kit `storageContract`.                                          | stable       |
-| `@afora/storage/std`     | `localStorage` (a directory) and `s3Storage` (S3 and compatible services), with their catalog builders. | experimental |
+| `@afora/storage/s3`      | `s3Storage` (S3 and compatible services), `s3StorageService` and `S3Credentials`.                       | stable       |
+| `@afora/storage/std`     | `localStorage` (a directory) with its catalog builder, the catalog of the package, and what `./s3` has. | experimental (what `./s3` has stays stable) |
 
 For the image of an entity, with variants made after the upload, see [Images](images.md).
 
@@ -140,10 +141,9 @@ For another service, run [`storageContract`](#testing) with `fetchUrls: true` fi
 
 `memoryStorage()`, in `@afora/storage/testing`, keeps objects in a `Map` of its own: each call makes an empty one, `get` gives a copy, `keys()` lists what it holds, and `url` and `uploadUrl` give `undefined`.
 
-The backends of `@afora/storage/std` are **experimental**. Their options and behavior may change in any release until each is promoted to stable, on these conditions:
+`s3Storage`, in `@afora/storage/s3`, is **stable**: `storageContract` passes against a real S3-compatible server (MinIO) in a CI job of its own, `storage-s3` in `.github/workflows/ci.yml`. `@afora/storage/std` exports the same objects, so an import from there keeps working. The `uploadUrl` and `stat` of the storage it gives stay **experimental**. See [Limits](#limits).
 
-- `localStorage` when `storageContract` passes on Linux, macOS and Windows paths in CI;
-- `s3Storage` when `storageContract` passes against a real S3-compatible server in a CI job that is required. The job runs today against MinIO (`integration` in `.github/workflows/ci.yml`), as an informative check.
+`localStorage`, in `@afora/storage/std`, is **experimental**: its options and behavior may change in any release until `storageContract` passes on Linux, macOS and Windows paths in CI.
 
 **Local directory.** `localStorage({ directory })` stores each object as a file under `directory`, made when missing. It reaches `node:fs` through `process.getBuiltinModule`, so it needs Bun or Node 22.3 or later, and throws `StorageTransportFailed` on first use where there is none (a browser, a Worker). Each segment of the key becomes a directory, walked one at a time: a symbolic link whose real path stays inside `directory` is followed, and one that leads outside is refused with `InvalidStorageKey`, for every method. A write goes to a temporary file in the same directory, is synced, then renamed over the key, so a reader sees the old file or the new one, never half of one. Keys keep their case on every disk: each upper-case letter of a segment is written as `_` and the letter in lower case, and `_` as `__` (`My_File.png` is the file `_my___file.png`), so `A.png` and `a.png` are two files on macOS and Windows too, and a segment that grows past 255 characters this way is refused with `InvalidStorageKey`. The content type is kept in `.afora-meta` inside `directory`, a name no key can have; a `.afora-meta` that is a symbolic link or not a directory makes `put` throw `StorageTransportFailed`. A key below a file (`a/b` when `a` is a file) is refused, and a key that is a directory holds no object. `url` and `uploadUrl` give `undefined`. A failure of the disk throws `StorageTransportFailed` with the error code (`EACCES`, `ENOSPC`), not the message, which would carry paths. It suits development and a single server; a directory shared by several processes gets no lock beyond the atomic rename. The checks of symbolic links guard against links already in `directory`, not against a process that can write there and swaps a directory for a link between the check and the open: `node:fs` has no `openat`, so keep `directory` writable only by the application.
 
@@ -161,6 +161,14 @@ The signer is checked against the public SigV4 test vectors of AWS and the S3 ex
 	}
 }
 ```
+
+## Limits
+
+- **`s3Storage` runs in CI against MinIO only.** It has not been run against Amazon S3 or R2: run [`storageContract`](#testing) with `fetchUrls: true` against yours.
+- **`uploadUrl` and `stat` are experimental,** though the storage that `s3Storage` and `s3StorageService` give has them and their type, `StorageWithUploads`, has them as members. The stable contract of `@afora/storage/s3` leaves them out, with `SignedUpload`, `UploadUrlOptions` and `ObjectStat`.
+- **At most 5 GiB in one `put` or upload,** the limit of one `PutObject`. There are no uploads in parts.
+- **A `get` reads the whole object into memory.** There are no reads by range.
+- **No bucket operations.** The bucket, its rules and its policies are made outside afora.
 
 ## Testing
 

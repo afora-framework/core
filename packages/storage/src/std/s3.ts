@@ -152,11 +152,14 @@ function originOf(endpoint: string, insecure: boolean): URL {
  * `PutObject` whose content type, length and `If-None-Match: *` are signed,
  * so it stores one object, once, and `stat` a `HeadObject`. Any other answer throws
  * `StorageTransportFailed` with the status and the S3 error code, never the
- * message. Experimental: see the promotion condition in `docs/storage.md`.
+ * message.
  *
  * @throws {@link InvalidStorageDeclaration} for a bucket name S3 refuses, a
  * region that is not one, an endpoint that is not an http(s) origin, or an
  * http endpoint off loopback without `insecure: true`.
+ *
+ * `uploadUrl` and `stat` of the storage it gives are experimental, outside
+ * the stable contract of `@afora/storage/s3`.
  */
 export function s3Storage(options: S3StorageOptions): StorageWithUploads {
 	const { bucket, region } = options ?? ({} as S3StorageOptions);
