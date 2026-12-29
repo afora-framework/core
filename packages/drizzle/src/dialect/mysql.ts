@@ -1,0 +1,261 @@
+/*
+ * MySQL 8 and MariaDB 11 (#681), both under the name "mysql". What the provider
+ * and `migrate` ask of it is not made yet.
+ */
+import { is, type SQL, sql } from "drizzle-orm";
+import {
+	bigint,
+	boolean,
+	customType,
+	datetime,
+	double,
+	getTableConfig,
+	index,
+	json,
+	MySqlDatabase,
+	mysqlTable,
+	uniqueIndex,
+} from "drizzle-orm/mysql-core";
+import type { TableConfig } from "../create-table";
+import { readOf } from "../json-column";
+import type { ColumnKind } from "../table";
+import type { SqlDialect } from ".";
+
+/** Text compared byte for byte, trailing spaces included, as both servers name it. */
+const BINARY = "CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin";
+
+/** The characters of a text column of no declared length that an index takes. */
+const DEFAULT_LENGTH = 255;
+/** The longest text column an index takes alone: 3072 bytes, 4 a character. */
+const LONGEST = 768;
+const INDEX_BYTES = 3072;
+const BYTES_PER_CHARACTER = 4;
+
+/** Whether `db` is a MySQL database or a transaction of one. */
+export const isMysqlDatabase = (db: unknown): boolean => is(db, MySqlDatabase);
+
+/** A string column of `type`, which drizzle-kit writes with its collation too. */
+const binary = (name: string, type: string) =>
+	customType<{ data: string }>({ dataType: () => `${type} ${BINARY}` })(name);
+
+/** What a key of an entity holds, as far as the size of its column goes. */
+export interface KeyShape {
+	/** `undefined` for a column of your own of a size that is not known. */
+	readonly kind: ColumnKind | undefined;
+	readonly format?: string | undefined;
+	/** The `maxLength` of its schema, or the `length` of a column of your own. */
+	readonly maxLength?: number | undefined;
+	/** Whether it is stored as the text a cipher makes. */
+	readonly encrypted?: boolean;
+}
+
+/** The keys an index or a unique key is over. */
+export interface KeyGroup {
+	/** What it is called in a message. */
+	readonly name: string;
+	readonly keys: readonly string[];
+	/** A key of the option `text` whose folded text ends the index. */
+	readonly startsWith?: string | undefined;
+}
+
+/** The characters of the `varchar` columns; a text without one is a `longtext`. */
+export interface TextLengths {
+	readonly columns: ReadonlyMap<string, number>;
+	/** Those of the folded text, by the key it is of. */
+	readonly folded: ReadonlyMap<string, number>;
+}
+
+/**
+ * The length of each text column: a key that is indexed (`listed`) is a
+ * `varchar`, of its `maxLength` up to 768 characters and of 255 otherwise; any
+ * other one when its `maxLength` is 255 or less. In each of `groups`, those
+ * longer than 255 take what the other columns leave of the 3072 bytes.
+ */
+export function textLengthsOf(
+	shapes: ReadonlyMap<string, KeyShape>,
+	listed: ReadonlySet<string>,
+	groups: readonly KeyGroup[],
+	invalid: (reason: string) => never,
+): TextLengths {
+	const columns = new Map<string, number>();
+	for (const [key, shape] of shapes) {
+		if (shape.kind !== "text" || shape.encrypted) continue;
+		if (shape.format === "date-time" || shape.format === "date") continue;
+		const { maxLength } = shape;
+		if (listed.has(key))
+			columns.set(
+				key,
+				maxLength !== undefined && maxLength <= LONGEST
+					? maxLength
+					: DEFAULT_LENGTH,
+			);
+		else if (maxLength !== undefined && maxLength <= DEFAULT_LENGTH)
+			columns.set(key, maxLength);
+	}
+
+	/** The bytes the column of `key` takes of an index. */
+	const bytesOf = (key: string, group: string): number => {
+		const shape = shapes.get(key);
+		if (shape === undefined || shape.kind === undefined) return 0;
+		if (shape.kind === "integer" || shape.kind === "real") return 8;
+		if (shape.kind === "boolean") return 1;
+		if (shape.kind === "json")
+			return invalid(
+				`${group} is over "${key}", which holds JSON, and MySQL has no index on it.`,
+			);
+		if (shape.format === "date-time") return 8;
+		if (shape.format === "date") return 10 * BYTES_PER_CHARACTER;
+		const length = columns.get(key);
+		if (length === undefined)
+			return invalid(
+				`${group} is over "${key}", which is a long text, and MySQL has no index on all of it.`,
+			);
+		return length * BYTES_PER_CHARACTER;
+	};
+	const tooLong = (group: string): never =>
+		invalid(
+			`${group} takes more than the 3072 bytes of an index of MySQL (4 a character): take a key out, or give one a shorter maxLength.`,
+		);
+	const totalOf = (keys: readonly string[], group: string) =>
+		keys.reduce((total, key) => total + bytesOf(key, group), 0);
+
+	for (const { name, keys, startsWith } of groups) {
+		if (startsWith !== undefined) continue;
+		const wide = keys.filter((key) => (columns.get(key) ?? 0) > DEFAULT_LENGTH);
+		let total = totalOf(keys, name);
+		if (total <= INDEX_BYTES) continue;
+		for (const key of wide) total -= bytesOf(key, name);
+		const each = Math.floor(
+			(INDEX_BYTES - total) / BYTES_PER_CHARACTER / wide.length,
+		);
+		if (wide.length === 0 || each < DEFAULT_LENGTH) tooLong(name);
+		for (const key of wide)
+			columns.set(key, Math.min(columns.get(key) as number, each));
+	}
+
+	const folded = new Map<string, number>();
+	for (const { name, keys, startsWith } of groups) {
+		if (startsWith === undefined) continue;
+		const own = columns.get(startsWith);
+		if (own === undefined) continue;
+		const left = Math.floor(
+			(INDEX_BYTES - totalOf(keys, name)) / BYTES_PER_CHARACTER,
+		);
+		// Folding can double a text (`ß`), and the index takes what is left.
+		if (left < Math.min(own, DEFAULT_LENGTH)) tooLong(name);
+		folded.set(
+			startsWith,
+			Math.min(folded.get(startsWith) ?? LONGEST, 2 * own, left),
+		);
+	}
+	return { columns, folded };
+}
+
+/** A member the provider or `migrate` asks, which they do not for MySQL yet. */
+const later = (): never => {
+	throw new Error("@afora/drizzle: not made for MySQL yet.");
+};
+
+const quote = (identifier: string): string =>
+	`\`${identifier.replaceAll("`", "``")}\``;
+
+export const mysqlDialect: SqlDialect = {
+	name: "mysql",
+	quote,
+	literal: (value) => `'${value.replaceAll("'", "''")}'`,
+	booleanLiteral: (value) => String(value),
+	bytesLiteral: (hex) => `X'${hex}'`,
+	tableConfig: (table) =>
+		getTableConfig(table as never) as unknown as TableConfig,
+	// A unique constraint is an index like any other.
+	uniqueConstraints: false,
+	alterForeignKeys: true,
+	// An enum is the type of its column.
+	enumTypes: false,
+	generatedMode: (declared) => declared ?? "virtual",
+	orderOf: () => "",
+	using: () => "",
+	hasSearch: false,
+	indexesExpressions: false,
+	textLengths: textLengthsOf,
+	column(kind, name, shape) {
+		switch (kind) {
+			case "text":
+				if (shape?.format === "date-time")
+					return datetime(name, { mode: "date", fsp: 3 });
+				if (shape?.format === "date") return binary(name, "varchar(10)");
+				return binary(
+					name,
+					shape?.length === undefined ? "longtext" : `varchar(${shape.length})`,
+				);
+			case "integer":
+				return bigint(name, { mode: "number" });
+			case "real":
+				return double(name);
+			case "boolean":
+				return boolean(name);
+			case "json":
+				return json(name);
+		}
+	},
+	serialColumn: (name) =>
+		bigint(name, { mode: "number" }).primaryKey().autoincrement(),
+	table: (name, columns, extra) => mysqlTable(name, columns, extra as never),
+	index: (name) => index(name),
+	uniqueIndex: (name) => uniqueIndex(name),
+	// InnoDB ends every index with the primary key.
+	orderedIndex: (name, equal, order) =>
+		index(name).on(
+			...([...equal, ...(order === undefined ? [] : [order.value])] as [
+				never,
+				...never[],
+			]),
+		),
+	searchStatements: () => [],
+	searchIsIndex: false,
+	searchIndexes: () => [],
+	run: (exec, query) => exec.execute(query),
+	selection: (column, _ddl, read) => readOf(column, read),
+	collated: later,
+	tie: (id) => sql`${id}`,
+	plainIdOrder: true,
+	holdsText: () => true,
+	comparesText: later,
+	equalBytes: later,
+	comparedText: later,
+	asText: later,
+	contains: later,
+	languageValue: later,
+	boundBoolean: (value) => value,
+	rowLocks: true,
+	// MySQL has one strength of `for update`.
+	hold: (builder) => builder.for("update"),
+	searchCatalog: later,
+	searchNoun: "index",
+	conflictOnIdOnly: false,
+	abortsTransaction: false,
+	amountPart: later,
+	grouped: later,
+	secondOf: later,
+	period: later,
+	sumOf: later,
+	storedName: (name) => name,
+	// Compared regardless of the case.
+	foldName: (name) => name.toLowerCase(),
+	dropsIndexesOfColumn: true,
+	counterType: "bigint",
+	counterKeyType: `varchar(${LONGEST}) ${BINARY}`,
+	read: (db, query: SQL) => db.execute(query),
+	currentSchema: sql`database()`,
+	existingColumns: later,
+	textColumns: later,
+	namesTaken: later,
+	existingIndexes: later,
+	schemaElsewhere: later,
+	applyDdl: later,
+	searchPrefix: (table) => `${table}_search_`,
+	searchDigested: (_table, columns) => columns,
+	searchObjects: (name) => [name],
+	searchQuery: later,
+	searchesOf: later,
+};

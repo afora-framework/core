@@ -1,7 +1,13 @@
 import { InvalidRepositoryDeclaration } from "@afora/core";
+import {
+	customType,
+	bigint as mysqlBigint,
+	mysqlTable,
+} from "drizzle-orm/mysql-core";
 import { bigint, pgTable, text as pgText } from "drizzle-orm/pg-core";
 import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
-import type { SqlDialect } from "./dialect";
+import { dialectNamed, type SqlDialect } from "./dialect";
+import type { DrizzleDialect } from "./table";
 
 /** The name of the table of the counters, in SQL and in the `tables` of the provider. */
 export const SEQUENCES_TABLE = "afora_sequences";
@@ -16,11 +22,29 @@ const pgSequences = pgTable(SEQUENCES_TABLE, {
 	value: bigint("value", { mode: "number" }).notNull(),
 });
 
-const sequences = { sqlite: sqliteSequences, postgres: pgSequences };
+const counterKey = customType<{ data: string }>({
+	// Lazily: the dialects are made after this module may be read.
+	dataType: () => (dialectNamed("mysql") as SqlDialect).counterKeyType,
+});
+
+const mysqlSequences = mysqlTable(SEQUENCES_TABLE, {
+	counter: counterKey("counter").primaryKey(),
+	value: mysqlBigint("value", { mode: "number" }).notNull(),
+});
+
+const sequences = {
+	sqlite: sqliteSequences,
+	postgres: pgSequences,
+	mysql: mysqlSequences,
+};
 
 /** The table of the counters of sequences, by dialect. */
-export type DrizzleSequencesTable<Dialect extends "sqlite" | "postgres"> =
-	Dialect extends "postgres" ? typeof pgSequences : typeof sqliteSequences;
+export type DrizzleSequencesTable<Dialect extends DrizzleDialect> =
+	Dialect extends "postgres"
+		? typeof pgSequences
+		: Dialect extends "mysql"
+			? typeof mysqlSequences
+			: typeof sqliteSequences;
 
 /**
  * The table that keeps the last number of each counter of the sequences
@@ -37,18 +61,24 @@ export type DrizzleSequencesTable<Dialect extends "sqlite" | "postgres"> =
  * drizzleProvider({ db, tables: { Deploy: deploy, afora_sequences } });
  * ```
  */
-export function drizzleSequencesTable<Dialect extends "sqlite" | "postgres">(
+export function drizzleSequencesTable<Dialect extends DrizzleDialect>(
 	dialect: Dialect,
 ): DrizzleSequencesTable<Dialect> {
 	if (!Object.hasOwn(sequences, dialect)) {
 		throw new InvalidRepositoryDeclaration({
 			source: "drizzleSequencesTable",
-			details: { reason: 'Expected dialect to be "sqlite" or "postgres".' },
+			details: {
+				reason: 'Expected dialect to be "sqlite", "postgres" or "mysql".',
+			},
 		});
 	}
 	return sequences[dialect] as DrizzleSequencesTable<Dialect>;
 }
 
 /** The DDL of the table, for `migrations`: nothing when it exists. */
-export const sequencesDdlOf = ({ quote, counterType }: SqlDialect): string =>
-	`CREATE TABLE IF NOT EXISTS ${quote(SEQUENCES_TABLE)} (${quote("counter")} text PRIMARY KEY NOT NULL, ${quote("value")} ${counterType} NOT NULL);`;
+export const sequencesDdlOf = ({
+	quote,
+	counterKeyType,
+	counterType,
+}: SqlDialect): string =>
+	`CREATE TABLE IF NOT EXISTS ${quote(SEQUENCES_TABLE)} (${quote("counter")} ${counterKeyType} PRIMARY KEY NOT NULL, ${quote("value")} ${counterType} NOT NULL);`;

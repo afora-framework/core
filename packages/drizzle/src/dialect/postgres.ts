@@ -90,6 +90,8 @@ export const postgresDialect: SqlDialect = {
 			: `${operator}${direction} NULLS ${nulls.toUpperCase()}`;
 	},
 	using: (method) => ` USING ${method ?? "btree"}`,
+	hasSearch: true,
+	indexesExpressions: true,
 	column(kind, name) {
 		switch (kind) {
 			case "text":
@@ -238,6 +240,7 @@ export const postgresDialect: SqlDialect = {
 	storedName: (name) => headOf(name, POSTGRES_BYTES),
 	foldName: (name) => postgresDialect.storedName(name),
 	dropsIndexesOfColumn: true,
+	counterKeyType: "text",
 	counterType: "bigint",
 	read: (db, query) => db.execute(query),
 	currentSchema: sql`current_schema()`,

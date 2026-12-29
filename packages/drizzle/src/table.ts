@@ -12,9 +12,16 @@ import {
 	orderKindOf,
 } from "@afora/core/adapters";
 import { and, ColumnBuilder, is } from "drizzle-orm";
+import type { MySqlTableWithColumns } from "drizzle-orm/mysql-core";
 import type { PgTableWithColumns } from "drizzle-orm/pg-core";
 import type { SQLiteTableWithColumns } from "drizzle-orm/sqlite-core";
-import { type Builder, dialectNamed, type SqlDialect } from "./dialect";
+import {
+	type Builder,
+	dialectNamed,
+	type SqlDialect,
+	type TextShape,
+} from "./dialect";
+import type { KeyGroup, KeyShape, TextLengths } from "./dialect/mysql";
 import { foldedNameOf, unfilledOf } from "./folded";
 import { languageKindOf } from "./localized";
 import { pendingNameOf, snakeCaseOf } from "./migrate";
@@ -24,7 +31,7 @@ import { scopeOfTable, searchOfTable, textOfTable } from "./scope-registry";
 import { searchNameOf, wordsNameOf } from "./words";
 
 /** The SQL dialects `drizzleTableOf` builds a table for. */
-export type DrizzleDialect = "sqlite" | "postgres";
+export type DrizzleDialect = "sqlite" | "postgres" | "mysql";
 
 /** A repository index, as `repositoryOf({ indexes })` declares it. */
 export interface DrizzleTableIndex {
@@ -54,7 +61,7 @@ export interface DrizzleTableIndex {
  */
 export type DrizzleColumnOverride =
 	| { readonly name: string }
-	// biome-ignore lint/suspicious/noExplicitAny: a column builder of either dialect
+	// biome-ignore lint/suspicious/noExplicitAny: a column builder of any dialect
 	| ColumnBuilder<any, any, any, any>;
 
 export interface DrizzleTableOptions<Dialect extends DrizzleDialect> {
@@ -99,8 +106,11 @@ export type DrizzleTableOf<Dialect extends DrizzleDialect> =
 	Dialect extends "postgres"
 		? // biome-ignore lint/suspicious/noExplicitAny: the columns are known at runtime
 			PgTableWithColumns<any>
-		: // biome-ignore lint/suspicious/noExplicitAny: the columns are known at runtime
-			SQLiteTableWithColumns<any>;
+		: Dialect extends "mysql"
+			? // biome-ignore lint/suspicious/noExplicitAny: the columns are known at runtime
+				MySqlTableWithColumns<any>
+			: // biome-ignore lint/suspicious/noExplicitAny: the columns are known at runtime
+				SQLiteTableWithColumns<any>;
 
 /** What a key is stored as. */
 export type ColumnKind = "text" | "integer" | "real" | "boolean" | "json";
@@ -200,6 +210,40 @@ function kindOfType(type: unknown): ColumnKind | undefined {
 	}
 }
 
+/**
+ * The format and the longest length of a string of `schema`, through a
+ * reference and the one branch of a union that is not `null`.
+ */
+function stringShapeOf(
+	schema: Schema,
+	defs: Readonly<Record<string, Schema>>,
+	seen: ReadonlySet<string> = new Set(),
+): { readonly format?: string; readonly maxLength?: number } {
+	const ref = schema.$ref;
+	if (typeof ref === "string") {
+		const name = ref.replace(/^#\/\$defs\//, "");
+		const def = defs[name];
+		return def === undefined || seen.has(name)
+			? {}
+			: stringShapeOf(def, defs, new Set([...seen, name]));
+	}
+	const branches = schema.anyOf ?? schema.oneOf;
+	if (Array.isArray(branches)) {
+		const [only, more] = branches.filter(
+			(branch) => !isObject(branch) || branch.type !== "null",
+		);
+		return more === undefined && isObject(only)
+			? stringShapeOf(only, defs, seen)
+			: {};
+	}
+	return {
+		...(typeof schema.format === "string" ? { format: schema.format } : {}),
+		...(typeof schema.maxLength === "number"
+			? { maxLength: schema.maxLength }
+			: {}),
+	};
+}
+
 /** The entity class a field of a blueprint holds (by reference), if any. */
 function referencedEntityOf(field: unknown): object | undefined {
 	if (isEntityClass(field)) return field as object;
@@ -224,6 +268,13 @@ function referencedEntityOf(field: unknown): object | undefined {
  * index for each of `options.indexes`; and a column of folded text for each
  * key of `options.text`.
  *
+ * On MySQL and MariaDB (`"mysql"`), a string is a `varchar` when it is indexed
+ * or at most 255 characters long, else a `longtext`, both compared byte for
+ * byte; a date and time is a `datetime(3)`, in UTC, and a date a
+ * `varchar(10)`; integers are `bigint`, numbers `double` and the rest `json`.
+ * `search`, an index on a localized field and an index over 3072 bytes are
+ * refused.
+ *
  * @throws {@link InvalidRepositoryDeclaration} when `entity` is not an
  * entity, a key has no SQL mapping (a file) and no override, or an override
  * or an index names a key the table does not have.
@@ -238,7 +289,7 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 		invalid('Expected options, e.g. { dialect: "sqlite" }.');
 	const own: SqlDialect =
 		dialectNamed(options.dialect) ??
-		invalid('Expected dialect to be "sqlite" or "postgres".');
+		invalid('Expected dialect to be "sqlite", "postgres" or "mysql".');
 	const entityName = entityNameOf(entity);
 	const tableName = options.name ?? snakeCaseOf(entityName);
 	if (typeof tableName !== "string" || tableName.length === 0)
@@ -279,16 +330,91 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 	const isEncrypted = (key: string): boolean =>
 		typed[EntitySettings]?.encryption?.keys.has(key) === true;
 
+	/** The schema of what `key` stores: of the id of the entity it references, or its own. */
+	const storedSchemaOf = (key: string, schema: Schema): Schema | undefined => {
+		if (referencedEntityOf(fields[key]) === undefined) return schema;
+		const ref = typeof schema.$ref === "string" ? schema.$ref : undefined;
+		const def = ref ? defs[ref.replace(/^#\/\$defs\//, "")] : undefined;
+		return (def?.properties as Record<string, Schema> | undefined)?.id;
+	};
 	/** The kind of `key`: of the id of the entity it references, or of its value. */
 	const kindOfKey = (key: string, schema: Schema): ColumnKind | undefined => {
 		if (isEncrypted(key)) return "text";
-		const target = referencedEntityOf(fields[key]);
-		if (target === undefined) return kindOf(schema, defs);
-		const ref = typeof schema.$ref === "string" ? schema.$ref : undefined;
-		const def = ref ? defs[ref.replace(/^#\/\$defs\//, "")] : undefined;
-		const id = (def?.properties as Record<string, Schema> | undefined)?.id;
-		return id ? kindOf(id, defs) : "text";
+		const stored = storedSchemaOf(key, schema);
+		return stored ? kindOf(stored, defs) : "text";
 	};
+	const lengths: TextLengths | undefined = own.textLengths?.(
+		...sizedOf(),
+		invalid,
+	);
+	/** What the column of the string `key` is made from. */
+	const textShapeOf = (key: string, schema: Schema): TextShape =>
+		isEncrypted(key)
+			? {}
+			: {
+					format: stringShapeOf(storedSchemaOf(key, schema) ?? {}, defs).format,
+					length: lengths?.columns.get(key),
+				};
+
+	/**
+	 * What the lengths of the text columns depend on: what each key holds, the
+	 * keys that are indexed and those indexed together. What is wrong of the
+	 * options is refused further down.
+	 */
+	function sizedOf(): [Map<string, KeyShape>, Set<string>, KeyGroup[]] {
+		const shapes = new Map<string, KeyShape>();
+		const listed = new Set<string>(["id"]);
+		const groups: KeyGroup[] = [];
+		for (const [key, schema] of Object.entries(properties)) {
+			const override = overrides[key];
+			if (override !== undefined && is(override, ColumnBuilder)) {
+				const { config } = override as unknown as {
+					readonly config: { readonly length?: number };
+				};
+				const { length } = config;
+				shapes.set(
+					key,
+					length === undefined
+						? { kind: undefined }
+						: { kind: "text", maxLength: length },
+				);
+				if (length !== undefined) listed.add(key);
+				continue;
+			}
+			const stored = storedSchemaOf(key, schema) ?? {};
+			const kind = kindOfKey(key, schema);
+			shapes.set(key, {
+				kind: key === "id" && kind === "json" ? "text" : kind,
+				encrypted: isEncrypted(key),
+				...stringShapeOf(stored, defs),
+			});
+			if (referencedEntityOf(fields[key]) !== undefined) listed.add(key);
+		}
+		if (scope !== undefined) listed.add(scope);
+		for (const key of unique) {
+			if (!shapes.has(key)) continue;
+			listed.add(key);
+			groups.push({
+				name: `The unique key "${key}"`,
+				keys: scoped(key) ? [scope as string, key] : [key],
+			});
+		}
+		for (const [name, index] of Object.entries(options.indexes ?? {})) {
+			if (!isObject(index) || index.search !== undefined) continue;
+			const where = Array.isArray(index.where) ? index.where : [];
+			const keys = [...where, index.orderBy].filter(
+				(key): key is string => typeof key === "string" && shapes.has(key),
+			);
+			const { startsWith } = index as { startsWith?: unknown };
+			for (const key of keys) listed.add(key);
+			groups.push({ name: `The index "${name}"`, keys });
+			if (typeof startsWith === "string" && shapes.has(startsWith)) {
+				listed.add(startsWith);
+				groups.push({ name: `The index "${name}"`, keys, startsWith });
+			}
+		}
+		return [shapes, listed, groups];
+	}
 
 	const columns: Record<string, Builder> = {};
 	/** The column of `key`: its override, or `derive` with its SQL name. */
@@ -318,7 +444,13 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 			if (key === "id") {
 				if (serial) return own.serialColumn(name);
 				const kind = kindOf(schema, defs) ?? "text";
-				return own.column(kind === "json" ? "text" : kind, name).primaryKey();
+				return own
+					.column(
+						kind === "json" ? "text" : kind,
+						name,
+						textShapeOf(key, schema),
+					)
+					.primaryKey();
 			}
 			const kind = kindOfKey(key, schema);
 			if (kind === undefined) {
@@ -326,7 +458,7 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 					`"${key}" of ${entityName} has no SQL mapping (its value is not JSON): give it a column in overrides.`,
 				);
 			}
-			let column = own.column(kind, name);
+			let column = own.column(kind, name, textShapeOf(key, schema));
 			// Always written: createdAt, version; the other identity keys and
 			// expiresAt may be missing, and so may an optional key.
 			const notNull =
@@ -390,7 +522,10 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 			);
 		folded.set(key, name);
 	}
-	for (const name of folded.values()) columns[name] = own.column("text", name);
+	for (const [key, name] of folded)
+		columns[name] = own.column("text", name, {
+			length: lengths?.folded.get(key),
+		});
 
 	const declaredAll = Object.entries(options.indexes ?? {});
 	const isSearch = ([, index]: (typeof declaredAll)[number]) =>
@@ -402,6 +537,10 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 		);
 	/** The key of the column of the words of each key searched. */
 	const words = new Map<string, string>();
+	if (searching !== undefined && !own.hasSearch)
+		invalid(
+			`The index "${searching[0]}" has search, which @afora/drizzle does not have on MySQL.`,
+		);
 	const { search: asked = [], language } = searching?.[1] ?? {};
 	for (const key of asked) {
 		if (!Object.hasOwn(properties, key))
@@ -463,6 +602,10 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 			if (typeof key !== "string" || (!(key in columns) && !path))
 				invalid(
 					`The index "${name}" names "${String(key)}", not a key of ${entityName}.`,
+				);
+			if (path !== undefined && !own.indexesExpressions)
+				invalid(
+					`The index "${name}" names "${key}", of a localized field, which @afora/drizzle does not index on MySQL.`,
 				);
 			if (path !== undefined && columns[path.base]?.config.dataType !== "json")
 				invalid(

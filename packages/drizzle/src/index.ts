@@ -28,9 +28,9 @@ export const providers = [
 /**
  * The provider catalog entries for `afora-codegen --providers` with the
  * tables generated from the spec, by `drizzleTableOf`: for one dialect
- * `schema.ts`, given to the provider as its `tables`; for both,
- * `schema.sqlite.ts` and `schema.pg.ts`, and the provider takes the
- * `tables` of your choice. An entity with a sequence adds the table of the
+ * `schema.ts`, given to the provider as its `tables`; for more than one,
+ * `schema.sqlite.ts`, `schema.pg.ts` and `schema.mysql.ts`, and the provider
+ * takes the `tables` of your choice. An entity with a sequence adds the table of the
  * counters (`drizzleSequencesTable`).
  */
 export function drizzleCatalogOf(options: {
@@ -47,7 +47,7 @@ export function drizzleCatalogOf(options: {
 			source: "drizzleCatalogOf",
 			details: {
 				reason:
-					'Expected dialect to be "sqlite", "postgres" or both, in a list.',
+					'Expected dialect to be "sqlite", "postgres", "mysql" or a list of them.',
 			},
 		});
 	}

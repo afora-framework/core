@@ -10,12 +10,20 @@ import type { LanguageKind } from "../localized";
 import type { DrizzleTable } from "../provider";
 import type { SearchOfTable } from "../scope-registry";
 import type { ColumnKind, DrizzleDialect } from "../table";
+import { isMysqlDatabase, mysqlDialect, type textLengthsOf } from "./mysql";
 import { postgresDialect } from "./postgres";
 import { sqliteDialect } from "./sqlite";
 
-/** A column builder of either dialect. */
+/** A column builder of any dialect. */
 // biome-ignore lint/suspicious/noExplicitAny: the builders share no type
 export type Builder = any;
+
+/** What a string is, for a dialect whose column says it. */
+export interface TextShape {
+	readonly format?: string | undefined;
+	/** The characters the column takes; any number without it. */
+	readonly length?: number | undefined;
+}
 
 /** A comparison of an order. */
 type Comparison = ">" | ">=" | "<" | "<=";
@@ -62,8 +70,14 @@ export interface SqlDialect {
 	/** The method of an index, written after its table. */
 	using(method: string | undefined): string;
 
+	/** Whether `drizzleTableOf` takes an index with `search`. */
+	readonly hasSearch: boolean;
+	/** Whether an index may be on an expression, as that of a localized field is. */
+	readonly indexesExpressions: boolean;
+	/** The lengths of the text columns, where an index needs one (see `textLengthsOf`). */
+	readonly textLengths?: typeof textLengthsOf;
 	/** The column of a kind, as `drizzleTableOf` declares it. */
-	column(kind: ColumnKind, name: string): Builder;
+	column(kind: ColumnKind, name: string, shape?: TextShape): Builder;
 	/** The `id` the database assigns. */
 	serialColumn(name: string): Builder;
 	table(
@@ -192,6 +206,8 @@ export interface SqlDialect {
 	foldName(name: string): string;
 	/** Whether dropping a column drops the indexes on it too. */
 	readonly dropsIndexesOfColumn: boolean;
+	/** The type of the name of a counter of sequences, its primary key. */
+	readonly counterKeyType: string;
 	/** The type of the value of a counter of sequences. */
 	readonly counterType: string;
 	/** What a statement reads, as the driver gives it (see `rowsOf`). */
@@ -294,6 +310,7 @@ export function rowsOf(
 const named: Readonly<Record<DrizzleDialect, () => SqlDialect>> = {
 	sqlite: () => sqliteDialect,
 	postgres: () => postgresDialect,
+	mysql: () => mysqlDialect,
 };
 
 /** The dialect of a name `drizzleTableOf` takes; `undefined` for any other. */
@@ -302,20 +319,24 @@ export const dialectNamed = (name: unknown): SqlDialect | undefined =>
 		? named[name as DrizzleDialect]()
 		: undefined;
 
-/** The dialect of the columns of a table: that of Postgres, or SQLite. */
-export const dialectOfColumns = (columns: readonly Column[]): SqlDialect =>
-	columns.some((column) => column.columnType.startsWith("Pg"))
-		? postgresDialect
-		: sqliteDialect;
+/** The dialect of the columns of a table: that of MySQL or Postgres, or SQLite. */
+export const dialectOfColumns = (columns: readonly Column[]): SqlDialect => {
+	const of = (prefix: string) =>
+		columns.some((column) => column.columnType.startsWith(prefix));
+	if (of("MySql")) return mysqlDialect;
+	return of("Pg") ? postgresDialect : sqliteDialect;
+};
 
 /**
- * The dialect of a database or a transaction: a Postgres one runs a statement
- * with `execute`, which SQLite does not have.
+ * The dialect of a database or a transaction. MySQL is asked first: it runs a
+ * statement with `execute` as Postgres does, which SQLite does not have.
  */
-export const dialectOfDb = (db: unknown): SqlDialect =>
-	typeof (db as { readonly execute?: unknown }).execute === "function"
+export const dialectOfDb = (db: unknown): SqlDialect => {
+	if (isMysqlDatabase(db)) return mysqlDialect;
+	return typeof (db as { readonly execute?: unknown }).execute === "function"
 		? postgresDialect
 		: sqliteDialect;
+};
 
 export const dialectOfTable = (table: DrizzleTable): SqlDialect =>
 	dialectOfColumns(Object.values(getTableColumns(table)));

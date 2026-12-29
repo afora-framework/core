@@ -295,7 +295,7 @@ describe("drizzleTableOf", () => {
 	it("refuses what it cannot build", () => {
 		const cases: (() => unknown)[] = [
 			() => drizzleTableOf(class {} as never, { dialect: "sqlite" }),
-			() => drizzleTableOf(Member, { dialect: "mysql" as never }),
+			() => drizzleTableOf(Member, { dialect: "mariadb" as never }),
 			() =>
 				drizzleTableOf(Member, {
 					dialect: "sqlite",

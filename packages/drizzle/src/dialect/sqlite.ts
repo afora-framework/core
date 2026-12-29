@@ -75,6 +75,8 @@ export const sqliteDialect: SqlDialect = {
 	generatedMode: (declared) => declared ?? "virtual",
 	orderOf: () => "",
 	using: () => "",
+	hasSearch: true,
+	indexesExpressions: true,
 	column(kind, name) {
 		switch (kind) {
 			case "text":
@@ -208,6 +210,7 @@ export const sqliteDialect: SqlDialect = {
 	// Regardless of the case.
 	foldName: (name) => name.toLowerCase(),
 	dropsIndexesOfColumn: false,
+	counterKeyType: "text",
 	counterType: "integer",
 	read: (db, query) => db.all(query),
 	currentSchema: undefined,
