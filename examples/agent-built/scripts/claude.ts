@@ -33,61 +33,117 @@ export function modelOptions(values: {
 	};
 }
 
+/** What names a model of OpenRouter in `--models`: `openrouter:<vendor>/<model>`. */
+export const OPENROUTER_PREFIX = "openrouter:";
+
+export const isOpenRouter = (model: string): boolean =>
+	model.startsWith(OPENROUTER_PREFIX);
+
 /**
- * The credentials of the Claude API, read once: ANTHROPIC_API_KEY, or the
- * file ANTHROPIC_API_KEY_FILE names (removed once read, as the workflow
- * gives it), or ANTHROPIC_AUTH_TOKEN; ANTHROPIC_BASE_URL when set. Every
- * ANTHROPIC_* variable is then taken out of process.env, so that no process
- * started afterwards (the tools of a run, the MCP server's tsc and extract,
- * the evaluation) inherits one: they run code written by a model.
+ * The credentials of the Claude API and of OpenRouter, read once:
+ * ANTHROPIC_API_KEY, or the file ANTHROPIC_API_KEY_FILE names, or
+ * ANTHROPIC_AUTH_TOKEN; ANTHROPIC_BASE_URL when set; OPENROUTER_API_KEY, or
+ * the file OPENROUTER_API_KEY_FILE names. Each file is removed, as the
+ * workflow gives it, and every ANTHROPIC_* and OPENROUTER_* variable is then
+ * taken out of process.env, so that no process started afterwards (the tools
+ * of a run, the MCP server's tsc and extract, the evaluation) inherits one:
+ * they run code written by a model.
  */
 export function takeCredentials(
 	env: Record<string, string | undefined> = process.env,
-): { apiKey?: string; authToken?: string; baseURL?: string } {
-	let apiKey = env.ANTHROPIC_API_KEY || undefined;
-	const file = env.ANTHROPIC_API_KEY_FILE;
-	if (!apiKey && file) {
+): {
+	apiKey?: string;
+	authToken?: string;
+	baseURL?: string;
+	openRouterKey?: string;
+} {
+	const keyOf = (name: string): string | undefined => {
+		const file = env[`${name}_FILE`];
 		try {
-			apiKey = readFileSync(file, "utf8").trim() || undefined;
+			return (
+				env[name] ||
+				(file ? readFileSync(file, "utf8").trim() : "") ||
+				undefined
+			);
 		} finally {
-			rmSync(file, { force: true });
+			if (file) rmSync(file, { force: true });
 		}
-	}
+	};
+	const apiKey = keyOf("ANTHROPIC_API_KEY");
+	const openRouterKey = keyOf("OPENROUTER_API_KEY");
 	const authToken = env.ANTHROPIC_AUTH_TOKEN || undefined;
 	const baseURL = env.ANTHROPIC_BASE_URL || undefined;
 	for (const key of Object.keys(env)) {
-		if (key.startsWith("ANTHROPIC_")) delete env[key];
+		if (key.startsWith("ANTHROPIC_") || key.startsWith("OPENROUTER_")) {
+			delete env[key];
+		}
 	}
 	return {
 		...(apiKey ? { apiKey } : {}),
 		...(authToken ? { authToken } : {}),
 		...(baseURL ? { baseURL } : {}),
+		...(openRouterKey ? { openRouterKey } : {}),
 	};
 }
 
-/** The secret the client was made with, to look for in what a run wrote (scripts/eval.ts). */
-let secretInUse: string | undefined;
-export const usedSecret = (): string | undefined => secretInUse;
+/** The secrets taken, to look for in what the runs wrote (scripts/eval.ts). */
+let secretsInUse: readonly string[] = [];
+export const usedSecrets = (): readonly string[] => secretsInUse;
+
+/** The models a script is to call, and how OpenRouter's are reached. */
+export interface Providers {
+	readonly models: readonly string[];
+	readonly openRouter: (key: string) => Anthropic;
+}
 
 /**
- * A client, or a clear exit when there is no key: the scripts never pretend
- * to have run a model. The credentials leave process.env (takeCredentials).
+ * A client, or a clear exit when a key the models need is not there: the
+ * scripts never pretend to have run a model. The credentials leave
+ * process.env (takeCredentials). With no `providers`, the Claude API.
  */
-export function clientOrExit(script: string): Anthropic {
+export function clientOrExit(script: string, providers?: Providers): Anthropic {
 	const credentials = takeCredentials();
-	if (!credentials.apiKey && !credentials.authToken) {
+	const { apiKey, authToken, openRouterKey } = credentials;
+	secretsInUse = [apiKey, authToken, openRouterKey].filter(
+		(secret) => secret !== undefined,
+	);
+	const models = providers?.models ?? [];
+	const others = models.filter(isOpenRouter).length;
+
+	let anthropic: Anthropic | undefined;
+	if (models.length === 0 || others < models.length) {
+		if (!apiKey && !authToken) {
+			console.error(
+				`${script}: ANTHROPIC_API_KEY is not set, so no model can be called and nothing was run.\n` +
+					"Set it (or ANTHROPIC_API_KEY_FILE, or ANTHROPIC_AUTH_TOKEN) and run again. The committed runs are listed in README.md.",
+			);
+			process.exit(1);
+		}
+		anthropic = new Anthropic({
+			apiKey: apiKey ?? null,
+			authToken: authToken ?? null,
+			...(credentials.baseURL ? { baseURL: credentials.baseURL } : {}),
+		});
+	}
+	if (others === 0 || !providers) return anthropic as Anthropic;
+
+	// a header would refuse anything else, with the key in its message
+	if (!openRouterKey || !/^[\x21-\x7e]+$/.test(openRouterKey)) {
 		console.error(
-			`${script}: ANTHROPIC_API_KEY is not set, so no model can be called and nothing was run.\n` +
-				"Set it (or ANTHROPIC_API_KEY_FILE, or ANTHROPIC_AUTH_TOKEN) and run again. The committed runs are listed in README.md.",
+			`${script}: OPENROUTER_API_KEY is not set (or is not a key), so no openrouter: model can be called and nothing was run.\n` +
+				"Set it (or OPENROUTER_API_KEY_FILE) and run again.",
 		);
 		process.exit(1);
 	}
-	secretInUse = credentials.apiKey ?? credentials.authToken;
-	return new Anthropic({
-		apiKey: credentials.apiKey ?? null,
-		authToken: credentials.authToken ?? null,
-		...(credentials.baseURL ? { baseURL: credentials.baseURL } : {}),
-	});
+	const openRouter = providers.openRouter(openRouterKey);
+	if (!anthropic) return openRouter;
+	const claude = anthropic;
+	const stream = (params: Anthropic.Beta.MessageCreateParamsNonStreaming) =>
+		(isOpenRouter(params.model) ? openRouter : claude).beta.messages.stream(
+			params,
+		);
+	// only what the scripts call
+	return { beta: { messages: { stream } } } as unknown as Anthropic;
 }
 
 /** The parameters every request of the scripts shares. */
@@ -283,8 +339,12 @@ export async function writeRunJson(
 			? { checkoutVersion: checkout }
 			: {};
 	const commit = checkoutCommit();
+	// OpenRouter takes no effort here, and says itself what each request cost
+	const other = isOpenRouter(model)
+		? { provider: "openrouter", costSource: "provider" }
+		: undefined;
 	await writeFile(
 		join(dir, "run.json"),
-		`${JSON.stringify({ brief, db, checks: CURRENT_CHECKS, harness: CURRENT_HARNESS, model, effort, scripted: true, ...(version ? { aforaVersion: version } : {}), ...labelled, ...(commit ? { commit } : {}), repairs: await serverRepairs(), ...(context ? { context } : {}), ...(entryTool ? { entryTool } : {}), ...(cheapPath !== undefined ? { cheapPath } : {}), ...(unparsedInputs ? { unparsedInputs } : {}), ...(contractTool !== undefined ? { contractTool } : {}), ...(startedAt ? { startedAt } : {}), ...(finishedAt ? { finishedAt } : {}), ...(stop ? { stop } : {}), ...(codeMode ? { codeMode } : {}), ...(budgetStop ? { budgetStop } : {}), ...(error ? { error } : {}), ...(sha ? { transcriptSha256: sha } : {}), ...(await usageFields(dir)) })}\n`,
+		`${JSON.stringify({ brief, db, checks: CURRENT_CHECKS, harness: CURRENT_HARNESS, model, effort: other ? "provider-default" : effort, ...other, scripted: true, ...(version ? { aforaVersion: version } : {}), ...labelled, ...(commit ? { commit } : {}), repairs: await serverRepairs(), ...(context ? { context } : {}), ...(entryTool ? { entryTool } : {}), ...(cheapPath !== undefined ? { cheapPath } : {}), ...(unparsedInputs ? { unparsedInputs } : {}), ...(contractTool !== undefined ? { contractTool } : {}), ...(startedAt ? { startedAt } : {}), ...(finishedAt ? { finishedAt } : {}), ...(stop ? { stop } : {}), ...(codeMode ? { codeMode } : {}), ...(budgetStop ? { budgetStop } : {}), ...(error ? { error } : {}), ...(sha ? { transcriptSha256: sha } : {}), ...(await usageFields(dir)) })}\n`,
 	);
 }

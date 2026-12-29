@@ -53,11 +53,12 @@ const HIGHEST: Price = Object.values(PRICES).reduce((high, price) => ({
 }));
 
 /**
- * What one response is charged. A model the table does not have (a fallback
+ * What one response is charged: what the provider says it cost, else its
+ * tokens at the price of the model. A model the table does not have (a fallback
  * the API picked, say) is charged at its highest rates.
  */
 export const costOfResponse = (model: string, usage: ApiUsage): number =>
-	costOf(usageOfResponse(usage), priceOf(model) ?? HIGHEST);
+	usage.cost ?? costOf(usageOfResponse(usage), priceOf(model) ?? HIGHEST);
 
 /** What the loop of a run is given of a budget. */
 export interface Meter {
@@ -74,6 +75,7 @@ export interface Group {
 
 export class Budget implements Meter {
 	#spent = 0;
+	#halted = false;
 	readonly #held = new Map<string, { reservation: number; charged: number }>();
 
 	constructor(readonly limit: number) {}
@@ -92,7 +94,17 @@ export class Budget implements Meter {
 	}
 
 	get exhausted(): boolean {
-		return this.#spent >= this.limit - SLACK;
+		return this.#halted || this.#spent >= this.limit - SLACK;
+	}
+
+	/** Whether the evaluation was ended because the budget can no longer be kept. */
+	get halted(): boolean {
+		return this.#halted;
+	}
+
+	/** Ends the evaluation: no further request, no further run. */
+	halt(): void {
+		this.#halted = true;
 	}
 
 	/** Whether the group fits beside what is spent and held; if so it is held. */

@@ -6,8 +6,10 @@
  *   bun scripts/eval.ts --runs 20 --models claude-opus-5-5,claude-sonnet-5-5 --briefs 2,3 [--db sqlite] --budget 100
  *   bun scripts/eval.ts ... --dry-run    # prints the plan and a token estimate, calls nothing
  *
- * Without ANTHROPIC_API_KEY (or ANTHROPIC_AUTH_TOKEN) it exits 1 before any
- * run, unless --dry-run. A run that hits an API error is retried from scratch
+ * --models also takes openrouter:<vendor>/<model> (scripts/openrouter.ts, with
+ * --run-cost). Without ANTHROPIC_API_KEY (or ANTHROPIC_AUTH_TOKEN) for a
+ * Claude model, or OPENROUTER_API_KEY for an openrouter: one, it exits 1 before
+ * any run, unless --dry-run. A run that hits an API error is retried from scratch
  * (its directory removed) up to 3 times, then left out and reported; a run
  * that fails for any other reason, or ends without a working app, stays and
  * fails the evaluation.
@@ -29,6 +31,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
+import { ModelTransportFailed } from "../../../packages/ai/src/exceptions.ts";
 import { tableOf, upsertOfDraft } from "../eval/contract.ts";
 import { CURRENT_HARNESS } from "../eval/harness.ts";
 import { holdsAll, writeResults } from "../eval/run.ts";
@@ -44,14 +47,20 @@ import {
 	aforaVersion,
 	checkoutCommit,
 	clientOrExit,
+	isOpenRouter,
 	serverRepairs,
 	stampOf,
 	transcriptSha256,
 	usageFields,
-	usedSecret,
+	usedSecrets,
 } from "./claude.ts";
 import { codeModeOf } from "./code-mode.ts";
 import { connectMcp } from "./mcp.ts";
+import {
+	isOpenRouterId,
+	NoProviderCost,
+	openRouterClient,
+} from "./openrouter.ts";
 import {
 	baselineAnswerChars,
 	baselineTurns,
@@ -198,9 +207,9 @@ export interface MakeRunSettings {
 	readonly backoffMs?: number;
 }
 
-/** Whether an error comes from the Claude API (or the network on the way to it). */
+/** Whether an error comes from the API of a model (or the network on the way to it). */
 export const isApiError = (error: unknown): boolean =>
-	error instanceof Anthropic.APIError;
+	error instanceof Anthropic.APIError || error instanceof ModelTransportFailed;
 
 /**
  * Adds `"error"` to the run.json of a run that failed for another reason than
@@ -221,12 +230,23 @@ async function markFailed(dir: string, reason: string): Promise<void> {
 	);
 }
 
+/** Says in the run.json of a run that the budget ended it: it is in no rate. */
+async function markStopped(dir: string): Promise<void> {
+	const file = join(dir, "run.json");
+	const json = JSON.parse(await readFile(file, "utf8"));
+	await writeFile(
+		file,
+		`${JSON.stringify({ ...json, stop: "budget", budgetStop: true, ...(await usageFields(dir)) })}\n`,
+	);
+}
+
 /**
  * Makes one run. An API error (the API answered with an error, or could not
  * be reached) starts it again from scratch, up to ATTEMPTS times, then the
  * run is left out (undefined). Any other failure keeps the run, with the
  * error in its run.json: it is a run that failed, counted as failing every
- * invariant, not one to make again.
+ * invariant, not one to make again. A reply with no cost (NoProviderCost) is
+ * thrown on: the whole evaluation ends.
  */
 export async function makeRun(
 	client: Anthropic,
@@ -261,6 +281,10 @@ export async function makeRun(
 			return `${calls} tool calls in ${turns} turns, stopped on ${stop}${wrote ? "" : " (no app.ts)"}`;
 		} catch (error) {
 			const reason = error instanceof Error ? error.message : String(error);
+			if (error instanceof NoProviderCost) {
+				await markStopped(dir);
+				throw error;
+			}
 			if (!isApiError(error)) {
 				await markFailed(dir, reason);
 				console.error(
@@ -279,21 +303,23 @@ export async function makeRun(
 }
 
 /**
- * The files under `dirs` that hold `secret`, by path: what the workflow is
- * about to upload, looked at before it does. The secret is never printed.
+ * The files under `dirs` that hold one of `secrets`, by path: what the workflow
+ * is about to upload, looked at before it does. No secret is ever printed.
  */
 export async function filesHolding(
-	secret: string,
+	secrets: string | readonly string[],
 	dirs: readonly string[],
 ): Promise<string[]> {
-	const needle = Buffer.from(secret);
+	const needles = [secrets].flat().map((secret) => Buffer.from(secret));
 	const found: string[] = [];
 	const walk = async (dir: string): Promise<void> => {
 		for (const entry of await readdir(dir, { withFileTypes: true })) {
 			const full = join(dir, entry.name);
 			if (entry.isDirectory()) await walk(full);
-			else if (entry.isFile() && (await readFile(full)).includes(needle))
-				found.push(full);
+			else if (entry.isFile()) {
+				const bytes = await readFile(full);
+				if (needles.some((needle) => bytes.includes(needle))) found.push(full);
+			}
 		}
 	};
 	for (const dir of dirs) if (existsSync(dir)) await walk(dir);
@@ -361,20 +387,28 @@ export async function makeRuns(
 						reservation !== undefined && budget.admit({ id, reservation }),
 					);
 				}
-				if (!admitted.get(id)) {
+				if (!admitted.get(id) || budget.halted) {
 					refused.push(job);
 					continue;
 				}
 				const label = labelOf(job, stamp);
 				log(`${label}: started`);
-				const outcome = await makeRun(
-					client,
-					plan,
-					job,
-					jobName(job, stamp),
-					budget.of({ id }),
-					settings,
-				);
+				let outcome: string | undefined;
+				try {
+					outcome = await makeRun(
+						client,
+						plan,
+						job,
+						jobName(job, stamp),
+						budget.of({ id }),
+						settings,
+					);
+				} catch (error) {
+					if (!(error instanceof NoProviderCost)) throw error;
+					budget.halt();
+					console.error(error.message);
+					outcome = error.message;
+				}
 				done++;
 				if (outcome === undefined) missing.push(label);
 				else if (await stoppedOnBudget(join(settings.root ?? ROOT, label))) {
@@ -412,6 +446,14 @@ export async function makeRuns(
  * a model of unknown price with no `--run-cost`, or too small for any group.
  */
 export function budgetOfPlan(plan: Plan): Budget {
+	const malformed = plan.models.find(
+		(model) => isOpenRouter(model) && !isOpenRouterId(model),
+	);
+	if (malformed) {
+		throw new Error(
+			`--models takes openrouter:<vendor>/<model>, not "${malformed}".`,
+		);
+	}
 	if (plan.budget === undefined) throw new Error(NO_BUDGET);
 	const unpriced = unpricedProblem(plan.models, plan.runCost);
 	if (unpriced) throw new Error(unpriced);
@@ -439,7 +481,8 @@ async function reportBudget(
 	budget: Budget,
 ): Promise<boolean> {
 	if (stopped.length === 0 && notMade.length === 0) return false;
-	const line = `Budget of $${budget.limit} ($${budget.spent.toFixed(4)} spent): ${stopped.length} run(s) stopped by it, ${notMade.length} run(s) not made.`;
+	const why = budget.halted ? ", ended by a reply with no cost" : "";
+	const line = `Budget of $${budget.limit} ($${budget.spent.toFixed(4)} spent${why}): ${stopped.length} run(s) stopped by it, ${notMade.length} run(s) not made.`;
 	console.error(
 		[
 			line,
@@ -474,7 +517,12 @@ async function main(): Promise<void> {
 		console.log("\nDry run: no model was called and nothing was written.");
 		return;
 	}
-	const client = clientOrExit("eval");
+	const client = clientOrExit("eval", {
+		models: plan.models,
+		// budgetOfPlan asked for --run-cost: openrouter: models have no price
+		openRouter: (key) =>
+			openRouterClient(key, { failedCostUsd: plan.runCost as number }),
+	});
 	const stamp = stampOf();
 	const jobs = jobsOf(plan);
 	const { missing, stopped, notMade } = await makeRuns(
@@ -484,10 +532,10 @@ async function main(): Promise<void> {
 		budget as Budget,
 		stamp,
 	);
-	// what the runs wrote is uploaded as it is: it must not hold the key
+	// what the runs wrote is uploaded as it is: it must not hold a key
 	await rm(SECRET_SCAN_CLEAN, { force: true });
-	const secret = usedSecret();
-	if (secret) {
+	const secrets = usedSecrets();
+	if (secrets.length > 0) {
 		const dirs = jobs.map((job) =>
 			join(
 				ROOT,
@@ -495,10 +543,10 @@ async function main(): Promise<void> {
 				jobName(job, stamp),
 			),
 		);
-		const leaks = await filesHolding(secret, dirs);
+		const leaks = await filesHolding(secrets, dirs);
 		if (leaks.length > 0) {
 			console.error(
-				`The API key was found in ${leaks.length} file(s) the runs wrote; nothing is to be uploaded:\n${leaks.map((file) => file.slice(ROOT.length + 1)).join("\n")}`,
+				`An API key was found in ${leaks.length} file(s) the runs wrote; nothing is to be uploaded:\n${leaks.map((file) => file.slice(ROOT.length + 1)).join("\n")}`,
 			);
 			process.exit(3);
 		}
