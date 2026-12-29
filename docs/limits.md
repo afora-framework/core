@@ -280,6 +280,10 @@ Of [`@afora/payments/plans`](plans-and-seats.md):
 - **`per: "subject"` alone is one count for a person in all their tenants.** Add the context key of the tenant to `per`. See [Limits per caller](ai.md#limits-per-caller).
 - **`@afora/lambda` covers HTTP events and batches of SQS only,** with no response streaming. See [Not covered](recipes/lambda.md#not-covered).
 
+## The agent-built evaluation
+
+- **Briefs 6 to 8, the variant without formulas and the second provider have not been run with a model,** so no rate or cost of them is known. The adapter of OpenRouter was tested with a fake `fetch`, never against the service. The concurrent checks are sent to one process. See [Not yet run](../examples/agent-built/README.md#not-yet-run).
+
 ## Stability
 
 An experimental part may change in any release, outside [the compatibility policy](../VERSIONING.md#what-is-not-the-contract). Pin the version if you depend on one. [API tiers](api-tiers.md) lists the tier of every export.
