@@ -147,11 +147,7 @@ export function checkInclude(step: Json, context: IncludeContext): void {
 				: undefined;
 		const known = entity?.kind === "entity" ? keysOf(entity) : undefined;
 		if (give !== undefined) {
-			if (
-				count !== undefined ||
-				orderBy !== undefined ||
-				limit !== undefined
-			) {
+			if (count !== undefined || orderBy !== undefined || limit !== undefined) {
 				wrong('"give" takes neither "count", "orderBy" nor "limit".');
 			}
 			if (entity?.kind === "entity") {
