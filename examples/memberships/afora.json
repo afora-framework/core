@@ -1,0 +1,190 @@
+{
+	"$schema": "../../packages/codegen/afora.schema.json",
+	"version": 1,
+	"name": "memberships",
+	"output": {
+		"dir": "src/domain"
+	},
+	"providers": {
+		"database": {
+			"import": "../database.ts#database"
+		}
+	},
+	"provider": "database",
+	"delivery": {},
+	"environments": {
+		"Settings": {
+			"fields": {
+				"JWT_SECRET": "string",
+				"PAYMENTS_WEBHOOK_SECRET": "string",
+				"MEMBERSHIPS_DB": "string?",
+				"MAIL_FROM": "email?",
+				"SMTP_HOST": "string?",
+				"SMTP_PORT": "integer?"
+			}
+		}
+	},
+	"properties": {
+		"MembershipStatus": {
+			"enum": ["pending", "active", "grace", "ended"]
+		},
+		"GatewayStatus": {
+			"enum": ["active", "past_due", "incomplete", "cancelled"]
+		},
+		"EditionStatus": {
+			"enum": ["draft", "scheduled", "sent"]
+		}
+	},
+	"entities": {
+		"User": {
+			"fields": {
+				"name": "text",
+				"roles": "string[]"
+			},
+			"plugins": ["authenticatable"]
+		},
+		"Plan": {
+			"fields": {
+				"name": "text",
+				"price": {
+					"money": {
+						"currency": "BRL"
+					}
+				},
+				"gatewayPlanId": "string"
+			}
+		},
+		"Membership": {
+			"id": "key",
+			"fields": {
+				"planId": "string",
+				"status": "MembershipStatus",
+				"subscriptionId": "string?",
+				"paidThrough": "dateTime?",
+				"graceUntil": "dateTime?",
+				"revision": "integer"
+			},
+			"sensitive": ["subscriptionId"],
+			"change": [
+				"planId",
+				"status",
+				"subscriptionId",
+				"paidThrough",
+				"graceUntil",
+				"revision"
+			],
+			"events": {
+				"emits": ["activated", "graceStarted", "ended"]
+			},
+			"implementation": {
+				"import": "../handlers/membership#Membership"
+			}
+		},
+		"Payment": {
+			"id": "key",
+			"fields": {
+				"membershipId": "string",
+				"subscriptionId": "string",
+				"status": "GatewayStatus",
+				"paidThrough": "dateTime",
+				"revision": "integer"
+			},
+			"sensitive": ["subscriptionId"],
+			"events": {
+				"onCreate": "paid"
+			}
+		},
+		"BillingNotice": {
+			"id": "key",
+			"fields": {
+				"membershipId": "string",
+				"subscriptionId": "string",
+				"status": "GatewayStatus",
+				"currentPeriodEnd": "dateTime?",
+				"revision": "integer"
+			},
+			"sensitive": ["subscriptionId"],
+			"events": {
+				"onCreate": "noticed"
+			}
+		},
+		"Edition": {
+			"fields": {
+				"writerId": "string",
+				"title": "text",
+				"body": "text",
+				"status": "EditionStatus",
+				"sendAt": "dateTime?"
+			},
+			"change": ["status", "sendAt"]
+		}
+	},
+	"repositories": {
+		"Users": {
+			"entity": "User",
+			"actions": ["findById", "findByEmail", "create"]
+		},
+		"Plans": {
+			"entity": "Plan",
+			"actions": ["findById", "findPage", "create"]
+		},
+		"Memberships": {
+			"entity": "Membership",
+			"actions": ["findById", "findPage", "create", "update", "patch"],
+			"indexes": {
+				"byStatus": {
+					"where": ["status"]
+				}
+			}
+		},
+		"PaymentLog": {
+			"entity": "Payment",
+			"actions": ["findById", "create"]
+		},
+		"Notices": {
+			"entity": "BillingNotice",
+			"actions": ["findById", "create"]
+		},
+		"Editions": {
+			"entity": "Edition",
+			"actions": ["findById", "create", "update"]
+		}
+	},
+	"exceptions": {
+		"AlreadySubscribed": {
+			"layer": "use-case",
+			"message": "This account already has a membership.",
+			"status": 409
+		},
+		"MembershipNotFound": {
+			"layer": "use-case",
+			"message": "Membership not found.",
+			"status": 404
+		},
+		"PlanNotFound": {
+			"layer": "use-case",
+			"message": "Plan not found.",
+			"status": 404
+		},
+		"EditionNotFound": {
+			"layer": "use-case",
+			"message": "Edition not found.",
+			"status": 404
+		},
+		"EditionNotDraft": {
+			"layer": "use-case",
+			"message": "The edition is not a draft.",
+			"status": 409
+		},
+		"InvalidCredentials": {
+			"layer": "use-case",
+			"message": "Wrong email or password.",
+			"status": 401
+		},
+		"UserAlreadyExists": {
+			"layer": "use-case",
+			"message": "A user with this email already exists.",
+			"status": 409
+		}
+	}
+}
