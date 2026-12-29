@@ -1,0 +1,22 @@
+name: Ecosystem on a change
+
+# A pull request that changes the check of ecosystem.yml runs it. It reads the
+# repository and nothing else.
+on:
+  pull_request:
+    # a release pull request is already checked by ci.yml
+    branches-ignore: [main, "release/**"]
+    paths:
+      - ecosystem.json
+      - scripts/ecosystem*
+      - tests/ecosystem/**
+      - .github/workflows/ecosystem*
+
+permissions:
+  contents: read
+
+jobs:
+  ecosystem:
+    permissions:
+      contents: read
+    uses: $/.github/workflows/ecosystem.yml

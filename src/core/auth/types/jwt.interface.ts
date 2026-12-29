@@ -35,6 +35,13 @@ export interface JwtSubject {
 	readonly subject: string;
 	readonly scopes?: readonly string[];
 	readonly claims?: Principal["claims"];
+	/**
+	 * Whether the caller signed in with a second factor. Only `true` is
+	 * written, as the `afora_sf` claim, and `verify` gives it back as
+	 * `secondFactor` of the principal; a claim of the application cannot say
+	 * it. Experimental.
+	 */
+	readonly secondFactor?: boolean;
 }
 
 /** What changes for one token. */

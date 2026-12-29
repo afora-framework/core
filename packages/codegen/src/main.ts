@@ -31,6 +31,7 @@ import {
 } from "./diff";
 import { discoverCatalog, mergeCatalogs, replacedLine } from "./discover";
 import { ENV_FORMATS, environmentText, environmentVariablesOf } from "./env";
+import { experimentalPartsOf } from "./experimental-parts";
 import { extractSpec } from "./extract";
 import { addCommand, ejectCommand, explainCommand } from "./formula-command";
 import { printed } from "./formula-data";
@@ -1234,6 +1235,9 @@ export async function main(
 				...checked.warnings,
 				...checked.notes,
 				...(refusing ? locked.warnings : locked.issues),
+				...(refusing
+					? experimentalPartsOf(loaded.spec, loaded.extended, options)
+					: []),
 			];
 			if (warnings.length > 0) reporter({ kind: "warnings", warnings });
 			if (issues.length > 0) {

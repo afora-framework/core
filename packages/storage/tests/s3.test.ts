@@ -364,3 +364,38 @@ describe("s3Storage", () => {
 		]);
 	});
 });
+
+describe("s3Storage, before it is a promise", () => {
+	test("an empty session token is absent, in requests and presigned URLs (#485)", async () => {
+		const sent: Record<string, string>[] = [];
+		const s3 = fakeS3();
+		const storage = s3Storage({
+			bucket: "uploads",
+			region: "us-east-1",
+			endpoint: "http://localhost:9000",
+			forcePathStyle: true,
+			credentials: { ...TEST_CREDENTIALS, sessionToken: "" },
+			fetch: (url, init) => {
+				sent.push(init?.headers as Record<string, string>);
+				return s3.fetch(url, init);
+			},
+		});
+
+		await storage.put("t.txt", new Blob(["x"]));
+
+		expect(Object.keys(sent[0] ?? {})).not.toContain("x-amz-security-token");
+		expect(await storage.url("t.txt")).not.toContain("X-Amz-Security-Token");
+	});
+
+	test.each([
+		["us-east-1", "https://uploads.s3.us-east-1.amazonaws.com/a"],
+		["cn-north-1", "https://uploads.s3.cn-north-1.amazonaws.com.cn/a"],
+	])("the default endpoint of %s (#485)", async (region, start) => {
+		const storage = s3Storage({
+			bucket: "uploads",
+			region,
+			credentials: TEST_CREDENTIALS,
+		});
+		expect(await storage.url("a")).toStartWith(start);
+	});
+});

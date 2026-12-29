@@ -22,6 +22,7 @@ Versions are `YY.minor.patch`, for example `27.1.3`, with an optional prerelease
   - `@afora/core/testing` (`src/testing/index.ts`), all of the testing tier: the contract kits `providerContract`, `httpProviderContract`, `propertyContract`, `useCasePluginContract` and `serviceContract` with their types (`ContractRunner`, `ProviderContractOptions`, `HttpProviderContractSettings`, `PropertyContractOptions`, `UseCasePluginContractOptions`, `ServiceContractCase`, `ServiceContractSettings`); `flagProviderContract`, experimental: it may change in any release; `memoryPublisher` and `MemoryPublisher`; `spyProvider`, `ProviderSpy` and `SpiedCall`; `manualClock`, `ManualClock` and `ClockSpan`; `testApplicationOf`, `TestApplication` and `TestApplicationOptions`; the test data and event assertions `exampleOf`, `factoryOf`, `sequence`, `sequentialIds`, `eventsOf`, `expectEvents`, `MissingSample`, `UnexpectedEvents` and the types `Factory`, `FactoryDefaults`, `FactoryInput`, `Sequence`, `EventSource` and `RaisedEvent`. `guaranteesContract`, `runGuarantees`, `guarantees`, `guaranteeEntities`, `faultyProvider` and `GuaranteeBroken`, with the types `Guarantee`, `GuaranteeCall`, `GuaranteeCheck`, `GuaranteeCheckReport`, `GuaranteeEntity`, `GuaranteeReport`, `GuaranteesOptions`, `GuaranteeWorld`, `FaultyProvider`, `ProviderFault` and `ProviderWrite`, are experimental: they may change in any release. `formulaContract`, with the types `FormulaContractCase` and `FormulaContractOptions`, is experimental too. A case added to a kit later is a minor change, listed in the CHANGELOG, since it can fail a package that passed before.
 
   [docs/api-tiers.md](docs/api-tiers.md) lists the tier of every export.
+- For the other packages of this repository, the exports of the entries [`packages/maturity.json`](packages/maturity.json) marks stable or proven ([Maturity](#maturity)), except what their docs or TSDoc call experimental.
 - The format of serializable descriptors: record plugin descriptors (`kind: "record-plugin"`), the output of `app.describe()`, and operation descriptors when they exist.
 - Standard Schema behavior: the vendor is `"afora"`, `~standard.validate` never throws for invalid input, and each issue has a `code`, a `path` and a `source`. The `code` values are part of the contract.
 - The `afora.json` spec (`version: 1`) and its JSON Schema, `afora.schema.json`. The spec only receives additions.
@@ -80,6 +81,22 @@ Something in the contract is not removed at once. First it is deprecated:
 
 It is removed only in a major, and no sooner than the next year's major.
 
+## Maturity
+
+[`packages/maturity.json`](packages/maturity.json) holds the level of every package, of each entry it exports, and of the experimental parts an `afora.json` can use. The READMEs show it, and `check` warns about the experimental parts a spec uses until its [`experimental`](docs/afora-json.md#experimental-parts) lists them. A level is given to a package entry, not to each export of it: what its docs or TSDoc call experimental stays so in a stable entry, outside the contract.
+
+- **Experimental:** may change or be removed in any release.
+- **To stable**, all five:
+  1. *Kit:* the contract kit of its kind (its tests, when no kit exists) passes in a CI job that is required; an adapter of an outside system runs against real server software, a container counting and a recording or fake not.
+  2. *A release:* it was published on npm (alpha excluded) in an earlier version, with no **Breaking.** change since.
+  3. *What it stores:* a test reads with this version what an earlier release wrote, or it stores no format of its own, said why.
+  4. *Docs:* a page with its limits.
+  5. *Owner:* a person in CODEOWNERS.
+- **To proven:** stable, and run by the reference application of the repository and by one application outside the project, listed in the page of [#700](https://github.com/afora-framework/core/issues/700) and confirmed by the maintainer.
+- **Going down:** an entry that loses its owner or fails its bar is marked with a date.
+
+A mark does not change the level, and nothing is removed without a [deprecation](#deprecation). The bar judges moves: what was stable before it carries no record of it.
+
 ## Supported ranges
 
 - TypeScript >= 5.5. It is tested on 5.5, on the latest 5.x and on 7 with `bun run test:types`, in `bundler` and `nodenext` resolution.
@@ -104,6 +121,7 @@ A provider, an HTTP sink, a stage, a plugin or a service published as `afora-<ki
 5. **How a package checks itself.** It runs the contract kit of its kind in its own tests (`providerContract`, `httpProviderContract`, `propertyContract`, `useCasePluginContract`, `serviceContract`, `formulaContract`), against the lowest core it accepts and against `@afora/core@next`, which publishes the pushes to `dev` that change `src/`, `packages/*/src/` or `package.json`. Two things can fail there. A case of a kit that passed before and fails now, with no new case in the kit, is a regression of the core: report it before the next release. A case added to a kit in a minor (listed in the CHANGELOG) that a package fails is for the package to fix; that is the point of running the kit in CI.
 6. **Deprecation reaches packages too.** A deprecated export warns once per process, the CHANGELOG lists it under "Deprecated", and it is removed only in the next year's major, so a package has a full cycle to move.
 7. **The `"afora"` field.** The shape of the field in `package.json` is part of the contract of `@afora/codegen` (see [What is the contract](#what-is-the-contract)). A package only adds entries to it.
+8. **The ecosystem check.** A package may ask to be listed in `ecosystem.json`: its tests then run against the core that is coming, every week against `dev` and on each release pull request. It needs a public repository on GitHub, a license, and a test command that runs without secrets and without network ([how to add one](CONTRIBUTING.md#listing-a-package-in-the-ecosystem-check)). A regression, a package that passes with the published core and fails with the new one, turns the check of the release pull request red and, in the weekly run, opens an issue here. It blocks the release only once the maintainers require `ecosystem / Ecosystem` on the branch. It is then settled before the release: the core is fixed or, when what the package relied on is [not the contract](#what-is-not-the-contract), the package is told what changed and moves its pinned `ref` or leaves the list. A package whose tests already fail with the published core is reported and blocks nothing.
 
 A provider written against this policy has a `package.json` such as this one (a test parses it and checks the peers, the range and the keywords):
 

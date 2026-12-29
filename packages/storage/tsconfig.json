@@ -11,6 +11,7 @@
 			"@afora/storage": ["./src/index.ts"],
 			"@afora/storage/testing": ["./src/testing.ts"],
 			"@afora/storage/std": ["./src/std.ts"],
+			"@afora/storage/s3": ["./src/s3.ts"],
 			"@afora/storage/images": ["./src/images.ts"],
 			"@afora/storage/images/sharp": ["./src/images/sharp.ts"]
 		}

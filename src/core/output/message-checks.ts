@@ -198,6 +198,11 @@ function checkAccess(
 		if (reason === "scope" || reason === "tenant") {
 			refuseScopes(missing ?? scopes);
 		}
+		if (error.name === "SecondFactorRequired") {
+			refuse(
+				`"${id}" is for a caller who signed in with a second factor, and a message is nobody who typed a code: take access.secondFactor off it, or give messages another operation.`,
+			);
+		}
 		if (error.name !== "EmailNotVerified") throw error;
 		refuse(
 			`"${id}" is for a caller whose email is verified: say "emailVerified": true in messages.principal.`,

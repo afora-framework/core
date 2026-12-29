@@ -1979,6 +1979,12 @@ const UseCaseAccess = Type.Union(
 							'The caller has a verified email (docs/auth.md). The sink says who: "auth": { "verified": { "repository" } }. Experimental.',
 					}),
 				),
+				secondFactor: Type.Optional(
+					Type.Literal(true, {
+						description:
+							"Signed in with a second factor (docs/auth.md). Experimental.",
+					}),
+				),
 			},
 			{
 				additionalProperties: false,
@@ -2484,6 +2490,13 @@ export const specSchema = Type.Object(
 			Type.Array(Type.String(), {
 				description:
 					"Other specs whose declarations this one uses: relative paths to their afora.json, or package names.",
+			}),
+		),
+		experimental: Type.Optional(
+			Type.Array(Type.String(), {
+				uniqueItems: true,
+				description:
+					"Part or package ids check stays silent on; enables nothing.",
 			}),
 		),
 		output: Type.Optional(

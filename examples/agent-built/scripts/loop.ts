@@ -9,10 +9,17 @@ import { appendFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type Anthropic from "@anthropic-ai/sdk";
 import Ajv from "ajv";
+import { unreadable } from "../../../packages/ai/src/loop.ts";
 import { reachedCheapPath } from "../eval/cold.ts";
+import { costOfResponse, type Meter } from "./budget.ts";
 import { baseParams, type ModelOptions } from "./claude.ts";
 import type { RecordedCall, ToolResult } from "./mcp.ts";
-import { type TranscriptEntry, usageReport, writeUsageJson } from "./usage.ts";
+import {
+	type ApiUsage,
+	type TranscriptEntry,
+	usageReport,
+	writeUsageJson,
+} from "./usage.ts";
 
 export interface LoopInput {
 	readonly client: Anthropic;
@@ -21,6 +28,10 @@ export interface LoopInput {
 	readonly tools: Anthropic.Beta.BetaTool[];
 	readonly brief: string;
 	readonly maxTurns: number;
+	/** What every response is charged to; once spent, the run stops (scripts/budget.ts). */
+	readonly budget: Meter;
+	/** What a response that was cut, or a request with no event, is charged (lostCostOf). */
+	readonly lostCostUsd: number;
 	readonly dir: string;
 	/** A cold run: the tool the cheap path starts with (eval/cold.ts). */
 	readonly entryTool?: string;
@@ -42,7 +53,7 @@ export interface LoopResult {
 	readonly turns: number;
 	/** The calls in tool-calls.json: for a code mode run, the calls its code made. */
 	readonly calls: number;
-	/** end_turn, max-turns, max_tokens, refusal... */
+	/** end_turn, max-turns, max_tokens, refusal, budget... */
 	readonly stop: string;
 	/** With an `entryTool`: whether the run called it before any `afora_docs` call, from every tool_use block in order. */
 	readonly cheapPath?: boolean;
@@ -133,6 +144,23 @@ function cutAtParseError(
 
 export async function toolLoop(input: LoopInput): Promise<LoopResult> {
 	const { client, options, system, tools, brief, maxTurns, dir, call } = input;
+	const { budget, lostCostUsd } = input;
+	const charge = (response: { model?: string; usage?: ApiUsage }) => {
+		if (!response.usage) return;
+		budget.charge(
+			costOfResponse(response.model ?? options.model, response.usage),
+		);
+	};
+	// what the stream of a cut response reported has its input and next to no
+	// output, and a request with no event reported nothing
+	const chargeLost = (seen?: { model?: string; usage?: ApiUsage }) => {
+		// the provider priced it itself (scripts/openrouter.ts)
+		if (seen?.usage?.cost !== undefined) return charge(seen);
+		const reported = seen?.usage
+			? costOfResponse(seen.model ?? options.model, seen.usage)
+			: 0;
+		budget.charge(Math.max(lostCostUsd, reported));
+	};
 	const checkers = inputCheckers(tools);
 	// every tool_use of the run in order, rejected ones included (the cheap path)
 	const asked: string[] = [];
@@ -155,6 +183,10 @@ export async function toolLoop(input: LoopInput): Promise<LoopResult> {
 	let failed = false;
 	try {
 		for (; turn < maxTurns; turn++) {
+			if (budget.exhausted) {
+				stop = "budget";
+				break;
+			}
 			const stream = client.beta.messages.stream({
 				...baseParams(options),
 				system,
@@ -179,6 +211,7 @@ export async function toolLoop(input: LoopInput): Promise<LoopResult> {
 					? cutAtParseError(seen)
 					: undefined;
 				if (!seen || !cut || !isToolInputParseError(error)) {
+					chargeLost(seen);
 					if (seen) {
 						await log({
 							role: "assistant",
@@ -203,6 +236,9 @@ export async function toolLoop(input: LoopInput): Promise<LoopResult> {
 				});
 				message = { ...seen, content: cut.content, stop_reason: "tool_use" };
 			}
+			// a parse error cut the stream: its output was not reported
+			if (unparsed.size > 0) chargeLost(message);
+			else charge(message);
 			if (unparsed.size === 0) {
 				await log({
 					role: "assistant",
@@ -240,11 +276,16 @@ export async function toolLoop(input: LoopInput): Promise<LoopResult> {
 				const detail = unparsed.has(use.id)
 					? undefined
 					: checkers.get(use.name)?.(use.input ?? {});
+				// another provider marks arguments that are not a JSON object
+				const unread = unreadable.has(use.input as object);
+				if (unread) unparsedInputs++;
 				const problem =
 					unparsed.get(use.id) ??
-					(detail
-						? `The input does not match the input schema of ${use.name}: ${detail}`
-						: undefined);
+					(unread
+						? `The arguments of ${use.name} are not a JSON object.`
+						: detail
+							? `The input does not match the input schema of ${use.name}: ${detail}`
+							: undefined);
 				if (problem !== undefined) {
 					results.push({
 						type: "tool_result",
@@ -276,7 +317,8 @@ export async function toolLoop(input: LoopInput): Promise<LoopResult> {
 			await log({ role: "user", content: results });
 		}
 		return {
-			turns: turn + 1,
+			// a run that stops on the budget did not make the request of this turn
+			turns: stop === "budget" ? turn : turn + 1,
 			calls: calls.length,
 			stop,
 			unparsedInputs,

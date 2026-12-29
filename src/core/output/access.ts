@@ -34,6 +34,7 @@ import {
 	FlagUnavailable,
 	Forbidden,
 	InvalidOutputStage,
+	SecondFactorRequired,
 	Unauthenticated,
 } from "./exceptions";
 import type { OperationCallOptions } from "./types/output.interface";
@@ -363,7 +364,11 @@ export function accessGuardOf(
 				throw new Forbidden({ source: id, details: { reason: "owner" } });
 			}
 		}
-		// Last: whoever may not do this at all is not told to verify an email.
+		// Then what the caller can still do: whoever may not do this at all is
+		// not told to sign in again or to verify an email.
+		if (access.secondFactor === true && principal.secondFactor !== true) {
+			throw new SecondFactorRequired({ source: id });
+		}
 		if (access.verified === true && principal.emailVerified !== true) {
 			throw new EmailNotVerified({ source: id });
 		}

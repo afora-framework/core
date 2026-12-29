@@ -1,5 +1,13 @@
 # @afora/mvc
 
+<!-- maturity:start -->
+
+[![afora: stable](https://img.shields.io/badge/afora-stable-4E7C5B)](https://github.com/afora-framework/core/blob/main/VERSIONING.md#maturity)
+
+Entries: `./experimental`, `./testing` experimental.
+
+<!-- maturity:end -->
+
 Binds the use-case contracts of an [`@afora/core`](../../README.md) application to views. A controller holds the state of each binding, typed from its contract (`idle`, `pending`, `success`, `failure`), and calls it through the client of [`clientOf`](../../docs/use-cases.md#calling-a-contract). A view host puts each view on screen with the handle of its binding. The controller never touches a view, and the package names no view library. The whole guide is in [Views over contracts](../../docs/views.md).
 
 ```bash

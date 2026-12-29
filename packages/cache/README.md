@@ -1,5 +1,11 @@
 # @afora/cache
 
+<!-- maturity:start -->
+
+[![afora: experimental](https://img.shields.io/badge/afora-experimental-E4572E)](https://github.com/afora-framework/core/blob/main/VERSIONING.md#maturity)
+
+<!-- maturity:end -->
+
 A cache for [afora](https://github.com/afora-framework/core#readme), to keep an answer that is slow to get and read it again: one contract, `CacheService`, with a memory version, Redis over `fetch` or over the client you already have, and a contract test kit. Values are JSON and every entry expires. **Experimental.**
 
 ```bash

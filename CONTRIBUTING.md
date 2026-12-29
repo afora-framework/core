@@ -22,7 +22,7 @@ The library ships to Bun **and** Node >= 22 and must load in browsers and Worker
 - `src/std/`: concrete properties (`Id`, `Email`, `Password`…), `blueprintOf`, `entityOf` and the standard use cases.
 - `src/index.ts`, `src/client.ts`, `src/adapters.ts`, `src/experimental.ts`, `src/steps.ts` and `src/testing/index.ts`: the six public entry points (`@afora/core`, `/client`, `/adapters`, `/experimental`, `/steps`, `/testing`; see [docs/api-tiers.md](docs/api-tiers.md)). Anything exported goes through one of them.
 - `docs/`: the spec of behavior, one file per concept ([index](docs/README.md)).
-- `packages/*`: `@afora/codegen`, `@afora/mcp`, `@afora/hono`, `@afora/fastify`, `@afora/express`, `@afora/elysia`, `@afora/ws`, `@afora/drizzle`, `@afora/dynamodb`, `@afora/otel`, `@afora/mvc`, `@afora/payments`, `@afora/store`, `@afora/mail`, `@afora/storage`, `@afora/sqs`, `@afora/cache`, `@afora/lambda`, `@afora/cli` and `create-afora`, each with its own build and tests.
+- `packages/*`: `@afora/codegen`, `@afora/mcp`, `@afora/hono`, `@afora/fastify`, `@afora/express`, `@afora/elysia`, `@afora/ws`, `@afora/drizzle`, `@afora/dynamodb`, `@afora/otel`, `@afora/mvc`, `@afora/payments`, `@afora/store`, `@afora/mail`, `@afora/storage`, `@afora/sqs`, `@afora/cache`, `@afora/lambda`, `@afora/workers`, `@afora/cli` and `create-afora`, each with its own build and tests.
 - `examples/`, `tests/types-compat`, `tests/type-perf`, `bench/`: interop, type compatibility, editor performance and benchmarks, each with its own scripts.
 
 ## Making a change
@@ -83,6 +83,39 @@ The reviewer checks that:
 - The bench guard passes, or a raised limit has its reason next to it.
 
 On the pull request, choose "Review changes". Choose "Approve" when the checks above hold, or "Request changes" with what has to change; the author pushes the fix and asks for another look. After the approval, the author merges.
+
+## Listing a package in the ecosystem check
+
+A package outside this repository is added to `ecosystem.json` by a pull request. `bun run test:ecosystem` checks the shape of the entry; the reviewer checks by hand that
+
+- the repository is public and licensed, and its tests run without secrets;
+- `ref` is on a branch or a tag of that repository: GitHub also serves the commits of its forks under its address.
+
+```json
+{
+	"name": "afora-provider-audit",
+	"repository": "https://github.com/owner/repository",
+	"ref": "0123456789abcdef0123456789abcdef01234567",
+	"test": "bun test"
+}
+```
+
+`ref` is a full commit, preferred since a tag can be moved, or `refs/tags/<tag>`. Optional: `directory` when the package is a folder of the repository, `uses` for `@afora/*` packages it needs and does not declare, and `control`, the published version to compare with (npm `latest` when absent).
+
+The check installs the package with Bun, once with the control version and once with the packages built here, and runs `test` in a container without network. A failing test is run once more.
+
+| Outcome | What happened | What it does |
+| ------- | ------------- | ------------ |
+| `pass` | Both runs passed | Nothing |
+| `regression` | The control passed and the new core failed, to install or to test | Turns the check red, which blocks a release pull request once the maintainers require `ecosystem / Ecosystem`; the weekly run opens an issue |
+| `control-failed` | The pinned `ref` could not be fetched, or it fails with the published core | A warning; blocks nothing |
+| `untestable` | It passes with the published core and needs an `@afora/*` package that is not built from this repository: it cannot be tested here | A warning, named in the report; blocks nothing |
+
+A listed project can turn the check red: a pinned `ref` does not pin what its install fetches, and its test can tell the two cores apart. Any maintainer of this repository may remove an entry, without waiting for the project's answer, when its failure is not shown to be the core's; a release may go on once the entry is removed from the branch being released.
+
+A job with no result (cancelled or timed out) fails the check, as does a problem of the runner itself (Docker, the image, npm).
+
+The runner is `scripts/ecosystem.ts`. `bun scripts/ecosystem.ts selftest` (needs Docker) tries it on `tests/ecosystem/fixture`, and runs on GitHub with the check.
 
 ## Releases
 

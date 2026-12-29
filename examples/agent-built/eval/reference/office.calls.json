@@ -1,0 +1,312 @@
+[
+	{
+		"tool": "afora_spec_write",
+		"arguments": {
+			"spec": {
+				"version": 1,
+				"name": "office",
+				"properties": {
+					"Amount": {
+						"base": "integer",
+						"with": {
+							"min": 0
+						}
+					}
+				},
+				"output": {
+					"dir": "src/domain"
+				},
+				"provider": "inMemory",
+				"entities": {
+					"User": {
+						"fields": {
+							"name": "text"
+						},
+						"plugins": ["authenticatable"]
+					},
+					"Customer": {
+						"fields": {
+							"name": "text",
+							"email": "email",
+							"document": "text"
+						},
+						"sensitive": ["document"]
+					},
+					"Order": {
+						"fields": {
+							"customer": "Customer",
+							"status": "text",
+							"amount": "integer"
+						}
+					}
+				},
+				"repositories": {
+					"Users": {
+						"entity": "User",
+						"actions": ["findById", "findByEmail", "create"]
+					},
+					"Customers": {
+						"entity": "Customer",
+						"actions": ["findById", "create", "findPage"],
+						"text": ["name", "email"]
+					},
+					"Orders": {
+						"entity": "Order",
+						"actions": ["create", "aggregate"],
+						"relations": ["Customers"]
+					}
+				},
+				"exceptions": {
+					"EmailTaken": {
+						"layer": "use-case",
+						"message": "The email is taken"
+					},
+					"InvalidCredentials": {
+						"layer": "use-case",
+						"message": "Invalid email or password"
+					},
+					"NotFound": {
+						"layer": "use-case",
+						"message": "Not found"
+					}
+				},
+				"useCases": {
+					"Register": {
+						"generic": "register",
+						"repository": "Users",
+						"access": {
+							"public": true
+						},
+						"options": {
+							"as": "user",
+							"errors": {
+								"conflict": "EmailTaken"
+							}
+						}
+					},
+					"Login": {
+						"generic": "login",
+						"repository": "Users",
+						"access": {
+							"public": true
+						},
+						"options": {
+							"as": "user",
+							"token": {
+								"secret": {
+									"env": "JWT_SECRET"
+								},
+								"issuer": "office"
+							},
+							"errors": {
+								"invalid": "InvalidCredentials"
+							}
+						}
+					},
+					"CreateCustomer": {
+						"generic": "create",
+						"repository": "Customers",
+						"access": {
+							"public": false
+						},
+						"options": {
+							"as": "customer"
+						}
+					},
+					"SearchCustomers": {
+						"generic": "list",
+						"repository": "Customers",
+						"access": {
+							"public": false
+						},
+						"options": {
+							"search": ["name", "email"],
+							"maxLimit": 50
+						}
+					},
+					"CreateOrder": {
+						"input": {
+							"fields": {
+								"customerId": "id",
+								"status": "text",
+								"amount": "Amount"
+							}
+						},
+						"response": {
+							"fields": {
+								"order": "Order"
+							}
+						},
+						"access": {
+							"public": false
+						},
+						"dependencies": {
+							"customers": "Customers",
+							"orders": "Orders"
+						},
+						"errors": ["NotFound"],
+						"implementation": {
+							"steps": [
+								{
+									"find": "customers.findById",
+									"args": ["$input.customerId"],
+									"as": "customer"
+								},
+								{
+									"ensure": "exists",
+									"value": "$customer",
+									"error": "NotFound"
+								},
+								{
+									"build": "Order",
+									"values": {
+										"customer": "$customer",
+										"status": "$input.status",
+										"amount": "$input.amount"
+									},
+									"as": "built"
+								},
+								{
+									"create": "orders",
+									"value": "$built",
+									"as": "order"
+								},
+								{
+									"return": {
+										"order": "$order"
+									}
+								}
+							]
+						}
+					},
+					"OrdersReport": {
+						"input": {
+							"fields": {}
+						},
+						"response": {
+							"fields": {
+								"items": {
+									"fields": {
+										"status": "text",
+										"count": "integer",
+										"total": "integer"
+									},
+									"list": true
+								}
+							}
+						},
+						"access": {
+							"public": false
+						},
+						"dependencies": {
+							"orders": "Orders"
+						},
+						"implementation": {
+							"steps": [
+								{
+									"find": "orders.aggregate",
+									"args": [
+										{
+											"by": ["status"],
+											"give": {
+												"count": "count",
+												"total": {
+													"sum": "amount"
+												}
+											}
+										}
+									],
+									"as": "rows"
+								},
+								{
+									"return": {
+										"items": "$rows"
+									}
+								}
+							]
+						}
+					}
+				},
+				"commands": {
+					"Accounts": {
+						"useCases": {
+							"register": "Register",
+							"login": "Login"
+						},
+						"transaction": true
+					},
+					"Office": {
+						"useCases": {
+							"createCustomer": "CreateCustomer",
+							"searchCustomers": "SearchCustomers",
+							"createOrder": "CreateOrder",
+							"ordersReport": "OrdersReport"
+						},
+						"transaction": true
+					}
+				},
+				"outputs": {
+					"Api": {
+						"commands": ["Accounts", "Office"],
+						"statuses": {
+							"EmailTaken": 409,
+							"InvalidCredentials": 401,
+							"NotFound": 404
+						},
+						"pipe": [
+							{
+								"sink": "hono",
+								"options": {
+									"basePath": "/api",
+									"auth": {
+										"jwt": {
+											"secret": {
+												"env": "JWT_SECRET"
+											},
+											"issuer": "office"
+										}
+									},
+									"route": {
+										"Accounts.register": {
+											"method": "post",
+											"path": "/users",
+											"status": 201
+										},
+										"Accounts.login": {
+											"method": "post",
+											"path": "/sessions"
+										},
+										"Office.createCustomer": {
+											"method": "post",
+											"path": "/customers",
+											"status": 201
+										},
+										"Office.searchCustomers": {
+											"method": "get",
+											"path": "/customers"
+										},
+										"Office.createOrder": {
+											"method": "post",
+											"path": "/orders",
+											"status": 201
+										},
+										"Office.ordersReport": {
+											"method": "get",
+											"path": "/reports/orders"
+										}
+									}
+								}
+							}
+						]
+					}
+				}
+			}
+		},
+		"isError": false
+	},
+	{
+		"tool": "afora_generate",
+		"arguments": {},
+		"isError": false
+	}
+]

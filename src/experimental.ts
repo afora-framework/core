@@ -258,11 +258,13 @@ export {
 	eventStreamComment,
 	eventStreamFrame,
 } from "./core/output/event-stream";
-// promote when: with `idempotencyKeysOf`, what a call with a key is refused with.
+// promote when: with `idempotencyKeysOf`, what a call with a key is refused with;
+// `SecondFactorRequired` with `access.secondFactor`.
 export {
 	IdempotencyKeyInUse,
 	IdempotencyKeyReused,
 	InvalidIdempotencyKey,
+	SecondFactorRequired,
 } from "./core/output/exceptions";
 // promote when: with `AuditEntry`, the `audit` of an application and how
 // `describe` gives it.
