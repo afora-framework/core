@@ -2081,7 +2081,16 @@ const restore = writeAction(async (self, target: unknown, options: unknown) => {
 		...alive,
 		updatedAt: nowOf(context),
 	});
-	return self.hydrate(await write(self, restored));
+	// Accepted before it is written: a row the entity rejects, or one that
+	// misses a relation, stays deleted.
+	const entity = await self.hydrate(restored);
+	const written = await write(self, restored);
+	if (written.version !== undefined) {
+		storeEntityVersion(entity, written.version as number);
+	}
+	// After the write: a row refused or in conflict raises nothing.
+	enqueueLifecycle(entity, "onRestore");
+	return entity;
 });
 
 const count = action(async (self, query: unknown) => {

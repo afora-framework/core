@@ -126,7 +126,13 @@ export const formulaOfEvent = (
 	event: EventDefinition,
 ): FormulaOrigin | undefined => eventOrigins.get(event);
 
-const CYCLES = ["onCreate", "onUpdate", "onDelete", "emits"] as const;
+const CYCLES = [
+	"onCreate",
+	"onUpdate",
+	"onDelete",
+	"onRestore",
+	"emits",
+] as const;
 
 type Resolved = Readonly<
 	Record<(typeof CYCLES)[number], readonly EventDefinition[]>
@@ -172,6 +178,7 @@ export function eventsWithFormulas(
 			onCreate: [],
 			onUpdate: [],
 			onDelete: [],
+			onRestore: [],
 			emits: [],
 		};
 		const owners = new Map<string, string>();
