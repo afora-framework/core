@@ -198,16 +198,21 @@ With the new lock the plan is empty, and `@afora/drizzle` refuses a table that l
 
 ## While two versions of afora run
 
-A deploy that replaces instances one at a time runs two versions of afora on one database for a while. What is held to, and tested on SQLite, Postgres and DynamoDB Local, is the previous minor beside the current one, with the same application on both: 27.1 beside 27.2. Each reads and writes the accounts and entities of the other, a unique value is taken once, a stale versioned update conflicts, and a refresh token or a cursor given by one is taken by the other. A prerelease is not such a pair, and what only the new version has (a queue, an idempotency key, a session) is for when the old one is gone.
+A deploy that replaces instances one at a time runs two versions of afora on one database for a while. What is tested, on SQLite, Postgres and DynamoDB Local, is the published 27.1.0-rc.4 beside the current source, with the same application on both. Each reads and writes the accounts and entities of the other, a unique value is taken once, a stale versioned update conflicts, and a refresh token or a cursor given by one is taken by the other. That is what is held to from one minor to the next; betas are not run beside each other.
+
+Turn on what only the new version has (sessions, queues, idempotency keys) in a later deploy, once no instance of the old one is left.
 
 The changes an application ships in the same deploy follow their own rules:
 
-- **A key added in a SQL database** can roll: run `app.migrate` of the new version first, which adds the column, then replace the instances. The old version does not read the column, and its updates keep what it holds.
+- **A key added in a SQL database** can roll: run `app.migrate` of the new version first, which adds the column (nullable, also for a required key with a `fill`), then replace the instances. The old version does not read the column, and its updates keep what it holds.
 - **A key added in DynamoDB cannot.** An item is read whole, and a version that does not declare the key refuses the row that holds it (`InvalidRepositoryData`). Deploy a version that declares the key, optional, and writes nothing to it; once every instance has it, deploy the one that writes it, and only then run `app.migrate` with a `fill`.
+- **A new value of an enum, or a type made wider, cannot,** on any store: the old version rejects a row that holds what its entity does not allow. Deploy the version that accepts it first, and the one that writes it after.
 - **A renamed column cannot.** The old version no longer finds it. Stop the old instances before `app.migrate`, or add the new key beside the old one and remove the old one in a later deploy.
 - **A `scope` added on DynamoDB cannot:** see [Tenants](../packages/dynamodb/README.md#tenants).
 
-A row, a token or a cursor written by an earlier version of the same major is read by a later one: rows recorded by 27.0.0 and 27.1.0 candidates are part of the test suite of afora.
+**Going back** follows the same rules, the other way around: once a row holds a key or a value the earlier version does not declare, that version refuses it (on DynamoDB for a key, on every store for a value). Roll back to a version that declares it, or repair the rows first.
+
+A row, a token or a cursor written by an earlier version of the same major is read by a later one: rows recorded by 27.0.0 and 27.1.0-rc.4 are part of the test suite of afora.
 
 ## Providers
 

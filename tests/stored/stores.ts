@@ -52,6 +52,27 @@ export async function clockAt(version: string) {
 	return clock;
 }
 
+/** What a failure of the readers says, before the difference itself. */
+export const WHAT_TO_DO = `What an earlier version stored is not read as it was.
+  - never edit a recorded fixture: published versions wrote those rows;
+  - a new key has to be optional, or declared with \`fill\` or \`upgrade\`;
+  - a renamed key needs \`renamedFrom\`;
+  - a changed value, key pattern, digest or cursor needs the old one read too.
+If the application of the test changed with the API, change it in tests/stored/app/.
+`;
+
+/** `body`, whose failure says what to do about it. */
+export const told = (body: () => Promise<void>) => async () => {
+	try {
+		await body();
+	} catch (error) {
+		if (error instanceof Error) {
+			error.message = `${WHAT_TO_DO}\n${error.message}`;
+		}
+		throw error;
+	}
+};
+
 /** What to undo once a test is done with the stores it made. */
 const cleanups: (() => unknown)[] = [];
 let made = 0;

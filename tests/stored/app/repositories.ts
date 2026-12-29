@@ -15,7 +15,13 @@ import {
 } from "@afora/core";
 import { drizzleSequencesTable, drizzleTableOf } from "@afora/drizzle";
 
-export type Version = "27.0.0" | "27.1.0-rc.4" | "27.2.0-beta.7";
+/**
+ * Every recorded version: one folder of `fixtures/` each, and each read by
+ * `read.test.ts`.
+ */
+export const VERSIONS = ["27.0.0", "27.1.0-rc.4", "27.2.0-beta.7"] as const;
+
+export type Version = (typeof VERSIONS)[number];
 
 /** A key of `Post` renamed by a test: with `renamedFrom`, or with nothing. */
 export interface Rename {

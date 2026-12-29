@@ -103,6 +103,45 @@ describe("fixtures of published versions", () => {
 		}
 	});
 
+	/** The columns of the work tables that no row has a value in. */
+	const neverSet = (rows: Record<string, Record<string, unknown>[]>) =>
+		Object.entries(rows)
+			.filter(([table]) => table.startsWith("w_"))
+			.flatMap(([table, each]) =>
+				Object.keys(each[0] ?? {})
+					.filter((column) => each.every((row) => row[column] === null))
+					.map((column) => `${table}.${column}`),
+			)
+			.sort();
+
+	/**
+	 * Those that may stay so: no row of these entities is soft deleted, and no
+	 * row of some is ever updated.
+	 */
+	const NEVER_SET = [
+		"w_audit.deletedAt",
+		"w_audit.updatedAt",
+		"w_deliveries.deletedAt",
+		"w_devices.deletedAt",
+		"w_devices.updatedAt",
+		"w_email_links.deletedAt",
+		"w_endpoints.deletedAt",
+		"w_factors.deletedAt",
+		"w_idempotency.deletedAt",
+		"w_identities.deletedAt",
+		"w_identities.updatedAt",
+		"w_invitations.deletedAt",
+		"w_keys.deletedAt",
+		"w_links.deletedAt",
+		"w_members.deletedAt",
+		"w_members.updatedAt",
+		"w_readers.deletedAt",
+		"w_readers.updatedAt",
+		"w_users.deletedAt",
+		"w_workspaces.deletedAt",
+		"w_workspaces.updatedAt",
+	];
+
 	it("beta 7 fixture holds each state (#696)", async () => {
 		const read = (file: string) =>
 			Bun.file(join(fixtures, "27.2.0-beta.7", file)).json();
@@ -115,14 +154,23 @@ describe("fixtures of published versions", () => {
 			expect([...states].sort()).toEqual(
 				["dead", "done", ...(sql ? ["held"] : []), "pending"].sort(),
 			);
-			// Every optional key of an entity of afora is set in one row at least.
-			for (const key of [
-				"key",
-				"claimedBy",
-				"lastError",
-				...(sql ? ["next"] : []),
-			])
-				expect(delivery.deliveries.some((row: any) => row[key])).toBe(true);
+			// Each value of an enum of afora that a row can be in.
+			const found = (list: readonly any[], key: string) =>
+				[...new Set(list.map((row) => row[key]))].sort();
+			expect(found(delivery.deliveries, "kind")).toEqual(
+				sql ? ["job", "publish", "subscription"] : ["job"],
+			);
+			expect(found(delivery.audit, "actor")).toEqual([
+				"anonymous",
+				"caller",
+				"system",
+			]);
+			expect(found(delivery.audit, "action")).toEqual([
+				"create",
+				"delete",
+				"restore",
+				...(sql ? ["update"] : []),
+			]);
 			expect(delivery.audit.length).toBeGreaterThan(0);
 			expect(delivery.endpoints).toHaveLength(1);
 			for (const value of [
@@ -151,6 +199,11 @@ describe("fixtures of published versions", () => {
 					"w_invitations",
 				])
 					expect(rows[table]?.length).toBeGreaterThan(0);
+				expect(found(rows.w_idempotency, "status")).toEqual([
+					"done",
+					"running",
+				]);
+				expect(neverSet(rows)).toEqual(NEVER_SET);
 			} else expect(items.length).toBeGreaterThan(0);
 		}
 	});

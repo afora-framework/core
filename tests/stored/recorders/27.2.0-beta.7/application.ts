@@ -24,7 +24,7 @@ async function record(provider: unknown, sql: boolean) {
 	await work.app.migrate({ mode: "apply" });
 	const accounts = await recordAccounts(work, sql);
 	// Last: what it leaves pending is what the reader runs.
-	return { accounts, delivery: await recordWork(work, sql) };
+	return { accounts, delivery: await recordWork(work, sql, experimental) };
 }
 
 /** A SQL provider whose tables are those of the application. */

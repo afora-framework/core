@@ -11,12 +11,19 @@ import {
 	it,
 	setDefaultTimeout,
 } from "bun:test";
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
 import {
 	RepositoryConcurrencyConflict,
 	RepositoryUniqueViolation,
 	resetRuntime,
 } from "../../src/index";
-import { declare, type Rename, type Version } from "./app/repositories";
+import {
+	declare,
+	type Rename,
+	VERSIONS,
+	type Version,
+} from "./app/repositories";
 import {
 	available,
 	cleanUp,
@@ -25,6 +32,7 @@ import {
 	openStore,
 	STORES,
 	type Store,
+	told,
 } from "./stores";
 
 // Argon2 runs for every user, and each test makes its own stores.
@@ -299,45 +307,48 @@ const readRows = (version: Version, name: string) => async (store: Store) => {
 	await writeEach(loaded, version);
 };
 
+it("every recorded version is read (#696)", () => {
+	// A folder nothing below iterates would have its hashes checked only.
+	const recorded = readdirSync(join(import.meta.dirname, "fixtures"));
+	expect(recorded.sort()).toEqual([...VERSIONS].sort());
+});
+
 for (const store of STORES) {
 	describe.skipIf(!available[store])(`stored rows on ${store}`, () => {
-		it("rows of 27.0.0 are read (#696)", async () => {
-			await readRows("27.0.0", "27.0.0")(store);
-		});
-		it("rows of 27.1.0-rc.4 are read (#696)", async () => {
-			await readRows("27.1.0-rc.4", "rc.4")(store);
-		});
-		it("rows of beta 7 are read (#696)", async () => {
-			await readRows("27.2.0-beta.7", "beta 7")(store);
-		});
+		for (const version of VERSIONS) {
+			const name = version.replace("27.2.0-beta.", "beta ");
+			it(
+				`rows of ${name} are read (#696)`,
+				told(() => readRows(version, name)(store)),
+			);
+		}
 
-		it("a cursor of an earlier version is followed (#696)", async () => {
-			for (const version of [
-				"27.0.0",
-				"27.1.0-rc.4",
-				"27.2.0-beta.7",
-			] as const) {
-				const { app, inProject, held } = await storeOf(version, store);
-				await migrate(app);
-				const follow = async (repository: any, cursor: any) => {
-					expect(typeof cursor.after).toBe("string");
-					expect(cursor.after.length).toBeGreaterThan(0);
-					expect(cursor.ids.length).toBeGreaterThan(0);
-					const page = await repository.findCursor({
-						...cursor.query,
-						after: cursor.after,
-					});
-					expect(page.items.map((item: any) => item.id)).toEqual(cursor.ids);
-				};
-				expect(held.cursors).toHaveLength(3);
-				for (const cursor of held.cursors)
-					await follow(app.repositories[cursor.repository], cursor);
-				for (const [project, docs] of Object.entries<any>(held.docs ?? {}))
-					await inProject(project, (repository) =>
-						follow(repository, docs.cursor),
-					);
-			}
-		});
+		it(
+			"a cursor of an earlier version is followed (#696)",
+			told(async () => {
+				for (const version of VERSIONS) {
+					const { app, inProject, held } = await storeOf(version, store);
+					await migrate(app);
+					const follow = async (repository: any, cursor: any) => {
+						expect(typeof cursor.after).toBe("string");
+						expect(cursor.after.length).toBeGreaterThan(0);
+						expect(cursor.ids.length).toBeGreaterThan(0);
+						const page = await repository.findCursor({
+							...cursor.query,
+							after: cursor.after,
+						});
+						expect(page.items.map((item: any) => item.id)).toEqual(cursor.ids);
+					};
+					expect(held.cursors).toHaveLength(3);
+					for (const cursor of held.cursors)
+						await follow(app.repositories[cursor.repository], cursor);
+					for (const [project, docs] of Object.entries<any>(held.docs ?? {}))
+						await inProject(project, (repository) =>
+							follow(repository, docs.cursor),
+						);
+				}
+			}),
+		);
 
 		it("a renamed key with no evolution fails the read (#696)", async () => {
 			for (const version of ["27.0.0", "27.2.0-beta.7"] as const) {

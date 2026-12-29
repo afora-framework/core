@@ -59,8 +59,8 @@ See [Localized fields](localized.md).
 ## Two versions at once
 
 - **One minor beside the next, no further.** See [While two versions of afora run](schema-evolution.md#while-two-versions-of-afora-run). The betas of a minor are not run beside each other.
-- **A new key on DynamoDB is not rolling:** an instance that does not declare it refuses the row. Neither is a `scope` added there, or a renamed column anywhere. See [what can roll](schema-evolution.md#while-two-versions-of-afora-run).
-- **Rows written by MySQL or MariaDB have no record from an earlier version,** and neither have the files of exports and imports, vector tables, threads of `@afora/ai`, the names on disk of `@afora/storage` or the preview tokens of `@afora/content`: nothing checks that a later version reads them. See [Releases](../CONTRIBUTING.md#releases).
+- **A new key on DynamoDB is not rolling,** nor is a new enum value, a wider type, a `scope` added there or a renamed column: see [what can roll](schema-evolution.md#while-two-versions-of-afora-run).
+- **Some of what afora stores is not read back from an earlier version by any test:** the rows of `@afora/store`, `content` and `notifications`, `@afora/payments` and the threads of `@afora/ai`, the vector tables and rag index files, the files of exports and imports, the names on disk of `@afora/storage`, preview tokens, the OAuth flow token, webhook requests in transit, the trace of a `TracedDelivery`, sealed push, and SQS, Redis and cache messages. Feature flag buckets and limit keys are held to a snapshot of what they are computed from, with no recorded row. See [Releases](../CONTRIBUTING.md#releases).
 
 ## `@afora/drizzle`
 

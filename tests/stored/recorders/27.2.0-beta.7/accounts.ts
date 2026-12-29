@@ -1,6 +1,6 @@
 // biome-ignore-all lint/suspicious/noExplicitAny: the application is declared per version, so its types are not known here
 /** The accounts beta 7 stores: sessions, links, factors, keys and teams. */
-import { type declareWork, totpAt, WORK_PASSWORD } from "../../app/work";
+import { DEVICE, type declareWork, totpAt, WORK_PASSWORD } from "../../app/work";
 
 const plain = (value: unknown) => JSON.parse(JSON.stringify(value));
 
@@ -21,10 +21,11 @@ export async function recordAccounts(
 	const as = (userId: string) => ({ context: { userId } });
 
 	const ana = await signUp("ana");
-	const session = await run.Auth.run("login", {
-		email: ana.email,
-		password: WORK_PASSWORD,
-	});
+	const session = await run.Auth.run(
+		"login",
+		{ email: ana.email, password: WORK_PASSWORD },
+		DEVICE,
+	);
 
 	const bia = await signUp("bia");
 	const { secret } = await run.Auth.run(
@@ -39,16 +40,47 @@ export async function recordAccounts(
 	);
 	const challenge = async () =>
 		(
-			await run.Auth.run("login", {
-				email: bia.email,
-				password: WORK_PASSWORD,
-			})
+			await run.Auth.run(
+				"login",
+				{ email: bia.email, password: WORK_PASSWORD },
+				DEVICE,
+			)
 		).challenge as string;
-	await run.Auth.run("verify", {
-		challenge: await challenge(),
-		code: recoveryCodes[0],
-	});
+	await run.Auth.run(
+		"verify",
+		{ challenge: await challenge(), code: recoveryCodes[0] },
+		DEVICE,
+	);
 	const openChallenge = await challenge();
+
+	// A second factor half turned on: a secret waits for its first code.
+	const kai = await signUp("kai");
+	const started = await run.Auth.run(
+		"start",
+		{ id: kai.id, currentPassword: WORK_PASSWORD },
+		as(kai.id),
+	);
+
+	/** Two changes of an email: one confirmed, one still waiting. */
+	const changes: Record<string, { id: string; token: string }> = {};
+	for (const name of ["iris", "jo"]) {
+		const account = await signUp(name);
+		await run.Auth.run(
+			"changeEmail",
+			{
+				id: account.id,
+				currentPassword: WORK_PASSWORD,
+				email: `${name}.new@example.com`,
+			},
+			as(account.id),
+		);
+		await app.deliveries.drain();
+		changes[name] = {
+			id: account.id,
+			token: tokenTo(`${name}.new@example.com`) as string,
+		};
+	}
+	await run.Auth.run("verifyEmail", { token: changes.iris?.token });
 
 	/** Two password links: one redeemed, one not. */
 	const [cid, duda] = [await signUp("cid"), await signUp("duda")];
@@ -106,12 +138,27 @@ export async function recordAccounts(
 	};
 	const invitation = sql ? await invite() : undefined;
 
-	const made = await app.outputs.Api.operations
-		.find((operation: any) => operation.id === "Access.create")
-		.invoke(
-			{ name: "program", scopes: ["read"] },
-			{ principal: { subject: ana.id, scopes: ["read"] } },
-		);
+	const principal = { principal: { subject: ana.id, scopes: ["read"] } };
+	const invoke = async (id: string, input: object) => {
+		const answer = await app.outputs.Api.operations
+			.find((operation: any) => operation.id === id)
+			.invoke(input, principal);
+		return answer.value ?? answer;
+	};
+	const made = await invoke("Access.create", {
+		name: "program",
+		scopes: ["read"],
+	});
+	const expiring = await invoke("Access.create", {
+		name: "expiring",
+		scopes: ["read"],
+		expiresAt: "2100-01-01T00:00:00.000Z",
+	});
+	const revoked = await invoke("Access.create", {
+		name: "revoked",
+		scopes: ["read"],
+	});
+	await invoke("Access.revoke", { id: revoked.item.id });
 	await (app.repositories.Identities as any).create({
 		issuer: "https://id.stored.test",
 		subject: "subject-1",
@@ -128,7 +175,12 @@ export async function recordAccounts(
 		reset: { used: usedReset, open: openReset, email: duda.email },
 		link: { used: links.eva, open: links.fabi, token: entered.json.token },
 		...(invitation && { invite: invitation }),
-		apiKey: (made.value ?? made).key as string,
+		apiKey: made.key as string,
+		expiringKey: expiring.key as string,
+		revokedKey: revoked.key as string,
+		kai: { ...kai, secret: started.secret as string },
+		change: { used: changes.iris, open: changes.jo },
+		identity: { issuer: "https://id.stored.test", subject: "subject-1" },
 		devices: plain(await (app.repositories.Devices as any).findMany({})),
 		...(sql && {
 			members: plain(await (app.repositories.Members as any).findMany({})),
@@ -142,6 +194,10 @@ export async function recordAccounts(
 		openReset,
 		openLink: held.link.open?.token,
 		apiKey: held.apiKey,
+		expiringKey: held.expiringKey,
+		revokedKey: held.revokedKey,
+		pendingSecret: held.kai.secret,
+		openChange: held.change.open?.token,
 	})
 		.filter(([, value]) => typeof value !== "string" || value === "")
 		.map(([name]) => name);

@@ -17,9 +17,11 @@ import * as drizzle from "@afora/drizzle";
 import * as adapters from "../../src/adapters";
 import * as experimental from "../../src/experimental";
 import * as core from "../../src/index";
-import { declare, type Version } from "./app/repositories";
+import { declare, VERSIONS } from "./app/repositories";
 import {
+	DEVICE,
 	declareWork,
+	HELD_KEY,
 	IDEMPOTENCY_KEY,
 	NEW_PASSWORD,
 	totpAt,
@@ -35,6 +37,7 @@ import {
 	fixture,
 	openStore,
 	STORES,
+	told,
 } from "./stores";
 
 setDefaultTimeout(120_000);
@@ -84,187 +87,273 @@ const ofTheTest = (ran: readonly string[]) =>
 
 for (const store of STORES) {
 	describe.skipIf(!available[store])(`stored work on ${store}`, () => {
-		it("a job enqueued by beta 7 runs once (#696)", async () => {
-			const { app, ran, published, deliveries, held, clock, sql } =
-				await loaded(store);
-			// Every row, whole, as beta 7 read it.
-			expect(await deliveries()).toEqual(held.delivery.deliveries);
+		it(
+			"a job enqueued by beta 7 runs once (#696)",
+			told(async () => {
+				const { app, ran, published, deliveries, held, clock, sql } =
+					await loaded(store);
+				// Every row, whole, as beta 7 read it.
+				const stored = held.delivery.deliveries;
+				expect(await deliveries()).toEqual(stored);
 
-			expect(await drain(app)).toMatchObject({ failed: 0, dead: 0 });
-			// What was pending, and nothing that was done or dead. The one that
-			// was running keeps its lease.
-			expect(ofTheTest(ran)).toEqual(["receipt:pending"]);
-			// The one held goes after the one before it.
-			expect(published).toEqual(sql ? ["placed", "confirmed"] : []);
+				expect(await drain(app)).toMatchObject({ failed: 0, dead: 0 });
+				// Past the leases and the wait of a failed attempt.
+				clock.advance({ minutes: 10 });
+				expect(await drain(app)).toMatchObject({ failed: 0, dead: 0 });
+				await drain(app);
 
-			clock.advance({ minutes: 10 });
-			await drain(app);
-			expect(ofTheTest(ran)).toEqual(["receipt:pending", "slow"]);
-			await drain(app);
-			expect(ofTheTest(ran)).toEqual(["receipt:pending", "slow"]);
-
-			// A key that beta 7 took is still taken, and a tick is one row.
-			for (const note of ["done", "pending"]) {
-				const again = await app.jobs.receipt.enqueue({ note }, { key: note });
-				expect(again.stored).toBe(false);
-			}
-			const keys = (await deliveries()).map((row: any) => row.key);
-			const ticks = keys.filter((key: any) =>
-				key?.startsWith("schedule:tick:"),
-			);
-			expect(new Set(ticks).size).toBe(ticks.length);
-		});
-
-		it("an idempotent call of beta 7 is replayed (#696)", async () => {
-			const { app, ran, held } = await loaded(store);
-			const place = app.outputs.Api.operations.find(
-				(operation: any) => operation.id === "Shop.place",
-			);
-			const options = { idempotencyKey: IDEMPOTENCY_KEY };
-			expect(plain(await place.invoke({ item: "tea" }, options))).toEqual(
-				held.delivery.placed,
-			);
-			expect(ran).toEqual([]);
-			await expect(
-				place.invoke({ item: "another" }, options),
-			).rejects.toMatchObject({ name: "IdempotencyKeyReused" });
-
-			// What was only written, read whole: the log and the endpoint.
-			const entries = await app.repositories.AuditEntries.findMany({});
-			expect(all(entries)).toEqual(held.delivery.audit);
-			const endpoints = await app.repositories.Endpoints.findMany({});
-			expect(plain(endpoints)).toEqual(held.delivery.endpoints);
-			expect(endpoints[0].secret).toBe(WEBHOOK_SECRET);
-		});
-
-		it("tokens of an earlier version are accepted (#696)", async () => {
-			const { app, http, held, clock, sql } = await loaded(store);
-			const { ana, bia, reset, link, invite, apiKey } = held.accounts;
-			const run = app.commands;
-			const refused = { name: "UseCaseInvalidCredentials" };
-
-			const who = await http(
-				"/who",
-				{},
-				{
-					authorization: `Bearer ${ana.token}`,
-				},
-			);
-			expect([who.status, who.json.subject]).toEqual([200, ana.id]);
-			const refreshed = await run.Auth.run("refresh", {
-				refreshToken: ana.refreshToken,
-			});
-			expect(typeof refreshed.token).toBe("string");
-
-			// A challenge left open, with a recovery code not used yet; then the
-			// code of the authenticator, over the secret stored.
-			await expect(
-				run.Auth.run("verify", {
-					challenge: bia.openChallenge,
-					code: bia.recoveryCodes[0],
-				}),
-			).rejects.toMatchObject(refused);
-			const second = await run.Auth.run("verify", {
-				challenge: bia.openChallenge,
-				code: bia.recoveryCodes[1],
-			});
-			expect(second.item.id).toBe(bia.id);
-			const { challenge } = await run.Auth.run("login", {
-				email: bia.email,
-				password: WORK_PASSWORD,
-			});
-			const third = await run.Auth.run("verify", {
-				challenge,
-				code: await totpAt(bia.secret, clock.now()),
-			});
-			expect(third.item.id).toBe(bia.id);
-
-			await expect(
-				run.Auth.run("resetFinish", {
-					token: reset.used,
-					password: NEW_PASSWORD,
-				}),
-			).rejects.toThrow();
-			await run.Auth.run("resetFinish", {
-				token: reset.open,
-				password: NEW_PASSWORD,
-			});
-			const after = await run.Auth.run("login", {
-				email: reset.email,
-				password: NEW_PASSWORD,
-			});
-			expect(typeof after.token).toBe("string");
-
-			const enter = (each: { token: string; cookie: string }) =>
-				http("/enter", { token: each.token }, { cookie: each.cookie });
-			expect((await enter(link.used)).status).toBe(401);
-			expect((await enter(link.open)).status).toBe(200);
-
-			const program = await http(
-				"/who",
-				{},
-				{
-					authorization: `Bearer ${apiKey}`,
-				},
-			);
-			expect(program.status).toBe(200);
-			expect(program.json.subject).toStartWith("apiKey:");
-
-			const { Identities, Devices, Members } = app.repositories;
-			const [identity] = await Identities.findMany({});
-			expect(identity.userId).toBe(ana.id);
-			const found = await Identities.findByIdentity(identity.identity);
-			expect(found?.id).toBe(identity.id);
-			const devices = await Devices.findMany({
-				where: { subject: held.accounts.devices[0].subject },
-			});
-			expect(devices.length).toBeGreaterThan(0);
-
-			if (!sql) return;
-			expect(all(await Members.findMany({}))).toEqual(
-				[...held.accounts.members].sort(byId),
-			);
-			const join = (token: string) =>
-				run.Crews.run(
-					"join",
-					{ token },
-					{ context: { userId: invite.account } },
+				// What was pending or running, once, and nothing done or dead.
+				const noted = stored
+					.filter((row: any) => row.kind === "subscription")
+					.map((row: any) => `noted:${row.payload.event.entity.id}`);
+				expect(noted).toHaveLength(sql ? 2 : 0);
+				expect(ofTheTest(ran).sort()).toEqual(
+					["receipt:pending", "slow", ...noted].sort(),
 				);
-			await expect(join(invite.used)).rejects.toThrow();
-			await join(invite.open);
-			expect(await Members.count({ where: { memberId: invite.account } })).toBe(
-				1,
-			);
-		});
+				// Both events of both orders reach the endpoint, the refused included.
+				expect([...published].sort()).toEqual(
+					sql ? ["confirmed", "confirmed", "placed", "placed"] : [],
+				);
+				const after = await deliveries();
+				const left = after.filter(
+					(row: any) => row.status === "pending" || row.status === "held",
+				);
+				expect(left).toEqual([]);
+
+				// A key that beta 7 took is still taken.
+				for (const note of ["done", "pending"]) {
+					const again = await app.jobs.receipt.enqueue({ note }, { key: note });
+					expect(again.stored).toBe(false);
+				}
+			}),
+		);
+
+		it(
+			"a tick beta 7 stored is not stored again (#696)",
+			told(async () => {
+				// The application at the time of the tick: its schedule has to find
+				// the delivery of that window under the key it was stored with.
+				const { app, deliveries, held, clock } = await loaded(store);
+				const ticksOf = (rows: any[]) =>
+					rows.filter((row) => row.payload?.note === "tick");
+				const stored = ticksOf(held.delivery.deliveries);
+				expect(stored.length).toBeGreaterThan(0);
+				clock.set(stored.at(-1).createdAt);
+				await drain(app);
+				expect(ticksOf(await deliveries()).map((row: any) => row.id)).toEqual(
+					stored.map((row: any) => row.id),
+				);
+			}),
+		);
+
+		it(
+			"an idempotent call of beta 7 is replayed (#696)",
+			told(async () => {
+				const { app, ran, held, clock } = await loaded(store);
+				const place = app.outputs.Api.operations.find(
+					(operation: any) => operation.id === "Shop.place",
+				);
+				const options = { idempotencyKey: IDEMPOTENCY_KEY };
+				expect(plain(await place.invoke({ item: "tea" }, options))).toEqual(
+					held.delivery.placed,
+				);
+				expect(ran).toEqual([]);
+				await expect(
+					place.invoke({ item: "another" }, options),
+				).rejects.toMatchObject({ name: "IdempotencyKeyReused" });
+
+				// What was only written, read whole: the log and the endpoint.
+				const entries = await app.repositories.AuditEntries.findMany({});
+				expect(all(entries)).toEqual(held.delivery.audit);
+				const endpoints = await app.repositories.Endpoints.findMany({});
+				expect(plain(endpoints)).toEqual(held.delivery.endpoints);
+				expect(endpoints[0].secret).toBe(WEBHOOK_SECRET);
+
+				// The call that was running holds its key until its lease ends.
+				const hold = app.outputs.Api.operations.find(
+					(operation: any) => operation.id === "Held.hold",
+				);
+				const held2 = { idempotencyKey: HELD_KEY };
+				await expect(hold.invoke({}, held2)).rejects.toMatchObject({
+					name: "IdempotencyKeyInUse",
+				});
+				expect(ran).toEqual([]);
+				clock.advance({ minutes: 2 });
+				await hold.invoke({}, held2);
+				await hold.invoke({}, held2);
+				expect(ran).toEqual(["hold"]);
+			}),
+		);
+
+		it(
+			"tokens of an earlier version are accepted (#696)",
+			told(async () => {
+				const { app, http, held, clock, sql } = await loaded(store);
+				const { ana, bia, reset, link, invite, apiKey } = held.accounts;
+				const run = app.commands;
+				const refused = { name: "UseCaseInvalidCredentials" };
+
+				const who = await http(
+					"/who",
+					{},
+					{
+						authorization: `Bearer ${ana.token}`,
+					},
+				);
+				expect([who.status, who.json.subject]).toEqual([200, ana.id]);
+				const refreshed = await run.Auth.run("refresh", {
+					refreshToken: ana.refreshToken,
+				});
+				expect(typeof refreshed.token).toBe("string");
+
+				// A challenge left open, with a recovery code not used yet; then the
+				// code of the authenticator, over the secret stored.
+				await expect(
+					run.Auth.run(
+						"verify",
+						{ challenge: bia.openChallenge, code: bia.recoveryCodes[0] },
+						DEVICE,
+					),
+				).rejects.toMatchObject(refused);
+				const second = await run.Auth.run(
+					"verify",
+					{ challenge: bia.openChallenge, code: bia.recoveryCodes[1] },
+					DEVICE,
+				);
+				expect(second.item.id).toBe(bia.id);
+				const { challenge } = await run.Auth.run(
+					"login",
+					{ email: bia.email, password: WORK_PASSWORD },
+					DEVICE,
+				);
+				const third = await run.Auth.run(
+					"verify",
+					{ challenge, code: await totpAt(bia.secret, clock.now()) },
+					DEVICE,
+				);
+				expect(third.item.id).toBe(bia.id);
+
+				await expect(
+					run.Auth.run("resetFinish", {
+						token: reset.used,
+						password: NEW_PASSWORD,
+					}),
+				).rejects.toThrow();
+				await run.Auth.run("resetFinish", {
+					token: reset.open,
+					password: NEW_PASSWORD,
+				});
+				const after = await run.Auth.run(
+					"login",
+					{ email: reset.email, password: NEW_PASSWORD },
+					DEVICE,
+				);
+				expect(typeof after.token).toBe("string");
+
+				const enter = (each: { token: string; cookie: string }) =>
+					http("/enter", { token: each.token }, { cookie: each.cookie });
+				expect((await enter(link.used)).status).toBe(401);
+				expect((await enter(link.open)).status).toBe(200);
+
+				const program = await http(
+					"/who",
+					{},
+					{
+						authorization: `Bearer ${apiKey}`,
+					},
+				);
+				expect(program.status).toBe(200);
+				expect(program.json.subject).toStartWith("apiKey:");
+
+				const { Identities, Devices, Members } = app.repositories;
+				const [identity] = await Identities.findMany({});
+				expect(identity.userId).toBe(ana.id);
+				const found = await Identities.findByIdentity(identity.identity);
+				expect(found?.id).toBe(identity.id);
+				const devices = await Devices.findMany({
+					where: { subject: held.accounts.devices[0].subject },
+				});
+				expect(devices.length).toBeGreaterThan(0);
+
+				// A key with an end date is taken, a revoked one is not.
+				const present = (key: string) =>
+					http("/who", {}, { authorization: `Bearer ${key}` });
+				expect((await present(held.accounts.expiringKey)).status).toBe(200);
+				expect((await present(held.accounts.revokedKey)).status).toBe(401);
+
+				// A factor half turned on is finished with its first code.
+				const { kai, change } = held.accounts;
+				const confirmed = await run.Auth.run(
+					"confirm",
+					{ id: kai.id, code: await totpAt(kai.secret, clock.now()) },
+					{ context: { userId: kai.id } },
+				);
+				expect(confirmed.recoveryCodes.length).toBeGreaterThan(1);
+
+				// A change of email: the used link is refused, the open one confirms.
+				await expect(
+					run.Auth.run("verifyEmail", { token: change.used.token }),
+				).rejects.toThrow();
+				await run.Auth.run("verifyEmail", { token: change.open.token });
+				const { Users } = app.repositories;
+				expect((await Users.findById(change.open.id))?.email).toBe(
+					"jo.new@example.com",
+				);
+
+				// The identity is the one of its issuer and subject: a second is not made.
+				await expect(
+					Identities.create({ ...held.accounts.identity, userId: bia.id }),
+				).rejects.toMatchObject({ name: "RepositoryUniqueViolation" });
+
+				if (!sql) return;
+				expect(all(await Members.findMany({}))).toEqual(
+					[...held.accounts.members].sort(byId),
+				);
+				const join = (token: string) =>
+					run.Crews.run(
+						"join",
+						{ token },
+						{ context: { userId: invite.account } },
+					);
+				await expect(join(invite.used)).rejects.toThrow();
+				await join(invite.open);
+				expect(
+					await Members.count({ where: { memberId: invite.account } }),
+				).toBe(1);
+			}),
+		);
 	});
 }
 
 /** The tokens of the published versions: no session, `since` and `ver` only. */
-for (const version of ["27.0.0", "27.1.0-rc.4"] as const) {
+for (const version of VERSIONS.filter((each) => each !== BETA7)) {
 	describe(`tokens of ${version}`, () => {
-		it("tokens of an earlier version are accepted (#696)", async () => {
-			await clockAt(version);
-			const held = await fixture(version, "held.json");
-			process.env.STORED_JWT_SECRET = held.jwtSecret;
-			const { tables, application } = declare(version as Version);
-			const provider = await openStore(
-				await fixture(version, "sqlite.json"),
-				"sqlite",
-				{ tables },
-			);
-			const { app } = application(provider, true);
-			await app.migrate({ mode: "apply" });
-			const { token, refreshToken, userId } = held.sqlite.accounts;
-			const jwt = adapters.jwtOf({
-				secret: { env: "STORED_JWT_SECRET" },
-				issuer: "stored",
-			});
-			expect((await jwt.verify(token)).subject).toBe(userId);
-			const refreshed = await app.commands.Accounts.run("refresh", {
-				refreshToken,
-			});
-			expect((await jwt.verify(refreshed.token)).subject).toBe(userId);
-		});
+		it(
+			"tokens of an earlier version are accepted (#696)",
+			told(async () => {
+				await clockAt(version);
+				const held = await fixture(version, "held.json");
+				process.env.STORED_JWT_SECRET = held.jwtSecret;
+				const { tables, application } = declare(version);
+				const provider = await openStore(
+					await fixture(version, "sqlite.json"),
+					"sqlite",
+					{ tables },
+				);
+				const { app } = application(provider, true);
+				await app.migrate({ mode: "apply" });
+				const { token, refreshToken, userId } = held.sqlite.accounts;
+				const jwt = adapters.jwtOf({
+					secret: { env: "STORED_JWT_SECRET" },
+					issuer: "stored",
+				});
+				expect((await jwt.verify(token)).subject).toBe(userId);
+				const refreshed = await app.commands.Accounts.run("refresh", {
+					refreshToken,
+				});
+				expect((await jwt.verify(refreshed.token)).subject).toBe(userId);
+			}),
+		);
 	});
 }
 

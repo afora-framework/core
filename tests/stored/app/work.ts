@@ -21,6 +21,12 @@ export const NEW_PASSWORD = "Not-a-real-password-28";
 /** Of the shape of a webhook secret, and obviously fake. */
 export const WEBHOOK_SECRET = `whsec_${"A".repeat(43)}=`;
 export const IDEMPOTENCY_KEY = "stored-idempotency-key-0001";
+/** Of the call that was running when the recorder stopped. */
+export const HELD_KEY = "stored-idempotency-key-0002";
+/** What a call that opens a session is told of its device. */
+export const DEVICE = {
+	context: { agent: "a browser", address: "203.0.113.7" },
+};
 const YEARS = 60 * 60 * 24 * 365 * 30;
 const LINK_COOKIE = "__Host-email-link";
 
@@ -81,6 +87,7 @@ export function declareWork(
 		StdUseCases,
 		serviceOf,
 		useCaseOf,
+		withStatus,
 	} = lib.core;
 	const experimental = lib.experimental;
 	const ctx = StdUseCases.context;
@@ -99,7 +106,7 @@ export function declareWork(
 				versioned: true,
 				change: ["sessionVersion"],
 				sensitive: ["sessionVersion"],
-				plugins: (c: any) => [c.authenticatable],
+				plugins: (c: any) => [c.authenticatable, c.verifiable],
 			},
 		) {};
 	const User = account("User");
@@ -222,9 +229,11 @@ export function declareWork(
 		"update",
 		"delete",
 	]);
-	const Orders = repository(Order, ["create", "findById", "update"], {
-		audit: true,
-	});
+	const Orders = repository(
+		Order,
+		["create", "findById", "findMany", "update", "delete", "restore"],
+		{ audit: true, deletion: "soft" },
+	);
 	const Deliveries = experimental.deliveriesOf();
 	const IdempotencyKeys = experimental.idempotencyKeysOf();
 	const AuditEntries = experimental.auditEntriesOf();
@@ -276,7 +285,7 @@ export function declareWork(
 		blueprint: blueprintOf((c: any) => ({ item: c.string })),
 		response: blueprintOf((c: any) => ({ id: c.string })),
 		dependencies: { orders: Orders },
-		route: { method: "post", path: "/orders" },
+		route: { method: "post", path: "/orders", statuses: [202] },
 		idempotent: true,
 	}) {
 		async execute({ orders } = this.dependencies) {
@@ -285,7 +294,8 @@ export function declareWork(
 				item: this.input.item,
 				status: "placed",
 			});
-			return { id: order.id };
+			// A status of its own, stored with the answer.
+			return withStatus(202, { id: order.id });
 		}
 	}
 	class Confirm extends useCaseOf({
@@ -298,6 +308,31 @@ export function declareWork(
 			const order = await orders.findById(this.input.id);
 			order.confirm();
 			await orders.update(order);
+			return {};
+		}
+	}
+	/** Run by the subscription to `Order.confirmed`. */
+	class Noted extends useCaseOf({
+		name: "Noted",
+		blueprint: blueprintOf((c: any) => ({ id: c.string })),
+		response: blueprintOf(() => ({})),
+	}) {
+		async execute() {
+			ran.push(`noted:${this.input.id}`);
+			return {};
+		}
+	}
+	/** Set by the recorder: a call that never ends holds its key. */
+	class Hold extends useCaseOf({
+		name: "Hold",
+		blueprint: blueprintOf(() => ({})),
+		response: blueprintOf(() => ({})),
+		route: { method: "post", path: "/hold" },
+		idempotent: true,
+	}) {
+		async execute() {
+			ran.push("hold");
+			if (stuck.forever) await new Promise(() => {});
 			return {};
 		}
 	}
@@ -342,6 +377,7 @@ export function declareWork(
 		refresh: { expiresIn: YEARS },
 	};
 	const attempts = { max: 10, window: { minutes: 15 } };
+	const device = { label: "context.agent", address: "context.address" };
 	const owner = { key: "id", context: "userId" };
 	const factor = { factors: Factors, attempts, owner, access: caller };
 
@@ -358,6 +394,12 @@ export function declareWork(
 		url: "https://app.stored.test/enter",
 		signUp: false,
 	});
+	const SendVerify = ctx.emailVerifySend(Users, {
+		name: "SendVerify",
+		links: Links,
+		mail: Mail,
+		url: "https://app.stored.test/verify",
+	});
 	const SendReset = ctx.passwordResetSend(Users, {
 		name: "SendReset",
 		links: Links,
@@ -368,9 +410,18 @@ export function declareWork(
 	const Auth = commandOf({
 		name: "Auth",
 		useCases: (c: any) => ({
-			register: c.register(Users, { values: { sessionVersion: 0 } }),
-			login: c.login(Users, { token, sessions: Devices, factors: Factors }),
+			register: c.register(Users, {
+				omit: ["emailVerifiedAt"],
+				values: { sessionVersion: 0 },
+			}),
+			login: c.login(Users, {
+				token,
+				sessions: Devices,
+				factors: Factors,
+				device,
+			}),
 			verify: c.loginVerify(Users, {
+				device,
 				token,
 				sessions: Devices,
 				factors: Factors,
@@ -379,6 +430,12 @@ export function declareWork(
 			refresh: c.refresh(Users, { token, sessions: Devices }),
 			start: c.totpStart(Users, { ...factor, issuer: "Stored" }),
 			confirm: c.totpConfirm(Users, factor),
+			changeEmail: c.changeEmail(Users, {
+				job: "sendVerify",
+				attempts: { ...attempts, by: "email" },
+				owner,
+			}),
+			verifyEmail: c.emailVerifyFinish(Users, { links: Links }),
 			resetStart: c.passwordResetStart(Users, {
 				job: "sendReset",
 				attempts: { ...attempts, by: "email" },
@@ -426,9 +483,15 @@ export function declareWork(
 				scopes: ["read"],
 				route: { method: "post", path: "/keys" },
 			}),
+			revoke: c.apiKeyRevoke(Keys, {
+				access: { scopes: ["read"] },
+				route: { method: "post", path: "/keys/revoke" },
+			}),
 			who: Who,
 		}),
 	});
+	const Held = commandOf({ name: "Held", useCases: { hold: Hold } });
+	const Side = commandOf({ name: "Side", useCases: { note: Noted } });
 	const Shop = commandOf({
 		name: "Shop",
 		useCases: { place: Place, confirm: Confirm },
@@ -438,8 +501,9 @@ export function declareWork(
 		}),
 	});
 
-	/** What the publisher received. */
+	/** What the webhook endpoint received, and whether it answers. */
 	const published: string[] = [];
+	const endpoint = { down: false };
 	const auth = {
 		jwt: { secret: token.secret, issuer: "stored" },
 		apiKey: { repository: "Keys" },
@@ -490,12 +554,28 @@ export function declareWork(
 			AuditEntries,
 			Endpoints,
 		},
-		useCases: { SendReceipt, Slow, Broken, SendInvite, SendLink, SendReset },
-		commands: { Auth, Enter, Access, Shop, ...(Crews && { Crews }) },
+		useCases: {
+			SendReceipt,
+			Slow,
+			Broken,
+			SendInvite,
+			SendLink,
+			SendReset,
+			SendVerify,
+		},
+		commands: {
+			Auth,
+			Enter,
+			Access,
+			Shop,
+			Held,
+			Side,
+			...(Crews && { Crews }),
+		},
 		outputs: {
 			Api: outputOf({
 				name: "Api",
-				commands: [Auth, Enter, Access, Shop, ...(Crews ? [Crews] : [])],
+				commands: [Auth, Enter, Access, Shop, Held, ...(Crews ? [Crews] : [])],
 				pipe: [capture({ auth })],
 			}),
 		},
@@ -507,11 +587,15 @@ export function declareWork(
 			}),
 		},
 		publishers: {
-			broker: {
-				publish: async (_topic: string, event: { readonly name: string }) => {
-					published.push(event.name);
+			broker: experimental.webhookPublisher({
+				endpoints: experimental.webhookEndpointsOf(Endpoints),
+				fetch: async (_url: string, init: { readonly body: Uint8Array }) => {
+					if (endpoint.down) throw new Error("the endpoint is down");
+					const { type } = JSON.parse(new TextDecoder().decode(init.body));
+					published.push(type);
+					return new Response(null);
 				},
-			},
+			}),
 		},
 		delivery: { repository: Deliveries, retention: { days: 365 } },
 		idempotency: { repository: IdempotencyKeys, retention: { days: 365 } },
@@ -523,7 +607,17 @@ export function declareWork(
 			sendInvite: { run: SendInvite },
 			sendLink: { run: SendLink },
 			sendReset: { run: SendReset },
+			sendVerify: { run: SendVerify },
 		},
+		...(sql && {
+			subscriptions: {
+				noteConfirmed: {
+					on: "Order.confirmed",
+					run: "Side.note",
+					input: { id: "$event.id" },
+				},
+			},
+		}),
 		queues: { slow: {} },
 		schedules: {
 			tick: { job: "receipt", every: { minutes: 5 }, input: { note: "tick" } },
@@ -590,6 +684,7 @@ export function declareWork(
 		ran,
 		stuck,
 		published,
+		endpoint,
 		outbox,
 		http,
 		deliveries,

@@ -235,6 +235,12 @@ for (const store of STORES) {
 					"fulfilled",
 					"rejected",
 				]);
+				// The loser lost the value, at the check of `register` or at the
+				// write: no other failure, a busy store included, counts.
+				const lost = ends.find((end) => end.status === "rejected");
+				expect((lost as PromiseRejectedResult).reason.name).toMatch(
+					/^(RepositoryUniqueViolation|UseCaseEntityConflict)$/,
+				);
 				const rows = await app.repositories.Users.findMany({
 					where: { slug: input.slug },
 				});

@@ -401,6 +401,404 @@
 		}
 	},
 	"work on sqlite": {
+		"lock": {
+			"lockVersion": 1,
+			"entities": {
+				"AuditEntry": {
+					"fields": {
+						"action": {
+							"optional": false,
+							"schema": {
+								"enum": ["create", "update", "delete", "restore"]
+							}
+						},
+						"actor": {
+							"optional": false,
+							"schema": {
+								"enum": ["caller", "anonymous", "system"]
+							}
+						},
+						"changes": {
+							"optional": false,
+							"schema": {}
+						},
+						"entity": {
+							"optional": false,
+							"schema": {
+								"type": "string"
+							}
+						},
+						"entityId": {
+							"optional": false,
+							"schema": {
+								"type": "string"
+							}
+						},
+						"keptUntil": {
+							"optional": true,
+							"schema": {
+								"format": "date-time",
+								"type": "string"
+							}
+						},
+						"name": {
+							"optional": true,
+							"schema": {
+								"type": "string"
+							}
+						},
+						"operation": {
+							"optional": true,
+							"schema": {
+								"type": "string"
+							}
+						},
+						"previous": {
+							"optional": false,
+							"schema": {
+								"enum": ["held", "read", "none"]
+							}
+						},
+						"principal": {
+							"optional": true,
+							"schema": {
+								"type": "string"
+							}
+						},
+						"scopes": {
+							"optional": false,
+							"schema": {
+								"items": {
+									"type": "string"
+								},
+								"type": "array"
+							}
+						},
+						"tenant": {
+							"optional": false,
+							"schema": {
+								"type": "string"
+							}
+						},
+						"useCase": {
+							"optional": true,
+							"schema": {
+								"type": "string"
+							}
+						}
+					},
+					"previousNames": [],
+					"schemaVersion": 1,
+					"unique": []
+				},
+				"Delivery": {
+					"fields": {
+						"attempts": {
+							"optional": false,
+							"schema": {
+								"type": "integer"
+							}
+						},
+						"claimedBy": {
+							"optional": true,
+							"schema": {
+								"type": "string"
+							}
+						},
+						"dueAt": {
+							"optional": false,
+							"schema": {
+								"format": "date-time",
+								"type": "string"
+							}
+						},
+						"key": {
+							"optional": true,
+							"schema": {
+								"type": "string"
+							},
+							"unique": true
+						},
+						"kind": {
+							"optional": false,
+							"schema": {
+								"enum": ["publish", "subscription", "job"]
+							}
+						},
+						"lastError": {
+							"optional": true,
+							"schema": {
+								"type": "string"
+							}
+						},
+						"next": {
+							"optional": true,
+							"schema": {
+								"pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+								"type": "string"
+							}
+						},
+						"payload": {
+							"optional": false,
+							"schema": {}
+						},
+						"queue": {
+							"optional": false,
+							"schema": {
+								"type": "string"
+							}
+						},
+						"status": {
+							"optional": false,
+							"schema": {
+								"enum": ["pending", "held", "done", "dead"]
+							}
+						},
+						"target": {
+							"optional": false,
+							"schema": {
+								"type": "string"
+							}
+						}
+					},
+					"previousNames": [],
+					"schemaVersion": 1,
+					"unique": ["key"]
+				},
+				"Device": {
+					"fields": {},
+					"previousNames": [],
+					"schemaVersion": 1,
+					"unique": []
+				},
+				"EmailLink": {
+					"fields": {},
+					"previousNames": [],
+					"schemaVersion": 1,
+					"unique": []
+				},
+				"Factor": {
+					"fields": {},
+					"previousNames": [],
+					"schemaVersion": 1,
+					"unique": []
+				},
+				"IdempotencyKey": {
+					"fields": {
+						"answer": {
+							"optional": true,
+							"schema": {
+								"type": "string"
+							}
+						},
+						"claimedBy": {
+							"optional": false,
+							"schema": {
+								"type": "string"
+							}
+						},
+						"fingerprint": {
+							"optional": false,
+							"schema": {
+								"type": "string"
+							}
+						},
+						"httpStatus": {
+							"optional": true,
+							"schema": {
+								"type": "integer"
+							}
+						},
+						"keptUntil": {
+							"optional": false,
+							"schema": {
+								"format": "date-time",
+								"type": "string"
+							}
+						},
+						"leaseUntil": {
+							"optional": false,
+							"schema": {
+								"format": "date-time",
+								"type": "string"
+							}
+						},
+						"operation": {
+							"optional": false,
+							"schema": {
+								"type": "string"
+							}
+						},
+						"status": {
+							"optional": false,
+							"schema": {
+								"enum": ["running", "done"]
+							}
+						}
+					},
+					"previousNames": [],
+					"schemaVersion": 1,
+					"unique": []
+				},
+				"Identity": {
+					"fields": {},
+					"previousNames": [],
+					"schemaVersion": 1,
+					"unique": []
+				},
+				"Invitation": {
+					"fields": {},
+					"previousNames": [],
+					"schemaVersion": 1,
+					"unique": []
+				},
+				"Key": {
+					"fields": {
+						"name": {
+							"optional": false,
+							"schema": {
+								"type": "string"
+							}
+						}
+					},
+					"previousNames": [],
+					"schemaVersion": 1,
+					"unique": []
+				},
+				"Link": {
+					"fields": {},
+					"previousNames": [],
+					"schemaVersion": 1,
+					"unique": []
+				},
+				"Member": {
+					"fields": {},
+					"previousNames": [],
+					"schemaVersion": 1,
+					"unique": []
+				},
+				"Order": {
+					"fields": {
+						"item": {
+							"optional": false,
+							"schema": {
+								"type": "string"
+							}
+						},
+						"status": {
+							"optional": false,
+							"schema": {
+								"type": "string"
+							}
+						}
+					},
+					"previousNames": [],
+					"schemaVersion": 1,
+					"unique": []
+				},
+				"Reader": {
+					"fields": {
+						"email": {
+							"optional": false,
+							"schema": {
+								"format": "email",
+								"maxLength": 254,
+								"type": "string"
+							},
+							"unique": true
+						},
+						"plan": {
+							"optional": false,
+							"schema": {
+								"type": "string"
+							}
+						}
+					},
+					"previousNames": [],
+					"schemaVersion": 1,
+					"unique": ["email"]
+				},
+				"User": {
+					"fields": {
+						"sessionVersion": {
+							"optional": false,
+							"schema": {
+								"type": "integer"
+							}
+						}
+					},
+					"previousNames": [],
+					"schemaVersion": 1,
+					"unique": []
+				},
+				"WebhookEndpoint": {
+					"fields": {
+						"active": {
+							"optional": false,
+							"schema": {
+								"type": "boolean"
+							}
+						},
+						"failures": {
+							"optional": false,
+							"schema": {
+								"minimum": 0,
+								"type": "integer"
+							}
+						},
+						"secret": {
+							"optional": false,
+							"schema": {
+								"pattern": "^whsec_[A-Za-z0-9+/]{32,88}={0,2}$",
+								"type": "string"
+							}
+						},
+						"topics": {
+							"optional": false,
+							"schema": {
+								"items": {
+									"minLength": 1,
+									"type": "string"
+								},
+								"maxItems": 100,
+								"minItems": 1,
+								"type": "array"
+							}
+						},
+						"url": {
+							"optional": false,
+							"schema": {
+								"allOf": [
+									{
+										"pattern": "^(?![^:]*:(?:[\\t\\n\\r]*[/\\\\])*[^/\\\\?#]*@)"
+									}
+								],
+								"format": "url",
+								"maxLength": 2048,
+								"pattern": "^[\\x00-\\x20]*(?:[hH][\\t\\n\\r]*[tT][\\t\\n\\r]*[tT][\\t\\n\\r]*[pP][\\t\\n\\r]*[sS])[\\t\\n\\r]*:",
+								"type": "string"
+							}
+						}
+					},
+					"previousNames": [],
+					"schemaVersion": 1,
+					"unique": []
+				},
+				"Workspace": {
+					"fields": {
+						"title": {
+							"optional": false,
+							"schema": {
+								"type": "string"
+							}
+						}
+					},
+					"previousNames": [],
+					"schemaVersion": 1,
+					"unique": []
+				}
+			}
+		},
 		"tokens": {
 			"access": {
 				"header": {
@@ -456,7 +854,7 @@
 				"CREATE TABLE \"w_members\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"createdAt\" text NOT NULL,\n\t\"updatedAt\" text,\n\t\"deletedAt\" text,\n\t\"version\" integer NOT NULL,\n\t\"teamId\" text NOT NULL,\n\t\"memberId\" text NOT NULL,\n\t\"role\" text NOT NULL,\n\t\"membership\" text NOT NULL\n)",
 				"CREATE TABLE \"w_orders\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"createdAt\" text NOT NULL,\n\t\"updatedAt\" text,\n\t\"deletedAt\" text,\n\t\"item\" text NOT NULL,\n\t\"status\" text NOT NULL\n)",
 				"CREATE TABLE \"w_readers\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"createdAt\" text NOT NULL,\n\t\"updatedAt\" text,\n\t\"deletedAt\" text,\n\t\"email\" text NOT NULL,\n\t\"plan\" text NOT NULL\n)",
-				"CREATE TABLE \"w_users\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"createdAt\" text NOT NULL,\n\t\"updatedAt\" text,\n\t\"deletedAt\" text,\n\t\"version\" integer NOT NULL,\n\t\"sessionVersion\" integer NOT NULL,\n\t\"email\" text NOT NULL,\n\t\"password\" text NOT NULL\n)",
+				"CREATE TABLE \"w_users\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"createdAt\" text NOT NULL,\n\t\"updatedAt\" text,\n\t\"deletedAt\" text,\n\t\"version\" integer NOT NULL,\n\t\"sessionVersion\" integer NOT NULL,\n\t\"email\" text NOT NULL,\n\t\"password\" text NOT NULL,\n\t\"emailVerifiedAt\" text\n)",
 				"CREATE TABLE \"w_workspaces\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"createdAt\" text NOT NULL,\n\t\"updatedAt\" text,\n\t\"deletedAt\" text,\n\t\"title\" text NOT NULL\n)",
 				"CREATE UNIQUE INDEX \"w_deliveries_key_unique\" ON \"w_deliveries\" (\"key\")",
 				"CREATE UNIQUE INDEX \"w_email_links_digest_unique\" ON \"w_email_links\" (\"digest\")",
@@ -494,6 +892,13 @@
 										"key": "string"
 									}
 								]
+							},
+							{
+								"json": [
+									{
+										"oneOf": []
+									}
+								]
 							}
 						]
 					},
@@ -503,20 +908,35 @@
 					"entityId": "<uuid>",
 					"id": "<uuid>",
 					"keptUntil": "<date>",
-					"name": "null",
-					"operation": "string",
+					"name": {
+						"oneOf": ["null", "string"]
+					},
+					"operation": {
+						"oneOf": ["null", "string"]
+					},
 					"previous": "string",
-					"principal": "null",
+					"principal": {
+						"oneOf": ["null", "string"]
+					},
 					"scopes": {
-						"json": [
+						"oneOf": [
 							{
-								"oneOf": []
+								"json": ["string"]
+							},
+							{
+								"json": [
+									{
+										"oneOf": []
+									}
+								]
 							}
 						]
 					},
 					"tenant": "string",
 					"updatedAt": "null",
-					"useCase": "string"
+					"useCase": {
+						"oneOf": ["null", "string"]
+					}
 				},
 				"w_deliveries": {
 					"_rowid_": "number",
@@ -542,6 +962,15 @@
 						"oneOf": [
 							{
 								"json": {
+									"account": "<uuid>",
+									"email": "string",
+									"expiresAt": "<date>",
+									"requestedAt": "<date>",
+									"seal": "<hex64>"
+								}
+							},
+							{
+								"json": {
 									"browser": "<hex64>",
 									"email": "string",
 									"expiresAt": "<date>",
@@ -559,6 +988,31 @@
 									"email": "string",
 									"expiresAt": "<date>",
 									"requestedAt": "<date>"
+								}
+							},
+							{
+								"json": {
+									"email": "string",
+									"noticeAt": "<date>"
+								}
+							},
+							{
+								"json": {
+									"endpoint": "<uuid>",
+									"event": {
+										"command": "string",
+										"entity": {
+											"createdAt": "<date>",
+											"id": "<uuid>",
+											"item": "string",
+											"status": "string",
+											"updatedAt": "<date>"
+										},
+										"name": "string",
+										"operation": "string"
+									},
+									"occurredAt": "<date>",
+									"topic": "string"
 								}
 							},
 							{
@@ -603,12 +1057,12 @@
 				},
 				"w_devices": {
 					"_rowid_": "number",
-					"address": "null",
+					"address": "string",
 					"createdAt": "<date>",
 					"deletedAt": "null",
 					"generation": "number",
 					"id": "<uuid>",
-					"label": "null",
+					"label": "string",
 					"subject": "string",
 					"updatedAt": "null"
 				},
@@ -646,42 +1100,72 @@
 				"w_factors": {
 					"_rowid_": "number",
 					"challenge": "<hex64>",
-					"challengeSeal": "<hex64>",
-					"challengeUntil": "<date>",
-					"confirmedAt": "<date>",
+					"challengeSeal": {
+						"oneOf": ["<hex64>", "null"]
+					},
+					"challengeUntil": {
+						"oneOf": ["<date>", "null"]
+					},
+					"confirmedAt": {
+						"oneOf": ["<date>", "null"]
+					},
 					"createdAt": "<date>",
 					"deletedAt": "null",
 					"id": "<uuid>",
-					"pending": "null",
-					"pendingSeal": "null",
-					"pendingUntil": "null",
-					"recovery": {
-						"json": ["<hex64>"]
+					"pending": {
+						"oneOf": ["null", "string"]
 					},
-					"secret": "string",
+					"pendingSeal": {
+						"oneOf": ["<hex64>", "null"]
+					},
+					"pendingUntil": {
+						"oneOf": ["<date>", "null"]
+					},
+					"recovery": {
+						"oneOf": [
+							"null",
+							{
+								"json": ["<hex64>"]
+							}
+						]
+					},
+					"secret": {
+						"oneOf": ["null", "string"]
+					},
 					"step": "number",
 					"subject": "<uuid>",
-					"updatedAt": "<date>",
+					"updatedAt": {
+						"oneOf": ["<date>", "null"]
+					},
 					"version": "number"
 				},
 				"w_idempotency": {
 					"_rowid_": "number",
 					"answer": {
-						"json": {
-							"id": "<uuid>"
-						}
+						"oneOf": [
+							"null",
+							{
+								"json": {
+									"id": "<uuid>"
+								}
+							}
+						]
 					},
 					"claimedBy": "<uuid>",
 					"createdAt": "<date>",
 					"deletedAt": "null",
 					"fingerprint": "<hex64>",
-					"httpStatus": "null",
+					"httpStatus": {
+						"oneOf": ["null", "number"]
+					},
 					"id": "<hex64>",
 					"keptUntil": "<date>",
 					"leaseUntil": "<date>",
 					"operation": "string",
 					"status": "string",
-					"updatedAt": "<date>",
+					"updatedAt": {
+						"oneOf": ["<date>", "null"]
+					},
 					"version": "number"
 				},
 				"w_identities": {
@@ -724,15 +1208,21 @@
 					"createdBy": "<uuid>",
 					"deletedAt": "null",
 					"digest": "<hex64>",
-					"expiresAt": "null",
+					"expiresAt": {
+						"oneOf": ["<date>", "null"]
+					},
 					"id": "<uuid>",
 					"name": "string",
 					"prefix": "string",
-					"revokedAt": "null",
+					"revokedAt": {
+						"oneOf": ["<date>", "null"]
+					},
 					"scopes": {
 						"json": ["string"]
 					},
-					"updatedAt": "null",
+					"updatedAt": {
+						"oneOf": ["<date>", "null"]
+					},
 					"version": "number"
 				},
 				"w_links": {
@@ -745,7 +1235,9 @@
 					"id": "<uuid>",
 					"purpose": "string",
 					"requestedAt": "<date>",
-					"seal": "null",
+					"seal": {
+						"oneOf": ["<hex64>", "null"]
+					},
 					"slot": {
 						"json": [
 							{
@@ -777,11 +1269,15 @@
 				"w_orders": {
 					"_rowid_": "number",
 					"createdAt": "<date>",
-					"deletedAt": "null",
+					"deletedAt": {
+						"oneOf": ["<date>", "null"]
+					},
 					"id": "<uuid>",
 					"item": "string",
 					"status": "string",
-					"updatedAt": "<date>"
+					"updatedAt": {
+						"oneOf": ["<date>", "null"]
+					}
 				},
 				"w_readers": {
 					"_rowid_": "number",
@@ -797,6 +1293,9 @@
 					"createdAt": "<date>",
 					"deletedAt": "null",
 					"email": "string",
+					"emailVerifiedAt": {
+						"oneOf": ["<date>", "null"]
+					},
 					"id": "<uuid>",
 					"password": "$argon2id$v=19$m=65536,t=2,p=1",
 					"sessionVersion": "number",
@@ -1177,6 +1676,404 @@
 		}
 	},
 	"work on postgres": {
+		"lock": {
+			"lockVersion": 1,
+			"entities": {
+				"AuditEntry": {
+					"fields": {
+						"action": {
+							"optional": false,
+							"schema": {
+								"enum": ["create", "update", "delete", "restore"]
+							}
+						},
+						"actor": {
+							"optional": false,
+							"schema": {
+								"enum": ["caller", "anonymous", "system"]
+							}
+						},
+						"changes": {
+							"optional": false,
+							"schema": {}
+						},
+						"entity": {
+							"optional": false,
+							"schema": {
+								"type": "string"
+							}
+						},
+						"entityId": {
+							"optional": false,
+							"schema": {
+								"type": "string"
+							}
+						},
+						"keptUntil": {
+							"optional": true,
+							"schema": {
+								"format": "date-time",
+								"type": "string"
+							}
+						},
+						"name": {
+							"optional": true,
+							"schema": {
+								"type": "string"
+							}
+						},
+						"operation": {
+							"optional": true,
+							"schema": {
+								"type": "string"
+							}
+						},
+						"previous": {
+							"optional": false,
+							"schema": {
+								"enum": ["held", "read", "none"]
+							}
+						},
+						"principal": {
+							"optional": true,
+							"schema": {
+								"type": "string"
+							}
+						},
+						"scopes": {
+							"optional": false,
+							"schema": {
+								"items": {
+									"type": "string"
+								},
+								"type": "array"
+							}
+						},
+						"tenant": {
+							"optional": false,
+							"schema": {
+								"type": "string"
+							}
+						},
+						"useCase": {
+							"optional": true,
+							"schema": {
+								"type": "string"
+							}
+						}
+					},
+					"previousNames": [],
+					"schemaVersion": 1,
+					"unique": []
+				},
+				"Delivery": {
+					"fields": {
+						"attempts": {
+							"optional": false,
+							"schema": {
+								"type": "integer"
+							}
+						},
+						"claimedBy": {
+							"optional": true,
+							"schema": {
+								"type": "string"
+							}
+						},
+						"dueAt": {
+							"optional": false,
+							"schema": {
+								"format": "date-time",
+								"type": "string"
+							}
+						},
+						"key": {
+							"optional": true,
+							"schema": {
+								"type": "string"
+							},
+							"unique": true
+						},
+						"kind": {
+							"optional": false,
+							"schema": {
+								"enum": ["publish", "subscription", "job"]
+							}
+						},
+						"lastError": {
+							"optional": true,
+							"schema": {
+								"type": "string"
+							}
+						},
+						"next": {
+							"optional": true,
+							"schema": {
+								"pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+								"type": "string"
+							}
+						},
+						"payload": {
+							"optional": false,
+							"schema": {}
+						},
+						"queue": {
+							"optional": false,
+							"schema": {
+								"type": "string"
+							}
+						},
+						"status": {
+							"optional": false,
+							"schema": {
+								"enum": ["pending", "held", "done", "dead"]
+							}
+						},
+						"target": {
+							"optional": false,
+							"schema": {
+								"type": "string"
+							}
+						}
+					},
+					"previousNames": [],
+					"schemaVersion": 1,
+					"unique": ["key"]
+				},
+				"Device": {
+					"fields": {},
+					"previousNames": [],
+					"schemaVersion": 1,
+					"unique": []
+				},
+				"EmailLink": {
+					"fields": {},
+					"previousNames": [],
+					"schemaVersion": 1,
+					"unique": []
+				},
+				"Factor": {
+					"fields": {},
+					"previousNames": [],
+					"schemaVersion": 1,
+					"unique": []
+				},
+				"IdempotencyKey": {
+					"fields": {
+						"answer": {
+							"optional": true,
+							"schema": {
+								"type": "string"
+							}
+						},
+						"claimedBy": {
+							"optional": false,
+							"schema": {
+								"type": "string"
+							}
+						},
+						"fingerprint": {
+							"optional": false,
+							"schema": {
+								"type": "string"
+							}
+						},
+						"httpStatus": {
+							"optional": true,
+							"schema": {
+								"type": "integer"
+							}
+						},
+						"keptUntil": {
+							"optional": false,
+							"schema": {
+								"format": "date-time",
+								"type": "string"
+							}
+						},
+						"leaseUntil": {
+							"optional": false,
+							"schema": {
+								"format": "date-time",
+								"type": "string"
+							}
+						},
+						"operation": {
+							"optional": false,
+							"schema": {
+								"type": "string"
+							}
+						},
+						"status": {
+							"optional": false,
+							"schema": {
+								"enum": ["running", "done"]
+							}
+						}
+					},
+					"previousNames": [],
+					"schemaVersion": 1,
+					"unique": []
+				},
+				"Identity": {
+					"fields": {},
+					"previousNames": [],
+					"schemaVersion": 1,
+					"unique": []
+				},
+				"Invitation": {
+					"fields": {},
+					"previousNames": [],
+					"schemaVersion": 1,
+					"unique": []
+				},
+				"Key": {
+					"fields": {
+						"name": {
+							"optional": false,
+							"schema": {
+								"type": "string"
+							}
+						}
+					},
+					"previousNames": [],
+					"schemaVersion": 1,
+					"unique": []
+				},
+				"Link": {
+					"fields": {},
+					"previousNames": [],
+					"schemaVersion": 1,
+					"unique": []
+				},
+				"Member": {
+					"fields": {},
+					"previousNames": [],
+					"schemaVersion": 1,
+					"unique": []
+				},
+				"Order": {
+					"fields": {
+						"item": {
+							"optional": false,
+							"schema": {
+								"type": "string"
+							}
+						},
+						"status": {
+							"optional": false,
+							"schema": {
+								"type": "string"
+							}
+						}
+					},
+					"previousNames": [],
+					"schemaVersion": 1,
+					"unique": []
+				},
+				"Reader": {
+					"fields": {
+						"email": {
+							"optional": false,
+							"schema": {
+								"format": "email",
+								"maxLength": 254,
+								"type": "string"
+							},
+							"unique": true
+						},
+						"plan": {
+							"optional": false,
+							"schema": {
+								"type": "string"
+							}
+						}
+					},
+					"previousNames": [],
+					"schemaVersion": 1,
+					"unique": ["email"]
+				},
+				"User": {
+					"fields": {
+						"sessionVersion": {
+							"optional": false,
+							"schema": {
+								"type": "integer"
+							}
+						}
+					},
+					"previousNames": [],
+					"schemaVersion": 1,
+					"unique": []
+				},
+				"WebhookEndpoint": {
+					"fields": {
+						"active": {
+							"optional": false,
+							"schema": {
+								"type": "boolean"
+							}
+						},
+						"failures": {
+							"optional": false,
+							"schema": {
+								"minimum": 0,
+								"type": "integer"
+							}
+						},
+						"secret": {
+							"optional": false,
+							"schema": {
+								"pattern": "^whsec_[A-Za-z0-9+/]{32,88}={0,2}$",
+								"type": "string"
+							}
+						},
+						"topics": {
+							"optional": false,
+							"schema": {
+								"items": {
+									"minLength": 1,
+									"type": "string"
+								},
+								"maxItems": 100,
+								"minItems": 1,
+								"type": "array"
+							}
+						},
+						"url": {
+							"optional": false,
+							"schema": {
+								"allOf": [
+									{
+										"pattern": "^(?![^:]*:(?:[\\t\\n\\r]*[/\\\\])*[^/\\\\?#]*@)"
+									}
+								],
+								"format": "url",
+								"maxLength": 2048,
+								"pattern": "^[\\x00-\\x20]*(?:[hH][\\t\\n\\r]*[tT][\\t\\n\\r]*[tT][\\t\\n\\r]*[pP][\\t\\n\\r]*[sS])[\\t\\n\\r]*:",
+								"type": "string"
+							}
+						}
+					},
+					"previousNames": [],
+					"schemaVersion": 1,
+					"unique": []
+				},
+				"Workspace": {
+					"fields": {
+						"title": {
+							"optional": false,
+							"schema": {
+								"type": "string"
+							}
+						}
+					},
+					"previousNames": [],
+					"schemaVersion": 1,
+					"unique": []
+				}
+			}
+		},
 		"tokens": {
 			"access": {
 				"header": {
@@ -1232,7 +2129,7 @@
 				"CREATE TABLE \"w_members\" (\"id\" text NOT NULL, \"createdAt\" text NOT NULL, \"updatedAt\" text, \"deletedAt\" text, \"version\" bigint NOT NULL, \"teamId\" jsonb NOT NULL, \"memberId\" jsonb NOT NULL, \"role\" text NOT NULL, \"membership\" text NOT NULL, CONSTRAINT \"w_members_membership_unique\" UNIQUE (membership), CONSTRAINT \"w_members_pkey\" PRIMARY KEY (id))",
 				"CREATE TABLE \"w_orders\" (\"id\" text NOT NULL, \"createdAt\" text NOT NULL, \"updatedAt\" text, \"deletedAt\" text, \"item\" text NOT NULL, \"status\" text NOT NULL, CONSTRAINT \"w_orders_pkey\" PRIMARY KEY (id))",
 				"CREATE TABLE \"w_readers\" (\"id\" text NOT NULL, \"createdAt\" text NOT NULL, \"updatedAt\" text, \"deletedAt\" text, \"email\" text NOT NULL, \"plan\" text NOT NULL, CONSTRAINT \"w_readers_email_unique\" UNIQUE (email), CONSTRAINT \"w_readers_pkey\" PRIMARY KEY (id))",
-				"CREATE TABLE \"w_users\" (\"id\" text NOT NULL, \"createdAt\" text NOT NULL, \"updatedAt\" text, \"deletedAt\" text, \"version\" bigint NOT NULL, \"sessionVersion\" bigint NOT NULL, \"email\" text NOT NULL, \"password\" text NOT NULL, CONSTRAINT \"w_users_email_unique\" UNIQUE (email), CONSTRAINT \"w_users_pkey\" PRIMARY KEY (id))",
+				"CREATE TABLE \"w_users\" (\"id\" text NOT NULL, \"createdAt\" text NOT NULL, \"updatedAt\" text, \"deletedAt\" text, \"version\" bigint NOT NULL, \"sessionVersion\" bigint NOT NULL, \"email\" text NOT NULL, \"password\" text NOT NULL, \"emailVerifiedAt\" text, CONSTRAINT \"w_users_email_unique\" UNIQUE (email), CONSTRAINT \"w_users_pkey\" PRIMARY KEY (id))",
 				"CREATE TABLE \"w_workspaces\" (\"id\" text NOT NULL, \"createdAt\" text NOT NULL, \"updatedAt\" text, \"deletedAt\" text, \"title\" text NOT NULL, CONSTRAINT \"w_workspaces_pkey\" PRIMARY KEY (id))"
 			],
 			"tables": {
@@ -1246,14 +2143,22 @@
 					"entityId": "<uuid>",
 					"id": "<uuid>",
 					"keptUntil": "<date>",
-					"name": "null",
-					"operation": "string",
+					"name": {
+						"oneOf": ["null", "string"]
+					},
+					"operation": {
+						"oneOf": ["null", "string"]
+					},
 					"previous": "string",
-					"principal": "null",
+					"principal": {
+						"oneOf": ["null", "string"]
+					},
 					"scopes": "string",
 					"tenant": "string",
 					"updatedAt": "null",
-					"useCase": "string"
+					"useCase": {
+						"oneOf": ["null", "string"]
+					}
 				},
 				"w_deliveries": {
 					"attempts": "string",
@@ -1284,12 +2189,12 @@
 					"version": "string"
 				},
 				"w_devices": {
-					"address": "null",
+					"address": "string",
 					"createdAt": "<date>",
 					"deletedAt": "null",
 					"generation": "string",
 					"id": "<uuid>",
-					"label": "null",
+					"label": "string",
 					"subject": "string",
 					"updatedAt": "null"
 				},
@@ -1322,39 +2227,66 @@
 				},
 				"w_factors": {
 					"challenge": "<hex64>",
-					"challengeSeal": "<hex64>",
-					"challengeUntil": "<date>",
-					"confirmedAt": "<date>",
+					"challengeSeal": {
+						"oneOf": ["<hex64>", "null"]
+					},
+					"challengeUntil": {
+						"oneOf": ["<date>", "null"]
+					},
+					"confirmedAt": {
+						"oneOf": ["<date>", "null"]
+					},
 					"createdAt": "<date>",
 					"deletedAt": "null",
 					"id": "<uuid>",
-					"pending": "null",
-					"pendingSeal": "null",
-					"pendingUntil": "null",
-					"recovery": "string",
-					"secret": "string",
+					"pending": {
+						"oneOf": ["null", "string"]
+					},
+					"pendingSeal": {
+						"oneOf": ["<hex64>", "null"]
+					},
+					"pendingUntil": {
+						"oneOf": ["<date>", "null"]
+					},
+					"recovery": {
+						"oneOf": ["null", "string"]
+					},
+					"secret": {
+						"oneOf": ["null", "string"]
+					},
 					"step": "string",
 					"subject": "<uuid>",
-					"updatedAt": "<date>",
+					"updatedAt": {
+						"oneOf": ["<date>", "null"]
+					},
 					"version": "string"
 				},
 				"w_idempotency": {
 					"answer": {
-						"json": {
-							"id": "<uuid>"
-						}
+						"oneOf": [
+							"null",
+							{
+								"json": {
+									"id": "<uuid>"
+								}
+							}
+						]
 					},
 					"claimedBy": "<uuid>",
 					"createdAt": "<date>",
 					"deletedAt": "null",
 					"fingerprint": "<hex64>",
-					"httpStatus": "null",
+					"httpStatus": {
+						"oneOf": ["null", "string"]
+					},
 					"id": "<hex64>",
 					"keptUntil": "<date>",
 					"leaseUntil": "<date>",
 					"operation": "string",
 					"status": "string",
-					"updatedAt": "<date>",
+					"updatedAt": {
+						"oneOf": ["<date>", "null"]
+					},
 					"version": "string"
 				},
 				"w_identities": {
@@ -1394,13 +2326,19 @@
 					"createdBy": "<uuid>",
 					"deletedAt": "null",
 					"digest": "<hex64>",
-					"expiresAt": "null",
+					"expiresAt": {
+						"oneOf": ["<date>", "null"]
+					},
 					"id": "<uuid>",
 					"name": "string",
 					"prefix": "string",
-					"revokedAt": "null",
+					"revokedAt": {
+						"oneOf": ["<date>", "null"]
+					},
 					"scopes": "string",
-					"updatedAt": "null",
+					"updatedAt": {
+						"oneOf": ["<date>", "null"]
+					},
 					"version": "string"
 				},
 				"w_links": {
@@ -1412,7 +2350,9 @@
 					"id": "<uuid>",
 					"purpose": "string",
 					"requestedAt": "<date>",
-					"seal": "null",
+					"seal": {
+						"oneOf": ["<hex64>", "null"]
+					},
 					"slot": {
 						"json": [
 							{
@@ -1442,11 +2382,15 @@
 				},
 				"w_orders": {
 					"createdAt": "<date>",
-					"deletedAt": "null",
+					"deletedAt": {
+						"oneOf": ["<date>", "null"]
+					},
 					"id": "<uuid>",
 					"item": "string",
 					"status": "string",
-					"updatedAt": "<date>"
+					"updatedAt": {
+						"oneOf": ["<date>", "null"]
+					}
 				},
 				"w_readers": {
 					"createdAt": "<date>",
@@ -1460,6 +2404,9 @@
 					"createdAt": "<date>",
 					"deletedAt": "null",
 					"email": "string",
+					"emailVerifiedAt": {
+						"oneOf": ["<date>", "null"]
+					},
 					"id": "<uuid>",
 					"password": "$argon2id$v=19$m=65536,t=2,p=1",
 					"sessionVersion": "string",
@@ -1897,6 +2844,404 @@
 		}
 	},
 	"work on dynamodb": {
+		"lock": {
+			"lockVersion": 1,
+			"entities": {
+				"AuditEntry": {
+					"fields": {
+						"action": {
+							"optional": false,
+							"schema": {
+								"enum": ["create", "update", "delete", "restore"]
+							}
+						},
+						"actor": {
+							"optional": false,
+							"schema": {
+								"enum": ["caller", "anonymous", "system"]
+							}
+						},
+						"changes": {
+							"optional": false,
+							"schema": {}
+						},
+						"entity": {
+							"optional": false,
+							"schema": {
+								"type": "string"
+							}
+						},
+						"entityId": {
+							"optional": false,
+							"schema": {
+								"type": "string"
+							}
+						},
+						"keptUntil": {
+							"optional": true,
+							"schema": {
+								"format": "date-time",
+								"type": "string"
+							}
+						},
+						"name": {
+							"optional": true,
+							"schema": {
+								"type": "string"
+							}
+						},
+						"operation": {
+							"optional": true,
+							"schema": {
+								"type": "string"
+							}
+						},
+						"previous": {
+							"optional": false,
+							"schema": {
+								"enum": ["held", "read", "none"]
+							}
+						},
+						"principal": {
+							"optional": true,
+							"schema": {
+								"type": "string"
+							}
+						},
+						"scopes": {
+							"optional": false,
+							"schema": {
+								"items": {
+									"type": "string"
+								},
+								"type": "array"
+							}
+						},
+						"tenant": {
+							"optional": false,
+							"schema": {
+								"type": "string"
+							}
+						},
+						"useCase": {
+							"optional": true,
+							"schema": {
+								"type": "string"
+							}
+						}
+					},
+					"previousNames": [],
+					"schemaVersion": 1,
+					"unique": []
+				},
+				"Delivery": {
+					"fields": {
+						"attempts": {
+							"optional": false,
+							"schema": {
+								"type": "integer"
+							}
+						},
+						"claimedBy": {
+							"optional": true,
+							"schema": {
+								"type": "string"
+							}
+						},
+						"dueAt": {
+							"optional": false,
+							"schema": {
+								"format": "date-time",
+								"type": "string"
+							}
+						},
+						"key": {
+							"optional": true,
+							"schema": {
+								"type": "string"
+							},
+							"unique": true
+						},
+						"kind": {
+							"optional": false,
+							"schema": {
+								"enum": ["publish", "subscription", "job"]
+							}
+						},
+						"lastError": {
+							"optional": true,
+							"schema": {
+								"type": "string"
+							}
+						},
+						"next": {
+							"optional": true,
+							"schema": {
+								"pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+								"type": "string"
+							}
+						},
+						"payload": {
+							"optional": false,
+							"schema": {}
+						},
+						"queue": {
+							"optional": false,
+							"schema": {
+								"type": "string"
+							}
+						},
+						"status": {
+							"optional": false,
+							"schema": {
+								"enum": ["pending", "held", "done", "dead"]
+							}
+						},
+						"target": {
+							"optional": false,
+							"schema": {
+								"type": "string"
+							}
+						}
+					},
+					"previousNames": [],
+					"schemaVersion": 1,
+					"unique": ["key"]
+				},
+				"Device": {
+					"fields": {},
+					"previousNames": [],
+					"schemaVersion": 1,
+					"unique": []
+				},
+				"EmailLink": {
+					"fields": {},
+					"previousNames": [],
+					"schemaVersion": 1,
+					"unique": []
+				},
+				"Factor": {
+					"fields": {},
+					"previousNames": [],
+					"schemaVersion": 1,
+					"unique": []
+				},
+				"IdempotencyKey": {
+					"fields": {
+						"answer": {
+							"optional": true,
+							"schema": {
+								"type": "string"
+							}
+						},
+						"claimedBy": {
+							"optional": false,
+							"schema": {
+								"type": "string"
+							}
+						},
+						"fingerprint": {
+							"optional": false,
+							"schema": {
+								"type": "string"
+							}
+						},
+						"httpStatus": {
+							"optional": true,
+							"schema": {
+								"type": "integer"
+							}
+						},
+						"keptUntil": {
+							"optional": false,
+							"schema": {
+								"format": "date-time",
+								"type": "string"
+							}
+						},
+						"leaseUntil": {
+							"optional": false,
+							"schema": {
+								"format": "date-time",
+								"type": "string"
+							}
+						},
+						"operation": {
+							"optional": false,
+							"schema": {
+								"type": "string"
+							}
+						},
+						"status": {
+							"optional": false,
+							"schema": {
+								"enum": ["running", "done"]
+							}
+						}
+					},
+					"previousNames": [],
+					"schemaVersion": 1,
+					"unique": []
+				},
+				"Identity": {
+					"fields": {},
+					"previousNames": [],
+					"schemaVersion": 1,
+					"unique": []
+				},
+				"Invitation": {
+					"fields": {},
+					"previousNames": [],
+					"schemaVersion": 1,
+					"unique": []
+				},
+				"Key": {
+					"fields": {
+						"name": {
+							"optional": false,
+							"schema": {
+								"type": "string"
+							}
+						}
+					},
+					"previousNames": [],
+					"schemaVersion": 1,
+					"unique": []
+				},
+				"Link": {
+					"fields": {},
+					"previousNames": [],
+					"schemaVersion": 1,
+					"unique": []
+				},
+				"Member": {
+					"fields": {},
+					"previousNames": [],
+					"schemaVersion": 1,
+					"unique": []
+				},
+				"Order": {
+					"fields": {
+						"item": {
+							"optional": false,
+							"schema": {
+								"type": "string"
+							}
+						},
+						"status": {
+							"optional": false,
+							"schema": {
+								"type": "string"
+							}
+						}
+					},
+					"previousNames": [],
+					"schemaVersion": 1,
+					"unique": []
+				},
+				"Reader": {
+					"fields": {
+						"email": {
+							"optional": false,
+							"schema": {
+								"format": "email",
+								"maxLength": 254,
+								"type": "string"
+							},
+							"unique": true
+						},
+						"plan": {
+							"optional": false,
+							"schema": {
+								"type": "string"
+							}
+						}
+					},
+					"previousNames": [],
+					"schemaVersion": 1,
+					"unique": ["email"]
+				},
+				"User": {
+					"fields": {
+						"sessionVersion": {
+							"optional": false,
+							"schema": {
+								"type": "integer"
+							}
+						}
+					},
+					"previousNames": [],
+					"schemaVersion": 1,
+					"unique": []
+				},
+				"WebhookEndpoint": {
+					"fields": {
+						"active": {
+							"optional": false,
+							"schema": {
+								"type": "boolean"
+							}
+						},
+						"failures": {
+							"optional": false,
+							"schema": {
+								"minimum": 0,
+								"type": "integer"
+							}
+						},
+						"secret": {
+							"optional": false,
+							"schema": {
+								"pattern": "^whsec_[A-Za-z0-9+/]{32,88}={0,2}$",
+								"type": "string"
+							}
+						},
+						"topics": {
+							"optional": false,
+							"schema": {
+								"items": {
+									"minLength": 1,
+									"type": "string"
+								},
+								"maxItems": 100,
+								"minItems": 1,
+								"type": "array"
+							}
+						},
+						"url": {
+							"optional": false,
+							"schema": {
+								"allOf": [
+									{
+										"pattern": "^(?![^:]*:(?:[\\t\\n\\r]*[/\\\\])*[^/\\\\?#]*@)"
+									}
+								],
+								"format": "url",
+								"maxLength": 2048,
+								"pattern": "^[\\x00-\\x20]*(?:[hH][\\t\\n\\r]*[tT][\\t\\n\\r]*[tT][\\t\\n\\r]*[pP][\\t\\n\\r]*[sS])[\\t\\n\\r]*:",
+								"type": "string"
+							}
+						}
+					},
+					"previousNames": [],
+					"schemaVersion": 1,
+					"unique": []
+				},
+				"Workspace": {
+					"fields": {
+						"title": {
+							"optional": false,
+							"schema": {
+								"type": "string"
+							}
+						}
+					},
+					"previousNames": [],
+					"schemaVersion": 1,
+					"unique": []
+				}
+			}
+		},
 		"tokens": {
 			"access": {
 				"header": {
@@ -1935,33 +3280,126 @@
 		"rows": {
 			"E#AuditEntryRepository / <uuid>": {
 				"data": {
-					"action": "string",
-					"actor": "string",
-					"changes": [
+					"oneOf": [
 						{
-							"after": "string",
-							"key": "string"
-						}
-					],
-					"createdAt": "<date>",
-					"entity": "string",
-					"entityId": "<uuid>",
-					"id": "<uuid>",
-					"keptUntil": "<date>",
-					"operation": "string",
-					"previous": "string",
-					"scopes": [
+							"action": "string",
+							"actor": "string",
+							"changes": [
+								{
+									"after": "string",
+									"key": "string"
+								}
+							],
+							"createdAt": "<date>",
+							"entity": "string",
+							"entityId": "<uuid>",
+							"id": "<uuid>",
+							"keptUntil": "<date>",
+							"name": "string",
+							"previous": "string",
+							"scopes": [
+								{
+									"oneOf": []
+								}
+							],
+							"tenant": "string"
+						},
 						{
-							"oneOf": []
+							"action": "string",
+							"actor": "string",
+							"changes": [
+								{
+									"after": "string",
+									"key": "string"
+								}
+							],
+							"createdAt": "<date>",
+							"entity": "string",
+							"entityId": "<uuid>",
+							"id": "<uuid>",
+							"keptUntil": "<date>",
+							"operation": "string",
+							"previous": "string",
+							"principal": "string",
+							"scopes": ["string"],
+							"tenant": "string",
+							"useCase": "string"
+						},
+						{
+							"action": "string",
+							"actor": "string",
+							"changes": [
+								{
+									"after": "string",
+									"key": "string"
+								}
+							],
+							"createdAt": "<date>",
+							"entity": "string",
+							"entityId": "<uuid>",
+							"id": "<uuid>",
+							"keptUntil": "<date>",
+							"operation": "string",
+							"previous": "string",
+							"scopes": [
+								{
+									"oneOf": []
+								}
+							],
+							"tenant": "string",
+							"useCase": "string"
+						},
+						{
+							"action": "string",
+							"actor": "string",
+							"changes": [
+								{
+									"after": "string",
+									"key": "string"
+								}
+							],
+							"createdAt": "<date>",
+							"entity": "string",
+							"entityId": "<uuid>",
+							"id": "<uuid>",
+							"keptUntil": "<date>",
+							"previous": "string",
+							"scopes": [
+								{
+									"oneOf": []
+								}
+							],
+							"tenant": "string"
+						},
+						{
+							"action": "string",
+							"actor": "string",
+							"changes": [
+								{
+									"oneOf": []
+								}
+							],
+							"createdAt": "<date>",
+							"entity": "string",
+							"entityId": "<uuid>",
+							"id": "<uuid>",
+							"keptUntil": "<date>",
+							"previous": "string",
+							"scopes": [
+								{
+									"oneOf": []
+								}
+							],
+							"tenant": "string"
 						}
-					],
-					"tenant": "string",
-					"useCase": "string"
+					]
 				},
 				"gsi1pk": "string",
 				"gsi1sk": "string",
 				"gsi2pk": "string",
 				"gsi2sk": "string",
+				"gsi3pk": "string",
+				"gsi3sk": "string",
 				"m": {
 					"json": {}
 				},
@@ -2037,6 +3475,25 @@
 							"id": "<uuid>",
 							"kind": "string",
 							"payload": {
+								"account": "<uuid>",
+								"email": "string",
+								"expiresAt": "<date>",
+								"requestedAt": "<date>",
+								"seal": "<hex64>"
+							},
+							"queue": "string",
+							"status": "string",
+							"target": "string",
+							"updatedAt": "<date>",
+							"version": "<N>"
+						},
+						{
+							"attempts": "<N>",
+							"createdAt": "<date>",
+							"dueAt": "<date>",
+							"id": "<uuid>",
+							"kind": "string",
+							"payload": {
 								"browser": "<hex64>",
 								"email": "string",
 								"expiresAt": "<date>",
@@ -2080,6 +3537,22 @@
 							"target": "string",
 							"updatedAt": "<date>",
 							"version": "<N>"
+						},
+						{
+							"attempts": "<N>",
+							"createdAt": "<date>",
+							"dueAt": "<date>",
+							"id": "<uuid>",
+							"kind": "string",
+							"payload": {
+								"email": "string",
+								"noticeAt": "<date>"
+							},
+							"queue": "string",
+							"status": "string",
+							"target": "string",
+							"updatedAt": "<date>",
+							"version": "<N>"
 						}
 					]
 				},
@@ -2102,9 +3575,11 @@
 			},
 			"E#DeviceRepository / <uuid>": {
 				"data": {
+					"address": "string",
 					"createdAt": "<date>",
 					"generation": "<N>",
 					"id": "<uuid>",
+					"label": "string",
 					"subject": "<uuid>"
 				},
 				"m": {
@@ -2152,18 +3627,33 @@
 			},
 			"E#FactorRepository / <uuid>": {
 				"data": {
-					"challenge": "<hex64>",
-					"challengeSeal": "<hex64>",
-					"challengeUntil": "<date>",
-					"confirmedAt": "<date>",
-					"createdAt": "<date>",
-					"id": "<uuid>",
-					"recovery": ["<hex64>"],
-					"secret": "string",
-					"step": "<N>",
-					"subject": "<uuid>",
-					"updatedAt": "<date>",
-					"version": "<N>"
+					"oneOf": [
+						{
+							"challenge": "<hex64>",
+							"challengeSeal": "<hex64>",
+							"challengeUntil": "<date>",
+							"confirmedAt": "<date>",
+							"createdAt": "<date>",
+							"id": "<uuid>",
+							"recovery": ["<hex64>"],
+							"secret": "string",
+							"step": "<N>",
+							"subject": "<uuid>",
+							"updatedAt": "<date>",
+							"version": "<N>"
+						},
+						{
+							"challenge": "<hex64>",
+							"createdAt": "<date>",
+							"id": "<uuid>",
+							"pending": "string",
+							"pendingSeal": "<hex64>",
+							"pendingUntil": "<date>",
+							"step": "<N>",
+							"subject": "<uuid>",
+							"version": "<N>"
+						}
+					]
 				},
 				"m": {
 					"json": {
@@ -2176,21 +3666,37 @@
 			},
 			"E#IdempotencyKeyRepository / <hex64>": {
 				"data": {
-					"answer": {
-						"json": {
-							"id": "<uuid>"
+					"oneOf": [
+						{
+							"answer": {
+								"json": {
+									"id": "<uuid>"
+								}
+							},
+							"claimedBy": "<uuid>",
+							"createdAt": "<date>",
+							"fingerprint": "<hex64>",
+							"httpStatus": "<N>",
+							"id": "<hex64>",
+							"keptUntil": "<date>",
+							"leaseUntil": "<date>",
+							"operation": "string",
+							"status": "string",
+							"updatedAt": "<date>",
+							"version": "<N>"
+						},
+						{
+							"claimedBy": "<uuid>",
+							"createdAt": "<date>",
+							"fingerprint": "<hex64>",
+							"id": "<hex64>",
+							"keptUntil": "<date>",
+							"leaseUntil": "<date>",
+							"operation": "string",
+							"status": "string",
+							"version": "<N>"
 						}
-					},
-					"claimedBy": "<uuid>",
-					"createdAt": "<date>",
-					"fingerprint": "<hex64>",
-					"id": "<hex64>",
-					"keptUntil": "<date>",
-					"leaseUntil": "<date>",
-					"operation": "string",
-					"status": "string",
-					"updatedAt": "<date>",
-					"version": "<N>"
+					]
 				},
 				"m": {
 					"json": {}
@@ -2219,14 +3725,41 @@
 			},
 			"E#KeyRepository / <uuid>": {
 				"data": {
-					"createdAt": "<date>",
-					"createdBy": "<uuid>",
-					"digest": "<hex64>",
-					"id": "<uuid>",
-					"name": "string",
-					"prefix": "string",
-					"scopes": ["string"],
-					"version": "<N>"
+					"oneOf": [
+						{
+							"createdAt": "<date>",
+							"createdBy": "<uuid>",
+							"digest": "<hex64>",
+							"expiresAt": "<date>",
+							"id": "<uuid>",
+							"name": "string",
+							"prefix": "string",
+							"scopes": ["string"],
+							"version": "<N>"
+						},
+						{
+							"createdAt": "<date>",
+							"createdBy": "<uuid>",
+							"digest": "<hex64>",
+							"id": "<uuid>",
+							"name": "string",
+							"prefix": "string",
+							"revokedAt": "<date>",
+							"scopes": ["string"],
+							"updatedAt": "<date>",
+							"version": "<N>"
+						},
+						{
+							"createdAt": "<date>",
+							"createdBy": "<uuid>",
+							"digest": "<hex64>",
+							"id": "<uuid>",
+							"name": "string",
+							"prefix": "string",
+							"scopes": ["string"],
+							"version": "<N>"
+						}
+					]
 				},
 				"m": {
 					"json": {}
@@ -2237,6 +3770,47 @@
 			"E#LinkRepository / <uuid>": {
 				"data": {
 					"oneOf": [
+						{
+							"createdAt": "<date>",
+							"digest": "<hex64>",
+							"email": "string",
+							"expiresAt": "<date>",
+							"id": "<uuid>",
+							"purpose": "string",
+							"requestedAt": "<date>",
+							"seal": "<hex64>",
+							"slot": {
+								"json": [
+									{
+										"oneOf": ["<uuid>", "string"]
+									}
+								]
+							},
+							"subject": "<uuid>",
+							"updatedAt": "<date>",
+							"uses": "<N>",
+							"version": "<N>"
+						},
+						{
+							"createdAt": "<date>",
+							"digest": "<hex64>",
+							"email": "string",
+							"expiresAt": "<date>",
+							"id": "<uuid>",
+							"purpose": "string",
+							"requestedAt": "<date>",
+							"seal": "<hex64>",
+							"slot": {
+								"json": [
+									{
+										"oneOf": ["<uuid>", "string"]
+									}
+								]
+							},
+							"subject": "<uuid>",
+							"uses": "<N>",
+							"version": "<N>"
+						},
 						{
 							"createdAt": "<date>",
 							"digest": "<hex64>",
@@ -2289,10 +3863,28 @@
 			},
 			"E#OrderRepository / <uuid>": {
 				"data": {
-					"createdAt": "<date>",
-					"id": "<uuid>",
-					"item": "string",
-					"status": "string"
+					"oneOf": [
+						{
+							"createdAt": "<date>",
+							"deletedAt": "<date>",
+							"id": "<uuid>",
+							"item": "string",
+							"status": "string"
+						},
+						{
+							"createdAt": "<date>",
+							"id": "<uuid>",
+							"item": "string",
+							"status": "string",
+							"updatedAt": "<date>"
+						},
+						{
+							"createdAt": "<date>",
+							"id": "<uuid>",
+							"item": "string",
+							"status": "string"
+						}
+					]
 				},
 				"m": {
 					"json": {}
@@ -2318,6 +3910,16 @@
 			"E#UserRepository / <uuid>": {
 				"data": {
 					"oneOf": [
+						{
+							"createdAt": "<date>",
+							"email": "string",
+							"emailVerifiedAt": "<date>",
+							"id": "<uuid>",
+							"password": "$argon2id$v=19$m=65536,t=2,p=1",
+							"sessionVersion": "<N>",
+							"updatedAt": "<date>",
+							"version": "<N>"
+						},
 						{
 							"createdAt": "<date>",
 							"email": "string",
@@ -2408,6 +4010,11 @@
 				"pk": "string",
 				"sk": "string"
 			},
+			"U#LinkRepository / \"[\\\"email-change:User\\\",\\\"<uuid>\\\"]\"": {
+				"id": "<uuid>",
+				"pk": "string",
+				"sk": "string"
+			},
 			"U#LinkRepository / \"[\\\"password-reset:User\\\",\\\"<uuid>\\\"]\"": {
 				"id": "<uuid>",
 				"pk": "string",
@@ -2447,12 +4054,27 @@
 				"id": "<uuid>",
 				"pk": "string",
 				"sk": "string"
+			},
+			"U#UserRepository / \"iris.new@example.com\"": {
+				"id": "<uuid>",
+				"pk": "string",
+				"sk": "string"
+			},
+			"U#UserRepository / \"jo@example.com\"": {
+				"id": "<uuid>",
+				"pk": "string",
+				"sk": "string"
+			},
+			"U#UserRepository / \"kai@example.com\"": {
+				"id": "<uuid>",
+				"pk": "string",
+				"sk": "string"
 			}
 		}
 	},
 	"computed": {
 		"secretDigest": "5a628b73dc82ad04dd09ce2e942aac1b6513721b3fa23579de9786edd678afba",
-		"subscriptionDigest": "a8fa7fd60893411a49907b5545ccf9c47ed8073cc38e2ac3b79c4f6156cd7755",
+		"tickKey": "schedule:tick:2027-01-01T09:05:00.000Z",
 		"attemptsKey": "attempts:login:email:ffaac6b2eecf58ef7ae98fb004b89977c18ba1f5bf54a3997640bb1e4bf5b2fb",
 		"counterId": "[\"number\",[[\"projectId\",\"p1\"]]]",
 		"flagBuckets": [2897, 5021, 3676]

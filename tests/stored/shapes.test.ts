@@ -19,6 +19,7 @@ import { drizzle as onPostgres } from "drizzle-orm/bun-sql";
 import { drizzle as onSqlite } from "drizzle-orm/bun-sqlite";
 import * as adapters from "../../src/adapters";
 import { digestOfSecret, sha256Of } from "../../src/core/auth/secret";
+import { tickKeyOf } from "../../src/core/delivery/cron";
 import { flagBucket } from "../../src/core/flags/sha256";
 import { limitKeyOf } from "../../src/core/limits/limit";
 import { sequenceCounterOf } from "../../src/core/repository/sequence";
@@ -238,8 +239,25 @@ async function workShapes(store: Store) {
 		const work = declareWork(lib, { provider, sql });
 		await work.app.migrate({ mode: "apply" });
 		const accounts = await recordAccounts(work, sql);
-		await recordWork(work, sql);
+		await recordWork(work, sql, experimental);
+		// The key of the delivery of one endpoint, with the endpoint it is of.
+		const keyed = (await work.deliveries()).filter(
+			(row: any) => row.kind === "publish" && row.key,
+		);
+		expect(keyed.length > 0).toBe(sql);
+		for (const row of keyed) {
+			const [from, digest, ...more] = row.key.split(":");
+			expect([from, more]).toEqual([
+				expect.stringMatching(/^[0-9a-f-]{36}$/),
+				[],
+			]);
+			expect(digest).toBe(await sha256Of(row.payload.endpoint));
+		}
 		return {
+			// The names and values the entities of afora may hold.
+			lock: JSON.parse(
+				JSON.stringify(adapters.schemaLockOf(work.app.describe())),
+			),
 			tokens: {
 				access: tokenShape(accounts.ana.token),
 				refresh: tokenShape(accounts.ana.refreshToken),
@@ -262,7 +280,7 @@ async function workShapes(store: Store) {
 async function computed() {
 	return {
 		secretDigest: await digestOfSecret("use", "secret"),
-		subscriptionDigest: await sha256Of("subscription"),
+		tickKey: tickKeyOf("tick", Date.parse("2027-01-01T09:05:00.000Z")),
 		attemptsKey: await limitKeyOf("attempts", "login", "email", [
 			"ana@example.com",
 		]),

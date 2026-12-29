@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "release/**"]
   pull_request:
   workflow_call:
 
@@ -22,6 +22,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The parent too: what a pull request changes is told from it.
+          fetch-depth: 2
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.4
@@ -30,13 +32,21 @@ jobs:
       - run: bun run knip
       - run: bun run typecheck
       - run: bun check -p tests/stored/tsconfig.json
-      # What a published version wrote is recorded once: a fixture already on
-      # the base branch is never changed, moved or removed.
+      # What a published version wrote is recorded once: a fixture already
+      # there is never changed, turned into a link, moved or removed. In a pull
+      # request the parent of the merge commit is its base as merged, so a
+      # fixture the base gained later is no removal; a push is compared with
+      # what the branch had before it.
       - name: No recorded fixture changes
-        if: github.event_name == 'pull_request'
+        env:
+          BEFORE: ${{ github.event.before }}
         run: |
-          git fetch --no-tags --depth=1 origin "$GITHUB_BASE_REF"
-          changed=$(git diff --name-status --diff-filter=MDR FETCH_HEAD HEAD -- tests/stored/fixtures)
+          base=HEAD^1
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ -n "${BEFORE//0/}" ]; then
+            git fetch --no-tags --depth=1 origin "$BEFORE"
+            base="$BEFORE"
+          fi
+          changed=$(git diff --name-status --diff-filter=MDRT "$base" HEAD -- tests/stored/fixtures)
           if [ -n "$changed" ]; then
             echo "Recorded fixtures changed (tests/stored/fixtures):"
             echo "$changed"

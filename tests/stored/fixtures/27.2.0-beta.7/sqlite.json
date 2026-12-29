@@ -15,8 +15,8 @@
 		"users": [
 			{
 				"_rowid_": 1,
-				"id": "01a2c334-ff67-715c-a9e6-a69930c83be1",
-				"createdAt": "2026-12-29T19:09:20.103Z",
+				"id": "01a2c380-7b3c-76e0-a19a-c637a5d145a4",
+				"createdAt": "2026-12-29T20:31:47.004Z",
 				"updatedAt": null,
 				"deletedAt": null,
 				"version": 1,
@@ -30,13 +30,13 @@
 				"bornAt": "1995-04-01T12:00:00.000Z",
 				"phone": "+55 81 00000-0000",
 				"email": "ana@example.com",
-				"password": "$argon2id$v=19$m=65536,t=2,p=1$xXRy/ztWfHjqAVZkEyk7bfnF6i3mV5dgCRNwjDXnTxQ$TFQsE8iXh+PK7yBZdksnJ5mG3qM+iQ72WkyXC1FCNm8",
+				"password": "$argon2id$v=19$m=65536,t=2,p=1$mBduGsSDNZOYWsy5itglQ6eoGCP3MBdoeyS7wB3A96o$clO09w/frdEMhTRfKykYPKC3lb3hgN16F4r873MbEGo",
 				"nickname": "aninha"
 			},
 			{
 				"_rowid_": 2,
-				"id": "01a2c335-003b-7381-b8e7-e92a554cafe1",
-				"createdAt": "2026-12-29T19:09:20.315Z",
+				"id": "01a2c380-7bb7-74f0-93b6-891360fb6131",
+				"createdAt": "2026-12-29T20:31:47.127Z",
 				"updatedAt": null,
 				"deletedAt": null,
 				"version": 1,
@@ -50,14 +50,14 @@
 				"bornAt": null,
 				"phone": null,
 				"email": "bia@example.com",
-				"password": "$argon2id$v=19$m=65536,t=2,p=1$73FLrmnhNE7y+ta5Rc8vUuzAbmYOand7HjZdasTM6rE$Bp7h9HceQJ1BqOErEBicfsP37qZH6eQIlO+gQ6FIHCg",
+				"password": "$argon2id$v=19$m=65536,t=2,p=1$Doh/zf/sLgI92aHX9LAUAga9/flyHTVKjSpUfO3Hb48$16Jjq81CgSQB/WVt1ZZcOlLFqiY7Nj0ZhvZFAyYuAT0",
 				"nickname": null
 			},
 			{
 				"_rowid_": 3,
-				"id": "01a2c335-012a-700b-be83-52b86cdd4533",
-				"createdAt": "2026-12-29T19:09:20.554Z",
-				"updatedAt": "2026-12-29T19:09:21.010Z",
+				"id": "01a2c380-7c51-7608-b02c-088cdf7724e9",
+				"createdAt": "2026-12-29T20:31:47.281Z",
+				"updatedAt": "2026-12-29T20:31:47.623Z",
 				"deletedAt": null,
 				"version": 2,
 				"name": "Caio Lima",
@@ -70,14 +70,14 @@
 				"bornAt": null,
 				"phone": null,
 				"email": "caio@example.com",
-				"password": "$argon2id$v=19$m=65536,t=2,p=1$/HmargNKJh4TFZjYN0Ilksw7INnRwDTJp/+uH0Nmmr4$fb+jQ3uzP6WXC6uIh4hZfglTBbyAk3UAXrmSeMb5qtY",
+				"password": "$argon2id$v=19$m=65536,t=2,p=1$jtX2DBygXj4Gm/qDbW/gDuHu6de1fWoe7cJKl49JcgA$c0lGguZ9VRGU4fcbc/+ldFpSUlU1AiA2MXUsIllp/UM",
 				"nickname": null
 			},
 			{
 				"_rowid_": 4,
-				"id": "01a2c335-0217-7055-a123-85fb758bad2d",
-				"createdAt": "2026-12-29T19:09:20.791Z",
-				"updatedAt": "2026-12-29T19:09:21.025Z",
+				"id": "01a2c380-7ce6-700d-a591-1cdad168f8ac",
+				"createdAt": "2026-12-29T20:31:47.430Z",
+				"updatedAt": "2026-12-29T20:31:47.630Z",
 				"deletedAt": null,
 				"version": 3,
 				"name": "Duda",
@@ -90,15 +90,15 @@
 				"bornAt": null,
 				"phone": null,
 				"email": "duda@example.com",
-				"password": "$argon2id$v=19$m=65536,t=2,p=1$RDoczhsvq/XyE0CyEfKtTYFA22Heyf0oBbsS9qmPt7E$g0uEMCaMmB3DvwO3ApN/88y1lcHAVQy3c4xK+RRDTu8",
+				"password": "$argon2id$v=19$m=65536,t=2,p=1$3QGqUPFzHgeSmgXS+MMYYoDAkRxCSnFvLxi88AXWy/4$FL5AWUNnQ7EMPB+/lJji6h741K1pJfjC23RK3drT21k",
 				"nickname": null
 			},
 			{
 				"_rowid_": 5,
-				"id": "01a2c335-02ed-7653-88eb-4410b867285d",
-				"createdAt": "2026-12-29T19:09:21.005Z",
+				"id": "01a2c380-7da3-7434-abb1-aee3423f5854",
+				"createdAt": "2026-12-29T20:31:47.619Z",
 				"updatedAt": null,
-				"deletedAt": "2026-12-29T19:09:21.017Z",
+				"deletedAt": "2026-12-29T20:31:47.627Z",
 				"version": 2,
 				"name": "Eva",
 				"slug": "eva",
@@ -110,40 +110,40 @@
 				"bornAt": null,
 				"phone": null,
 				"email": "eva@example.com",
-				"password": "$argon2id$v=19$m=65536,t=2,p=1$1qZPJnW7ZvA+gVeHXhXmb0fOUL2NlKpzb+/oZ0YiMPg$A5Wj4zKxsDe7uw3FswqxG+ESKUi5vX7kJ0zsbyP9Pk4",
+				"password": "$argon2id$v=19$m=65536,t=2,p=1$bHNniJDEaIG+fy21oU09cZv6MaQ+AeWdHS98+SxBPg0$jnjlMFV1sKkdxqECLXEgLjpnhbVXRnZpwzX3hUHsDPs",
 				"nickname": null
 			}
 		],
 		"posts": [
 			{
 				"_rowid_": 1,
-				"id": "01a2c335-0304-743a-af40-44648e37bd96",
-				"createdAt": "2026-12-29T19:09:21.028Z",
-				"updatedAt": "2026-12-29T19:09:21.036Z",
+				"id": "01a2c380-7db0-752a-ba82-7009cd201c01",
+				"createdAt": "2026-12-29T20:31:47.632Z",
+				"updatedAt": "2026-12-29T20:31:47.636Z",
 				"deletedAt": null,
-				"author": "01a2c334-ff67-715c-a9e6-a69930c83be1",
+				"author": "01a2c380-7b3c-76e0-a19a-c637a5d145a4",
 				"title": "First",
 				"views": 7,
 				"seq": 1
 			},
 			{
 				"_rowid_": 2,
-				"id": "01a2c335-0310-726b-a069-3e1e32c67215",
-				"createdAt": "2026-12-29T19:09:21.040Z",
+				"id": "01a2c380-7db6-7772-b53c-4e6ef12c33fa",
+				"createdAt": "2026-12-29T20:31:47.638Z",
 				"updatedAt": null,
 				"deletedAt": null,
-				"author": "01a2c334-ff67-715c-a9e6-a69930c83be1",
+				"author": "01a2c380-7b3c-76e0-a19a-c637a5d145a4",
 				"title": "Second",
 				"views": 2,
 				"seq": 2
 			},
 			{
 				"_rowid_": 3,
-				"id": "01a2c335-0313-7266-8c36-951c1787e0db",
-				"createdAt": "2026-12-29T19:09:21.043Z",
+				"id": "01a2c380-7db8-75fc-843b-d9500853eaa1",
+				"createdAt": "2026-12-29T20:31:47.640Z",
 				"updatedAt": null,
 				"deletedAt": null,
-				"author": "01a2c335-003b-7381-b8e7-e92a554cafe1",
+				"author": "01a2c380-7bb7-74f0-93b6-891360fb6131",
 				"title": "Third",
 				"views": 0,
 				"seq": 3
@@ -169,8 +169,8 @@
 		"vouchers": [
 			{
 				"_rowid_": 1,
-				"id": "01a2c335-0322-7720-a2e8-a7102e42263b",
-				"createdAt": "2026-12-29T19:09:21.058Z",
+				"id": "01a2c380-7dbe-74b2-82fa-37de5e64e339",
+				"createdAt": "2026-12-29T20:31:47.646Z",
 				"updatedAt": null,
 				"deletedAt": null,
 				"code": "LIVE",
@@ -178,8 +178,8 @@
 			},
 			{
 				"_rowid_": 2,
-				"id": "01a2c335-0324-7432-a02c-03f25f319408",
-				"createdAt": "2026-12-29T19:09:21.060Z",
+				"id": "01a2c380-7dbf-707e-900f-c9232d0f5cbe",
+				"createdAt": "2026-12-29T20:31:47.647Z",
 				"updatedAt": null,
 				"deletedAt": null,
 				"code": "OVER",
@@ -189,8 +189,8 @@
 		"notes": [
 			{
 				"_rowid_": 1,
-				"id": "01a2c335-0327-7519-98ad-8fc5c328a32c",
-				"createdAt": "2026-12-29T19:09:21.063Z",
+				"id": "01a2c380-7dc1-77fd-b5c6-523a8301a435",
+				"createdAt": "2026-12-29T20:31:47.649Z",
 				"updatedAt": null,
 				"deletedAt": null,
 				"title": "Olá",
@@ -199,8 +199,8 @@
 			},
 			{
 				"_rowid_": 2,
-				"id": "01a2c335-032a-702b-9865-88c245449f23",
-				"createdAt": "2026-12-29T19:09:21.066Z",
+				"id": "01a2c380-7dc1-77fe-a9c4-a608d1129acc",
+				"createdAt": "2026-12-29T20:31:47.649Z",
 				"updatedAt": null,
 				"deletedAt": null,
 				"title": "Second",
@@ -211,8 +211,8 @@
 		"docs": [
 			{
 				"_rowid_": 1,
-				"id": "01a2c335-032e-7499-9a7c-e78ad3d95df3",
-				"createdAt": "2026-12-29T19:09:21.070Z",
+				"id": "01a2c380-7dc3-71ba-b6e2-7b14139f5597",
+				"createdAt": "2026-12-29T20:31:47.651Z",
 				"updatedAt": null,
 				"deletedAt": null,
 				"projectId": "p1",
@@ -220,16 +220,16 @@
 				"slug": "home",
 				"title": "São Paulo guide",
 				"body": "São Paulo guide: a walking guide of p1",
-				"secret": "afora:enc:1:stored-a:AJ9Xgf3_eIu81MD6nl-6urbkc35cxNX871kbFwR8wZA3X63QXN0wantNRCOD5y-iU2g",
-				"notes": "afora:enc:1:stored-a:SRLQAzCfhLXBC8Zm3nUcPa6_Sl0gOcYprk0WnPg2gtvf0nmt3T3ls0op",
+				"secret": "afora:enc:1:stored-a:nwm3tyGgRuhTlTk68QUKLe-Ck2YwDaaw7Tm70bn0O2wb4eu0AJOl-NlwUxPXIe8_UEA",
+				"notes": "afora:enc:1:stored-a:zOUO7Es3bCQAhmfsaUiOv2cTDR1KF9vPG8DgAyz_EsXGdsNtQghTsxJZ",
 				"title_folded": "sao paulo guide",
 				"title_words": "sao paulo guide",
 				"body_words": "sao paulo guide a walking guide of p1"
 			},
 			{
 				"_rowid_": 2,
-				"id": "01a2c335-0337-727d-909e-1bb31bd9619f",
-				"createdAt": "2026-12-29T19:09:21.079Z",
+				"id": "01a2c380-7dc8-761e-9261-29cab6d4f8b3",
+				"createdAt": "2026-12-29T20:31:47.656Z",
 				"updatedAt": null,
 				"deletedAt": null,
 				"projectId": "p1",
@@ -237,7 +237,7 @@
 				"slug": "about",
 				"title": "Sao Tomé notes",
 				"body": "Sao Tomé notes: a walking guide of p1",
-				"secret": "afora:enc:1:stored-a:7j96wCXq9QjSiVaZ50eIj8F31qaitBdQVKzvf7NgZueEYa1NI4aYDJkm_8gLMj-Z3uqw",
+				"secret": "afora:enc:1:stored-a:LcHeIqR8CcczjzZUvkhBiyetTMkvFlwTSAbPxswdrTa0J6-qNAoimbFugNmCK6MwIBfI",
 				"notes": null,
 				"title_folded": "sao tome notes",
 				"title_words": "sao tome notes",
@@ -245,8 +245,8 @@
 			},
 			{
 				"_rowid_": 3,
-				"id": "01a2c335-0362-7031-85b0-d63069c38f11",
-				"createdAt": "2026-12-29T19:09:21.122Z",
+				"id": "01a2c380-7dde-70c0-8c86-ec9bf261e0b5",
+				"createdAt": "2026-12-29T20:31:47.678Z",
 				"updatedAt": null,
 				"deletedAt": null,
 				"projectId": "p2",
@@ -254,16 +254,16 @@
 				"slug": "home",
 				"title": "São Paulo guide",
 				"body": "São Paulo guide: a walking guide of p2",
-				"secret": "afora:enc:1:stored-b:dmMLMC2n220BU5eXQ61Y7gGNj_y1YmJMtWgFRWLFa82svRvYqJvimujY_Rod01mXxHM",
-				"notes": "afora:enc:1:stored-b:HZV0FFWmB9nxmslzy1xkjArIevC93oZQE7gLXQ5yYGRi2G2IfRD-v8mc",
+				"secret": "afora:enc:1:stored-b:v2ToZRWvm5wpn2ruaBQShbwmsdGSb8cj-yCVkLBixAvPCOmVwEPZwunZuvss3kf2UPw",
+				"notes": "afora:enc:1:stored-b:DhG1zTd34o9_O0XltQOhOqNgks0PIiA2cScU8FW1fyOp5Ra-uFsBKvyg",
 				"title_folded": "sao paulo guide",
 				"title_words": "sao paulo guide",
 				"body_words": "sao paulo guide a walking guide of p2"
 			},
 			{
 				"_rowid_": 4,
-				"id": "01a2c335-0368-712c-ad89-0f414816a347",
-				"createdAt": "2026-12-29T19:09:21.128Z",
+				"id": "01a2c380-7de3-73a3-aa89-580c079fee37",
+				"createdAt": "2026-12-29T20:31:47.683Z",
 				"updatedAt": null,
 				"deletedAt": null,
 				"projectId": "p2",
@@ -271,7 +271,7 @@
 				"slug": "about",
 				"title": "Sao Tomé notes",
 				"body": "Sao Tomé notes: a walking guide of p2",
-				"secret": "afora:enc:1:stored-b:gfRwtNB6GPoDzxp4plxE-3Kt6w5WPRrRhfi2KLXDlPX8sxr2PMGP-Ls0Ivt0DBV1i4xG",
+				"secret": "afora:enc:1:stored-b:JUqnhyqwBp7zcrPlBE3r15p0uxIFegl_EkgyV-QyUsEQCsDCW3U5Z0iTllABFCGn2p3n",
 				"notes": null,
 				"title_folded": "sao tome notes",
 				"title_words": "sao tome notes",
@@ -474,29 +474,29 @@
 			{
 				"_rowid_": 1,
 				"n": 1,
-				"id": "01a2c335-032e-7499-9a7c-e78ad3d95df3"
+				"id": "01a2c380-7dc3-71ba-b6e2-7b14139f5597"
 			},
 			{
 				"_rowid_": 2,
 				"n": 2,
-				"id": "01a2c335-0337-727d-909e-1bb31bd9619f"
+				"id": "01a2c380-7dc8-761e-9261-29cab6d4f8b3"
 			},
 			{
 				"_rowid_": 3,
 				"n": 3,
-				"id": "01a2c335-0362-7031-85b0-d63069c38f11"
+				"id": "01a2c380-7dde-70c0-8c86-ec9bf261e0b5"
 			},
 			{
 				"_rowid_": 4,
 				"n": 4,
-				"id": "01a2c335-0368-712c-ad89-0f414816a347"
+				"id": "01a2c380-7de3-73a3-aa89-580c079fee37"
 			}
 		],
 		"tickets": [
 			{
 				"_rowid_": 1,
 				"id": 1,
-				"createdAt": "2026-12-29T19:09:21.047Z",
+				"createdAt": "2026-12-29T20:31:47.641Z",
 				"updatedAt": null,
 				"deletedAt": null,
 				"title": "one"
@@ -504,7 +504,7 @@
 			{
 				"_rowid_": 2,
 				"id": 2,
-				"createdAt": "2026-12-29T19:09:21.051Z",
+				"createdAt": "2026-12-29T20:31:47.643Z",
 				"updatedAt": null,
 				"deletedAt": null,
 				"title": "two"
@@ -523,7 +523,7 @@
 				"entity": "User",
 				"checksum": "11e60bdb846fff837e4916e970d21397cea737dbfc85fc1505e931bf61fffe31",
 				"plan": "{\"entity\":\"User\",\"changes\":[{\"entity\":\"User\",\"key\":\"nickname\",\"change\":\"added-optional\",\"class\":\"automatic\",\"satisfied\":true,\"destructive\":false}],\"destructive\":false}",
-				"applied_at": "2026-12-29T19:09:19.843Z",
+				"applied_at": "2026-12-29T20:31:46.855Z",
 				"position": 1
 			}
 		]
