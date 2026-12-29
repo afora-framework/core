@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
 	blueprintBuilderOf,
 	blueprintOf,
@@ -10,7 +10,22 @@ import {
 } from "@afora/core";
 import { localizedPluginOf } from "@afora/core/experimental";
 import { type Column, getTableColumns, is } from "drizzle-orm";
-import { getTableConfig, MySqlTable, varchar } from "drizzle-orm/mysql-core";
+import {
+	getTableConfig,
+	int,
+	json,
+	longtext,
+	MySqlDialect,
+	MySqlTable,
+	mysqlTable,
+	varchar,
+} from "drizzle-orm/mysql-core";
+import {
+	MYSQL_SERVERS,
+	type ScratchDatabase,
+	scratchDatabase,
+} from "../tests/mysql";
+import { createStatementsOf, declaredIndexesOf } from "./create-table";
 import {
 	drizzleCatalogOf,
 	drizzleSequencesTable,
@@ -19,7 +34,7 @@ import {
 
 /*
  * The tables of MySQL and MariaDB (#681): what `drizzleTableOf` declares, which
- * needs no server.
+ * needs no server, and the DDL made of it, which each server runs.
  */
 
 const BINARY = "CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin";
@@ -295,3 +310,203 @@ describe("the DDL-relevant types of a MySQL table", () => {
 		}).toMatchSnapshot();
 	});
 });
+
+const ddlOf = (...tables: object[]) =>
+	createStatementsOf(tables as never, new MySqlDialect() as never);
+
+/** Names of 40 characters and more, so that what is made of them passes 64. */
+const LONG = "a_very_long_name_of_a_table_of_the_spec";
+const longKey = "theKeyThatHasAVeryLongNameInTheBlueprint";
+
+class Long extends entityOf(
+	blueprintOf((ctx) => ({
+		tenant: ctx.string,
+		[longKey]: ctx.string,
+		title: ctx.string,
+	})),
+	{ name: "Long", unique: [longKey] },
+) {}
+
+const longTable = (scope?: string) =>
+	mysql(Long, {
+		name: LONG,
+		text: ["title"],
+		indexes: {
+			theRowsOfOneTenantByItsTitle: { where: ["tenant", "title"] },
+			theRowsOfOneTenantByItsTitleAgain: { where: ["title", "tenant"] },
+		},
+		...(scope === undefined ? {} : { scope }),
+	});
+
+const parents = mysqlTable(`${LONG}_parents`, {
+	id: int("id").primaryKey(),
+});
+const children = mysqlTable(`${LONG}_children`, {
+	id: int("id").primaryKey(),
+	parent: int("parent_of_this_row").references(() => parents.id),
+});
+
+const HOSTILE = "it's a \\ back\\' slash \0 end\\";
+const defaults = () =>
+	mysqlTable("defaults", {
+		id: int("id").primaryKey(),
+		short: varchar("short", { length: 100 }).notNull().default(HOSTILE),
+		long: longtext("long").notNull().default(HOSTILE),
+		data: json("data").notNull().default({ text: HOSTILE }),
+		quoted: varchar("quoted", { length: 20 }).notNull().default("it's"),
+	});
+
+const namesOf = (table: object) =>
+	declaredIndexesOf(table as never, new MySqlDialect() as never).map(
+		({ name }) => name,
+	);
+
+describe("the DDL of a MySQL table", () => {
+	test("indexes and unique keys are inside CREATE TABLE (#681)", () => {
+		const statements = ddlOf(
+			mysql(Post, {
+				scope: "tenant",
+				indexes: { recent: { where: ["tenant"], orderBy: "at" } },
+			}),
+		);
+		expect(statements).toHaveLength(1);
+		expect(statements[0]).toStartWith("CREATE TABLE `post` (");
+		expect(statements[0]).toContain("KEY `post_recent` (`tenant`, `at`)");
+		expect(statements[0]).toContain(
+			"UNIQUE KEY `post_tenant_slug_unique` (`tenant`, `slug`)",
+		);
+		expect(ddlOf(mysql(Post))[0]).toContain(
+			"UNIQUE KEY `post_slug_unique` (`slug`)",
+		);
+	});
+
+	test("a long name is cut with a digest (#681)", () => {
+		for (const table of [longTable(), longTable("tenant")]) {
+			const names = [
+				...namesOf(table),
+				...Object.values(getTableColumns(table as MySqlTable)).map(
+					({ name }) => name,
+				),
+			];
+			for (const name of names)
+				expect([...name].length).toBeLessThanOrEqual(64);
+			expect(new Set(namesOf(table)).size).toBe(namesOf(table).length);
+			expect(names.some((name) => /_[0-9a-f]{8}$/.test(name))).toBe(true);
+			for (const name of namesOf(table))
+				expect(ddlOf(table)[0]).toContain(`\`${name}\``);
+		}
+		const [, , key] = ddlOf(parents, children);
+		const label = /ADD CONSTRAINT `([^`]+)` FOREIGN KEY/.exec(
+			key as string,
+		)?.[1];
+		expect(label).toHaveLength(64);
+		expect(label).toMatch(/_[0-9a-f]{8}$/);
+	});
+
+	test("a default with a quote or a backslash stays a literal (#681)", () => {
+		const [statement] = ddlOf(defaults());
+		expect(statement).toContain("DEFAULT 'it''s'");
+		// By its bytes, so that no `sql_mode` changes what the file means.
+		expect(statement).toContain("DEFAULT (convert(X'");
+		expect(statement).not.toContain("back");
+	});
+
+	test("the pending index is on a generated column (#681)", () => {
+		const table = mysql(Long, { name: "note", text: ["title"] });
+		const [statement] = ddlOf(table);
+		expect(statement).toContain(
+			"`title_folded_pending` tinyint GENERATED ALWAYS AS (case when `title_folded` is null and `title` is not null then 1 end) VIRTUAL",
+		);
+		expect(statement).toContain(
+			"KEY `note_title_folded_pending` (`title_folded_pending`)",
+		);
+		expect(statement).not.toContain("WHERE");
+	});
+});
+
+for (const { name: server, url } of MYSQL_SERVERS) {
+	describe.skipIf(url === undefined)(`the DDL on ${server}`, () => {
+		let database: ScratchDatabase;
+		beforeAll(async () => {
+			database = await scratchDatabase(url as string, "table");
+		});
+		afterAll(async () => {
+			await database?.drop();
+		});
+
+		const run = async (text: string, values?: unknown[]) =>
+			(await database.pool.query(text, values))[0] as Record<string, unknown>[];
+		const create = async (...tables: object[]) => {
+			for (const statement of ddlOf(...tables)) await run(statement);
+		};
+		const indexNames = async (table: string) =>
+			new Set(
+				(await run(`show index from \`${table}\``)).map((row) => row.Key_name),
+			);
+
+		test("creates every kind of column, index and unique key (#681)", async () => {
+			const table = mysql(Post, {
+				scope: "tenant",
+				text: ["title", "slug"],
+				indexes: {
+					recent: { where: ["tenant"], orderBy: "at" },
+					byTitle: { where: ["tenant"], startsWith: "slug" },
+				},
+			});
+			await create(table);
+			expect(await indexNames("post")).toEqual(
+				new Set(["PRIMARY", ...namesOf(table)]),
+			);
+			// MariaDB would take an index too long for it as a hash one, or a prefix.
+			const parts = await run("show index from post");
+			for (const part of parts)
+				expect([part.Index_type, part.Sub_part]).toEqual(["BTREE", null]);
+		});
+
+		test("takes a serial id and long names (#681)", async () => {
+			class Counted extends entityOf(
+				blueprintOf((ctx) => ({ n: ctx.integer })),
+				{ name: "Counted", id: Serial },
+			) {}
+			await create(mysql(Counted));
+			await run("insert into counted (n, `createdAt`) values (1, now())");
+			expect((await run("select id from counted"))[0]?.id).toBe(1);
+			await create(longTable("tenant"));
+			expect(await indexNames(LONG)).toEqual(
+				new Set(["PRIMARY", ...namesOf(longTable("tenant"))]),
+			);
+			await create(parents, children);
+			await create(drizzleSequencesTable("mysql"));
+		});
+
+		test("keeps a default as it is written (#681)", async () => {
+			const table = defaults();
+			await create(table);
+			await run("insert into defaults (id) values (1)");
+			const [row] = await run(
+				"select short, `long`, cast(data as char) as data, quoted from defaults",
+			);
+			expect(row?.short).toBe(HOSTILE);
+			expect(row?.long).toBe(HOSTILE);
+			expect(JSON.parse(row?.data as string)).toEqual({ text: HOSTILE });
+			expect(row?.quoted).toBe("it's");
+		});
+
+		test("looks for the pending rows by the index (#681)", async () => {
+			await create(mysql(Long, { name: "note", text: ["title"] }));
+			const insert = (id: string, folded: string | null) =>
+				run(
+					`insert into note (id, \`createdAt\`, tenant, \`${longKey}\`, title, title_folded) values (?, now(), 't', ?, 'A', ?)`,
+					[id, id, folded],
+				);
+			for (let index = 0; index < 200; index++) await insert(`${index}`, "a");
+			await insert("pending", null);
+			await run("analyze table note");
+			const query = "select id from note where title_folded_pending = 1";
+			expect(await run(query)).toEqual([{ id: "pending" }]);
+			expect((await run(`explain ${query}`))[0]?.key).toBe(
+				"note_title_folded_pending",
+			);
+		});
+	});
+}

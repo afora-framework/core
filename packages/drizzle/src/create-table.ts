@@ -171,7 +171,7 @@ export function declaredIndexesOf(
 			.map(
 				(column) =>
 					({
-						name: column.uniqueName as string,
+						name: own.madeName(column.uniqueName as string),
 						unique: true,
 						partial: false,
 						columns: [nameOf(column)],
@@ -181,7 +181,9 @@ export function declaredIndexesOf(
 		...config.uniqueConstraints.map((constraint) => {
 			const columns = constraint.columns.map(nameOf);
 			return {
-				name: constraint.getName() ?? uniqueNameOf(config.name, columns),
+				name: own.madeName(
+					constraint.getName() ?? uniqueNameOf(config.name, columns),
+				),
 				unique: true,
 				partial: false,
 				columns,
@@ -193,7 +195,7 @@ export function declaredIndexesOf(
 				is(key, SQL) ? null : keyNameOf(key, config.columns, dialect),
 			);
 			return {
-				name: index.name ?? indexNameOf(config.name, columns),
+				name: own.madeName(index.name ?? indexNameOf(config.name, columns)),
 				unique: index.unique === true,
 				partial: index.where !== undefined,
 				columns,
@@ -220,6 +222,30 @@ const indexNameOf = (
 ): string =>
 	`${table}_${columns.map((column) => column ?? "expression").join("_")}_index`;
 
+/** The name of `index`, one of `config`, and its keys as SQL. */
+function indexPartsOf(
+	config: TableConfig,
+	index: TableConfig["indexes"][number]["config"],
+	dialect: DdlDialect,
+	own: SqlDialect,
+): { readonly label: string; readonly keys: string } {
+	const keys = index.columns.map((key) =>
+		is(key, SQL)
+			? expressionOf(key, dialect)
+			: `${own.quote(keyNameOf(key, config.columns, dialect))}${own.orderOf(key)}`,
+	);
+	const label = own.madeName(
+		index.name ??
+			indexNameOf(
+				config.name,
+				index.columns.map((key) =>
+					is(key, SQL) ? null : keyNameOf(key, config.columns, dialect),
+				),
+			),
+	);
+	return { label: own.quote(label), keys: keys.join(", ") };
+}
+
 /** The statement that creates `index`, one of `config`. */
 function indexStatementOf(
 	config: TableConfig,
@@ -228,19 +254,7 @@ function indexStatementOf(
 	own: SqlDialect,
 ): string {
 	const { name } = config;
-	const keys = index.columns.map((key) =>
-		is(key, SQL)
-			? expressionOf(key, dialect)
-			: `${own.quote(keyNameOf(key, config.columns, dialect))}${own.orderOf(key)}`,
-	);
-	const label =
-		index.name ??
-		indexNameOf(
-			name,
-			index.columns.map((key) =>
-				is(key, SQL) ? null : keyNameOf(key, config.columns, dialect),
-			),
-		);
+	const { label, keys } = indexPartsOf(config, index, dialect, own);
 	const using = own.using(index.method);
 	const settings = Object.entries(index.with ?? {});
 	const storage =
@@ -251,7 +265,7 @@ function indexStatementOf(
 		index.where === undefined
 			? ""
 			: ` WHERE ${expressionOf(index.where, dialect)}`;
-	return `CREATE ${index.unique ? "UNIQUE " : ""}INDEX ${own.quote(label)} ON ${own.quote(name)}${using} (${keys.join(", ")})${storage}${where};`;
+	return `CREATE ${index.unique ? "UNIQUE " : ""}INDEX ${label} ON ${own.quote(name)}${using} (${keys})${storage}${where};`;
 }
 
 /** The statements that create the indexes of `table` with one of `names`. */
@@ -270,9 +284,11 @@ export function indexStatementsOf(
 /**
  * The DDL that creates `tables` (of one dialect) as Drizzle declares them:
  * each table with its columns, primary key, unique and check constraints,
- * then the indexes, then, on Postgres, the foreign keys, so that tables may
- * point to each other in any order. The names of constraints and indexes are
- * those drizzle-kit gives, which `migrate` looks for later.
+ * then the indexes, then, on Postgres and MySQL, the foreign keys, so that
+ * tables may point to each other in any order. On MySQL the indexes and unique
+ * keys are inside `CREATE TABLE`, and a name over 64 characters is cut with a
+ * digest. The names of constraints and indexes are otherwise those drizzle-kit
+ * gives, which `migrate` looks for later.
  *
  * Nothing in it drops or replaces what exists: over a table that is there,
  * `CREATE TABLE` fails. What a table needs beyond itself (a Postgres schema,
@@ -305,9 +321,11 @@ export function createStatementsOf(
 			);
 		const parts = [quote(nameOf(column)), column.getSQLType()];
 		if (alone) parts.push("PRIMARY KEY");
-		if (alone && details.autoIncrement === true) parts.push("AUTOINCREMENT");
+		if (alone && details.autoIncrement === true) parts.push(own.autoIncrement);
 		if (column.default !== undefined)
-			parts.push(`DEFAULT ${defaultOf(table, column, dialect)}`);
+			parts.push(
+				`DEFAULT ${own.defaultClause(column, defaultOf(table, column, dialect))}`,
+			);
 		const { generated, generatedIdentity: identity } = details;
 		if (generated !== undefined) {
 			const as =
@@ -330,7 +348,7 @@ export function createStatementsOf(
 		}
 		if (own.uniqueConstraints && column.isUnique)
 			parts.push(
-				`CONSTRAINT ${quote(column.uniqueName as string)} UNIQUE${details.uniqueType === "not distinct" ? " NULLS NOT DISTINCT" : ""}`,
+				`CONSTRAINT ${quote(own.madeName(column.uniqueName as string))} UNIQUE${details.uniqueType === "not distinct" ? " NULLS NOT DISTINCT" : ""}`,
 			);
 		return parts.join(" ");
 	};
@@ -360,16 +378,22 @@ export function createStatementsOf(
 			columnOf(name, column, column.primary || alone.has(column.name)),
 		);
 		for (const key of composite) {
-			const label =
-				key.name ?? `${name}_${key.columns.map(nameOf).join("_")}_pk`;
+			const label = own.madeName(
+				key.name ?? `${name}_${key.columns.map(nameOf).join("_")}_pk`,
+			);
 			lines.push(
 				`CONSTRAINT ${quote(label)} PRIMARY KEY (${list(key.columns)})`,
 			);
 		}
-		const unique = (label: string, columns: readonly Column[]) =>
-			indexes.push(
-				`CREATE UNIQUE INDEX ${quote(label)} ON ${written} (${list(columns)});`,
-			);
+		const unique = (label: string, columns: readonly Column[]) => {
+			const made = quote(own.madeName(label));
+			if (own.inlineIndexes)
+				lines.push(`UNIQUE KEY ${made} (${list(columns)})`);
+			else
+				indexes.push(
+					`CREATE UNIQUE INDEX ${made} ON ${written} (${list(columns)});`,
+				);
+		};
 		// As drizzle-kit does: a constraint on Postgres (above), an index on SQLite.
 		if (!own.uniqueConstraints)
 			for (const column of config.columns)
@@ -381,7 +405,7 @@ export function createStatementsOf(
 			if (!own.uniqueConstraints) unique(label, constraint.columns);
 			else
 				lines.push(
-					`CONSTRAINT ${quote(label)} UNIQUE${constraint.nullsNotDistinct === true ? " NULLS NOT DISTINCT" : ""} (${list(constraint.columns)})`,
+					`CONSTRAINT ${quote(own.madeName(label))} UNIQUE${constraint.nullsNotDistinct === true ? " NULLS NOT DISTINCT" : ""} (${list(constraint.columns)})`,
 				);
 		}
 		for (const check of config.checks)
@@ -391,9 +415,10 @@ export function createStatementsOf(
 		for (const key of config.foreignKeys) {
 			const reference = key.reference();
 			const target = own.tableConfig(reference.foreignTable);
-			const label =
+			const label = own.madeName(
 				reference.name ??
-				`${[name, ...reference.columns.map(nameOf), target.name, ...reference.foreignColumns.map(nameOf)].join("_")}_fk`;
+					`${[name, ...reference.columns.map(nameOf), target.name, ...reference.foreignColumns.map(nameOf)].join("_")}_fk`,
+			);
 			const targetName =
 				target.schema === undefined
 					? quote(target.name)
@@ -407,10 +432,15 @@ export function createStatementsOf(
 				foreignKeys.push(`ALTER TABLE ${written} ADD ${constraint};`);
 			else lines.push(constraint);
 		}
+		for (const { config: index } of config.indexes) {
+			if (!own.inlineIndexes) {
+				indexes.push(indexStatementOf(config, index, dialect, own));
+				continue;
+			}
+			const { label, keys } = indexPartsOf(config, index, dialect, own);
+			lines.push(`${index.unique ? "UNIQUE " : ""}KEY ${label} (${keys})`);
+		}
 		created.push(`CREATE TABLE ${written} (\n\t${lines.join(",\n\t")}\n);`);
-
-		for (const { config: index } of config.indexes)
-			indexes.push(indexStatementOf(config, index, dialect, own));
 	}
 	// Empty where the search is an index of the table, made above.
 	const searches = tables.flatMap((table) =>

@@ -466,7 +466,12 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 				key === "version" ||
 				(!identity.has(key) && schema.readOnly !== true && required.has(key));
 			if (notNull) column = column.notNull();
-			if (unique.has(key) && !scoped(key)) column = column.unique();
+			if (unique.has(key) && !scoped(key)) {
+				// Named only where the usual name is too long for the database.
+				const usual = uniqueNameOf(tableName, [name]);
+				const made = own.madeName(usual);
+				column = made === usual ? column.unique() : column.unique(made);
+			}
 			return column;
 		});
 	}
@@ -526,6 +531,25 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 		columns[name] = own.column("text", name, {
 			length: lengths?.folded.get(key),
 		});
+
+	/** The key of the generated column of the pending rows of each folded one. */
+	const pendingColumns = new Map<string, string>();
+	for (const [key, name] of own.pendingColumn ? folded : []) {
+		const made = own.madeName(`${name}_pending`);
+		if (
+			made in columns ||
+			Object.values(columns).some((column) => sqlNameOf(column) === made)
+		)
+			invalid(
+				`"${key}" of ${entityName} marks its rows to fill in the column "${made}", which another key has: rename that key, or give one of the two columns another name in overrides.`,
+			);
+		columns[made] = own.pendingColumn?.(
+			made,
+			sqlNameOf(columns[key]) || key,
+			name,
+		);
+		pendingColumns.set(name, made);
+	}
 
 	const declaredAll = Object.entries(options.indexes ?? {});
 	const isSearch = ([, index]: (typeof declaredAll)[number]) =>
@@ -636,13 +660,15 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 			languageKindOf(entity, base, language),
 		);
 	};
+	const indexName = (name: string) =>
+		own.madeName(`${tableName}_${snakeCaseOf(name)}`);
 	const declaredIndexes = (table: Record<string, unknown>) =>
 		indexes.map(([name, { where, startsWith, orderBy: declared }]) => {
 			const orderBy =
 				startsWith === undefined ? declared : folded.get(startsWith);
 			const equal = where.map((key) => indexed(table, key));
 			return own.orderedIndex(
-				`${tableName}_${snakeCaseOf(name)}`,
+				indexName(name),
 				equal,
 				orderBy === undefined
 					? undefined
@@ -662,30 +688,35 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 					}[];
 					return own
 						.uniqueIndex(
-							uniqueNameOf(tableName, [
-								(first as { name: string }).name,
-								(second as { name: string }).name,
-							]),
+							own.madeName(
+								uniqueNameOf(tableName, [
+									(first as { name: string }).name,
+									(second as { name: string }).name,
+								]),
+							),
 						)
 						.on(...([first, second] as [never, never]));
 				});
 	const pendingName = (key: string, kept: "folded" | "words" = "folded") =>
-		pendingNameOf(tableName, key, kept);
+		own.madeName(pendingNameOf(tableName, key, kept));
 	/** The rows still to be filled, so that looking for one costs nothing. */
 	const pendingIndexes = (table: Record<string, unknown>) =>
 		[
 			...[...folded].map(([key, name]) => [key, name, "folded"] as const),
 			...[...words].map(([key, name]) => [key, name, "words"] as const),
-		].map(([key, name, kept]) =>
-			own
-				.index(pendingName(key, kept))
-				.on(table.id as never)
-				.where(
-					and(
-						...unfilledOf(table[key] as never, table[name] as never),
-					) as never,
-				),
-		);
+		].map(([key, name, kept]) => {
+			const index = own.index(pendingName(key, kept));
+			const marked = pendingColumns.get(name);
+			return marked === undefined
+				? index
+						.on(table.id as never)
+						.where(
+							and(
+								...unfilledOf(table[key] as never, table[name] as never),
+							) as never,
+						)
+				: index.on(table[marked] as never);
+		});
 	const extra = (table: Record<string, unknown>) => [
 		...declaredIndexes(table),
 		...pendingIndexes(table),
@@ -712,8 +743,9 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 			...(own.searchIsIndex && words.size > 0 ? [searchName] : []),
 			...indexes
 				.filter(([, { startsWith }]) => startsWith !== undefined)
-				.map(([name]) => `${tableName}_${snakeCaseOf(name)}`),
+				.map(([name]) => indexName(name)),
 		]),
+		pending: new Set(pendingColumns.values()),
 	});
 	return table as DrizzleTableOf<Dialect>;
 }

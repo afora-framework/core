@@ -57,6 +57,26 @@ export interface SqlDialect {
 	readonly alterForeignKeys: boolean;
 	/** Whether an enum column is of a type of its own, which DDL does not create. */
 	readonly enumTypes: boolean;
+	/**
+	 * Whether the indexes and unique keys of a new table are written in its
+	 * `CREATE TABLE`, so that the statement makes all of them or nothing.
+	 */
+	readonly inlineIndexes: boolean;
+	/** The name of an index or a constraint, as the database takes it. */
+	madeName(name: string): string;
+	/** What follows the primary key of a column the database numbers. */
+	readonly autoIncrement: string;
+	/** What follows `DEFAULT` for `column`, whose literal is `literal`. */
+	defaultClause(column: Column, literal: string): string;
+	/**
+	 * Where an index leaves no row out: a generated column that marks the rows
+	 * whose `folded` text is still to be filled from `source`, to be indexed.
+	 */
+	readonly pendingColumn?: (
+		name: string,
+		source: string,
+		folded: string,
+	) => Builder;
 	/** How a generated column is kept, given what it declares. */
 	generatedMode(declared: "virtual" | "stored" | undefined): string;
 	/** What follows a column of an index, from its `indexConfig`. */

@@ -90,6 +90,10 @@ export const postgresDialect: SqlDialect = {
 			: `${operator}${direction} NULLS ${nulls.toUpperCase()}`;
 	},
 	using: (method) => ` USING ${method ?? "btree"}`,
+	inlineIndexes: false,
+	madeName: (name) => name,
+	autoIncrement: "AUTOINCREMENT",
+	defaultClause: (_column, literal) => literal,
 	hasSearch: true,
 	indexesExpressions: true,
 	column(kind, name) {

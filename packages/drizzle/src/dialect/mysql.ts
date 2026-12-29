@@ -14,12 +14,17 @@ import {
 	json,
 	MySqlDatabase,
 	mysqlTable,
+	tinyint,
 	uniqueIndex,
 } from "drizzle-orm/mysql-core";
 import type { TableConfig } from "../create-table";
 import { readOf } from "../json-column";
+import { fittedNameOf } from "../names";
 import type { ColumnKind } from "../table";
 import type { SqlDialect } from ".";
+
+/** The characters of a name; a longer one is an error. */
+const NAME_LENGTH = 64;
 
 /** Text compared byte for byte, trailing spaces included, as both servers name it. */
 const BINARY = "CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin";
@@ -156,13 +161,28 @@ const later = (): never => {
 	throw new Error("@afora/drizzle: not made for MySQL yet.");
 };
 
+/** The UTF-8 bytes of `text` in hexadecimal. */
+const hexOf = (text: string): string =>
+	Array.from(new TextEncoder().encode(text), (byte) =>
+		byte.toString(16).padStart(2, "0"),
+	).join("");
+
 const quote = (identifier: string): string =>
 	`\`${identifier.replaceAll("`", "``")}\``;
 
 export const mysqlDialect: SqlDialect = {
 	name: "mysql",
 	quote,
-	literal: (value) => `'${value.replaceAll("'", "''")}'`,
+	/*
+	 * A backslash escapes in a literal, unless the session says otherwise: a
+	 * text with one, or with a NUL, is written by its bytes. As an expression,
+	 * in parentheses, both servers take it as a default: MariaDB takes no
+	 * `_utf8mb4 X'…'` there.
+	 */
+	literal: (value) =>
+		value.includes("\\") || value.includes("\0")
+			? `(convert(X'${hexOf(value)}' using utf8mb4))`
+			: `'${value.replaceAll("'", "''")}'`,
 	booleanLiteral: (value) => String(value),
 	bytesLiteral: (hex) => `X'${hex}'`,
 	tableConfig: (table) =>
@@ -175,6 +195,18 @@ export const mysqlDialect: SqlDialect = {
 	generatedMode: (declared) => declared ?? "virtual",
 	orderOf: () => "",
 	using: () => "",
+	inlineIndexes: true,
+	madeName: (name) => fittedNameOf(name, NAME_LENGTH),
+	autoIncrement: "AUTO_INCREMENT",
+	// A long text and JSON take a default as an expression only.
+	defaultClause: (column, literal) =>
+		/^(longtext|json)/.test(column.getSQLType()) ? `(${literal})` : literal,
+	pendingColumn: (name, source, folded) =>
+		tinyint(name).generatedAlwaysAs(
+			() =>
+				sql`case when ${sql.identifier(folded)} is null and ${sql.identifier(source)} is not null then 1 end`,
+			{ mode: "virtual" },
+		),
 	hasSearch: false,
 	indexesExpressions: false,
 	textLengths: textLengthsOf,

@@ -75,6 +75,10 @@ export const sqliteDialect: SqlDialect = {
 	generatedMode: (declared) => declared ?? "virtual",
 	orderOf: () => "",
 	using: () => "",
+	inlineIndexes: false,
+	madeName: (name) => name,
+	autoIncrement: "AUTOINCREMENT",
+	defaultClause: (_column, literal) => literal,
 	hasSearch: true,
 	indexesExpressions: true,
 	column(kind, name) {
