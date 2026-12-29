@@ -987,6 +987,8 @@ function checkRecord(
 		issues,
 	);
 	const pluginKeys = new Set<string>();
+	/** The keys of the plugins that they do not open to `change`, with the plugin of each. */
+	const closed = new Map<string, string>();
 	const taken = new Set<string>([
 		...Object.keys(fields ?? {}),
 		...identityKeys,
@@ -1026,6 +1028,7 @@ function checkRecord(
 			}
 			taken.add(key);
 			pluginKeys.add(key);
+			if (!plugin.change.includes(key)) closed.set(key, name);
 		}
 	}
 
@@ -1052,6 +1055,14 @@ function checkRecord(
 						here,
 						"plugin_conflict",
 						`"${key}" is a key of the plugin "${keeper}", which no input may give: it cannot be in the "change" of "${decl.name}".`,
+					),
+				);
+			} else if (option === "change" && closed.has(key)) {
+				issues.push(
+					issue(
+						here,
+						"invalid_change_key",
+						`"${key}" is a key of the plugin "${closed.get(key)}", which does not open it to change: it cannot be in the "change" of "${decl.name}". Leave it out, and write it with what the plugin gives.`,
 					),
 				);
 			} else if (

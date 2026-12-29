@@ -51,4 +51,32 @@ describe("findings of the betas in afora.json", () => {
 		expect(validateSpec(spec)).toEqual([]);
 		expect(await compiled(spec)).toBe("");
 	}, 120_000);
+
+	test("a key that a formula keeps closed is refused in change", () => {
+		for (const declared of ["formulas", "plugins"]) {
+			const spec = {
+				version: 1,
+				name: "blog",
+				output: { dir: "src/domain" },
+				provider: "inMemory",
+				entities: {
+					Post: {
+						fields: { title: "text" },
+						change: ["title", "publishedAt"],
+						[declared]: ["publishable"],
+					},
+				},
+				repositories: {
+					Posts: { entity: "Post", actions: ["findById"] },
+				},
+			} as unknown as Spec;
+			expect(validateSpec(spec)).toEqual([
+				expect.objectContaining({
+					code: "invalid_change_key",
+					path: ["entities", "Post", "change", 1],
+					message: expect.stringContaining('"publishable"'),
+				}),
+			]);
+		}
+	});
 });
