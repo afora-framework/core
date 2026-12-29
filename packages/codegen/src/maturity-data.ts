@@ -144,8 +144,8 @@ export const MATURITY_ENTRIES: Readonly<
 		next: null,
 	},
 	"@afora/mail/smtp": {
-		level: "experimental",
-		next: 671,
+		level: "stable",
+		next: null,
 	},
 	"@afora/mcp": {
 		level: "stable",

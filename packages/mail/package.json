@@ -1,7 +1,7 @@
 {
 	"name": "@afora/mail",
 	"version": "27.2.0-beta.7",
-	"description": "Mail for afora: the contract of a mail service with its checks before sending, an in-memory service and a contract test kit, and an experimental SMTP adapter.",
+	"description": "Mail for afora: the contract of a mail service with its checks before sending, an in-memory service and a contract test kit, and an SMTP adapter.",
 	"keywords": [
 		"afora",
 		"afora-service",
@@ -58,7 +58,7 @@
 				"methods": {
 					"send": 1
 				},
-				"description": "A mail service over SMTP with TLS required, implicit or by STARTTLS (experimental). The user and password are read from the process variables auth names.",
+				"description": "A mail service over SMTP with TLS required, implicit or by STARTTLS. The user and password are read from the process variables auth names.",
 				"options": {
 					"type": "object",
 					"additionalProperties": false,

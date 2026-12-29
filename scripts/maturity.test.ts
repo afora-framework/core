@@ -252,8 +252,8 @@ test("the READMEs and the codegen data are what maturity.json gives (#695)", () 
 		"afora-experimental-E4572E",
 	);
 	expect(MATURITY_ENTRIES["@afora/mail/smtp"]).toEqual({
-		level: "experimental",
-		next: 671,
+		level: "stable",
+		next: null,
 	});
 	expect(MATURITY_PARTS.jobs).toEqual({ level: "experimental", next: 670 });
 });
@@ -383,6 +383,30 @@ test("the Mailpit job is isolated and can fail (#671)", () => {
 		"$&    continue-on-error: true\n",
 	);
 	expect(problems(soft)).toContain("continue-on-error");
+});
+
+test("smtpMail is stable with its evidence (#671)", () => {
+	const data = readMaturity(root);
+	expect(data.packages["@afora/mail"]?.entries["./smtp"]).toEqual({
+		level: "stable",
+		next: null,
+		promoted: "27.2.0-beta.8",
+		bar: {
+			kit: {
+				job: "mail-smtp",
+				test: "packages/mail/tests/smtp-integration.test.ts",
+			},
+			release: "27.1.0-beta.4",
+			stores: "none: one message per connection, nothing kept",
+			docs: "docs/mail.md#limits",
+		},
+	});
+	// the adapters of payments wait for a run against their services
+	expect(data.packages["@afora/payments"]?.entries["./std"]).toEqual({
+		level: "experimental",
+		next: 671,
+	});
+	expect(checkMaturity(root, data)).toEqual([]);
 });
 
 test("a catalog name exported again needs no second bar (#485)", () => {

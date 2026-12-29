@@ -1,10 +1,8 @@
 /**
- * `@afora/mail/smtp`: a mail service over SMTP, **experimental**. It is
- * promoted to stable when `mailContract` also passes against a real SMTP
- * server in CI (the `integration` job of `.github/workflows/ci.yml`, with
- * Mailpit over STARTTLS and AUTH), and not only against the scripted
- * server of the tests. Until then its options and behavior may change in
- * any release.
+ * `@afora/mail/smtp`: a mail service over SMTP. `mailContract` runs against a
+ * real server (Mailpit, with STARTTLS and with implicit TLS) in the required
+ * `mail-smtp` job of `.github/workflows/ci.yml`. It has not run against a
+ * hosted provider. See the limits in `docs/mail.md`.
  *
  * `node:net` and `node:tls` are looked up when a message is sent, so the
  * module loads anywhere; sending throws `MailTransportFailed` on a runtime
@@ -59,7 +57,11 @@ export interface SmtpMailOptions {
 	};
 	/** The name the client gives in `EHLO`; `localhost` by default. */
 	readonly name?: string;
-	/** Milliseconds to wait for each reply; 30000 by default. */
+	/**
+	 * Milliseconds to wait for each reply; 30000 by default. There is no
+	 * deadline for the whole send. The wait for the reply that accepts the
+	 * message covers its upload too: raise it for large attachments.
+	 */
 	readonly timeout?: number;
 	/** The limits of the checks before sending. */
 	readonly limits?: Partial<MailLimits>;
@@ -140,7 +142,11 @@ function configOf(options: SmtpMailOptions): SmtpConfig {
  * is verified. The user and password come from an environment of the
  * process variables `auth` names, never from the options. Options are
  * checked here (`InvalidMailOptions`); a message is checked before any
- * connection opens (`InvalidMail`). Experimental.
+ * connection opens (`InvalidMail`).
+ *
+ * The adapter does not retry. When the connection is lost or times out after
+ * the message was written, it is not known whether the server accepted it:
+ * sending again may deliver it twice.
  *
  * @example
  * ```ts
@@ -223,7 +229,7 @@ export const services = [
 		export: "smtpMail",
 		methods: { send: 1 },
 		description:
-			"A mail service over SMTP with TLS required, implicit or by STARTTLS (experimental). The user and password are read from the process variables auth names.",
+			"A mail service over SMTP with TLS required, implicit or by STARTTLS. The user and password are read from the process variables auth names.",
 		options: {
 			type: "object",
 			additionalProperties: false,
