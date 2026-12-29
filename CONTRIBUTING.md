@@ -27,7 +27,7 @@ The library ships to Bun **and** Node >= 22 and must load in browsers and Worker
 
 ## Making a change
 
-1. Open an issue first for anything larger than a fix, so the design can be discussed.
+1. Open an issue first for anything larger than a fix, so the design can be discussed. Read [Scope](docs/scope.md) first: it says what belongs in afora, and the questions an addition answers.
 2. Branch from `dev` and open the pull request against `dev`.
 3. Keep behavior and docs together: a change in behavior updates the matching `docs/*.md`, and a public change gets an entry under `## Unreleased` in [CHANGELOG.md](CHANGELOG.md).
 4. Fill in the [pull request template](.github/PULL_REQUEST_TEMPLATE.md).
