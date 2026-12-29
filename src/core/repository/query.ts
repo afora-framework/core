@@ -34,6 +34,7 @@ import type { ProviderSearch } from "./types/search.interface";
 import { valueAt } from "./value-at";
 import {
 	compareScalars,
+	holdsHalfPair,
 	holdsNul,
 	isMembership,
 	isMissingValue,
@@ -104,9 +105,12 @@ export function prepareQuery(
 			for (const key of Object.keys(branch)) keyOf(key);
 		// Not every database takes a NUL: a repository answers the same on all.
 		for (const conditions of [input.where, ...(branches ?? [])])
-			for (const [key, value] of Object.entries(conditions))
-				if ((key !== "or" || branches === undefined) && holdsNul(value))
-					fail(`"${key}" takes a text without a NUL.`);
+			for (const [key, value] of Object.entries(conditions)) {
+				if (key === "or" && branches !== undefined) continue;
+				if (holdsNul(value)) fail(`"${key}" takes a text without a NUL.`);
+				if (holdsHalfPair(value))
+					fail(`"${key}" takes a text without half a surrogate pair.`);
+			}
 		where = normalizedWhere(context.entity, input.where, read);
 	}
 	if (input.orderBy !== undefined) {

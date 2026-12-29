@@ -185,6 +185,7 @@ import {
 	upcastRows,
 	withSchemaVersion,
 } from "./upcast";
+import { holdsHalfPair } from "./values";
 
 /** What `repositoryOf` takes. */
 export interface RepositorySettings<
@@ -1074,6 +1075,7 @@ const create = writeAction(async (self, input: unknown) => {
 				);
 	const data = self.dataOf(entity);
 	assertTenant(self.context.name, tenantOfCall(self), data);
+	assertWellFormed(self.context.name, data);
 	const numbered = self.context.sequences !== undefined;
 	if (numbered) assertUnnumbered(self, data);
 	await referencesExist(self, data);
@@ -1374,6 +1376,8 @@ async function writeEntity(
 	const data = self.dataOf(entity);
 	storedIdOf(self, data, action);
 	assertTenant(self.context.name, tenantOfCall(self), data);
+	// A soft delete writes what the row already holds.
+	if (action === "update") assertWellFormed(self.context.name, data);
 	if (self.context.sequences !== undefined) await assertNumbers(self, data);
 	await referencesExist(self, data);
 	const written = await write(self, data);
@@ -1622,6 +1626,18 @@ async function bringUpRenamed(
 	}
 }
 
+/** Throws `InvalidRepositoryQuery` for a text of `data` that is not well formed. */
+function assertWellFormed(source: string, data: RepositoryData): void {
+	const key = Object.keys(data).find((key) => holdsHalfPair(data[key]));
+	if (key === undefined) return;
+	throw new InvalidRepositoryQuery({
+		source,
+		details: {
+			reason: `"${key}" takes a text without half a surrogate pair.`,
+		},
+	});
+}
+
 /** `dataOf` of `entity`; throws `TenantMismatch` when it is of another tenant than the call. */
 function ownDataOf(self: Internal, entity: unknown): RepositoryData {
 	const data = self.dataOf(entity);
@@ -1660,11 +1676,29 @@ const increment = writeAction(
 		if (created !== undefined)
 			await referencesExist(self, ownDataOf(self, created));
 		await bringUpRenamed(self, id, Object.keys(checked));
+		const row = created === undefined ? undefined : self.dataOf(created);
+		const malformed = Object.keys(row ?? {}).filter((key) =>
+			holdsHalfPair(row?.[key]),
+		);
+		if (malformed.length > 0) {
+			throw new InvalidRepositoryIncrement({
+				source: context.name,
+				details: {
+					reason: `"${context.name}" cannot create a text with half a surrogate pair.`,
+					issues: malformed.map((key) => ({
+						code: "invalid_value",
+						path: [key],
+						message: "Expected a text without half a surrogate pair.",
+						source: context.name,
+					})),
+				},
+			});
+		}
 		const stored = await (
 			self.provider.increment as NonNullable<IRepositoryProvider["increment"]>
 		)(context, id, versioned ? { ...checked, version: 1 } : checked, {
 			set: { updatedAt: nowOf(context) },
-			...(created === undefined ? {} : { create: self.dataOf(created) }),
+			...(row === undefined ? {} : { create: row }),
 			// An expired record counts as absent: created again, or not found.
 			...(context.expiry === undefined
 				? {}
