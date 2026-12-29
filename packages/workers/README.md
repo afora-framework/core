@@ -27,7 +27,7 @@ import { workerOf } from "@afora/workers";
 export default workerOf(App.outputs.Http.build(), { start: App });
 ```
 
-The worker needs the `nodejs_compat` flag and a `compatibility_date` of `2025-04-01` or later: with both, the platform puts the string bindings of `env` in `process.env`, where [`environmentOf`](../../docs/environments.md) reads them.
+The worker needs the `nodejs_compat` flag and a `compatibility_date` of `2025-04-01` or later: with both, the platform puts the string bindings of `env` in `process.env`, where [`environmentOf`](../../docs/environments.md) reads them. The whole setup, `wrangler.jsonc` included, is in [Running on Cloudflare Workers](../../docs/recipes/cloudflare-workers.md).
 
 ## The start
 

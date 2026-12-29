@@ -352,6 +352,11 @@
 					"type": "recipe"
 				},
 				{
+					"title": "Running on Cloudflare Workers",
+					"path": "docs/recipes/cloudflare-workers.md",
+					"type": "recipe"
+				},
+				{
 					"title": "Refuse weaker access in CI",
 					"path": "docs/recipes/api-diff.md",
 					"type": "recipe"
@@ -489,6 +494,11 @@
 				{
 					"title": "@afora/lambda",
 					"path": "packages/lambda/README.md",
+					"type": "reference"
+				},
+				{
+					"title": "@afora/workers",
+					"path": "packages/workers/README.md",
 					"type": "reference"
 				},
 				{
