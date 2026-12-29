@@ -1,4 +1,12 @@
-import { afterEach, describe, expect, it, test } from "bun:test";
+import {
+	afterAll,
+	afterEach,
+	beforeAll,
+	describe,
+	expect,
+	it,
+	test,
+} from "bun:test";
 import {
 	RepositoryScopeRequired,
 	RepositoryUniqueViolation,
@@ -33,6 +41,7 @@ import {
 	Join,
 	Member,
 } from "./recipes/override-repository-method.ts";
+import { appWith as catalogWith } from "./recipes/parse-another-api.ts";
 import { archiveAndBring } from "./recipes/soft-delete.ts";
 import { as, Pages, Site } from "./recipes/tenant-uniqueness.ts";
 
@@ -489,5 +498,175 @@ describe("direct upload", () => {
 		const rows = await app.repositories.AllUploads.findMany({});
 		expect(rows.map((row) => [row.id, row.status])).toEqual([[kept, "ready"]]);
 		expect(rows[0]).toBeInstanceOf(Upload);
+	});
+});
+
+describe("parse another API", () => {
+	const key = "catalog-key-that-must-not-leak";
+	const savedKey = process.env.CATALOG_API_KEY;
+	beforeAll(() => {
+		process.env.CATALOG_API_KEY = key;
+	});
+	afterAll(() => {
+		if (savedKey === undefined) delete process.env.CATALOG_API_KEY;
+		else process.env.CATALOG_API_KEY = savedKey;
+	});
+
+	const good = {
+		id: "mug-1",
+		name: "Mug",
+		image: "https://cdn.example.com/mug.png",
+		tags: ["kitchen"],
+	};
+	const detail = "The catalog gave an answer that cannot be used.";
+
+	/** The application on a catalog that answers as `answer` says, and what it was sent. */
+	const start = (answer: () => Response | Promise<Response>) => {
+		const sent: { url: URL; init: RequestInit }[] = [];
+		const { app, api } = catalogWith(async (url, init) => {
+			sent.push({ url, init });
+			return answer();
+		});
+		const get = async (id = "mug-1") => {
+			const response = await api.request(`/products/${id}`);
+			const text = await response.text();
+			expect(text).not.toContain(key);
+			const body: Record<string, unknown> = JSON.parse(text);
+			return { status: response.status, body };
+		};
+		return { app, get, sent };
+	};
+	const json = (value: unknown, init?: ResponseInit) => () =>
+		new Response(JSON.stringify(value), init);
+
+	/** The 502 of the recipe: the fixed detail, and nothing the catalog sent. */
+	const refused = async (answer: () => Response | Promise<Response>) => {
+		const { get } = start(answer);
+		const { status, body } = await get();
+		expect(status).toBe(502);
+		expect(body).toMatchObject({
+			title: "CatalogAnswerRejected",
+			layer: "service",
+			detail,
+		});
+		expect(body.issues).toBeUndefined();
+		expect(body.details).toBeUndefined();
+	};
+
+	test("parse another API: a good answer is given as declared (#274)", async () => {
+		const { get, sent } = start(json(good));
+
+		const { status, body } = await get();
+
+		expect(status).toBe(200);
+		expect(body).toEqual(good);
+		expect(new Headers(sent[0]?.init.headers).get("authorization")).toBe(
+			`Bearer ${key}`,
+		);
+	});
+
+	test("parse another API: an extra key, a private or non-https URL and an over-long text are a 502 with a fixed detail (#274)", async () => {
+		const bad: unknown[] = [
+			{ ...good, leaked: "S3CR3T" },
+			{ ...good, tags: [{ leaked: "S3CR3T" }] },
+			{ id: good.id, name: good.name, image: good.image },
+			{ ...good, name: 5 },
+			null,
+			[],
+			"S3CR3T",
+			{ ...good, image: "http://cdn.example.com/S3CR3T" },
+			{ ...good, image: "javascript:alert('S3CR3T')" },
+			{ ...good, image: "https://127.0.0.1/S3CR3T" },
+			{ ...good, name: "S3CR3T".padEnd(121, "x") },
+			{ ...good, tags: Array(11).fill("S3CR3T") },
+		];
+		for (const value of bad) {
+			await refused(json(value));
+		}
+		const proto = JSON.stringify(good).replace("{", '{"__proto__":{"x":1},');
+		await refused(() => new Response(proto));
+		expect(({} as { x?: unknown }).x).toBeUndefined();
+
+		for (const value of [good, { ...good, leaked: "S3CR3T" }]) {
+			const { app } = start(
+				json(value, { status: value === good ? 500 : 200 }),
+			);
+			const error = await app.commands.Catalog.run("get", {
+				id: "mug-1",
+			}).catch((caught) => caught);
+			const all = `${Bun.inspect(error)} ${JSON.stringify(error.details)}`;
+			expect(error.name).toBe("CatalogAnswerRejected");
+			expect(all).not.toContain(key);
+			expect(all).not.toContain("S3CR3T");
+		}
+	});
+
+	test("parse another API: an oversized, non-JSON, non-2xx or failed call is a 502 (#274)", async () => {
+		let cancelled = false;
+		let pulled = 0;
+		// Endless, and with no content-length
+		await refused(
+			() =>
+				new Response(
+					new ReadableStream({
+						pull(controller) {
+							pulled++;
+							controller.enqueue(new Uint8Array(16 * 1024).fill(32));
+						},
+						cancel() {
+							cancelled = true;
+						},
+					}),
+				),
+		);
+		expect(cancelled).toBe(true);
+		expect(pulled).toBeLessThan(10);
+		await refused(
+			() => new Response(JSON.stringify(good) + " ".repeat(64 * 1024)),
+		);
+		await refused(() => new Response(null));
+		await refused(() => new Response("<html></html>"));
+		await refused(() => new Response('{"id":'));
+		await refused(json(good, { status: 404 }));
+		await refused(json(good, { status: 500 }));
+		await refused(() => Promise.reject(new TypeError(`reset ${key}`)));
+		await refused(() =>
+			Promise.reject(new DOMException("timed out", "TimeoutError")),
+		);
+		// Fails after the headers, while the body is read
+		await refused(
+			() =>
+				new Response(
+					new ReadableStream({
+						start(controller) {
+							controller.error(new Error("reset"));
+						},
+					}),
+				),
+		);
+	});
+
+	test("parse another API: the call follows no redirect, has a timeout and encodes the id (#274)", async () => {
+		const redirect = start(
+			() =>
+				new Response(null, {
+					status: 302,
+					headers: { location: "https://elsewhere.example.com/" },
+				}),
+		);
+
+		expect((await redirect.get()).status).toBe(502);
+
+		expect(redirect.sent).toHaveLength(1);
+		const [{ url, init } = {} as (typeof redirect.sent)[number]] =
+			redirect.sent;
+		expect(url.href).toBe("https://catalog.example.com/v1/products/mug-1");
+		expect(init.redirect).toBe("manual");
+		expect(init.signal).toBeInstanceOf(AbortSignal);
+		for (const id of ["A_B", "a%2Fb", "a%3Fc"]) {
+			const { get, sent } = start(json(good));
+			expect((await get(id)).status).toBe(400);
+			expect(sent).toEqual([]);
+		}
 	});
 });
