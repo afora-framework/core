@@ -309,7 +309,7 @@ describe("--context contract (#467)", () => {
 			const { file } = BRIEFS[version as BriefVersion];
 			expect(await Bun.file(join(import.meta.dir, file)).exists()).toBe(true);
 		}
-		expect(BRIEFS_TEXT).toBe("1, 2, 3 or 5");
+		expect(BRIEFS_TEXT).toBe("1, 2, 3, 5 or 6");
 		expect(() => planOf(["--briefs", "99"], {})).toThrow(BRIEFS_TEXT);
 	});
 });

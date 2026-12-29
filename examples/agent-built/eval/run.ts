@@ -31,12 +31,12 @@ import {
 	type Check,
 	type ChecksVersion,
 	type Evaluation,
-	INVARIANT_IDS,
 	INVARIANTS,
 	type Invariant,
 	invariantsOf,
 	isBriefVersion,
 	isChecksVersion,
+	LEGACY_INVARIANT_IDS,
 } from "./invariants.ts";
 import { formatRate, type Rate, wilson } from "./stats.ts";
 
@@ -681,12 +681,12 @@ function toolCostTable(groups: readonly Group[]): string[] {
 function rateTable(groups: readonly Group[]): string[] {
 	const lines = [
 		...headed(
-			`| Model | Effort | Checks | Harness | Brief | DB | Side | Context | afora | Runs | Median duration | Median cost | Total cost | ${INVARIANT_IDS.map((id) => INVARIANTS[id]).join(" | ")} | Every invariant | Median model calls | Median tool calls |`,
+			`| Model | Effort | Checks | Harness | Brief | DB | Side | Context | afora | Runs | Median duration | Median cost | Total cost | ${LEGACY_INVARIANT_IDS.map((id) => INVARIANTS[id]).join(" | ")} | Every invariant | Median model calls | Median tool calls |`,
 		),
 	];
 	for (const group of groups) {
 		lines.push(
-			`| ${groupCells(group)} | ${group.runs.length} | ${formatDuration(medianDuration(group.runs))} | ${formatCost(medianCost(group.runs))} | ${formatCost(totalCost(group.runs))} | ${INVARIANT_IDS.map((id) => formatRate(rateOf(group.runs, id))).join(" | ")} | ${formatRate(rateOf(group.runs, "all"))} | ${formatCount(medianOf(group.runs, (run) => run.modelCalls))} | ${formatCount(medianOf(group.runs, (run) => run.toolCalls))} |`,
+			`| ${groupCells(group)} | ${group.runs.length} | ${formatDuration(medianDuration(group.runs))} | ${formatCost(medianCost(group.runs))} | ${formatCost(totalCost(group.runs))} | ${LEGACY_INVARIANT_IDS.map((id) => formatRate(rateOf(group.runs, id))).join(" | ")} | ${formatRate(rateOf(group.runs, "all"))} | ${formatCount(medianOf(group.runs, (run) => run.modelCalls))} | ${formatCount(medianOf(group.runs, (run) => run.toolCalls))} |`,
 		);
 	}
 	return lines;
@@ -836,12 +836,12 @@ export function resultsMarkdown(results: readonly RunResult[]): string {
 		"Each cell is whether every check of the invariant passed, with the checks passed over the checks run.",
 		"",
 		...headed(
-			`| Implementation | Run | Scripted | Model | Effort | Checks | Harness | Brief | DB | Context | afora | Duration | Cost | ${INVARIANT_IDS.map((id) => INVARIANTS[id]).join(" | ")} | Model calls | Tool calls | Code mode problems |`,
+			`| Implementation | Run | Scripted | Model | Effort | Checks | Harness | Brief | DB | Context | afora | Duration | Cost | ${LEGACY_INVARIANT_IDS.map((id) => INVARIANTS[id]).join(" | ")} | Model calls | Tool calls | Code mode problems |`,
 		),
 	);
 	for (const result of results) {
 		lines.push(
-			`| ${result.implementation} | ${result.run} | ${result.scripted ? "yes" : "no"} | ${result.model ?? "unknown"} | ${result.effort ?? "unknown"} | ${result.checksVersion} | ${harnessOf(result)} | ${result.brief} | ${result.db} | ${contextOf(result)} | ${versionOf(result)} | ${formatDuration(result.durationMs)} | ${formatCost(result.costUsd)} | ${INVARIANT_IDS.map((id) => cell(result, id)).join(" | ")} | ${formatCount(result.modelCalls)} | ${formatCount(result.toolCalls)} | ${formatCount(result.codeModeProblems)} |`,
+			`| ${result.implementation} | ${result.run} | ${result.scripted ? "yes" : "no"} | ${result.model ?? "unknown"} | ${result.effort ?? "unknown"} | ${result.checksVersion} | ${harnessOf(result)} | ${result.brief} | ${result.db} | ${contextOf(result)} | ${versionOf(result)} | ${formatDuration(result.durationMs)} | ${formatCost(result.costUsd)} | ${LEGACY_INVARIANT_IDS.map((id) => cell(result, id)).join(" | ")} | ${formatCount(result.modelCalls)} | ${formatCount(result.toolCalls)} | ${formatCount(result.codeModeProblems)} |`,
 		);
 	}
 	const problems = results.filter(

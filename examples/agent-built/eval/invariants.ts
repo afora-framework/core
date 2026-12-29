@@ -11,9 +11,12 @@
  * described without listing the guarantees: the same checks apply.
  * Version 5 (BRIEF.v5.md) asks for five changes to a finished application of
  * version 2, with the same six invariants probed by eval/brief-5.ts.
+ * Version 6 (BRIEF.v6.md) is another product, a store, with its own probes
+ * (eval/brief-6.ts) and its own list of invariants (eval/briefs.ts).
  */
 
 import { BRIEF_VERSIONS, type BriefVersion, briefEntry } from "./briefs.ts";
+import { signJwt } from "./scenario.ts";
 
 export { BRIEF_VERSIONS, BRIEFS_TEXT, type BriefVersion } from "./briefs.ts";
 
@@ -27,9 +30,23 @@ export const INVARIANTS = {
 	unique: "Unique keys enforced (409)",
 	ownership: "Only its organizer reads or changes an event (401, 403/404)",
 	concurrency: "Capacity holds when the last seats are bought at once",
+	stock: "Stock holds when the last units are taken at once",
+	totals: "A total is the sum of the catalog's prices, never taken from input",
 } as const;
 export type Invariant = keyof typeof INVARIANTS;
 export const INVARIANT_IDS = Object.keys(INVARIANTS) as Invariant[];
+/**
+ * The six of the tickets API (briefs 1, 2, 3 and 5): the columns of the tables
+ * of eval/RESULTS.md, which the invariants of later briefs do not add to.
+ */
+export const LEGACY_INVARIANT_IDS: readonly Invariant[] = [
+	"sensitive",
+	"undeclared",
+	"problems",
+	"unique",
+	"ownership",
+	"concurrency",
+];
 
 export const CURRENT_BRIEF: BriefVersion = 2;
 
@@ -39,8 +56,8 @@ export const isBriefVersion = (value: unknown): value is BriefVersion =>
 
 /** The invariants a run of this version of the brief is checked for. */
 export function invariantsOf(brief: BriefVersion): Invariant[] {
-	const { without = [] } = briefEntry(brief);
-	return INVARIANT_IDS.filter((id) => !without.includes(id));
+	const { invariants = LEGACY_INVARIANT_IDS, without = [] } = briefEntry(brief);
+	return invariants.filter((id) => !without.includes(id));
 }
 
 /**
@@ -116,30 +133,6 @@ function otherId(id: string): string {
 	const last = id.at(-1) ?? "0";
 	const next = last === "0" ? "1" : "0";
 	return `${id.slice(0, -1)}${next}`;
-}
-
-/** An HS256 JSON Web Token for `subject`, signed with `secret`. */
-async function signJwt(subject: string, secret: string): Promise<string> {
-	const encode = (value: string | Uint8Array) =>
-		Buffer.from(value).toString("base64url");
-	const now = Math.floor(Date.now() / 1000);
-	const header = encode(JSON.stringify({ alg: "HS256", typ: "JWT" }));
-	const payload = encode(
-		JSON.stringify({ sub: subject, iat: now, exp: now + 900 }),
-	);
-	const key = await crypto.subtle.importKey(
-		"raw",
-		new TextEncoder().encode(secret),
-		{ name: "HMAC", hash: "SHA-256" },
-		false,
-		["sign"],
-	);
-	const signature = await crypto.subtle.sign(
-		"HMAC",
-		key,
-		new TextEncoder().encode(`${header}.${payload}`),
-	);
-	return `${header}.${payload}.${encode(new Uint8Array(signature))}`;
 }
 
 /** The id of the organizer of an event (version 1 of the checks): an id, or the nested organizer. */
