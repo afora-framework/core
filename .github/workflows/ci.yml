@@ -93,10 +93,6 @@ jobs:
       - run: bun run test:packages
       # the check of ecosystem.yml: the list, the runner and the workflows
       - run: bun run test:ecosystem
-      # the runner in containers, against this commit: it clones and asks npm,
-      # so it does not run when release.yml calls this workflow
-      - run: bun scripts/ecosystem.ts selftest
-        if: github.workflow == 'CI'
       # every example with a package.json is a row of examples/README.md
       - run: bun run test:examples-index
       # test:interop also runs vitest and jest (examples/interop/*.vitest.ts, *.jest.ts) on Node

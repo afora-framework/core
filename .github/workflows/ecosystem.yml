@@ -102,16 +102,35 @@ jobs:
           retention-days: 30
           overwrite: true
 
+  selftest:
+    name: The runner itself
+    # it clones, asks npm and pulls an image, which is why it is here and not in
+    # the unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+          no-cache: true
+      - run: bun install --frozen-lockfile
+      - run: bun scripts/ecosystem.ts selftest
+
   gate:
     name: Ecosystem
-    needs: [pack, run]
+    needs: [pack, run, selftest]
     # a job skipped because an earlier one failed would count as passed
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Every package was checked and none is a regression
-        run: '[ "$PACK" = success ] && { [ "$RUN" = success ] || { [ "$RUN" = skipped ] && [ "$NAMES" = "[]" ]; }; }'
+        run: '[ "$PACK" = success ] && [ "$SELFTEST" = success ] && { [ "$RUN" = success ] || { [ "$RUN" = skipped ] && [ "$NAMES" = "[]" ]; }; }'
         env:
           PACK: ${{ needs.pack.result }}
+          SELFTEST: ${{ needs.selftest.result }}
           RUN: ${{ needs.run.result }}
           NAMES: ${{ needs.pack.outputs.names }}
