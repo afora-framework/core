@@ -60,6 +60,38 @@ describe("trace in afora.json", () => {
 		]);
 	});
 
+	test("a job of an afora.json application links to its request (#490)", async () => {
+		const queued: Spec = {
+			...spec,
+			provider: "inMemory",
+			delivery: {},
+			jobs: { ping: { run: "Ping" } },
+			useCases: {
+				...spec.useCases,
+				Ask: {
+					input: "Empty",
+					response: "Empty",
+					implementation: {
+						steps: [{ enqueue: "ping", input: {} }, { return: {} }],
+					},
+				},
+			},
+			commands: { Pings: { useCases: { ask: "Ask" } } },
+		};
+		expect(codes(queued)).toEqual([]);
+		const dir = await makeProject(generate(queued), {
+			"src/trace.ts": `import { memoryTracer } from "@afora/core";\n\nexport const tracer = memoryTracer();\n`,
+		});
+		projects.push(dir);
+		const domain = await import(join(dir, "src/domain/index.ts"));
+		const { tracer } = await import(join(dir, "src/trace.ts"));
+		await domain.App.commands.Pings.run("ask", {});
+		expect((await domain.App.deliveries.drain()).done).toBe(1);
+		const span = (name: string) =>
+			tracer.spans.find((each: { name: string }) => each.name === name);
+		expect(span("delivery job ping").link).toBe(span("step ping (enqueue)").id);
+	});
+
 	test("extracts it back with an import", () => {
 		const app = applicationOf({ name: "notes", trace: memoryTracer() });
 		expect(() => extractSpec(app)).toThrow('"trace"');

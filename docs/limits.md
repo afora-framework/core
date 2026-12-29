@@ -57,6 +57,15 @@ See [Localized fields](localized.md).
 - **An `increment` whose response was lost can be applied twice** when the SDK sends it again. Where that matters, store a row with an id of its own and count the rows. See [Capabilities](../packages/dynamodb/README.md#capabilities).
 - **Sizes are DynamoDB's:** 400 KB for an item, 99 unique values for an entity, 1024 bytes for a sort key, five indexes by default. See [Limits](../packages/dynamodb/README.md#limits).
 
+## Deliveries and jobs
+
+Experimental. See [Deliveries](deliveries.md).
+
+- **`Delivery` and `IdempotencyKey` are reserved names.** An entity of your own with one of them is refused beside afora's: name it otherwise. See [What is stored](deliveries.md#what-is-stored).
+- **A dead delivery is never removed by afora,** and its payload is stored in clear. `delivery.retention` is for delivered ones: `discard` the dead ones yourself. See [Keys and retention](deliveries.md#keys-and-retention).
+- **A row carries no schema version,** so a change to the input of a job is not upgraded on read. Add keys as optional, and rename or remove none while jobs wait. See [What is stored](deliveries.md#what-is-stored).
+- **`app.migrate` adds the column `trace` only through `@afora/drizzle` with `migrations`.** A table written by hand or by drizzle-kit needs your own migration before the new version runs. See [Across a queue](tracing.md#across-a-queue).
+
 ## Two versions at once
 
 - **One minor beside the next, no further.** See [While two versions of afora run](schema-evolution.md#while-two-versions-of-afora-run). The betas of a minor are not run beside each other.

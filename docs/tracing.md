@@ -79,17 +79,17 @@ The span of a command run with `run` covers its [event policy](commands.md#event
 
 ## Across a queue
 
-Experimental. A job, or an event stored for later, runs in a trace of its own. That trace links to the span that stored the delivery (the use case or the step that enqueued a job, the use case or the command that stored an event) when the row keeps the identifier of that span. Register `TracedDelivery` in the place of `Delivery`:
+Experimental. A job, or an event stored for later, runs in a trace of its own. That trace links to the span that stored the delivery (the use case or the step that enqueued a job, the use case or the command that stored an event) when the row keeps the identifier of that span, in the key `trace` of `Delivery`:
 
 ```ts
 import { applicationOf, inMemoryProvider, memoryTracer } from "@afora/core";
-import { TracedDelivery, tracedDeliveriesOf } from "@afora/core/experimental";
+import { Delivery, deliveriesOf } from "@afora/core/experimental";
 
-const Deliveries = tracedDeliveriesOf();
+const Deliveries = deliveriesOf();
 
 export const App = applicationOf({
 	name: "shop",
-	entities: { Delivery: TracedDelivery },
+	entities: { Delivery },
 	repositories: { Deliveries },
 	provider: inMemoryProvider(),
 	delivery: { repository: Deliveries },
@@ -97,12 +97,11 @@ export const App = applicationOf({
 });
 ```
 
-`TracedDelivery` is `Delivery` with one more optional key, `trace`. A table made for `Delivery` needs the column first: a nullable text column named `trace`. **`app.migrate` does not add it** to a table that exists, so add it with a statement or a migration of your own (`ALTER TABLE delivery ADD COLUMN trace text`), and only then change the entity. An application that keeps `Delivery` works as before, with no link, and rows stored before the column link to nothing. An `afora.json` cannot name `TracedDelivery`: the application it generates keeps `Delivery`, and `afora extract` warns when it writes a `TracedDelivery` as `Delivery`.
+An application generated from an `afora.json` with a `trace` links its queue the same way. Rows stored before the key link to nothing.
 
-**While two versions run.** In memory and on `@afora/dynamodb`, a process still on `Delivery` cannot read a row that `TracedDelivery` stored with its `trace`: the row [stays where it is](deliveries.md#running-them) and is logged as `delivery-unreadable`. `TracedDelivery` reads the rows of both. On SQL, `Delivery` does not read the column.
+**A table made before the key** needs the column, a nullable text column named `trace`, before the new version takes a delivery: without it, a delivery cannot be stored or read. [`app.migrate({ mode: "apply" })`](schema-evolution.md#appmigrate) of `@afora/drizzle` with `migrations` adds it, with or without a `lock`. A table you write by hand, or one drizzle-kit migrates, gets it from your own migration (`ALTER TABLE delivery ADD COLUMN trace text`), and a table you declare in Drizzle declares it too.
 
-- **To deploy:** on SQL, add the column, then deploy. Elsewhere, deploy `TracedDelivery` with no `trace` in the application, and turn the `trace` on once no process is on `Delivery`: with no trace, the rows are stored without the key. If the `trace` is on already, the old processes leave the new rows to the new ones.
-- **To go back to `Delivery`:** on SQL, deploy it, and drop the column, if you want to, once no process is on `TracedDelivery`. Elsewhere, first deploy `TracedDelivery` with no `trace`, wait until no row with the key is left, those that are done (kept for the `retention`) and dead included, then deploy `Delivery`.
+**From 27.2.0-beta.7 while two versions run.** In memory and on `@afora/dynamodb`, a process of that version cannot read a row stored with its `trace`: the row [stays where it is](deliveries.md#running-them) and is logged as `delivery-unreadable`. The new version reads the rows of both.
 
 The identifier says nothing of the request: with `@afora/otel` it is the W3C `traceparent` of the span, and the span of the delivery has a link to it. Each attempt links to the same span. In the message of [a queue outside the database](jobs.md#a-queue-outside-the-database) it is read only when it is hexadecimal digits and dashes, as a `traceparent` is.
 
@@ -187,7 +186,7 @@ Issue #65. **Context:** teams running an afora backend in production ask for tra
 
 - `ITracer` in `@afora/core` is `startSpan(name, attributes, parent)` and an optional `withSpan(span, run)`; `ITraceSpan` is `end(status, attributes)`. The core decides the span names and attribute keys, so the guarantee about values lives in one place, and an adapter only maps them.
 - Issue #490 added the spans of outputs, steps, services and event handlers. A step has its span in the function that every step passes through, whatever engine runs the list, so the observers of `@esteira/core` are not used and there is no second trace.
-- The link across a queue is an optional `id` on `ITraceSpan` and an optional fourth argument of `startSpan`, so a tracer written before them is still one. The column is in an entity of its own, `TracedDelivery`: a key added to `Delivery` would ask for a migration of every table that exists.
+- The link across a queue is an optional `id` on `ITraceSpan` and an optional fourth argument of `startSpan`, so a tracer written before them is still one. The column is the optional key `trace` of `Delivery`, which `app.migrate` adds to a table made before it.
 - Spans start and end at the three points that already log (command `perform`, the use case `execute` wrapper, the repository methods bound for a use case), reusing the resolution of the logger: the scope of the call, else the bound class, else the started application.
 - The parent is passed explicitly: the command puts its span in the `ExecutionScope`, a use case keeps its span on its execution state for its repository calls and gives its children a scope with it. Nesting holds without a context manager; `withSpan` adds the OpenTelemetry context on top for spans started by other code.
 - Without a tracer, the code takes the existing path: one lookup per use case and command, one property check per repository call, no allocation.

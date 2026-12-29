@@ -7,6 +7,8 @@
 - **A `restore` of a row the entity rejects, or that misses a relation, writes nothing:** it throws `InvalidRepositoryData` as before, and the row stays deleted. It was written alive first (#913).
 - **`EntityLifecycleCycle` has one more member, `"onRestore"`:** a `switch` or a `Record` over it has one more case (#913).
 - **The formula `retrievable` of `@afora/rag` is 1.1.0** and raises `retrievableRestored`. A command whose `publishEvents` has no `events` filter publishes it, and a live route of the entity follows its topic. In `afora.json`, `afora check` reports the new version and `afora upgrade-formula retrievable` records it (#913).
+- **Breaking. `delivery.queues` is removed:** the top level `queues` is the one place where a queue is declared (experimental). An application that gives it is refused on load, and an `afora.json` that has it is invalid (`unknown_key`). `DeliveryQueueSettings` is no longer exported (#670).
+- **Breaking. `TracedDelivery` and `tracedDeliveriesOf` are removed:** `Delivery` has the optional key `trace` (experimental), so **a delivery table on SQL needs the column before the new version runs** (#670).
 - **`lambdaQueueHandler` is in `@afora/lambda/queue`,** with `LambdaQueueHandler`, `QueueApp`, `SqsEvent` and `SqsBatchResponse`, and `@afora/lambda` no longer exports them. It was in the 27.2 betas only, and stays experimental. Migration: change the import to `@afora/lambda/queue`. See [what it takes to be stable](packages/lambda/README.md#what-it-takes-to-be-stable) (#680).
 
 ### Repositories
@@ -93,6 +95,18 @@ An application stops at start when it gives `smtpMail` an option it does not tak
 ### `afora.json`
 
 - **`check` knows the methods of a service the project declares,** experimental: `"methods": { "index": 1, "remove": [1, 2] }` beside `import`, so a `service` step naming another method, or with another number of `args`, is reported (`unknown_method`, `invalid_args`), in the specs that extend it too. In code, `serviceWithMethodsOf` of `@afora/core/experimental` declares them, and `describe()` gives them. A spec without `methods` generates the same code; earlier versions refuse one with them (#356).
+
+### Deliveries and jobs
+
+- **The job and the stored event of an application generated from an `afora.json` with a `trace` link to their request,** since its `Delivery` has the key (#490).
+- **The names, errors and stored forms of deliveries, queues, jobs, schedules, subscriptions and idempotency were reviewed** before they are promised: they stay experimental, and `packages/maturity.json` says what each still waits for (#670).
+
+### Migration
+
+- **`delivery.queues`:** move each entry to the top level `queues` (`concurrency` keeps its meaning), in code and in `afora.json`.
+- **`TracedDelivery` → `Delivery`, `tracedDeliveriesOf` → `deliveriesOf`.**
+- **Every SQL application with deliveries or jobs, traced or not, adds the nullable text column `trace` to its delivery table before the new version runs.** With `@afora/drizzle` and `migrations`, `app.migrate({ mode: "apply" })` adds it, with or without a `lock`. A table written by hand, or migrated by drizzle-kit, gets it from your own migration (`ALTER TABLE delivery ADD COLUMN trace text`), and a table you declare in Drizzle declares it too.
+- **While both run,** in memory and on `@afora/dynamodb`, a process of beta 7 leaves a row stored with a `trace` where it is, and logs `delivery-unreadable`.
 
 ## 27.2.0-beta.7 — 2026-12-28
 

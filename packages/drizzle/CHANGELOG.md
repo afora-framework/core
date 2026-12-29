@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `app.migrate` adds the column `trace` to a table of `Delivery` made before the key, with or without a `lock` (#670).
+
 ## 27.2.0-beta.7 — 2026-12-28
 
 - `where`, `orderBy` and `indexes` on one language of a localized field, `title.pt`, on SQLite and Postgres, as expression indexes (#677).
