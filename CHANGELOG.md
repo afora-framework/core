@@ -8,7 +8,8 @@
 - **`EntityLifecycleCycle` has one more member, `"onRestore"`:** a `switch` or a `Record` over it has one more case (#913).
 - **The formula `retrievable` of `@afora/rag` is 1.1.0** and raises `retrievableRestored`. A command whose `publishEvents` has no `events` filter publishes it, and a live route of the entity follows its topic. In `afora.json`, `afora check` reports the new version and `afora upgrade-formula retrievable` records it (#913).
 - **The standard `create` obeys `errors.conflict`:** a repeated unique key throws that exception, where it was accepted and `RepositoryUniqueViolation` was thrown.
-- **`afora check` refuses two things it accepted:** in `change`, a key that its plugin does not open to change (it was left out of the generated code, and TypeScript does not take it there); and, in a standard use case an output serves, an `access.context` key its operation does not have (the application refused it when the output was made).
+- **`afora check` refuses, in a standard use case an output serves, an `access.context` key that no `owner` or scoped repository gives,** in a command with no `context`. The application refused it when the output was made.
+- **`afora check` warns (`change_key_left_out`)** about a key in `change` that its plugin does not open to change. It is left out of the generated code, as before.
 
 ### Repositories
 

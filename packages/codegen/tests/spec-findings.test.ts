@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { generate, type Spec, validateSpec } from "../src";
+import { generate, type Spec, specWarnings, validateSpec } from "../src";
 import { makeProject, removeProject, run } from "./project";
 
 const projects: string[] = [];
@@ -52,7 +52,7 @@ describe("findings of the betas in afora.json", () => {
 		expect(await compiled(spec)).toBe("");
 	}, 120_000);
 
-	test("a key that a formula keeps closed is refused in change", () => {
+	test("a key that a formula keeps closed in change is told by check", () => {
 		for (const declared of ["formulas", "plugins"]) {
 			const spec = {
 				version: 1,
@@ -70,13 +70,14 @@ describe("findings of the betas in afora.json", () => {
 					Posts: { entity: "Post", actions: ["findById"] },
 				},
 			} as unknown as Spec;
-			expect(validateSpec(spec)).toEqual([
+			expect(validateSpec(spec)).toEqual([]);
+			expect(specWarnings(spec)).toContainEqual(
 				expect.objectContaining({
-					code: "invalid_change_key",
+					code: "change_key_left_out",
 					path: ["entities", "Post", "change", 1],
 					message: expect.stringContaining('"publishable"'),
 				}),
-			]);
+			);
 		}
 	});
 
@@ -123,7 +124,6 @@ describe("findings of the betas in afora.json", () => {
 		for (const refused of [
 			spec(),
 			spec({}, { owner: { key: "authorId", context: "authorId" } }),
-			spec({}, {}, { context: { fields: { other: "string" } } }),
 		]) {
 			expect(validateSpec(refused)).toEqual([
 				expect.objectContaining({

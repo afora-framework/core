@@ -837,6 +837,10 @@ describe("owner_not_declared", () => {
 						options: { values: { ownerId: "$context.userId" } },
 						access: FROM_CALLER,
 					}),
+					// Without it the application is refused: no option gives the key.
+					(spec) => {
+						spec.commands.Documents.context = CONTEXT;
+					},
 				),
 			),
 		).toEqual([]);
