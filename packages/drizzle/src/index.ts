@@ -1,4 +1,5 @@
 import { InvalidRepositoryDeclaration } from "@afora/core";
+import { dialectNamed } from "./dialect";
 import type { DrizzleDialect } from "./table";
 
 export type {
@@ -40,7 +41,7 @@ export function drizzleCatalogOf(options: {
 	if (
 		!Array.isArray(dialects) ||
 		dialects.length === 0 ||
-		dialects.some((dialect) => dialect !== "sqlite" && dialect !== "postgres")
+		dialects.some((dialect) => dialectNamed(dialect) === undefined)
 	) {
 		throw new InvalidRepositoryDeclaration({
 			source: "drizzleCatalogOf",

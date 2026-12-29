@@ -434,7 +434,7 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 	const searchName = searchNameOf(
 		tableName,
 		[...words.values()],
-		own.name === "postgres",
+		own,
 		language,
 	);
 

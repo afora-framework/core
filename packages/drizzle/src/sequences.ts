@@ -1,6 +1,7 @@
 import { InvalidRepositoryDeclaration } from "@afora/core";
 import { bigint, pgTable, text as pgText } from "drizzle-orm/pg-core";
 import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import type { SqlDialect } from "./dialect";
 
 /** The name of the table of the counters, in SQL and in the `tables` of the provider. */
 export const SEQUENCES_TABLE = "afora_sequences";
@@ -14,6 +15,8 @@ const pgSequences = pgTable(SEQUENCES_TABLE, {
 	counter: pgText("counter").primaryKey(),
 	value: bigint("value", { mode: "number" }).notNull(),
 });
+
+const sequences = { sqlite: sqliteSequences, postgres: pgSequences };
 
 /** The table of the counters of sequences, by dialect. */
 export type DrizzleSequencesTable<Dialect extends "sqlite" | "postgres"> =
@@ -37,17 +40,15 @@ export type DrizzleSequencesTable<Dialect extends "sqlite" | "postgres"> =
 export function drizzleSequencesTable<Dialect extends "sqlite" | "postgres">(
 	dialect: Dialect,
 ): DrizzleSequencesTable<Dialect> {
-	if (dialect !== "sqlite" && dialect !== "postgres") {
+	if (!Object.hasOwn(sequences, dialect)) {
 		throw new InvalidRepositoryDeclaration({
 			source: "drizzleSequencesTable",
 			details: { reason: 'Expected dialect to be "sqlite" or "postgres".' },
 		});
 	}
-	return (
-		dialect === "postgres" ? pgSequences : sqliteSequences
-	) as DrizzleSequencesTable<Dialect>;
+	return sequences[dialect] as DrizzleSequencesTable<Dialect>;
 }
 
 /** The DDL of the table, for `migrations`: nothing when it exists. */
-export const sequencesDdlOf = (postgres: boolean): string =>
-	`CREATE TABLE IF NOT EXISTS "${SEQUENCES_TABLE}" ("counter" text PRIMARY KEY NOT NULL, "value" ${postgres ? "bigint" : "integer"} NOT NULL);`;
+export const sequencesDdlOf = ({ quote, counterType }: SqlDialect): string =>
+	`CREATE TABLE IF NOT EXISTS ${quote(SEQUENCES_TABLE)} (${quote("counter")} text PRIMARY KEY NOT NULL, ${quote("value")} ${counterType} NOT NULL);`;

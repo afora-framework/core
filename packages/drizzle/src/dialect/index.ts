@@ -4,10 +4,11 @@
  */
 import type { ProviderGroup, ProviderMeasure } from "@afora/core/adapters";
 import { type Column, getTableColumns, type SQL } from "drizzle-orm";
-import type { DdlDialect, TableConfig } from "../create-table";
+import type { DdlDialect, TableConfig, TableIndex } from "../create-table";
 import type { JsonReader } from "../json-column";
 import type { LanguageKind } from "../localized";
 import type { DrizzleTable } from "../provider";
+import type { SearchOfTable } from "../scope-registry";
 import type { ColumnKind, DrizzleDialect } from "../table";
 import { postgresDialect } from "./postgres";
 import { sqliteDialect } from "./sqlite";
@@ -182,6 +183,112 @@ export interface SqlDialect {
 		measure: ProviderMeasure,
 		addUp: AddUp,
 	): SumStatement;
+
+	// `migrate` and the names of a database.
+
+	/** An identifier as the database keeps it. */
+	storedName(name: string): string;
+	/** A name as the database compares it. */
+	foldName(name: string): string;
+	/** Whether dropping a column drops the indexes on it too. */
+	readonly dropsIndexesOfColumn: boolean;
+	/** The type of the value of a counter of sequences. */
+	readonly counterType: string;
+	/** What a statement reads, as the driver gives it (see `rowsOf`). */
+	// biome-ignore lint/suspicious/noExplicitAny: a database or a transaction
+	read(db: any, query: SQL): unknown;
+	/** The current schema, for a database that has schemas. */
+	readonly currentSchema: SQL | undefined;
+	/**
+	 * The SQL names of the columns `table` has in the database, in `schema` or,
+	 * without one, in the current one.
+	 */
+	// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
+	existingColumns(db: any, table: string, schema?: string): Promise<string[]>;
+	/**
+	 * The columns of text of `table` that a statement can write, by name, with
+	 * whether each may be null: what the folded text and the words are kept in.
+	 */
+	textColumns(
+		// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
+		db: any,
+		table: string,
+		schema?: string,
+	): Promise<ReadonlyMap<string, boolean>>;
+	/** The names the tables and the indexes of the current schema have. */
+	// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
+	namesTaken(db: any): Promise<string[]>;
+	/** The indexes of `table`, in `schema` or, without one, in the current one. */
+	existingIndexes(
+		// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
+		db: any,
+		table: string,
+		schema?: string,
+	): Promise<TableIndex[]>;
+	/**
+	 * The other schema a name without one resolves to, when the current schema
+	 * has no such table.
+	 */
+	// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
+	schemaElsewhere(db: any, name: string): Promise<string | undefined>;
+	/** Runs `statements` of DDL in one transaction, telling which one runs. */
+	applyDdl(
+		// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
+		db: any,
+		statements: readonly string[],
+		running: (statement: string | undefined) => void,
+	): Promise<void>;
+
+	// Full-text search.
+
+	/** What the names of the search of a table start with. */
+	searchPrefix(table: string): string;
+	/** What the digest in the name of a search is of. */
+	searchDigested(
+		table: string,
+		columns: readonly string[],
+		language: string | undefined,
+	): unknown;
+	/** The names of what is made for the search `name`. */
+	searchObjects(name: string): readonly string[];
+	/** The rows that hold every one of `words`, and their order, best first. */
+	searchQuery(
+		search: SearchOfTable,
+		id: Column,
+		columns: readonly Column[],
+		words: readonly string[],
+	): { readonly matching: SQL; readonly order: SQL };
+	/**
+	 * The names of the searches the database has over `table` that are not
+	 * `declared`, and whether the one it declares lacks something. One is afora's
+	 * by what it is made of, and not by its name alone.
+	 */
+	searchesOf(
+		// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
+		db: any,
+		table: DrizzleTable,
+		indexes: readonly string[],
+		declared: ReadonlySet<string>,
+	): Promise<{ readonly lacking: boolean; readonly stale: string[] }>;
+}
+
+/**
+ * The rows of a query, whatever the driver gives. Some give a row as an array
+ * (`sqlite-proxy`): `names` has the columns of the query, in their order.
+ */
+export function rowsOf(
+	result: unknown,
+	names: readonly string[],
+): Record<string, unknown>[] {
+	const rows = Array.isArray(result)
+		? result
+		: (result as { rows?: unknown } | undefined)?.rows;
+	if (!Array.isArray(rows)) return [];
+	return rows.map((row) =>
+		Array.isArray(row)
+			? Object.fromEntries(names.map((name, index) => [name, row[index]]))
+			: row,
+	);
 }
 
 const named: Readonly<Record<DrizzleDialect, () => SqlDialect>> = {

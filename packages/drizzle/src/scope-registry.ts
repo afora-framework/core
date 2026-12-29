@@ -13,7 +13,7 @@ interface TextOfTable {
 export const textOfTable = new WeakMap<object, TextOfTable>();
 
 /** What a table derived with an index with `search` keeps of it. */
-interface SearchOfTable {
+export interface SearchOfTable {
 	/** The key of the column of the words of each key. */
 	readonly columns: ReadonlyMap<string, string>;
 	readonly language?: string;

@@ -3,13 +3,7 @@ import {
 	ENTITY_IDENTITY_KEYS,
 	type RepositoryContext,
 } from "@afora/core/adapters";
-import {
-	type Column,
-	getTableColumns,
-	getTableName,
-	type SQL,
-	sql,
-} from "drizzle-orm";
+import { type Column, getTableColumns, getTableName, sql } from "drizzle-orm";
 import {
 	columnNameOf,
 	createStatementsOf,
@@ -17,13 +11,17 @@ import {
 	declaredIndexesOf,
 	defaultOf,
 	indexStatementsOf,
-	isPostgresTable,
 	labelOf,
-	quote,
 	referencedTablesOf,
 	schemaOf,
 	type TableIndex,
 } from "./create-table";
+import {
+	dialectOfDb,
+	dialectOfTable,
+	rowsOf,
+	type SqlDialect,
+} from "./dialect";
 import { driverFailure, shielded } from "./driver-error";
 import {
 	type CopyColumn,
@@ -32,7 +30,7 @@ import {
 	type KeptColumn,
 	keptColumnsOf,
 } from "./folded";
-import { distinctUniqueNameOf, storedNameOf, uniqueNameOf } from "./names";
+import { distinctUniqueNameOf, uniqueNameOf } from "./names";
 import {
 	type DrizzleProviderOptions,
 	type DrizzleTable,
@@ -49,12 +47,7 @@ import {
 	sequencesDdlOf,
 } from "./sequences";
 import type { Turn } from "./turns";
-import {
-	dropSearchOf,
-	isSearchName,
-	searchObjectsOf,
-	searchStatementsOf,
-} from "./words";
+import { dropSearchOf, searchStatementsOf } from "./words";
 
 /**
  * The part of a `SchemaPlan` of `@afora/core` the provider reads, written out
@@ -128,7 +121,8 @@ interface Migration {
 /** The input of `migrationOf`: one table as declared and as the database has it. */
 interface MigrationInput {
 	readonly table: string;
-	readonly postgres: boolean;
+	/** The dialect of the table. */
+	readonly engine: SqlDialect;
 	readonly dialect: DdlDialect;
 	/** The columns of the Drizzle table, by key. */
 	readonly columns: Readonly<Record<string, Column>>;
@@ -217,12 +211,12 @@ type Related = Pick<RepositoryContext, "entity" | "name" | "unique" | "scope">;
 const columnNamesOf = (
 	columns: Readonly<Record<string, Column>>,
 	dialect: DdlDialect,
-	postgres: boolean,
+	engine: SqlDialect,
 ): Map<string, string> =>
 	new Map(
 		Object.entries(columns).map(([key, column]) => [
 			key,
-			storedNameOf(columnNameOf(column, dialect), postgres),
+			engine.storedName(columnNameOf(column, dialect)),
 		]),
 	);
 
@@ -237,10 +231,6 @@ function uniqueColumnsOf(
 		? [name]
 		: [names.get(scope) ?? scope, name];
 }
-
-/** A name as the database compares it: SQLite regardless of the case. */
-export const foldOf = (name: string, postgres: boolean): string =>
-	postgres ? storedNameOf(name, postgres) : name.toLowerCase();
 
 /** The unique indexes of a table while a plan changes it. */
 interface UniqueKeys {
@@ -262,11 +252,10 @@ interface UniqueKeys {
  * unique: it is of the developer, never counted and never dropped.
  */
 function uniqueKeysOf(
-	input: Pick<MigrationInput, "table" | "postgres" | "indexes" | "taken">,
+	input: Pick<MigrationInput, "table" | "engine" | "indexes" | "taken">,
 ): UniqueKeys {
-	const { postgres } = input;
+	const { quote, foldName: fold } = input.engine;
 	const table = quote(input.table);
-	const fold = (name: string) => foldOf(name, postgres);
 	const taken = new Set([...input.taken].map(fold));
 	let indexes = input.indexes.filter((index) => index.unique);
 	const created: string[] = [];
@@ -302,7 +291,7 @@ function uniqueKeysOf(
 				kind: "index",
 			});
 			return [
-				`CREATE UNIQUE INDEX IF NOT EXISTS ${quote(name)} ON ${table} (${columns.map(quote).join(", ")});`,
+				`CREATE UNIQUE INDEX IF NOT EXISTS ${quote(name)} ON ${table} (${columns.map((column) => quote(column)).join(", ")});`,
 			];
 		},
 		drop(columns) {
@@ -360,9 +349,9 @@ function uniqueKeysOf(
  * is no lock, or it is not that of the shape the table has.
  */
 function migrationOf(input: MigrationInput): Migration {
-	const { columns, dialect, plan, postgres, scope } = input;
+	const { columns, dialect, plan, engine, scope } = input;
+	const { quote, foldName: fold, storedName } = engine;
 	const table = quote(input.table);
-	const fold = (name: string) => foldOf(name, postgres);
 	/** The columns of the table: their names in it, by the name as compared. */
 	const existing = new Map(input.existing.map((name) => [fold(name), name]));
 	const statements: string[] = [];
@@ -377,16 +366,14 @@ function migrationOf(input: MigrationInput): Migration {
 		notes.push(note);
 		undone.push(note);
 	};
-	const names = columnNamesOf(columns, dialect, postgres);
+	const names = columnNamesOf(columns, dialect, engine);
 	const inUse = new Set([...names.values()].map(fold));
 	/** The names the column of a key no longer in the Drizzle table may have. */
 	const formerNamesOf = (key: string): string[] => {
 		const cased = dialect.casing?.convert?.(key) ?? key;
 		return [
 			...new Set(
-				[cased, key, snakeCaseOf(key)].map((name) =>
-					storedNameOf(name, postgres),
-				),
+				[cased, key, snakeCaseOf(key)].map((name) => storedName(name)),
 			),
 		];
 	};
@@ -474,7 +461,7 @@ function migrationOf(input: MigrationInput): Migration {
 					skip(`removed "${key}" (destructive)`);
 					break;
 				}
-				const name = storedNameOf(key, postgres);
+				const name = storedName(key);
 				if (inUse.has(fold(name))) {
 					leave(
 						`removed "${key}": the column "${name}" of the table "${input.table}" is kept, since another key uses it.`,
@@ -484,7 +471,7 @@ function migrationOf(input: MigrationInput): Migration {
 				const stored = existing.get(fold(name));
 				if (stored !== undefined) {
 					// SQLite drops no column an index is on; Postgres drops both.
-					if (!postgres) dropUnique(key, name);
+					if (!engine.dropsIndexesOfColumn) dropUnique(key, name);
 					// What is kept of its text goes with it: the index of the rows
 					// still to be filled tells it from a column of the application.
 					const kept = KEPT.flatMap((what) => {
@@ -497,7 +484,7 @@ function migrationOf(input: MigrationInput): Migration {
 							: [];
 					});
 					const gone = [stored, ...kept.map(({ column }) => column)];
-					if (!postgres) {
+					if (!engine.dropsIndexesOfColumn) {
 						const over = input.indexes.filter(
 							(index) =>
 								index.kind === "index" &&
@@ -596,102 +583,6 @@ function migrationOf(input: MigrationInput): Migration {
 }
 
 /**
- * The rows of a query, whatever the driver gives. Some give a row as an array
- * (`sqlite-proxy`): `names` has the columns of the query, in their order.
- */
-function rowsOf(
-	result: unknown,
-	names: readonly string[],
-): Record<string, unknown>[] {
-	const rows = Array.isArray(result)
-		? result
-		: (result as { rows?: unknown } | undefined)?.rows;
-	if (!Array.isArray(rows)) return [];
-	return rows.map((row) =>
-		Array.isArray(row)
-			? Object.fromEntries(names.map((name, index) => [name, row[index]]))
-			: row,
-	);
-}
-
-/** The columns of the pragmas of SQLite that are read. */
-const TABLE_XINFO = [
-	"cid",
-	"name",
-	"type",
-	"notnull",
-	"dflt_value",
-	"pk",
-	"hidden",
-];
-const INDEX_LIST = ["seq", "name", "unique", "origin", "partial"];
-const INDEX_INFO = ["seqno", "cid", "name"];
-
-/**
- * The SQL names of the columns `table` has in the database: on Postgres in
- * `schema`, or in the current one.
- */
-export async function existingColumns(
-	// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
-	db: any,
-	table: string,
-	postgres: boolean,
-	schema?: string,
-): Promise<string[]> {
-	if (postgres) {
-		const result = await db.execute(
-			sql`SELECT column_name FROM information_schema.columns WHERE table_schema = ${schema ?? sql`current_schema()`} AND table_name = ${storedNameOf(table, postgres)}`,
-		);
-		return rowsOf(result, ["column_name"]).map((row) =>
-			String(row.column_name),
-		);
-	}
-	// `table_info` leaves out the generated columns, which `hidden` has as 2 and
-	// 3; 1 is a hidden column of a virtual table.
-	const result = await db.all(sql.raw(`PRAGMA table_xinfo(${quote(table)})`));
-	return rowsOf(result, TABLE_XINFO)
-		.filter((row) => Number(row.hidden) !== 1)
-		.map((row) => String(row.name));
-}
-
-/**
- * The columns of text of `table` that a statement can write, by name, with
- * whether each may be null: what the folded text and the words are kept in.
- */
-export async function textColumnsOf(
-	// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
-	db: any,
-	table: string,
-	postgres: boolean,
-	schema?: string,
-): Promise<ReadonlyMap<string, boolean>> {
-	if (postgres) {
-		const names = ["column_name", "is_nullable"];
-		const result = await db.execute(
-			sql`SELECT column_name, is_nullable FROM information_schema.columns WHERE table_schema = ${schema ?? sql`current_schema()`} AND table_name = ${storedNameOf(table, postgres)} AND data_type IN ('text', 'character varying') AND is_generated = 'NEVER'`,
-		);
-		return new Map(
-			rowsOf(result, names).map((row) => [
-				String(row.column_name),
-				row.is_nullable === "YES",
-			]),
-		);
-	}
-	const result = await db.all(sql.raw(`PRAGMA table_xinfo(${quote(table)})`));
-	return new Map(
-		rowsOf(result, TABLE_XINFO)
-			.filter(
-				(row) =>
-					Number(row.hidden) === 0 && /char|clob|text/i.test(String(row.type)),
-			)
-			.map((row) => [
-				foldOf(String(row.name), postgres),
-				Number(row.notnull) === 0,
-			]),
-	);
-}
-
-/**
  * The names of `columns` that afora made: those `table` has the index of the
  * rows to fill for, which is over the ids and partial. Its name alone is no
  * sign of it.
@@ -701,137 +592,35 @@ export async function madeColumnsOf(
 	db: any,
 	table: string,
 	columns: readonly CopyColumn[],
-	postgres: boolean,
+	engine: SqlDialect,
 	schema?: string,
 ): Promise<ReadonlySet<string>> {
 	const pending = new Set(
-		(await existingIndexes(db, table, postgres, schema))
+		(await engine.existingIndexes(db, table, schema))
 			.filter(
 				({ partial, unique, columns: [first, ...others] }) =>
 					partial && !unique && first === "id" && others.length === 0,
 			)
-			.map(({ name }) => foldOf(name, postgres)),
+			.map(({ name }) => engine.foldName(name)),
 	);
 	return new Set(
 		columns
 			.filter(({ keys, what }) =>
 				keys.some((key) =>
-					pending.has(foldOf(pendingNameOf(table, key, what), postgres)),
+					pending.has(engine.foldName(pendingNameOf(table, key, what))),
 				),
 			)
 			.map(({ name }) => name),
 	);
 }
 
-/** The names the tables and the indexes of the current schema have. */
-async function namesTaken(
-	// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
-	db: any,
-	postgres: boolean,
-): Promise<string[]> {
-	const found = postgres
-		? await db.execute(
-				sql`SELECT c.relname AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = current_schema()`,
-			)
-		: await db.all(sql`SELECT name FROM sqlite_master`);
-	return rowsOf(found, ["name"]).map((row) => String(row.name));
-}
-
-/** The indexes of `table` in the database, on Postgres in `schema`, or in the current one. */
-async function existingIndexes(
-	// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
-	db: any,
-	table: string,
-	postgres: boolean,
-	schema?: string,
-): Promise<TableIndex[]> {
-	const rows = async (query: SQL, names: readonly string[]) =>
-		rowsOf(postgres ? await db.execute(query) : await db.all(query), names);
-	if (postgres) {
-		// One row per column: the drivers agree on text, and not on arrays.
-		const found = await rows(
-			sql`SELECT i.relname AS name, x.indisunique AND x.indisvalid AS "isUnique", x.indpred IS NOT NULL AS "isPartial", COALESCE(o.contype::text, '') AS type, a.attname AS "column" FROM pg_index x JOIN pg_class i ON i.oid = x.indexrelid JOIN pg_class t ON t.oid = x.indrelid JOIN pg_namespace n ON n.oid = t.relnamespace LEFT JOIN pg_constraint o ON o.conindid = x.indexrelid AND o.contype IN ('p', 'u') CROSS JOIN LATERAL unnest(x.indkey::int2[]) WITH ORDINALITY AS k(number, position) LEFT JOIN pg_attribute a ON a.attrelid = x.indrelid AND a.attnum = k.number AND k.number > 0 WHERE n.nspname = ${schema ?? sql`current_schema()`} AND t.relname = ${storedNameOf(table, postgres)} AND k.position <= x.indnkeyatts ORDER BY i.relname, k.position`,
-			["name", "isUnique", "isPartial", "type", "column"],
-		);
-		const indexes = new Map<
-			string,
-			TableIndex & { readonly columns: (string | null)[] }
-		>();
-		for (const row of found) {
-			const name = String(row.name);
-			const index = indexes.get(name) ?? {
-				name,
-				unique: row.isUnique === true,
-				partial: row.isPartial === true,
-				columns: [],
-				kind:
-					row.type === "p"
-						? "primary"
-						: row.type === "u"
-							? "constraint"
-							: "index",
-			};
-			index.columns.push(row.column == null ? null : String(row.column));
-			indexes.set(name, index);
-		}
-		return [...indexes.values()];
-	}
-	const indexes: TableIndex[] = [];
-	for (const row of await rows(
-		sql.raw(`PRAGMA index_list(${quote(table)})`),
-		INDEX_LIST,
-	)) {
-		const name = String(row.name);
-		const columns = await rows(
-			sql.raw(`PRAGMA index_info(${quote(name)})`),
-			INDEX_INFO,
-		);
-		indexes.push({
-			name,
-			unique: Number(row.unique) === 1,
-			partial: Number(row.partial) === 1,
-			columns: columns.map((each) =>
-				each.name == null ? null : String(each.name),
-			),
-			kind:
-				row.origin === "pk"
-					? "primary"
-					: row.origin === "u"
-						? "inline"
-						: "index",
-		});
-	}
-	return indexes;
-}
-
 /** The columns of a Drizzle table, by key. */
 const columnsOf = (table: DrizzleTable): Record<string, Column> =>
 	getTableColumns(table) as Record<string, Column>;
 
-const isPostgres = (table: DrizzleTable): boolean =>
-	isPostgresTable(Object.values(columnsOf(table)));
-
 /** The code of a driver error, once `shielded` gave it. */
 const codeOf = (error: unknown): unknown =>
 	(error as { readonly details?: { readonly code?: unknown } }).details?.code;
-
-/**
- * The other schema a name without one resolves to on Postgres, through the
- * `search_path`, when the current schema has no such table.
- */
-async function elsewhereOf(
-	// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
-	db: any,
-	name: string,
-): Promise<string | undefined> {
-	const [found] = rowsOf(
-		await db.execute(
-			sql`SELECT n.nspname AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.oid = to_regclass(${quote(name)}) AND n.nspname IS DISTINCT FROM current_schema()`,
-		),
-		["name"],
-	);
-	return found === undefined ? undefined : String(found.name);
-}
 
 /** Whether the database has `table`, in its schema or, without one, in the current one. */
 async function exists(
@@ -839,11 +628,9 @@ async function exists(
 	db: any,
 	table: DrizzleTable,
 ): Promise<boolean> {
-	const postgres = isPostgres(table);
-	const columns = await existingColumns(
+	const columns = await dialectOfTable(table).existingColumns(
 		db,
 		getTableName(table),
-		postgres,
 		schemaOf(table),
 	);
 	return columns.length > 0;
@@ -874,14 +661,14 @@ async function lackingOf(
 	const seen = new Set<string>();
 	const queue = [...roots];
 	for (const table of queue) {
-		const postgres = isPostgres(table);
+		const engine = dialectOfTable(table);
 		const label = labelOf(table);
 		if (seen.has(label) || written.has(label)) continue;
 		seen.add(label);
 		if (await exists(db, table)) continue;
 		const elsewhere =
-			postgres && schemaOf(table) === undefined
-				? await elsewhereOf(db, getTableName(table))
+			schemaOf(table) === undefined
+				? await engine.schemaElsewhere(db, getTableName(table))
 				: undefined;
 		// An empty table in the current schema would hide the one in use.
 		if (elsewhere !== undefined)
@@ -894,9 +681,9 @@ async function lackingOf(
 			else if (
 				!(await exists(db, target)) &&
 				// A foreign key finds a table through the search_path too.
-				(!postgres ||
-					schemaOf(target) !== undefined ||
-					(await elsewhereOf(db, getTableName(target))) === undefined)
+				(schemaOf(target) !== undefined ||
+					(await engine.schemaElsewhere(db, getTableName(target))) ===
+						undefined)
 			)
 				outside.push(
 					`The table "${label}" has a foreign key to "${labelOf(target)}", which does not exist and is not one of the tables of the provider: create it first, or add it to tables.`,
@@ -915,40 +702,13 @@ async function apply(
 	// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
 	db: any,
 	statements: readonly string[],
-	postgres: boolean,
+	engine: SqlDialect,
 ): Promise<void> {
 	let current: string | undefined;
-	// biome-ignore lint/suspicious/noExplicitAny: dialect specific executor
-	const each = async (executor: any, method: "execute" | "run") => {
-		for (const statement of statements) {
-			current = statement;
-			await executor[method](sql.raw(statement));
-		}
-		current = undefined;
-	};
 	try {
-		if (postgres) {
-			// biome-ignore lint/suspicious/noExplicitAny: dialect specific transaction
-			await db.transaction((tx: any) => each(tx, "execute"));
-			return;
-		}
-		if (db.resultKind !== "sync") {
-			// biome-ignore lint/suspicious/noExplicitAny: dialect specific transaction
-			await db.transaction((tx: any) => each(tx, "run"));
-			return;
-		}
-		db.run(sql`BEGIN`);
-		try {
-			for (const statement of statements) {
-				current = statement;
-				db.run(sql.raw(statement));
-			}
-			current = undefined;
-			db.run(sql`COMMIT`);
-		} catch (error) {
-			db.run(sql`ROLLBACK`);
-			throw error;
-		}
+		await engine.applyDdl(db, statements, (statement) => {
+			current = statement;
+		});
 	} catch (error) {
 		throw driverFailure(
 			error,
@@ -989,17 +749,15 @@ function journalOf(
 	turn: Turn,
 	lacks?: (entity: string, context: RepositoryContext) => Promise<boolean>,
 ): MigrationJournal {
-	const postgres = typeof db.all !== "function";
+	const engine = dialectOfDb(db);
 	const column = (key: keyof typeof JOURNAL_COLUMNS) =>
-		sql.raw(quote(JOURNAL_COLUMNS[key]));
+		sql.raw(engine.quote(JOURNAL_COLUMNS[key]));
 	const run = (query: ReturnType<typeof sql>) =>
-		shielded(JOURNAL_TABLE, "journal", () =>
-			postgres ? db.execute(query) : db.run(query),
-		);
+		shielded(JOURNAL_TABLE, "journal", async () => engine.run(db, query));
 	const rows = async (query: ReturnType<typeof sql>, name: string) =>
 		rowsOf(
-			await shielded(JOURNAL_TABLE, "journal", () =>
-				postgres ? db.execute(query) : db.all(query),
+			await shielded(JOURNAL_TABLE, "journal", async () =>
+				engine.read(db, query),
 			),
 			[name],
 		);
@@ -1011,9 +769,11 @@ function journalOf(
 	 * may change between two runs (one schema per tenant).
 	 */
 	const journal = async (): Promise<string> => {
-		const [current] = postgres
-			? await rows(sql`SELECT current_schema() AS name`, "name")
-			: [];
+		const { quote } = engine;
+		const [current] =
+			engine.currentSchema === undefined
+				? []
+				: await rows(sql`SELECT ${engine.currentSchema} AS name`, "name");
 		const table =
 			current?.name == null
 				? quote(JOURNAL_TABLE)
@@ -1032,11 +792,11 @@ function journalOf(
 					)
 						.map(
 							([key, name]) =>
-								`${quote(name)} ${key === "position" ? "integer" : "text"} NOT NULL`,
+								`${engine.quote(name)} ${key === "position" ? "integer" : "text"} NOT NULL`,
 						)
 						.join(
 							", ",
-						)}, PRIMARY KEY (${quote(JOURNAL_COLUMNS.entity)}, ${quote(JOURNAL_COLUMNS.checksum)}))`,
+						)}, PRIMARY KEY (${engine.quote(JOURNAL_COLUMNS.entity)}, ${engine.quote(JOURNAL_COLUMNS.checksum)}))`,
 				),
 			);
 		const created = create()
@@ -1143,7 +903,7 @@ function tablesRead(
 	const table = tableOf(settings, context);
 	const counters =
 		settings.tables[SEQUENCES_TABLE] ??
-		drizzleSequencesTable(isPostgres(table) ? "postgres" : "sqlite");
+		drizzleSequencesTable(dialectOfTable(table).name);
 	return [
 		table,
 		...previous
@@ -1179,12 +939,12 @@ async function assertKeepsText(
 	existing: ReadonlySet<string>,
 ): Promise<void> {
 	if (kept.length === 0) return;
-	const postgres = isPostgres(table);
+	const engine = dialectOfTable(table);
 	const name = getTableName(table);
-	const texts = await textColumnsOf(db, name, postgres);
+	const texts = await engine.textColumns(db, name);
 	for (const { column, key, what } of kept) {
 		const own = columnNameOf(column, db.dialect as DdlDialect);
-		const stored = foldOf(own, postgres);
+		const stored = engine.foldName(own);
 		if (!existing.has(stored) || texts.get(stored) === true) continue;
 		throw new InvalidRepositoryDeclaration({
 			source: context.name,
@@ -1205,76 +965,6 @@ interface FoldedStatements {
 }
 
 /**
- * The names of the searches the database has over `table`, of these keys or of
- * others: the indexes of Postgres and, on SQLite, those whose objects are all
- * there. `stale` has those that are not `declared`. One is afora's by what it is
- * made of, and not by its name alone.
- */
-async function searchesOf(
-	// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
-	db: any,
-	table: DrizzleTable,
-	postgres: boolean,
-	indexes: readonly string[],
-	declared: ReadonlySet<string>,
-): Promise<{ readonly lacking: boolean; readonly stale: string[] }> {
-	const name = getTableName(table);
-	const wanted = searchOfTable.get(table)?.name;
-	if (postgres) {
-		const named = indexes.filter(
-			(index) => !declared.has(index) && isSearchName(index, name, postgres),
-		);
-		if (named.length === 0) return { lacking: false, stale: [] };
-		const made = new Set(
-			rowsOf(
-				await db.execute(
-					sql`SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = current_schema() AND tablename = ${storedNameOf(name, postgres)}`,
-				),
-				["indexname", "indexdef"],
-			)
-				.filter(({ indexdef }) =>
-					/ USING gin \(to_tsvector\(.*COALESCE\(/is.test(String(indexdef)),
-				)
-				.map(({ indexname }) => String(indexname)),
-		);
-		return { lacking: false, stale: named.filter((index) => made.has(index)) };
-	}
-	const triggers = rowsOf(
-		await db.all(
-			sql`SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = ${name}`,
-		),
-		["name", "sql"],
-	);
-	const found = new Set(
-		triggers.flatMap((trigger) => {
-			const search = String(trigger.name).replace(
-				/_(insert|update|delete)$/,
-				"",
-			);
-			return isSearchName(search, name, postgres) &&
-				String(trigger.sql).includes(
-					`DELETE FROM ${quote(search)} WHERE rowid = (SELECT "n" FROM ${quote(`${search}_ids`)}`,
-				)
-				? [search]
-				: [];
-		}),
-	);
-	const objects = searchObjectsOf(table, postgres);
-	const there = new Set(
-		objects.length === 0 ? [] : await namesTaken(db, postgres),
-	);
-	const lacking = objects.some((object) => !there.has(object));
-	return {
-		lacking,
-		// One left half made is made again.
-		stale: [
-			...[...found].filter((search) => !declared.has(search)),
-			...(lacking && wanted !== undefined ? [wanted] : []),
-		],
-	};
-}
-
-/**
  * The DDL of the columns of folded text and of words the table of `context`
  * lacks, and of the indexes `drizzleTableOf` gave them, with the search of the
  * words in the place of one over other keys. What is no longer declared goes:
@@ -1292,7 +982,8 @@ async function foldedStatementsOf(
 ): Promise<FoldedStatements> {
 	const table = tableOf(settings, context);
 	const kept = keptOfTable(settings, context, table);
-	const postgres = isPostgres(table);
+	const engine = dialectOfTable(table);
+	const { quote, foldName } = engine;
 	const name = getTableName(table);
 	const none = { before: [], columns: [], indexes: [] };
 	const encrypted = [
@@ -1307,9 +998,7 @@ async function foldedStatementsOf(
 	const derives = textOfTable.has(table);
 	if (kept.length === 0 && !derives && encrypted.length === 0) return none;
 	const existing = new Set(
-		(await existingColumns(db, name, postgres)).map((each) =>
-			foldOf(each, postgres),
-		),
+		(await engine.existingColumns(db, name)).map((each) => foldName(each)),
 	);
 	if (existing.size === 0) return none;
 	const { dialect } = settings;
@@ -1320,34 +1009,34 @@ async function foldedStatementsOf(
 		{ entity: context.entity, columns: columnsOf(table) },
 		encrypted,
 		dialect,
-	).filter(({ name: column }) => existing.has(foldOf(column, postgres)));
+	).filter(({ name: column }) => existing.has(foldName(column)));
 	const made =
 		left.length === 0
 			? new Set<string>()
-			: await madeColumnsOf(db, name, left, postgres);
+			: await madeColumnsOf(db, name, left, engine);
 	const tells = new Set(
 		left
 			.filter((column) => made.has(column.name))
 			.flatMap(({ keys, what }) =>
-				keys.map((key) => foldOf(pendingNameOf(name, key, what), postgres)),
+				keys.map((key) => foldName(pendingNameOf(name, key, what))),
 			),
 	);
 	const derived = derives || made.size > 0;
 	if (derives) await assertKeepsText(db, context, table, kept, existing);
 	const columns = kept
 		.map(({ column }) => columnNameOf(column, dialect))
-		.filter((column) => !existing.has(foldOf(column, postgres)))
+		.filter((column) => !existing.has(foldName(column)))
 		.map(
 			(column) =>
 				`ALTER TABLE ${quote(name)} ADD COLUMN ${quote(column)} text;`,
 		);
-	const taken = (await existingIndexes(db, name, postgres)).map(
+	const taken = (await engine.existingIndexes(db, name)).map(
 		(index) => index.name,
 	);
-	const has = new Set(taken.map((index) => foldOf(index, postgres)));
+	const has = new Set(taken.map((index) => foldName(index)));
 	const indexes = new Set(
 		[...(textOfTable.get(table)?.indexes ?? [])].filter(
-			(index) => !has.has(foldOf(index, postgres)),
+			(index) => !has.has(foldName(index)),
 		),
 	);
 	// Those of every entity over the same table.
@@ -1357,7 +1046,7 @@ async function foldedStatementsOf(
 	const declared = new Set(
 		[table, ...same].flatMap((each) => [
 			...[...(textOfTable.get(each)?.indexes ?? [])].map((index) =>
-				foldOf(index, postgres),
+				foldName(index),
 			),
 			...(searchOfTable.has(each)
 				? [(searchOfTable.get(each) as { name: string }).name]
@@ -1365,30 +1054,30 @@ async function foldedStatementsOf(
 		]),
 	);
 	const searches = derived
-		? await searchesOf(db, table, postgres, taken, declared)
+		? await engine.searchesOf(db, table, taken, declared)
 		: { lacking: false, stale: [] };
 	const idle = derived
 		? taken.filter(
 				(index) =>
 					isPendingWords(index, name) &&
-					!declared.has(foldOf(index, postgres)) &&
-					!tells.has(foldOf(index, postgres)),
+					!declared.has(foldName(index)) &&
+					!tells.has(foldName(index)),
 			)
 		: [];
 	const old = derived
 		? kept.filter(
 				({ key, column, what }) =>
 					what === "text to search" &&
-					existing.has(foldOf(columnNameOf(column, dialect), postgres)) &&
-					!has.has(foldOf(pendingNameOf(name, key, "words"), postgres)),
+					existing.has(foldName(columnNameOf(column, dialect))) &&
+					!has.has(foldName(pendingNameOf(name, key, "words"))),
 			)
 		: [];
 	return {
-		before: postgres ? [] : searches.stale.flatMap(dropSearchOf),
+		before: engine.searchIsIndex ? [] : searches.stale.flatMap(dropSearchOf),
 		columns,
 		indexes: [
-			...[...(postgres ? searches.stale : []), ...idle].map(
-				(index) => `DROP INDEX IF EXISTS ${quote(index)};`,
+			...[...(engine.searchIsIndex ? searches.stale : []), ...idle].map(
+				(index) => `DROP INDEX IF EXISTS ${engine.quote(index)};`,
 			),
 			...old.map(({ column }) => {
 				const kept = quote(columnNameOf(column, dialect));
@@ -1483,22 +1172,22 @@ function migrateOf(
 	const creating = async (
 		tables: readonly DrizzleTable[],
 		repositories: readonly Related[],
-		postgres: boolean,
+		engine: SqlDialect,
 	): Promise<{ statements: string[]; names: string[] }> => {
 		const dialect = db.dialect as DdlDialect;
 		const statements = createStatementsOf(tables, dialect);
 		const declared = tables.map((table) => declaredIndexesOf(table, dialect));
 		const names = declared.flat().map((index) => index.name);
 		if (tables.length === 0) return { statements, names };
-		const taken = await namesTaken(db, postgres);
+		const taken = await engine.namesTaken(db);
 		for (const [position, table] of tables.entries()) {
 			const uniques = uniqueKeysOf({
 				table: getTableName(table),
-				postgres,
+				engine,
 				indexes: declared[position] ?? [],
 				taken: new Set([...taken, ...indexed, ...names]),
 			});
-			const columns = columnNamesOf(columnsOf(table), dialect, postgres);
+			const columns = columnNamesOf(columnsOf(table), dialect, engine);
 			for (const { entity, name, unique, scope } of repositories) {
 				const own =
 					settings.tables[name] ?? settings.tables[entityNameOf(entity)];
@@ -1529,12 +1218,12 @@ function migrateOf(
 		let { tables, outside } = await lacking();
 		while (tables.length > 0) {
 			if (outside[0] !== undefined) invalid(outside[0]);
-			const postgres = isPostgres(tables[0]);
+			const engine = dialectOfTable(tables[0] as DrizzleTable);
 			const { statements } = await shielded(source, "migrate", () =>
-				creating(tables, repositories, postgres),
+				creating(tables, repositories, engine),
 			);
 			try {
-				await apply(source, db, statements, postgres);
+				await apply(source, db, statements, engine);
 				for (const table of tables) fresh.add(labelOf(table));
 				return;
 			} catch (error) {
@@ -1564,13 +1253,11 @@ function migrateOf(
 		const columns = Object.fromEntries(
 			Object.entries(columnsOf(table)).filter(([key]) => !kept.has(key)),
 		);
-		const postgres = isPostgres(table);
+		const engine = dialectOfTable(table);
 		const name = getTableName(table);
 		const label = labelOf(table);
 		const read = () =>
-			shielded(context.name, "migrate", () =>
-				existingColumns(db, name, postgres),
-			);
+			shielded(context.name, "migrate", () => engine.existingColumns(db, name));
 		let existing = await read();
 		const schema = (context as { readonly schema?: unknown }).schema;
 		const dialect = db.dialect as DdlDialect;
@@ -1582,7 +1269,7 @@ function migrateOf(
 		) =>
 			migrationOf({
 				table: name,
-				postgres,
+				engine,
 				dialect,
 				indexes,
 				taken: new Set([...taken, ...indexed]),
@@ -1613,11 +1300,7 @@ function migrateOf(
 				// What the repository would refuse later is refused before the
 				// table is created: its scope, and a column the entity needs.
 				mappingOf(settings, context);
-				against(
-					[...columnNamesOf(columns, dialect, postgres).values()],
-					[],
-					[],
-				);
+				against([...columnNamesOf(columns, dialect, engine).values()], [], []);
 			}
 			const roots = tablesRead(settings, context);
 			const repositories = [context, ...related];
@@ -1632,7 +1315,7 @@ function migrateOf(
 				);
 				notes.push(...outside);
 				const made = await shielded(context.name, "migrate", () =>
-					creating(tables, repositories, postgres),
+					creating(tables, repositories, engine),
 				);
 				statements.push(...made.statements);
 				for (const each of made.names) indexed.add(each);
@@ -1656,17 +1339,17 @@ function migrateOf(
 			context.sequences !== undefined &&
 			(
 				await shielded(context.name, "migrate", () =>
-					existingColumns(db, SEQUENCES_TABLE, postgres),
+					engine.existingColumns(db, SEQUENCES_TABLE),
 				)
 			).length === 0
 		)
-			statements.push(sequencesDdlOf(postgres));
+			statements.push(sequencesDdlOf(engine));
 		if (!applied && !fresh.has(label)) {
 			const changes = await shielded(context.name, "migrate", async () =>
 				against(
 					existing,
-					await existingIndexes(db, name, postgres),
-					await namesTaken(db, postgres),
+					await engine.existingIndexes(db, name),
+					await engine.namesTaken(db),
 				),
 			);
 			statements.push(...changes.statements);
@@ -1696,7 +1379,7 @@ function migrateOf(
 			// transaction ends. A run stopped between the two brings the indexes
 			// the next time, as the database lacks them.
 			for (const each of [statements, slow])
-				if (each.length > 0) await apply(context.name, db, each, postgres);
+				if (each.length > 0) await apply(context.name, db, each, engine);
 			return result(false);
 		}
 		statements.push(...slow);

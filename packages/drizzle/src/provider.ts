@@ -51,6 +51,7 @@ import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core";
 import { aggregateStatementOf } from "./aggregate";
 import { columnNameOf, type DdlDialect } from "./create-table";
 import { dialectOfColumns, dialectOfDb, type SqlDialect } from "./dialect";
+import { postgresDialect } from "./dialect/postgres";
 import { driverFailure, isOutOfRange, shielded } from "./driver-error";
 import {
 	assertFilled,
@@ -77,7 +78,7 @@ import {
 } from "./localized";
 import { manyWrittenBy, OutsideBounds, PAST_LIMIT } from "./many";
 import { evolutionOf, snakeCaseOf } from "./migrate";
-import { distinctUniqueNameOf, storedNameOf, uniqueNameOf } from "./names";
+import { distinctUniqueNameOf, uniqueNameOf } from "./names";
 import {
 	hasEnded,
 	type OpenNested,
@@ -1108,7 +1109,7 @@ export function violatedKey(
 					);
 					for (const name of [...names])
 						names.push(name.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`));
-					if (names.some((name) => storedNameOf(name, true) === named))
+					if (names.some((name) => postgresDialect.storedName(name) === named))
 						return key;
 				}
 			}
@@ -1257,7 +1258,7 @@ function providerOver(
 	): Promise<void> => {
 		const known = settings.filled.get(table) ?? new Set();
 		if (known.has(SEARCHED)) return;
-		const names = searchObjectsOf(table, dialect.name === "postgres");
+		const names = searchObjectsOf(table, dialect);
 		const catalog = dialect.searchCatalog(names);
 		const [found] = await exec
 			.select({ total: sql<number>`count(*)` })

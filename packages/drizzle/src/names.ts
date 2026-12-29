@@ -1,5 +1,5 @@
 /** The bytes Postgres keeps of an identifier; it drops the rest of a longer one. */
-const POSTGRES_BYTES = 63;
+export const POSTGRES_BYTES = 63;
 
 const bytesOf = (text: string): number => new TextEncoder().encode(text).length;
 
@@ -15,10 +15,6 @@ export function headOf(text: string, limit: number): string {
 	}
 	return head;
 }
-
-/** An identifier as the database keeps it. */
-export const storedNameOf = (name: string, postgres: boolean): string =>
-	postgres ? headOf(name, POSTGRES_BYTES) : name;
 
 /**
  * The name of the unique index of `columns`, as drizzle-kit gives it: that of

@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { getTableName, type SQL, sql } from "drizzle-orm";
 import {
 	bigint,
 	boolean,
@@ -10,10 +10,11 @@ import {
 	text,
 	uniqueIndex,
 } from "drizzle-orm/pg-core";
-import type { TableConfig } from "../create-table";
+import type { TableConfig, TableIndex } from "../create-table";
 import { readOf } from "../json-column";
-import { vectorOf } from "../words";
-import type { SqlDialect } from ".";
+import { headOf, POSTGRES_BYTES } from "../names";
+import { isSearchName } from "../words";
+import { rowsOf, type SqlDialect } from ".";
 import { sqliteDialect } from "./sqlite";
 
 /** Whether a column is text, which `COLLATE "C"` applies to. */
@@ -46,6 +47,18 @@ function orderedColumns(key: unknown, id: unknown): unknown[] {
 			)
 		: ordered(key);
 	return [head, last];
+}
+
+/** The configuration of Postgres for a language, one of the list `repositoryOf` takes. */
+const configurationOf = (language = "simple"): SQL => {
+	if (!/^[a-z]+$/.test(language)) throw new TypeError(`Bad language.`);
+	return sql.raw(`'${language}'::regconfig`);
+};
+
+/** The `tsvector` of the columns of words, as the index and the query write it. */
+function vectorOf(columns: readonly unknown[], language?: string): SQL {
+	const texts = columns.map((column) => sql`coalesce(${column}, '')`);
+	return sql`to_tsvector(${configurationOf(language)}, ${sql.join(texts, sql` || ' ' || `)})`;
 }
 
 export const postgresDialect: SqlDialect = {
@@ -221,5 +234,126 @@ export const postgresDialect: SqlDialect = {
 					: sum;
 			},
 		};
+	},
+	storedName: (name) => headOf(name, POSTGRES_BYTES),
+	foldName: (name) => postgresDialect.storedName(name),
+	dropsIndexesOfColumn: true,
+	counterType: "bigint",
+	read: (db, query) => db.execute(query),
+	currentSchema: sql`current_schema()`,
+	async existingColumns(db, table, schema) {
+		const result = await db.execute(
+			sql`SELECT column_name FROM information_schema.columns WHERE table_schema = ${schema ?? sql`current_schema()`} AND table_name = ${postgresDialect.storedName(table)}`,
+		);
+		return rowsOf(result, ["column_name"]).map((row) =>
+			String(row.column_name),
+		);
+	},
+	async textColumns(db, table, schema) {
+		const names = ["column_name", "is_nullable"];
+		const result = await db.execute(
+			sql`SELECT column_name, is_nullable FROM information_schema.columns WHERE table_schema = ${schema ?? sql`current_schema()`} AND table_name = ${postgresDialect.storedName(table)} AND data_type IN ('text', 'character varying') AND is_generated = 'NEVER'`,
+		);
+		return new Map(
+			rowsOf(result, names).map((row) => [
+				String(row.column_name),
+				row.is_nullable === "YES",
+			]),
+		);
+	},
+	async namesTaken(db) {
+		const found = await db.execute(
+			sql`SELECT c.relname AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = current_schema()`,
+		);
+		return rowsOf(found, ["name"]).map((row) => String(row.name));
+	},
+	async existingIndexes(db, table, schema) {
+		// One row per column: the drivers agree on text, and not on arrays.
+		const found = rowsOf(
+			await db.execute(
+				sql`SELECT i.relname AS name, x.indisunique AND x.indisvalid AS "isUnique", x.indpred IS NOT NULL AS "isPartial", COALESCE(o.contype::text, '') AS type, a.attname AS "column" FROM pg_index x JOIN pg_class i ON i.oid = x.indexrelid JOIN pg_class t ON t.oid = x.indrelid JOIN pg_namespace n ON n.oid = t.relnamespace LEFT JOIN pg_constraint o ON o.conindid = x.indexrelid AND o.contype IN ('p', 'u') CROSS JOIN LATERAL unnest(x.indkey::int2[]) WITH ORDINALITY AS k(number, position) LEFT JOIN pg_attribute a ON a.attrelid = x.indrelid AND a.attnum = k.number AND k.number > 0 WHERE n.nspname = ${schema ?? sql`current_schema()`} AND t.relname = ${postgresDialect.storedName(table)} AND k.position <= x.indnkeyatts ORDER BY i.relname, k.position`,
+			),
+			["name", "isUnique", "isPartial", "type", "column"],
+		);
+		const indexes = new Map<
+			string,
+			TableIndex & { readonly columns: (string | null)[] }
+		>();
+		for (const row of found) {
+			const name = String(row.name);
+			const index = indexes.get(name) ?? {
+				name,
+				unique: row.isUnique === true,
+				partial: row.isPartial === true,
+				columns: [],
+				kind:
+					row.type === "p"
+						? "primary"
+						: row.type === "u"
+							? "constraint"
+							: "index",
+			};
+			index.columns.push(row.column == null ? null : String(row.column));
+			indexes.set(name, index);
+		}
+		return [...indexes.values()];
+	},
+	// Through the `search_path`.
+	async schemaElsewhere(db, name) {
+		const [found] = rowsOf(
+			await db.execute(
+				sql`SELECT n.nspname AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.oid = to_regclass(${postgresDialect.quote(name)}) AND n.nspname IS DISTINCT FROM current_schema()`,
+			),
+			["name"],
+		);
+		return found === undefined ? undefined : String(found.name);
+	},
+	async applyDdl(db, statements, running) {
+		// biome-ignore lint/suspicious/noExplicitAny: dialect specific transaction
+		await db.transaction(async (tx: any) => {
+			for (const statement of statements) {
+				running(statement);
+				await tx.execute(sql.raw(statement));
+			}
+			running(undefined);
+		});
+	},
+	// It keeps 63 bytes of a name, so the digest is of the table too.
+	searchPrefix: (table) => `${headOf(table, 47)}_search_`,
+	searchDigested: (table, columns, language) => [
+		table,
+		columns,
+		language ?? "simple",
+	],
+	searchObjects: (name) => [name],
+	searchQuery(search, _id, columns, asked) {
+		const vector = vectorOf(columns, search.language);
+		const words = sql`plainto_tsquery(${configurationOf(search.language)}, ${asked.join(" ")})`;
+		return {
+			matching: sql`${vector} @@ ${words}`,
+			// 1: a longer text counts less.
+			order: sql`ts_rank(${vector}, ${words}, 1) DESC`,
+		};
+	},
+	async searchesOf(db, table, indexes, declared) {
+		const name = getTableName(table);
+		const named = indexes.filter(
+			(index) =>
+				!declared.has(index) && isSearchName(index, name, postgresDialect),
+		);
+		if (named.length === 0) return { lacking: false, stale: [] };
+		const made = new Set(
+			rowsOf(
+				await db.execute(
+					sql`SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = current_schema() AND tablename = ${postgresDialect.storedName(name)}`,
+				),
+				["indexname", "indexdef"],
+			)
+				.filter(({ indexdef }) =>
+					/ USING gin \(to_tsvector\(.*COALESCE\(/is.test(String(indexdef)),
+				)
+				.map(({ indexname }) => String(indexname)),
+		);
+		return { lacking: false, stale: named.filter((index) => made.has(index)) };
 	},
 };

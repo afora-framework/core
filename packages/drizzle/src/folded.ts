@@ -21,14 +21,7 @@ import {
 	sql,
 } from "drizzle-orm";
 import { columnNameOf, type DdlDialect, schemaOf } from "./create-table";
-import {
-	existingColumns,
-	foldOf,
-	madeColumnsOf,
-	snakeCaseOf,
-	textColumnsOf,
-} from "./migrate";
-import { storedNameOf } from "./names";
+import { madeColumnsOf, snakeCaseOf } from "./migrate";
 import type { DrizzleTable, Mapping } from "./provider";
 import { searchOfTable, textOfTable } from "./scope-registry";
 import { wordsNameOf } from "./words";
@@ -401,20 +394,18 @@ export async function copiesInClearOf(
 	among: (ids: readonly unknown[]) => SQL,
 	keys: readonly string[],
 ): Promise<CopiesInClear | undefined> {
-	const { table } = mapping;
-	const postgres = mapping.dialect.name === "postgres";
+	const { table, dialect: engine } = mapping;
+	const { foldName, storedName } = engine;
 	const tableName = getTableName(table);
 	const schema = schemaOf(table);
 	const named = copyColumnsOf(mapping, keys, dialect);
 	const there = await run((exec) =>
-		textColumnsOf(exec, tableName, postgres, schema),
+		engine.textColumns(exec, tableName, schema),
 	);
-	const candidates = named.filter(({ name }) =>
-		there.has(foldOf(name, postgres)),
-	);
+	const candidates = named.filter(({ name }) => there.has(foldName(name)));
 	if (candidates.length === 0) return undefined;
 	const made = await run((exec) =>
-		madeColumnsOf(exec, tableName, candidates, postgres, schema),
+		madeColumnsOf(exec, tableName, candidates, engine, schema),
 	);
 	const here = declaredColumnsOf([table], text, dialect);
 	const { theirs, kept } = declaredColumnsOf(
@@ -433,11 +424,11 @@ export async function copiesInClearOf(
 	const columns = candidates.map((candidate, index) => {
 		const { name } = candidate;
 		const declared = theirs.has(name);
-		const nullable = there.get(foldOf(name, postgres)) === true;
+		const nullable = there.get(foldName(name)) === true;
 		return {
 			...candidate,
 			at: `c${index}`,
-			sql: sql.identifier(storedNameOf(name, postgres)),
+			sql: sql.identifier(storedName(name)),
 			declared,
 			writable: !declared && nullable,
 			ours: !declared && nullable && (made.has(name) || kept.has(name)),
@@ -474,8 +465,7 @@ export async function copiesInClearOf(
 			const cleared: unknown[] = [];
 			const left: unknown[] = [];
 			const notes = new Set<string>();
-			const execute = (statement: SQL) =>
-				postgres ? exec.execute(statement) : exec.run(statement);
+			const execute = async (statement: SQL) => engine.run(exec, statement);
 			const emptied = new Set<(typeof columns)[0]>();
 			for (const row of found) {
 				const ofRow = values.get(String(row.id)) ?? {};
@@ -569,12 +559,11 @@ export async function fillFolded(
 	{ context, mapping, dialect, run, equals, after, byId }: Filling,
 	{ apply = true, pageSize = 500 }: FillOptions = {},
 ): Promise<number> {
-	const { table } = mapping;
-	const postgres = mapping.dialect.name === "postgres";
+	const { table, dialect: engine } = mapping;
 	const id = mapping.columns.id as Column;
 	const existing = new Set(
 		await run((exec) =>
-			existingColumns(exec, getTableName(table), postgres, schemaOf(table)),
+			engine.existingColumns(exec, getTableName(table), schemaOf(table)),
 		),
 	);
 	const keys = mapping.kept.map((kept) => {
@@ -584,7 +573,7 @@ export async function fillFolded(
 			own: mapping.columns[kept.key] as Column,
 			name,
 			/** Whether the database has the column by now. */
-			there: existing.has(storedNameOf(name, postgres)),
+			there: existing.has(engine.storedName(name)),
 		};
 	});
 	const lacking = keys.find(({ there }) => !there);

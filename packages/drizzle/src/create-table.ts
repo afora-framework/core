@@ -8,7 +8,6 @@ import {
 	sql,
 } from "drizzle-orm";
 import { dialectOfColumns, dialectOfTable, type SqlDialect } from "./dialect";
-import { sqliteDialect } from "./dialect/sqlite";
 import { uniqueNameOf } from "./names";
 import type { DrizzleTable } from "./provider";
 
@@ -94,13 +93,6 @@ function invalid(reason: string): never {
 		details: { reason },
 	});
 }
-
-/** A SQL identifier. */
-export const quote = (name: string): string => sqliteDialect.quote(name);
-
-/** Whether the columns of `table` are those of Postgres. */
-export const isPostgresTable = (columns: readonly Column[]): boolean =>
-	dialectOfColumns(columns).name === "postgres";
 
 /** The schema a Postgres table is declared in (`pgSchema`), if any. */
 export const schemaOf = (table: DrizzleTable): string | undefined =>
