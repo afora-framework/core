@@ -312,3 +312,16 @@ test("an include gives nothing of a sensitive key (#663)", () => {
 			.join("\n"),
 	).toContain('"number" is sensitive');
 });
+
+test("a count with more than a count type-checks with bun check (#663)", async () => {
+	const input = spec({
+		include: {
+			languages: { orderBy: [{ key: "code" }] },
+			versions: { count: true, where: { number: 1 } },
+		},
+	});
+	expect(validateSpec(input)).toEqual([]);
+	const dir = await makeProject(generate(input));
+	projects.push(dir);
+	expect(await run(dir, "bun", "check")).toMatchObject({ code: 0 });
+}, 60_000);
