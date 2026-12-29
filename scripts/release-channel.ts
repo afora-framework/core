@@ -7,7 +7,7 @@
  * - `nextVersion` gives the version of the Next channel (`-alpha.<run>`),
  *   published on every push to `dev`;
  * - `setVersion` writes one version in every package.json, and the peer ranges
- *   on `@afora/core` that a prerelease needs;
+ *   on the `@afora/*` packages that a prerelease needs;
  * - `preparedVersion` and `datedChangelog` give the version of the next rc,
  *   beta, stable or patch, and date the changelogs for it
  *   (.github/workflows/prepare-release.yml).
@@ -411,7 +411,8 @@ export function packageIssues(
 
 /**
  * Writes `version` in package.json and in every packages/* /package.json, and
- * the peer range on `@afora/core` that `peerRangeOf` gives; in the
+ * each peer range on an `@afora/*` package, the core included, as
+ * `peerRangeOf` gives it; in the
  * package.json of each template of a package (create-afora's), the range of
  * each `@afora/*` dependency, `pinOf(version)`. The rest of each file is left
  * as it is.
@@ -430,17 +431,14 @@ export function peerRangeOf(version: string): string {
 export function setVersion(version: string, root = process.cwd()): string[] {
 	const peer = peerRangeOf(version);
 	const written: string[] = [];
-	for (const { path, corePeer } of manifestsOf(root)) {
+	for (const { path } of manifestsOf(root)) {
 		let text = readFileSync(path, "utf8");
 		const top = /^(\t"version":\s*")[^"]*(")/m;
 		if (!top.test(text)) throw new Error(`${path} has no top-level version`);
 		text = text.replace(top, `$1${version}$2`);
-		if (corePeer !== undefined) {
-			text = text.replace(
-				/("peerDependencies":\s*\{[^}]*?"@afora\/core":\s*")[^"]*(")/,
-				`$1${peer}$2`,
-			);
-		}
+		text = text.replace(/"peerDependencies":\s*\{[^}]*\}/, (block) =>
+			block.replace(/("@afora\/[a-z0-9-]+":\s*")[^"]*(")/g, `$1${peer}$2`),
+		);
 		writeFileSync(path, text);
 		written.push(path);
 	}
