@@ -119,6 +119,8 @@ jobs:
       - run: bun run docs:guarantees:check
       # the badges, the Level column and the codegen data are what packages/maturity.json gives
       - run: bun run docs:maturity:check
+      # the table of supported versions is what the dated releases of CHANGELOG.md give
+      - run: bun run docs:versions:check
       # bench/RESULTS.md, the chart and the block of the README are what bench/results/latest.json gives
       - run: bun run bench:check
 

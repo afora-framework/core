@@ -346,6 +346,18 @@ These three files are `examples/interop/from-json`, which `bun run test:interop`
 - [Concepts](docs/README.md), in the order they build on one another: property → blueprint → record → entity → repository → use case → command → output → application.
 - [The afora.json guide](docs/afora-json.md) and the [MCP server](packages/mcp/README.md).
 - [API reference](docs/reference/api.md), [FAQ](docs/faq.md), [known limits](docs/limits.md) and [troubleshooting](docs/troubleshooting.md).
+- [Supported versions](VERSIONING.md#supported-versions): which lines get fixes.
+
+<!-- versions:start -->
+
+| Line | Latest version | Fixes until |
+| ---- | -------------- | ----------- |
+| 27.0 | 27.0.0 | — |
+| 0.0 | 0.0.13 | 2026-12-01 |
+
+Written from the CHANGELOG when a release is prepared; npm has the versions published since. `—`: no end date is set.
+
+<!-- versions:end -->
 
 ## Packages
 

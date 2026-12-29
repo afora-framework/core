@@ -97,6 +97,29 @@ It is removed only in a major, and no sooner than the next year's major.
 
 A mark does not change the level, and nothing is removed without a [deprecation](#deprecation). The bar judges moves: what was stable before it carries no record of it.
 
+## Supported versions
+
+Fixes are for security vulnerabilities and data loss, and this is what a project of few maintainers can keep up: no response time is promised here.
+
+- **The current stable minor gets them.** A minor stops getting fixes the day the next minor's `.0` is released.
+- **The last minor of a major** gets them for 3 more months after the next major is released (the last 27.x, after 28.0.0).
+- **Prereleases get none**, except an open release candidate, which gets [blocking](#what-blocks-a-release) fixes.
+
+To stay on a supported line, install the newer version. Within a major nothing in the contract breaks; a new major has `### Migration` blocks in the [CHANGELOG](CHANGELOG.md). A security advisory names the lines that got the fix.
+
+<!-- versions:start -->
+
+| Line | Latest version | Fixes until |
+| ---- | -------------- | ----------- |
+| 27.0 | 27.0.0 | — |
+| 0.0 | 0.0.13 | 2026-12-01 |
+
+Written from the CHANGELOG when a release is prepared; npm has the versions published since. `—`: no end date is set.
+
+<!-- versions:end -->
+
+`afora check` warns (`unsupported_version`) when the installed `@afora/core` is on a line with an end date. It uses no network, so it knows only the dates known when the installed `@afora/codegen` was published: an old installation checked by its own old CLI stays quiet.
+
 ## Supported ranges
 
 - TypeScript >= 5.5. It is tested on 5.5, on the latest 5.x and on 7 with `bun run test:types`, in `bundler` and `nodenext` resolution.
