@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { patchSpec } from "@afora/codegen";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -258,14 +259,18 @@ async function addsFormulas(
 		// the spec the patch would give, over the file it is made on
 		const file = typeof args.spec === "string" ? args.spec : "afora.json";
 		try {
-			const current = await Bun.file(resolve(dir, file)).json();
+			const path = resolve(dir, file);
+			// with no file yet, the server patches an empty spec
+			const current = existsSync(path)
+				? await Bun.file(path).json()
+				: { version: 1 };
 			const ops =
 				typeof args.ops === "string" ? JSON.parse(args.ops) : args.ops;
 			return entitiesOf(patchSpec(current, ops as never)).some(
 				(e) => formulasOf(e).length > 0,
 			);
 		} catch {
-			// no such file, or a patch that does not apply: the server refuses it
+			// a file or a patch that cannot be read: the server refuses it
 			return false;
 		}
 	}

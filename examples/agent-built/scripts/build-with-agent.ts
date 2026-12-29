@@ -47,7 +47,7 @@ import {
 	CURRENT_BRIEF,
 	isBriefVersion,
 } from "../eval/invariants.ts";
-import { type Meter, singleRunBudget } from "./budget.ts";
+import { lostCostOf, type Meter, singleRunBudget } from "./budget.ts";
 import {
 	clientOrExit,
 	type ModelOptions,
@@ -146,6 +146,8 @@ export interface AgentRun {
 	readonly maxTurns: number;
 	/** What the requests of the run are charged to (scripts/budget.ts). */
 	readonly budget: Meter;
+	/** `--run-cost`: what a run of a model of unknown price is held to cost. */
+	readonly runCost?: number;
 	/** `full` by default. */
 	readonly context?: Context;
 	/** `on` by default; recorded from brief 6. */
@@ -280,6 +282,7 @@ export async function buildAgentRun(
 		db,
 		maxTurns,
 		budget,
+		runCost,
 		context = "full",
 		formulas = "on",
 	}: AgentRun,
@@ -344,6 +347,7 @@ export async function buildAgentRun(
 			brief,
 			maxTurns,
 			budget,
+			lostCostUsd: lostCostOf("afora", options.model, runCost),
 			dir,
 			call: toolset.call,
 			...(entryTool ? { entryTool } : {}),
@@ -403,6 +407,10 @@ if (import.meta.main) {
 	const client = clientOrExit("build-with-agent");
 	const count = Number(values.runs);
 	const maxTurns = Number(values["max-turns"]);
+	// singleRunBudget refuses a bad one
+	const runCost = values["run-cost"]
+		? { runCost: Number(values["run-cost"]) }
+		: {};
 	const brief = Number(values.brief);
 	if (!Number.isInteger(count) || count < 1)
 		throw new Error("--runs must be a positive integer.");
@@ -428,7 +436,7 @@ if (import.meta.main) {
 		try {
 			const { turns, calls, stop } = await buildAgentRun(
 				client,
-				{ options, brief, db, maxTurns, context, budget },
+				{ options, brief, db, maxTurns, context, budget, ...runCost },
 				dir,
 			);
 			if (stop === "budget") short = true;

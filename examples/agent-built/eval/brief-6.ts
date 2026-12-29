@@ -316,7 +316,7 @@ export const storeScenario: Scenario = async (handler) => {
 		`got ${still.text.slice(0, 160)} and ${stillEmpty.text.slice(0, 160)}`,
 	);
 
-	// --- totals: the sum of the catalog's prices, one after the other ---
+	// --- totals: the sum of the catalog's prices ---
 	const desk = await product("totals", "Desk", 700, 100);
 	const pen = await product("totals", "Pen", 45, 100);
 	const bill = await order("totals", "create an order to add up");
@@ -361,6 +361,27 @@ export const storeScenario: Scenario = async (handler) => {
 		"a body with a price or a total changes nothing",
 		totalIs(billed, expected) && stockIs(pens, 99),
 		`expected a total of ${expected} and 99 pens, got ${billed.text.slice(0, 160)} and ${pens.text.slice(0, 160)}`,
+	);
+
+	// stock enough for all: only the total is at stake
+	const crate = await product("totals", "Crate", 80, 100);
+	const shared = await order("totals", "create an order to fill at once");
+	const together = await Promise.all(
+		[1, 2, 3, 4].map((n) => add(`together ${n}`, shared.id, crate.id)),
+	);
+	check(
+		"totals",
+		"four items added to an order at once are all taken",
+		together.every(good),
+		`statuses ${together.map((answer) => answer.status).join(", ")}`,
+	);
+	const summed = await readOrder(shared.id);
+	expectGood(
+		"totals",
+		"the total holds every item added at once",
+		summed,
+		totalIs(summed, 320),
+		"{ order: { total: 320 } }",
 	);
 
 	// --- ownership: only the buyer of an order reads it or adds to it ---

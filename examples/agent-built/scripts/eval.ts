@@ -254,7 +254,8 @@ async function markStopped(dir: string): Promise<void> {
  */
 export async function makeRun(
 	client: Anthropic,
-	plan: Pick<Plan, "effort" | "maxTurns"> & Partial<Pick<Plan, "context">>,
+	plan: Pick<Plan, "effort" | "maxTurns"> &
+		Partial<Pick<Plan, "context" | "runCost">>,
 	job: Job,
 	name: string,
 	budget: Meter,
@@ -270,6 +271,7 @@ export async function makeRun(
 		maxTurns: plan.maxTurns,
 		context: plan.context ?? "full",
 		budget,
+		...(plan.runCost !== undefined ? { runCost: plan.runCost } : {}),
 		...(job.formulas ? { formulas: job.formulas } : {}),
 	};
 	for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {

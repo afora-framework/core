@@ -32,7 +32,12 @@ const workflow = Bun.YAML.parse(text) as {
 		string,
 		{
 			permissions?: unknown;
-			steps?: { uses?: string; run?: string; env?: Record<string, string> }[];
+			steps?: {
+				name?: string;
+				uses?: string;
+				run?: string;
+				env?: Record<string, string>;
+			}[];
 		}
 	>;
 };
@@ -166,6 +171,28 @@ describe("the budget of the workflow", () => {
 			expect(result.output).toBe("");
 			expect(result.canary).toBe(false);
 		}
+	});
+
+	test("a cell run again by GitHub fails before the keys are handed over (#699)", async () => {
+		const steps = workflow.jobs.cell?.steps ?? [];
+		const refusal = steps.findIndex((s) => s.env?.ATTEMPT !== undefined);
+		const keys = steps.findIndex((s) => s.name === "Hand over the key");
+		expect(refusal).toBeGreaterThanOrEqual(0);
+		expect(refusal).toBeLessThan(keys);
+		const step = steps[refusal] as { run?: string; env?: object; if?: string };
+		expect(step.env).toEqual({ ATTEMPT: expression("github.run_attempt") });
+		// nothing may skip it, nor run the next step after it failed
+		expect(step.if).toBeUndefined();
+		expect(step).not.toHaveProperty("continue-on-error");
+		expect(steps[keys]).not.toHaveProperty("if");
+
+		expect((await runStep(step.run ?? "exit 99", { ATTEMPT: "1" })).code).toBe(
+			0,
+		);
+		const again = await runStep(step.run ?? "exit 99", { ATTEMPT: "2" });
+		expect(again.code).toBe(1);
+		expect(again.stdout).toContain("::error::");
+		expect(again.stdout).toContain("Dispatch a new round");
 	});
 
 	test("gives each cell an equal share of the budget, never more than the whole (#699)", async () => {

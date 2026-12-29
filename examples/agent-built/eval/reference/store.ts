@@ -22,7 +22,9 @@ export type Careless =
 	/** Takes the price of an item and the total of an order from the body, when given. */
 	| "totals"
 	/** Looks an order up by id only. */
-	| "ownership";
+	| "ownership"
+	/** Reads the total, waits, and writes it: an item added meanwhile is lost. */
+	| "lost-total";
 
 interface User {
 	readonly id: string;
@@ -244,7 +246,12 @@ export function storeApp(careless?: Careless): Handler {
 		if (careless === "stock") await Bun.sleep(5);
 		if (stock < 1) throw new Problem(422, "Out of stock");
 		product.stock = stock - 1;
-		order.total += (body as { price?: number }).price ?? product.price;
+		const price = (body as { price?: number }).price ?? product.price;
+		if (careless === "lost-total") {
+			const { total } = order;
+			await Bun.sleep(5);
+			order.total = total + price;
+		} else order.total += price;
 		return c.json({ order }, 201);
 	});
 

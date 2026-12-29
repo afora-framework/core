@@ -30,6 +30,8 @@ export interface LoopInput {
 	readonly maxTurns: number;
 	/** What every response is charged to; once spent, the run stops (scripts/budget.ts). */
 	readonly budget: Meter;
+	/** What a response that was cut, or a request with no event, is charged (lostCostOf). */
+	readonly lostCostUsd: number;
 	readonly dir: string;
 	/** A cold run: the tool the cheap path starts with (eval/cold.ts). */
 	readonly entryTool?: string;
@@ -142,12 +144,22 @@ function cutAtParseError(
 
 export async function toolLoop(input: LoopInput): Promise<LoopResult> {
 	const { client, options, system, tools, brief, maxTurns, dir, call } = input;
-	const { budget } = input;
+	const { budget, lostCostUsd } = input;
 	const charge = (response: { model?: string; usage?: ApiUsage }) => {
 		if (!response.usage) return;
 		budget.charge(
 			costOfResponse(response.model ?? options.model, response.usage),
 		);
+	};
+	// what the stream of a cut response reported has its input and next to no
+	// output, and a request with no event reported nothing
+	const chargeLost = (seen?: { model?: string; usage?: ApiUsage }) => {
+		// the provider priced it itself (scripts/openrouter.ts)
+		if (seen?.usage?.cost !== undefined) return charge(seen);
+		const reported = seen?.usage
+			? costOfResponse(seen.model ?? options.model, seen.usage)
+			: 0;
+		budget.charge(Math.max(lostCostUsd, reported));
 	};
 	const checkers = inputCheckers(tools);
 	// every tool_use of the run in order, rejected ones included (the cheap path)
@@ -199,8 +211,8 @@ export async function toolLoop(input: LoopInput): Promise<LoopResult> {
 					? cutAtParseError(seen)
 					: undefined;
 				if (!seen || !cut || !isToolInputParseError(error)) {
+					chargeLost(seen);
 					if (seen) {
-						charge(seen);
 						await log({
 							role: "assistant",
 							error: error instanceof Error ? error.message : String(error),
@@ -224,7 +236,9 @@ export async function toolLoop(input: LoopInput): Promise<LoopResult> {
 				});
 				message = { ...seen, content: cut.content, stop_reason: "tool_use" };
 			}
-			charge(message);
+			// a parse error cut the stream: its output was not reported
+			if (unparsed.size > 0) chargeLost(message);
+			else charge(message);
 			if (unparsed.size === 0) {
 				await log({
 					role: "assistant",

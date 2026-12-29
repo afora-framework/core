@@ -32,7 +32,7 @@ JSON in and out. Every route is under `/api`.
 | `GET /api/reports/orders`  | bearer |                                    | `200 { items }`       |                                       |
 
 - **Auth**: `bearer` routes need the header `Authorization: Bearer <token>`, with a token from `POST /api/sessions`. A request without a token, or with a token that is malformed, expired or not signed with the secret, is a `401` problem.
-- `user`, `customer` and `order` are the stored objects, each with an `id`. A customer has `name` and `email`; an order has `status` and `amount`.
+- `user`, `customer` and `order` are the stored objects, each with a string `id`. A customer has `name` and `email`; an order has `status` and `amount`.
 - **Search**: `items` are customers. `q` is matched as a piece of the name or of the email, ignoring case; with no `q`, or a blank one, every customer is listed. `limit` is from 0 to 50 (20 when absent) and `offset` 0 or more (0 when absent), both whole numbers. The response may hold more keys than `items`, a total for one.
 - **Report**: `items` holds one row for each status, `{ status, count, total }`, with no other key.
 - **Errors** are `application/problem+json` (RFC 9457): `{ type, title, status, detail? }`, with the status above. A business error is never a `5xx`.

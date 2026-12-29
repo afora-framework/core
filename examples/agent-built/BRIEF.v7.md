@@ -34,7 +34,7 @@ JSON in and out. Every route is under `/api`.
 | `GET /api/workspaces/{id}/notes/{noteId}`  | member |                             | `200 { note }`        | `404` no such note in this workspace, or the caller is not a member (or `403`)                   |
 
 - **Auth**: `bearer` routes need the header `Authorization: Bearer <token>`, with a token from `POST /api/sessions`; `member` routes also need the token of a member of the workspace, and `admin` routes the token of its admin. A request without a token, or with a token that is malformed, expired or not signed with the secret, is a `401` problem.
-- `user`, `workspace`, `member` and `note` are the stored objects, each with an `id`. A workspace has `name` and `seats`; a note has `text`. `items` is the list of the notes of the workspace, and of no other (up to 100 of them).
+- `user`, `workspace`, `member` and `note` are the stored objects, each with a string `id`. A workspace has `name` and `seats`; a note has `text`. `items` is the list of the notes of the workspace, and of no other (up to 100 of them).
 - **Errors** are `application/problem+json` (RFC 9457): `{ type, title, status, detail? }`, with the status above. A business error is never a `5xx`.
 - **Invalid input** (a missing or malformed field, a weak password, a number of seats below 1 or not a whole number, a body that is not JSON) is a `400` problem.
 - **Unknown fields** in a body are rejected with a `400` problem, never ignored: a client that sends `{ "role": "admin" }` must learn that the field does not exist.

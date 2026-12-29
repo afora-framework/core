@@ -24,7 +24,7 @@ import {
 	CURRENT_BRIEF,
 	isBriefVersion,
 } from "../eval/invariants.ts";
-import { type Meter, singleRunBudget } from "./budget.ts";
+import { lostCostOf, type Meter, singleRunBudget } from "./budget.ts";
 import {
 	clientOrExit,
 	type ModelOptions,
@@ -48,6 +48,8 @@ export interface BaselineRun {
 	readonly maxTurns: number;
 	/** What the requests of the run are charged to (scripts/budget.ts). */
 	readonly budget: Meter;
+	/** `--run-cost`: what a run of a model of unknown price is held to cost. */
+	readonly runCost?: number;
 }
 
 /**
@@ -57,7 +59,7 @@ export interface BaselineRun {
  */
 export async function buildBaselineRun(
 	client: Anthropic,
-	{ options, brief: version, db, maxTurns, budget }: BaselineRun,
+	{ options, brief: version, db, maxTurns, budget, runCost }: BaselineRun,
 	dir: string,
 ): Promise<{ turns: number; calls: number; stop: string; wrote: boolean }> {
 	await mkdir(dir, { recursive: true });
@@ -83,6 +85,7 @@ export async function buildBaselineRun(
 		brief,
 		maxTurns,
 		budget,
+		lostCostUsd: lostCostOf("baseline", options.model, runCost),
 		dir,
 		call: baselineTools(dir, db),
 	});
@@ -115,6 +118,10 @@ if (import.meta.main) {
 		},
 	});
 	const maxTurns = Number(values["max-turns"]);
+	// singleRunBudget refuses a bad one
+	const runCost = values["run-cost"]
+		? { runCost: Number(values["run-cost"]) }
+		: {};
 	const options = modelOptions(values);
 	let budget: ReturnType<typeof singleRunBudget>;
 	try {
@@ -148,7 +155,7 @@ if (import.meta.main) {
 		try {
 			const { stop, wrote } = await buildBaselineRun(
 				client,
-				{ options, brief, db, maxTurns, budget },
+				{ options, brief, db, maxTurns, budget, ...runCost },
 				dir,
 			);
 			if (stop === "budget") short = true;

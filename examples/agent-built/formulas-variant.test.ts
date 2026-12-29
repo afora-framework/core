@@ -113,6 +113,32 @@ describe("the variant without formulas", () => {
 		});
 	}
 
+	test("off refuses a patch with formulas when there is no afora.json yet (#699)", async () => {
+		const ops = { entities: { Post: PUBLISHABLE } };
+		for (const args of [
+			{ ops },
+			{ ops: JSON.stringify(ops), generate: true },
+		]) {
+			const { dir, mcp } = await project();
+			try {
+				const before = await filesOf(dir);
+				const result = await withoutFormulas(mcp, dir).callTool(
+					"afora_spec_upsert",
+					args,
+				);
+				expect(result.isError).toBe(true);
+				expect(result.text).toContain("Formulas are not available");
+				expect(await filesOf(dir)).toEqual(before);
+				// the negative control: the server starts from an empty spec
+				const written = await mcp.callTool("afora_spec_upsert", args);
+				expect(JSON.parse(written.text).written).toBe(true);
+				expect(await formulasUsedIn(dir)).toEqual(["publishable"]);
+			} finally {
+				await mcp.close();
+			}
+		}
+	});
+
 	test("off refuses a spec written by `path`, and takes one with no formulas (#699)", async () => {
 		const { dir, mcp } = await project();
 		try {

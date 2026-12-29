@@ -26,7 +26,7 @@ afterAll(() => rm(TMP, { recursive: true, force: true }));
 // the brief has the signing secret read from JWT_SECRET
 process.env.JWT_SECRET = EVAL_JWT_SECRET;
 
-const INVARIANTS_OF_6: readonly Careless[] = [
+const INVARIANTS_OF_6: readonly Exclude<Careless, "lost-total">[] = [
 	"sensitive",
 	"undeclared",
 	"problems",
@@ -63,6 +63,11 @@ describe("brief 6, a store", () => {
 			const result = await evaluate(storeApp(careless), 6);
 			expect([careless, broken(result)]).toEqual([careless, [careless]]);
 		}
+	});
+
+	test("an update of the total lost between parallel adds fails totals and no other (#699)", async () => {
+		const result = await evaluate(storeApp("lost-total"), 6);
+		expect(broken(result)).toEqual(["totals"]);
 	});
 
 	test("an application with no routes holds no invariant (#699)", async () => {

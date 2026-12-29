@@ -16,7 +16,8 @@ name: Evaluate agent-built
 #     model-written code runs, so a key is in no process environment
 #     (/proc/<pid>/environ) and no file,
 #   - starts no run without a budget: budget_usd has no default, the plan job
-#     fails without one, and each cell is given an equal share of it,
+#     fails without one, and each cell is given an equal share of it; a cell
+#     run again ("Re-run failed jobs") fails before the keys are handed over,
 #   - puts no input in the text of a script: each reaches it as an environment
 #     variable,
 #   - runs model-written code (a baseline's app.ts, the check of every run, and
@@ -176,6 +177,15 @@ jobs:
       matrix:
         cell: ${{ fromJSON(needs.plan.outputs.cells) }}
     steps:
+      # "Re-run failed jobs" would give a cell its whole share a second time
+      - name: Refuse a cell run again
+        env:
+          ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          if [ "$ATTEMPT" != "1" ]; then
+            echo "::error::This cell was run before, and its share of the budget may be spent. Dispatch a new round, which names a new budget."
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

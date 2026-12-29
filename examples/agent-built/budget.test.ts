@@ -3,7 +3,12 @@ import { existsSync } from "node:fs";
 import { readdir, readFile, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
-import { Budget, costOfResponse, runReservation } from "./scripts/budget.ts";
+import {
+	Budget,
+	costOfResponse,
+	MEASURED_MAXIMA,
+	runReservation,
+} from "./scripts/budget.ts";
 import { makeRun, makeRuns } from "./scripts/eval.ts";
 import { jobsOf, planOf } from "./scripts/plan.ts";
 
@@ -210,6 +215,62 @@ describe("the budget of the evaluation", () => {
 		const broken = fake(end(DOLLAR), new TypeError("broke"));
 		await makeRun(broken.client, plan, job, "broken", budget, { root });
 		expect(budget.spent).toBe(4);
+	});
+
+	test("a cut stream and a request with no event are charged the reservation of the run (#699)", async () => {
+		const cut = new TypeError("cut");
+		// the stream reported its input and about no output
+		const partial = fake(end(CENT), cut);
+		const budget = new Budget(10);
+		await makeRun(partial.client, plan, job, "cut", budget, {
+			root: join(TMP, "cut"),
+		});
+		expect(budget.spent).toBeCloseTo(MEASURED_MAXIMA.baseline);
+
+		// no event at all
+		const silent = {
+			beta: {
+				messages: {
+					stream: () => ({
+						on: () => {},
+						finalMessage: async () => {
+							throw new Anthropic.APIConnectionError({ message: "down" });
+						},
+					}),
+				},
+			},
+		} as unknown as Client;
+		const lost = new Budget(10);
+		await makeRun(silent, plan, job, "silent", lost, {
+			root: join(TMP, "silent"),
+			backoffMs: 1,
+		});
+		expect(lost.spent).toBeCloseTo(3 * MEASURED_MAXIMA.baseline);
+
+		// an unpriced model is held to --run-cost
+		const unpriced = new Budget(10);
+		await makeRun(
+			fake(end(CENT), cut).client,
+			{ ...plan, runCost: 2 },
+			{ ...job, model: "claude-unpriced" },
+			"unpriced",
+			unpriced,
+			{ root: join(TMP, "unpriced") },
+		);
+		expect(unpriced.spent).toBe(2);
+	});
+
+	test("a response cut by a tool input that did not parse is charged the reservation too (#699)", async () => {
+		const unparsed = new Anthropic.AnthropicError(
+			'Unable to parse tool parameter JSON from model. JSON: {"a": ',
+		);
+		const { client, state } = fake(more(CENT), unparsed);
+		const budget = new Budget(10);
+		await makeRun(client, plan, job, "unparsed", budget, {
+			root: join(TMP, "unparsed"),
+		});
+		expect(state.requests).toBe(plan.maxTurns);
+		expect(budget.spent).toBeCloseTo(plan.maxTurns * MEASURED_MAXIMA.baseline);
 	});
 
 	test("jobs of briefs 6 and later are ordered by index before side (#699)", () => {

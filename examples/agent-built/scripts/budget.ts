@@ -43,6 +43,16 @@ export function runReservation(
 	return MEASURED_MAXIMA[side] * Math.max(1, price.output / measured.output);
 }
 
+/**
+ * What a response that was cut, or a request that ended with no event, is
+ * charged: what it was billed is not reported, so the reservation of one run.
+ */
+export const lostCostOf = (
+	side: Side,
+	model: string,
+	runCost?: number,
+): number => runReservation(side, model, runCost) ?? MEASURED_MAXIMA[side];
+
 /** The highest rate of each kind of token in the price table. */
 const HIGHEST: Price = Object.values(PRICES).reduce((high, price) => ({
 	input: Math.max(high.input, price.input),

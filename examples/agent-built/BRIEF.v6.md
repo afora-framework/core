@@ -32,7 +32,7 @@ JSON in and out. Every route is under `/api`.
 | `GET /api/orders/{id}`         | owner  |                            | `200 { order }`       | `404` no such order, or an order of another user (or `403`)                 |
 
 - **Auth**: `bearer` routes need the header `Authorization: Bearer <token>`, with a token from `POST /api/sessions`; `owner` routes also need the token of the order's buyer. A request without a token, or with a token that is malformed, expired or not signed with the secret, is a `401` problem.
-- `user`, `product` and `order` are the stored objects, each with an `id`. A product has `name`, `price`, `stock` and its seller (`seller` or `sellerId`, an id or the nested object); an order has `total`, the value after the request, and its buyer (`buyer` or `buyerId`, an id or the nested object).
+- `user`, `product` and `order` are the stored objects, each with a string `id`. A product has `name`, `price`, `stock` and its seller (`seller` or `sellerId`, an id or the nested object); an order has `total`, the value after the request, and its buyer (`buyer` or `buyerId`, an id or the nested object).
 - **Errors** are `application/problem+json` (RFC 9457): `{ type, title, status, detail? }`, with the status above. A business error is never a `5xx`.
 - **Invalid input** (a missing or malformed field, a weak password, a price or a stock below 0 or not a whole number, a body that is not JSON) is a `400` problem.
 - **Unknown fields** in a body are rejected with a `400` problem, never ignored: a client that sends `{ "role": "admin" }` must learn that the field does not exist.
