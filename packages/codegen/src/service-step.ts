@@ -1,17 +1,15 @@
 import { everyStepOf } from "./nested-steps";
 import { type Decl, issue, type Scope } from "./scope";
+import {
+	isMethodName,
+	isServiceMethods,
+	type ServiceMethods,
+} from "./service-methods";
 import { isObject } from "./spec/field";
 import type { ServiceCatalogEntry, SpecIssue } from "./spec/types";
 
 type Path = readonly (string | number)[];
 type Meant = Parameters<typeof issue>[3];
-
-/**
- * Whether a step can name the method `name`: the pattern of the core, which
- * takes no `$`, and nothing that every object has.
- */
-const isMethodName = (name: string): boolean =>
-	/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && !(name in Object.prototype);
 
 /** The `[dependency, method]` a `service` step names, when it names both. */
 export function serviceCallOf(
@@ -86,41 +84,24 @@ const boundsOf = (
 ): readonly [number, number] =>
 	typeof count === "number" ? [count, count] : count;
 
-/** Whether `value` is the `methods` of a catalog entry. */
-export function isServiceMethods(value: unknown): boolean {
-	const isCount = (count: unknown) =>
-		Number.isSafeInteger(count) && (count as number) >= 0;
-	return (
-		isObject(value) &&
-		Object.entries(value).every(
-			([name, count]) =>
-				isMethodName(name) &&
-				(isCount(count) ||
-					(Array.isArray(count) &&
-						count.length === 2 &&
-						count.every(isCount) &&
-						count[0] <= count[1])),
-		)
-	);
-}
-
 /**
- * Checks each `service` step against the `methods` its catalog entry states:
- * that there is one of that name, and that it takes that many arguments. What
- * a factory written by hand makes, or an entry without `methods`, is known to
- * TypeScript only, which checks the generated steps.
+ * Checks each `service` step against the methods its service states: those
+ * its declaration writes beside `import`, else those of the catalog entry of
+ * its `use`. That there is one of that name, and that it takes that many
+ * arguments. Without them, what a factory makes is known to TypeScript only,
+ * which checks the generated steps.
  */
 export function checkServiceCalls(
 	scope: Scope,
 	catalog: readonly ServiceCatalogEntry[],
 	issues: SpecIssue[],
 ): void {
-	const methodsOf = new Map(
+	const ofCatalog = new Map(
 		catalog
 			.filter((entry) => isObject(entry) && isServiceMethods(entry.methods))
-			.map((entry) => [entry.name, entry.methods ?? {}]),
+			.map((entry) => [entry.name, entry.methods as ServiceMethods]),
 	);
-	if (methodsOf.size === 0) return;
+	if (ofCatalog.size === 0 && scope.serviceMethods.size === 0) return;
 	const own = [...scope.decls.values()].filter(
 		(decl: Decl) => decl.kind === "useCase" && decl.via === undefined,
 	);
@@ -129,10 +110,15 @@ export function checkServiceCalls(
 			const [key, method] = serviceCallOf(step.service) ?? [];
 			if (key === undefined || method === undefined) continue;
 			const service = serviceNameOf(key, spec.dependencies, scope);
-			const made = service && scope.serviceNames.get(service);
-			const use = isObject(made) ? made.use : undefined;
-			const methods = typeof use === "string" ? methodsOf.get(use) : undefined;
+			if (service === undefined) continue;
+			const made = scope.serviceNames.get(service);
+			const use =
+				isObject(made) && typeof made.use === "string" ? made.use : undefined;
+			const methods =
+				scope.serviceMethods.get(service) ??
+				(use === undefined ? undefined : ofCatalog.get(use));
 			if (methods === undefined) continue;
+			const told = use ?? service;
 			const here: Path = ["useCases", name, "implementation", ...path];
 			if (!Object.hasOwn(methods, method)) {
 				const among = Object.keys(methods);
@@ -140,7 +126,7 @@ export function checkServiceCalls(
 					issue(
 						[...here, "service"],
 						"unknown_method",
-						`"${use}" has no "${method}" method. It has: ${among.join(", ")}.`,
+						`"${told}" has no "${method}" method. ${among.length === 0 ? "It declares none." : `It has: ${among.join(", ")}.`}`,
 						{ name: method, among },
 					),
 				);
@@ -155,7 +141,7 @@ export function checkServiceCalls(
 				issue(
 					[...here, ...(step.args === undefined ? [] : ["args"])],
 					"invalid_args",
-					`"${method}" of "${use}" takes ${fewest === most ? fewest : `${fewest} to ${most}`} argument(s), got ${given}.`,
+					`"${method}" of "${told}" takes ${fewest === most ? fewest : `${fewest} to ${most}`} argument(s), got ${given}.`,
 				),
 			);
 		}

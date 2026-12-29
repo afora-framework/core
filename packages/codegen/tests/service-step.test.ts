@@ -257,4 +257,101 @@ describe("the service step in afora.json", () => {
 			]);
 		}
 	});
+
+	const withMethods = (search: object, list: readonly unknown[]): Spec => {
+		const spec = blog(list);
+		return {
+			...spec,
+			services: { ...spec.services, search },
+		} as unknown as Spec;
+	};
+	const told = (spec: Spec, extended = {}) =>
+		validateSpec(spec, extended, { services }).map(
+			({ code, path }) => `${code}@${path.join("/")}`,
+		);
+	const hand = {
+		import: "../services.ts#search",
+		methods: { index: 1, remove: [1, 2] },
+	};
+	const at = "useCases/Edit/implementation/steps";
+
+	test("check reports an unknown method and arg count of a service of the project, at its step (#356)", () => {
+		const wrong = [
+			{ service: "search.push" },
+			{ service: "search.index" },
+			{ service: "search.remove", args: ["a", "b", "c"] },
+			done,
+		];
+		const spec = withMethods(hand, wrong);
+		expect(Value.Check(specSchema, spec)).toBe(true);
+		expect(told(spec)).toEqual([
+			`unknown_method@${at}/0/service`,
+			`invalid_args@${at}/1`,
+			`invalid_args@${at}/2/args`,
+		]);
+		const messages = validateSpec(spec, {}, { services }).map(
+			(each) => each.message,
+		);
+		expect(messages[0]).toBe(
+			'"search" has no "push" method. It has: index, remove.',
+		);
+		expect(messages[1]).toBe('"index" of "search" takes 1 argument(s), got 0.');
+		const right = [
+			{ service: "search.index", args: ["a"] },
+			{ service: "search.remove", args: ["a", true] },
+			done,
+		];
+		expect(told(withMethods(hand, right))).toEqual([]);
+		const none = withMethods({ ...hand, methods: {} }, [
+			{ service: "search.index" },
+			done,
+		]);
+		expect(told(none)).toEqual([`unknown_method@${at}/0/service`]);
+	});
+
+	test("methods that are not counts by name are refused (#356)", () => {
+		for (const methods of [[], null, { put: -1 }, { put: [3, 2] }, { $a: 1 }]) {
+			const spec = withMethods({ ...hand, methods }, [done]);
+			expect(told(spec)).toEqual(["invalid_service@services/search"]);
+		}
+	});
+
+	test("an unknown key beside import is still refused (#356)", () => {
+		for (const extra of [{ method: {} }, { methods: {}, options: {} }]) {
+			const spec = withMethods({ import: hand.import, ...extra }, [done]);
+			expect(told(spec)).toEqual(["invalid_import@services/search"]);
+		}
+	});
+
+	test("methods is refused beside use (#356)", () => {
+		const spec = withMethods({ use: "memoryFiles", methods: {} }, [done]);
+		expect(told(spec)).toEqual(["unknown_key@services/search/methods"]);
+		expect(Value.Check(specSchema, spec)).toBe(false);
+	});
+
+	test("an inherited service is checked too (#356)", () => {
+		const parent = (search: object): Spec =>
+			({ version: 1, name: "base", services: { search } }) as unknown as Spec;
+		const { services: _, ...own } = blog([{ service: "search.push" }, done]);
+		const child = (search?: object) =>
+			({
+				...own,
+				extends: ["./base"],
+				services: {
+					files: { use: "memoryFiles" },
+					...(search && { search }),
+				},
+			}) as unknown as Spec;
+		const extended = (search: object) => ({
+			"./base": { spec: parent(search) },
+		});
+		expect(told(child(), extended(hand))).toEqual([
+			`unknown_method@${at}/0/service`,
+		]);
+		// a parent `use` adds no error to a child
+		expect(told(child(), extended({ use: "memoryFiles" }))).toEqual([]);
+		// the child's own declaration wins
+		const redeclared = child({ import: "../services.ts#search" });
+		expect(told(redeclared, extended(hand))).toEqual([]);
+	});
 });
