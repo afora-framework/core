@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `sse.access` takes `secondFactor` (experimental): a stream opens only for a caller who signed in with a second factor. The package now needs `@afora/core` 27.2.0-beta.8 or later (#668).
+
 ## 27.2.0-beta.7 — 2026-12-28
 
 - A request with `"parts": true` gets each part under its id, then the answer, and `{ "cancel": id }` aborts it (experimental). Closing the socket aborts its calls. The option `maxStreams` caps the calls with parts one session runs at once, 32 unless given (#675).
