@@ -121,7 +121,7 @@ See [Localized fields](localized.md).
 - **afora keeps no token of an identity provider,** so it calls none of its APIs for the person, and a sign-out there does not end the session here. An ID token has to be signed with RS256 or ES256. See [An identity provider](auth.md#an-identity-provider).
 - **The TOTP secret is encrypted only when you ask for it,** with `encrypted: ["secret", "pending"]` in the entity of the factors. See [A second factor](auth.md#a-second-factor).
 - **The signing secret of a stored webhook endpoint is not encrypted.** `WebhookEndpoint` is an entity of afora and takes no `encrypted` yet. Protect that table and its backups as you do other secrets. See [Outgoing webhooks](recipes/outgoing-webhooks.md).
-- **No `access` asks for a second factor, and there are no passkeys.** The second factor is asked at sign-in. See [A second factor](auth.md#a-second-factor).
+- **`access.secondFactor` says how the session was signed in, and there are no passkeys.** A session keeps the mark after the factor is turned off or replaced, until it ends; without `sessions` or `token.versionFrom`, nothing ends it before it expires. Jobs, schedules and dependencies check no `access`. See [Asking for it on an operation](auth.md#asking-for-it-on-an-operation).
 - **`mcpTools` has no `auth.check`, `auth.team` or idempotency key.** Check the token and give the `tenants` in an `authenticator`. See [Checking the token on each request](auth.md#checking-the-token-on-each-request) and [Teams](teams.md).
 
 ## Answers in parts

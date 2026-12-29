@@ -217,6 +217,7 @@ describe("check", () => {
 			{ useCases: { A: { generic: "login", options: { attempts: {} } } } },
 		],
 		["account", { useCases: { A: { access: { verified: true } } } }],
+		["account", { useCases: { A: { access: { secondFactor: true } } } }],
 		["transfer", { useCases: { A: { generic: "exportRun" } } }],
 		[
 			"feeds",

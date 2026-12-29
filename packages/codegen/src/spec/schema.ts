@@ -1969,6 +1969,12 @@ const UseCaseAccess = Type.Union(
 							'The caller has a verified email (docs/auth.md). The sink says who: "auth": { "verified": { "repository" } }. Experimental.',
 					}),
 				),
+				secondFactor: Type.Optional(
+					Type.Literal(true, {
+						description:
+							"Signed in with a second factor (docs/auth.md). Experimental.",
+					}),
+				),
 			},
 			{
 				additionalProperties: false,

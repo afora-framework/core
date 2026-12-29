@@ -2740,6 +2740,11 @@
 													"type": "boolean",
 													"const": true,
 													"description": "The caller has a verified email (docs/auth.md). The sink says who: \"auth\": { \"verified\": { \"repository\" } }. Experimental."
+												},
+												"secondFactor": {
+													"type": "boolean",
+													"const": true,
+													"description": "Signed in with a second factor (docs/auth.md). Experimental."
 												}
 											},
 											"additionalProperties": false,
@@ -3290,6 +3295,11 @@
 													"type": "boolean",
 													"const": true,
 													"description": "The caller has a verified email (docs/auth.md). The sink says who: \"auth\": { \"verified\": { \"repository\" } }. Experimental."
+												},
+												"secondFactor": {
+													"type": "boolean",
+													"const": true,
+													"description": "Signed in with a second factor (docs/auth.md). Experimental."
 												}
 											},
 											"additionalProperties": false,

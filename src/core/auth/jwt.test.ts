@@ -248,3 +248,63 @@ describe("the scopes of each tenant", () => {
 		expect(await refused(jwt.verify(await of("Jos\xe9")))).toBe(true);
 	});
 });
+
+describe("the second factor of a token", () => {
+	const jwt = jwtOf({ secret });
+	/** A token with this payload, signed with the secret of `jwt`. */
+	const signed = async (payload: unknown) => {
+		const signing = `${b64({ alg: "HS256", typ: "JWT" })}.${b64(payload)}`;
+		const key = await crypto.subtle.importKey(
+			"raw",
+			new TextEncoder().encode(secret),
+			{ name: "HMAC", hash: "SHA-256" },
+			false,
+			["sign"],
+		);
+		const signature = await crypto.subtle.sign(
+			"HMAC",
+			key,
+			new TextEncoder().encode(signing),
+		);
+		return `${signing}.${Buffer.from(signature).toString("base64url")}`;
+	};
+
+	test("sign says a second factor only for true (#668)", async () => {
+		const token = await jwt.sign({ subject: "u1", secondFactor: true });
+		expect(payloadOf(token).afora_sf).toBe(true);
+		expect(await jwt.verify(token)).toEqual({
+			subject: "u1",
+			scopes: [],
+			secondFactor: true,
+		});
+		for (const secondFactor of [undefined, false, "true", 1]) {
+			const other = await jwt.sign({
+				subject: "u1",
+				secondFactor: secondFactor as boolean,
+			});
+			expect(payloadOf(other)).not.toHaveProperty("afora_sf");
+			expect((await jwt.verify(other)).secondFactor).toBeUndefined();
+		}
+		const exp = Math.floor(Date.now() / 1000) + 60;
+		for (const afora_sf of ["true", 1, {}, [true]]) {
+			const principal = await jwt.verify(
+				await signed({ sub: "u1", exp, afora_sf }),
+			);
+			expect(principal).toEqual({ subject: "u1", scopes: [] });
+		}
+	});
+
+	test("a claim of the application cannot say it (#668)", async () => {
+		const token = await jwt.sign({
+			subject: "u1",
+			claims: { afora_sf: true, secondFactor: true },
+		});
+		expect(payloadOf(token)).not.toHaveProperty("afora_sf");
+		const principal = await jwt.verify(token);
+		expect(principal.secondFactor).toBeUndefined();
+		expect(principal.claims).toEqual({ secondFactor: true });
+		expect(() => jwt.authenticator({ tenants: "afora_sf" })).toThrow(
+			InvalidJwtOptions,
+		);
+	});
+});

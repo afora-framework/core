@@ -271,6 +271,7 @@ export const PART_DETECTORS: Readonly<
 			changePassword: ["sessions", "identities", "attempts"],
 		}),
 		access("verified"),
+		access("secondFactor"),
 		plugin(
 			"verifiable",
 			"emailLink",
