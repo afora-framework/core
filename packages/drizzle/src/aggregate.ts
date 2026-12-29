@@ -78,7 +78,8 @@ function periodIn(
 	const texts = [...new Set(offsets.map(({ seconds }) => seconds))]
 		.map((seconds) => `WHEN ${seconds} THEN '${offsetTextOf(seconds)}'`)
 		.join(" ");
-	return sql.raw(`${period} || CASE ${offset} ${texts} END`);
+	const zone = `CASE ${offset} ${texts} END`;
+	return sql.raw(dialect.joined?.(period, zone) ?? `${period} || ${zone}`);
 }
 
 /**
@@ -146,7 +147,7 @@ export function aggregateStatementOf(
 			default:
 				break;
 		}
-		const sum = dialect.sumOf(name, value, measure, addUp);
+		const sum = dialect.sumOf(name, value, measure, addUp, source.refuse);
 		for (const [key, text] of Object.entries(sum.fields)) field(key, text);
 		return sum.read;
 	});

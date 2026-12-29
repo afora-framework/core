@@ -242,12 +242,15 @@ export interface SqlDialect {
 	secondOf(column: Column, dateOnly: boolean): SQL;
 	/** The period that holds the second `local`, as `periodOf` writes it. */
 	period(every: ProviderGroup["every"], local: string): string;
-	/** The sum of `value`, selected as `name`. */
+	/** One text after another, where `||` is not that. */
+	readonly joined?: (first: string, second: string) => string;
+	/** The sum of `value`, selected as `name`; `refuse` is told why it cannot. */
 	sumOf(
 		name: string,
 		value: string,
 		measure: ProviderMeasure,
 		addUp: AddUp,
+		refuse: (reason: string) => never,
 	): SumStatement;
 
 	// `migrate` and the names of a database.

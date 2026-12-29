@@ -399,15 +399,7 @@ for (const { name: server, url } of MYSQL_SERVERS) {
 		});
 
 		providerContract(
-			{
-				describe,
-				expect,
-				it: (name: string, body: () => unknown) =>
-					it.skipIf(/writeMany|aggregate/i.test(name))(
-						name,
-						body as () => void,
-					),
-			},
+			{ describe, expect, it },
 			async () => {
 				await empty();
 				return drizzleProvider({
@@ -416,11 +408,9 @@ for (const { name: server, url } of MYSQL_SERVERS) {
 				});
 			},
 			{
-				// Task by task: keyset, operators and text, transactions, versions,
-				// increment and patch, writes over many rows, migrate.
+				// What needs `app.migrate`, which is not there yet: two of the
+				// cases of encrypted keys, and the journal.
 				encryption: false,
-				schemaEvolution: false,
-				schemaVersionKey: false,
 				journal: false,
 			} as Parameters<typeof providerContract>[2],
 		);

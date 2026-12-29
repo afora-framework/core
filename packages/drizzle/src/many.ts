@@ -59,9 +59,11 @@ export function* manyWrittenBy(
 		.orderBy(id)
 		.limit(limit + 1);
 	const write = (which: SQL) =>
-		(changes === undefined ? tx.delete(table) : tx.update(table).set(changes))
-			.where(which)
-			.returning({ ...added, [ID]: id });
+		(changes === undefined
+			? tx.delete(table)
+			: tx.update(table).set(changes)
+		).where(which);
+	const fields = { ...added, [ID]: id };
 	const inside = (rows: readonly Record<string, unknown>[]): number => {
 		for (const row of rows) {
 			const key = keyOutsideOf(row, bounds);
@@ -70,7 +72,7 @@ export function* manyWrittenBy(
 		return rows.length;
 	};
 	if (!dialect.rowLocks) {
-		const written = yield write(inArray(id, found));
+		const written = yield write(inArray(id, found)).returning(fields);
 		if (written.length > limit) throw PAST_LIMIT;
 		return inside(written);
 	}
@@ -82,8 +84,17 @@ export function* manyWrittenBy(
 	const ids = held.map((row: { readonly id: unknown }) => row.id);
 	let count = 0;
 	for (let from = 0; from < ids.length; from += IDS) {
-		const written = yield write(inArray(id, ids.slice(from, from + IDS)));
-		count += inside(written);
+		const chunk = ids.slice(from, from + IDS);
+		const which = inArray(id, chunk);
+		if (dialect.returning) {
+			count += inside(yield write(which).returning(fields));
+			continue;
+		}
+		// Every row is held, so each is written; what the numbers came to is read.
+		yield write(which);
+		if (Object.keys(added).length > 0)
+			inside(yield tx.select(fields).from(table).where(which));
+		count += chunk.length;
 	}
 	return count;
 }

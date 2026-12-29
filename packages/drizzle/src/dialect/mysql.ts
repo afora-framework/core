@@ -246,6 +246,70 @@ function languageValue(
 	return sql`((case when json_type(${held}) <> 'NULL' then json_unquote(${held}) end) collate utf8mb4_0900_bin)`;
 }
 
+/** The `date_format` of each period. */
+const PERIODS = {
+	hour: "%Y-%m-%dT%H:00:00",
+	day: "%Y-%m-%d",
+	week: "%Y-%m-%d",
+	month: "%Y-%m",
+	year: "%Y",
+} as const;
+
+/**
+ * The second of a date and time kept as text, as RFC 3339 writes it: what it
+ * says, less its offset. The session time zone has no part in it.
+ */
+function secondOfText(column: Column): SQL {
+	const said = sql`cast(replace(left(${column}, 19), 'T', ' ') as datetime)`;
+	const offset = sql`right(${column}, 6)`;
+	const east = sql`(case when ${offset} regexp '^[+-][0-9]{2}:[0-9]{2}$' then (case when left(${offset}, 1) = '-' then -1 else 1 end) * (substr(${offset}, 2, 2) * 3600 + substr(${offset}, 5, 2) * 60) else 0 end)`;
+	return sql`cast(timestampdiff(second, '1970-01-01', ${said}) - ${east} as signed)`;
+}
+
+/** Outside these, a float is not exact as a `decimal(65,30)`. */
+const LEAST_FLOAT = "1e-13";
+const MOST_FLOAT = "1e34";
+
+/** The exact decimal type amounts and floats are added up as. */
+const DECIMAL = "decimal(65,30)";
+
+/*
+ * No sum is made of floats, nor is any list of values gathered, which MariaDB
+ * cuts without saying: each float is added up as the decimal it is written as.
+ */
+const sumOf: SqlDialect["sumOf"] = (
+	name,
+	value,
+	{ integer },
+	_addUp,
+	refuse,
+) => {
+	// A decimal of 30 places is written with all of them: the zeros at the end
+	// are cut, as the decimal of an integer has none.
+	const exact = (sum: unknown) =>
+		typeof sum === "string" && sum.includes(".")
+			? sum.replace(/0+$/, "").replace(/\.$/, "")
+			: (sum ?? null);
+	if (integer)
+		return {
+			fields: { [name]: `cast(sum(${value}) as char)` },
+			read: (row) => exact(row[name]),
+		};
+	const outside = `(${value} <> 0 and (abs(${value}) < ${LEAST_FLOAT} or abs(${value}) >= ${MOST_FLOAT}))`;
+	return {
+		fields: {
+			[name]: `cast(sum(case when ${outside} then 0 else cast(cast(${value} as char) as ${DECIMAL}) end) as char)`,
+			[`${name}o`]: `sum(${outside})`,
+		},
+		read: (row) =>
+			Number(row[`${name}o`] ?? 0) > 0
+				? refuse(
+						`A sum on MySQL takes numbers from ${LEAST_FLOAT} to under ${MOST_FLOAT} in size, and zero: a value of this one is outside, so it would not be exact.`,
+					)
+				: exact(row[name]),
+	};
+};
+
 const quote = (identifier: string): string =>
 	`\`${identifier.replaceAll("`", "``")}\``;
 
@@ -371,11 +435,30 @@ export const mysqlDialect: SqlDialect = {
 	searchNoun: "index",
 	conflictOnIdOnly: false,
 	abortsTransaction: false,
-	amountPart: later,
-	grouped: later,
-	secondOf: later,
-	period: later,
-	sumOf: later,
+	amountPart(column, part) {
+		const value = sql`json_value(${column}, ${sql.raw(`'$.${part}'`)})`;
+		return part === "amount"
+			? sql`cast(${value} as ${sql.raw(DECIMAL)})`
+			: sql`${value} collate utf8mb4_0900_bin`;
+	},
+	grouped: (column, isTextKey) =>
+		isTextKey ? collated(column) : sql`${column}`,
+	secondOf(column, dateOnly) {
+		if (dateOnly)
+			return sql`timestampdiff(second, '1970-01-01', cast(${column} as date))`;
+		if (isText(column)) return secondOfText(column);
+		return sql`floor(timestampdiff(microsecond, '1970-01-01', ${column}) / 1000000)`;
+	},
+	period(every, local) {
+		const time = `date_add('1970-01-01', interval ${local} second)`;
+		const day =
+			every === "week"
+				? `date_add(${time}, interval -weekday(${time}) day)`
+				: time;
+		return `date_format(${day}, '${PERIODS[every ?? "day"]}')`;
+	},
+	joined: (first, second) => `concat(${first}, ${second})`,
+	sumOf,
 	storedName: (name) => name,
 	// Compared regardless of the case.
 	foldName: (name) => name.toLowerCase(),

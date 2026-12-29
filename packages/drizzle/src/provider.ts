@@ -1828,6 +1828,11 @@ function providerOver(
 					searched,
 					hooks.inTransaction(),
 				);
+				for (const group of aggregation.by) {
+					// A period and a currency are short whatever holds them.
+					if (group.every === undefined && group.part === undefined)
+						assertSortsWhole(mapping, context, group.key);
+				}
 				const { table, dialect } = mapping;
 				const { fields, from, groupBy, rowOf } = aggregateStatementOf(
 					{
@@ -2216,6 +2221,8 @@ function providerOver(
 								...incrementOf(context, mapping, deltas),
 								...patchChangesOf(table, set, given),
 							};
+					if (changes && !mapping.dialect.returning)
+						assertFits(context, mapping, changes);
 					const idColumn = columnOf(mapping, "id");
 					const target = {
 						table: mapping.table,
