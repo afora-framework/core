@@ -1,0 +1,462 @@
+[
+	{
+		"tool": "afora_spec_write",
+		"arguments": {
+			"spec": {
+				"version": 1,
+				"name": "store",
+				"properties": {
+					"Count": {
+						"base": "integer",
+						"with": {
+							"min": 0
+						}
+					}
+				},
+				"output": {
+					"dir": "src/domain"
+				},
+				"provider": "inMemory",
+				"entities": {
+					"User": {
+						"fields": {
+							"name": "text"
+						},
+						"plugins": ["authenticatable"]
+					},
+					"Product": {
+						"fields": {
+							"seller": "User",
+							"name": "text",
+							"price": "integer",
+							"stock": "integer"
+						},
+						"change": ["stock"]
+					},
+					"Order": {
+						"fields": {
+							"buyer": "User",
+							"total": "integer"
+						},
+						"change": ["total"]
+					},
+					"Item": {
+						"fields": {
+							"order": "Order",
+							"product": "Product"
+						}
+					}
+				},
+				"repositories": {
+					"Users": {
+						"entity": "User",
+						"actions": ["findById", "findByEmail", "create"]
+					},
+					"Products": {
+						"entity": "Product",
+						"actions": ["findById", "create", "increment"],
+						"relations": ["Users"]
+					},
+					"Orders": {
+						"entity": "Order",
+						"actions": ["findById", "create", "increment"],
+						"relations": ["Users"]
+					},
+					"Items": {
+						"entity": "Item",
+						"actions": ["create"],
+						"relations": ["Orders", "Products"]
+					}
+				},
+				"exceptions": {
+					"EmailTaken": {
+						"layer": "use-case",
+						"message": "The email is taken"
+					},
+					"InvalidCredentials": {
+						"layer": "use-case",
+						"message": "Invalid email or password"
+					},
+					"NotFound": {
+						"layer": "use-case",
+						"message": "Not found"
+					},
+					"OutOfStock": {
+						"layer": "use-case",
+						"message": "Out of stock"
+					}
+				},
+				"useCases": {
+					"Register": {
+						"generic": "register",
+						"repository": "Users",
+						"access": {
+							"public": true
+						},
+						"options": {
+							"as": "user",
+							"errors": {
+								"conflict": "EmailTaken"
+							}
+						}
+					},
+					"Login": {
+						"generic": "login",
+						"repository": "Users",
+						"access": {
+							"public": true
+						},
+						"options": {
+							"as": "user",
+							"token": {
+								"secret": {
+									"env": "JWT_SECRET"
+								},
+								"issuer": "store"
+							},
+							"errors": {
+								"invalid": "InvalidCredentials"
+							}
+						}
+					},
+					"CreateProduct": {
+						"input": {
+							"fields": {
+								"name": "text",
+								"price": "Count",
+								"stock": "Count"
+							}
+						},
+						"response": {
+							"fields": {
+								"product": "Product"
+							}
+						},
+						"access": {
+							"context": {
+								"userId": "subject"
+							}
+						},
+						"context": {
+							"fields": {
+								"userId": "id"
+							}
+						},
+						"dependencies": {
+							"users": "Users",
+							"products": "Products"
+						},
+						"errors": ["NotFound"],
+						"implementation": {
+							"steps": [
+								{
+									"find": "users.findById",
+									"args": ["$context.userId"],
+									"as": "me"
+								},
+								{
+									"ensure": "exists",
+									"value": "$me",
+									"error": "NotFound"
+								},
+								{
+									"build": "Product",
+									"values": {
+										"seller": "$me",
+										"name": "$input.name",
+										"price": "$input.price",
+										"stock": "$input.stock"
+									},
+									"as": "built"
+								},
+								{
+									"create": "products",
+									"value": "$built",
+									"as": "product"
+								},
+								{
+									"return": {
+										"product": "$product"
+									}
+								}
+							]
+						}
+					},
+					"GetProduct": {
+						"generic": "get",
+						"repository": "Products",
+						"access": {
+							"public": true
+						},
+						"options": {
+							"as": "product",
+							"errors": {
+								"notFound": "NotFound"
+							}
+						}
+					},
+					"CreateOrder": {
+						"input": {
+							"fields": {}
+						},
+						"response": {
+							"fields": {
+								"order": "Order"
+							}
+						},
+						"access": {
+							"context": {
+								"userId": "subject"
+							}
+						},
+						"context": {
+							"fields": {
+								"userId": "id"
+							}
+						},
+						"dependencies": {
+							"users": "Users",
+							"orders": "Orders"
+						},
+						"errors": ["NotFound"],
+						"implementation": {
+							"steps": [
+								{
+									"find": "users.findById",
+									"args": ["$context.userId"],
+									"as": "me"
+								},
+								{
+									"ensure": "exists",
+									"value": "$me",
+									"error": "NotFound"
+								},
+								{
+									"build": "Order",
+									"values": {
+										"buyer": "$me",
+										"total": 0
+									},
+									"as": "built"
+								},
+								{
+									"create": "orders",
+									"value": "$built",
+									"as": "order"
+								},
+								{
+									"return": {
+										"order": "$order"
+									}
+								}
+							]
+						}
+					},
+					"AddItem": {
+						"input": {
+							"fields": {
+								"orderId": "id",
+								"productId": "id"
+							}
+						},
+						"response": {
+							"fields": {
+								"order": "Order"
+							}
+						},
+						"access": {
+							"context": {
+								"userId": "subject"
+							}
+						},
+						"context": {
+							"fields": {
+								"userId": "id"
+							}
+						},
+						"dependencies": {
+							"orders": "Orders",
+							"products": "Products",
+							"items": "Items"
+						},
+						"errors": ["NotFound", "OutOfStock"],
+						"implementation": {
+							"steps": [
+								{
+									"find": "orders.findById",
+									"args": ["$input.orderId"],
+									"as": "order"
+								},
+								{
+									"ensure": "exists",
+									"value": "$order",
+									"error": "NotFound"
+								},
+								{
+									"ensure": "equals",
+									"value": "$order.buyer.id",
+									"other": "$context.userId",
+									"error": "NotFound"
+								},
+								{
+									"find": "products.findById",
+									"args": ["$input.productId"],
+									"as": "product"
+								},
+								{
+									"ensure": "exists",
+									"value": "$product",
+									"error": "NotFound"
+								},
+								{
+									"increment": "products",
+									"id": "$product.id",
+									"by": {
+										"stock": -1
+									},
+									"as": "taken"
+								},
+								{
+									"ensure": "atLeast",
+									"value": "$taken.stock",
+									"other": 0,
+									"error": "OutOfStock"
+								},
+								{
+									"build": "Item",
+									"values": {
+										"order": "$order",
+										"product": "$product"
+									},
+									"as": "item"
+								},
+								{
+									"create": "items",
+									"value": "$item"
+								},
+								{
+									"increment": "orders",
+									"id": "$order.id",
+									"by": {
+										"total": "$product.price"
+									},
+									"as": "billed"
+								},
+								{
+									"return": {
+										"order": "$billed"
+									}
+								}
+							]
+						}
+					},
+					"GetOrder": {
+						"generic": "get",
+						"repository": "Orders",
+						"access": {
+							"context": {
+								"userId": "subject"
+							}
+						},
+						"options": {
+							"as": "order",
+							"owner": {
+								"key": "buyer",
+								"context": "userId"
+							},
+							"errors": {
+								"notFound": "NotFound"
+							}
+						}
+					}
+				},
+				"commands": {
+					"Accounts": {
+						"useCases": {
+							"register": "Register",
+							"login": "Login"
+						},
+						"transaction": true
+					},
+					"Shop": {
+						"useCases": {
+							"createProduct": "CreateProduct",
+							"getProduct": "GetProduct",
+							"createOrder": "CreateOrder",
+							"addItem": "AddItem",
+							"getOrder": "GetOrder"
+						},
+						"transaction": true
+					}
+				},
+				"outputs": {
+					"Api": {
+						"commands": ["Accounts", "Shop"],
+						"statuses": {
+							"EmailTaken": 409,
+							"InvalidCredentials": 401,
+							"NotFound": 404,
+							"OutOfStock": 422
+						},
+						"pipe": [
+							{
+								"sink": "hono",
+								"options": {
+									"basePath": "/api",
+									"auth": {
+										"jwt": {
+											"secret": {
+												"env": "JWT_SECRET"
+											},
+											"issuer": "store"
+										}
+									},
+									"route": {
+										"Accounts.register": {
+											"method": "post",
+											"path": "/users",
+											"status": 201
+										},
+										"Accounts.login": {
+											"method": "post",
+											"path": "/sessions"
+										},
+										"Shop.createProduct": {
+											"method": "post",
+											"path": "/products",
+											"status": 201
+										},
+										"Shop.getProduct": {
+											"method": "get",
+											"path": "/products/{id}"
+										},
+										"Shop.createOrder": {
+											"method": "post",
+											"path": "/orders",
+											"status": 201
+										},
+										"Shop.addItem": {
+											"method": "post",
+											"path": "/orders/{orderId}/items",
+											"status": 201
+										},
+										"Shop.getOrder": {
+											"method": "get",
+											"path": "/orders/{id}"
+										}
+									}
+								}
+							}
+						]
+					}
+				}
+			}
+		},
+		"isError": false
+	},
+	{
+		"tool": "afora_generate",
+		"arguments": {},
+		"isError": false
+	}
+]

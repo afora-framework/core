@@ -12,11 +12,14 @@
  * application starts: one table per entity of the application, a column per
  * stored key, a primary key on `id` and a unique index on each unique key. The
  * database is the file named by DATABASE_PATH (`:memory:` when unset), as the
- * brief tells the baseline.
+ * brief tells the baseline. An entity whose repository declares `text` gets the
+ * table of `drizzleTableOf`, which keeps the folded text a search reads.
  */
 import { Database } from "bun:sqlite";
+import { drizzleTableOf } from "@afora/drizzle";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import {
+	getTableConfig,
 	integer,
 	real,
 	type SQLiteColumnBuilderBase,
@@ -53,6 +56,12 @@ export interface SqliteApplication {
 	readonly entities: Readonly<Record<string, unknown>>;
 	describe(): {
 		readonly entities: Readonly<Record<string, DescribedEntity>>;
+		readonly repositories: Readonly<
+			Record<
+				string,
+				{ readonly entity: string; readonly text?: readonly string[] }
+			>
+		>;
 	};
 }
 
@@ -97,6 +106,14 @@ function kindOf(
 }
 
 const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
+const create = (table: string, columns: readonly string[]) =>
+	sqlite.run(
+		`CREATE TABLE IF NOT EXISTS ${quote(table)} (${columns.join(", ")})`,
+	);
+const uniqueIndex = (table: string, column: string) =>
+	sqlite.run(
+		`CREATE UNIQUE INDEX IF NOT EXISTS ${quote(`${table}_${column}_unique`)} ON ${quote(table)} (${quote(column)})`,
+	);
 const snake = (name: string) =>
 	name.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
 
@@ -105,7 +122,7 @@ const snake = (name: string) =>
  * fills `tables`. Called before `App.start()`.
  */
 export function prepareSqlite(app: SqliteApplication): void {
-	const described = app.describe().entities;
+	const { entities: described, repositories } = app.describe();
 	for (const [name, entity] of Object.entries(app.entities)) {
 		const schema = schemaOf(entity);
 		const description = described[name];
@@ -121,6 +138,31 @@ export function prepareSqlite(app: SqliteApplication): void {
 				.filter(([, field]) => field.kind === "entity")
 				.map(([key]) => key),
 		);
+		const table = `${snake(name)}s`;
+		const searched = new Set(
+			Object.values(repositories)
+				.filter((repository) => repository.entity === name)
+				.flatMap((repository) => repository.text ?? []),
+		);
+		if (searched.size > 0) {
+			// only the provider's own table builder tells it which text to keep
+			const built = drizzleTableOf(entity as object, {
+				dialect: "sqlite",
+				name: table,
+				text: [...searched],
+			});
+			tables[name] = built;
+			create(
+				table,
+				getTableConfig(built).columns.map((column) => {
+					const constraint = column.primary
+						? " PRIMARY KEY"
+						: `${column.notNull ? " NOT NULL" : ""}${column.isUnique ? " UNIQUE" : ""}`;
+					return `${quote(column.name)} ${column.getSQLType()}${constraint}`;
+				}),
+			);
+			continue;
+		}
 		const required = new Set(schema.required ?? []);
 		const columns: Record<string, SQLiteColumnBuilderBase> = {};
 		const ddl: string[] = [];
@@ -154,16 +196,11 @@ export function prepareSqlite(app: SqliteApplication): void {
 			columns[key] = column;
 			ddl.push(`${quote(key)} ${sqlType}${constraint}`);
 		}
-		const table = `${snake(name)}s`;
 		tables[name] = sqliteTable(table, columns);
-		sqlite.run(
-			`CREATE TABLE IF NOT EXISTS ${quote(table)} (${ddl.join(", ")})`,
-		);
+		create(table, ddl);
 		for (const key of unique) {
 			if (key === "id" || !(key in columns)) continue;
-			sqlite.run(
-				`CREATE UNIQUE INDEX IF NOT EXISTS ${quote(`${table}_${key}_unique`)} ON ${quote(table)} (${quote(key)})`,
-			);
+			uniqueIndex(table, key);
 		}
 	}
 }

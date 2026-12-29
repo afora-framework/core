@@ -8,6 +8,7 @@
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
+import { type FormulasVariant, withoutFormulas } from "../eval/contract.ts";
 import { type BriefVersion, isBriefVersion } from "../eval/invariants.ts";
 import {
 	connectMcp,
@@ -33,6 +34,8 @@ export interface ReplayOptions {
 	 * declaration, or a spec the root extends) that is repaired throws.
 	 */
 	readonly repairs?: boolean;
+	/** The variant of the run: `off` refuses formulas, as the server of the run did. */
+	readonly formulas?: FormulasVariant;
 	/** Called with each call and its result, in order. */
 	readonly onResult?: (call: RecordedCall, result: ToolResult) => void;
 }
@@ -88,7 +91,9 @@ export async function replay(
 	const db = options.db ?? "memory";
 	if (db === "sqlite") await writeDbModule(dir);
 	if (options.brief !== undefined) await copyStart(options.brief, "afora", dir);
-	const mcp = await connectMcp(dir, db);
+	const connected = await connectMcp(dir, db);
+	const mcp =
+		options.formulas === "off" ? withoutFormulas(connected, dir) : connected;
 	try {
 		for (const [index, call] of calls.entries()) {
 			if ("resource" in call) continue; // reading changes nothing
@@ -129,6 +134,7 @@ if (import.meta.main) {
 	await replay(await readCalls(resolve(file)), resolve(out), {
 		db: run.db === "sqlite" ? "sqlite" : "memory",
 		repairs: repairsOf(run),
+		...(run.formulas === "off" ? { formulas: "off" as const } : {}),
 		...(isBriefVersion(run.brief) ? { brief: run.brief } : {}),
 	});
 	console.log(`Replayed ${file} into ${out}.`);
