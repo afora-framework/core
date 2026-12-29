@@ -213,3 +213,61 @@ describe("the docs of the entry (#463)", () => {
 			expect(page).toContain(`- ${line}\n`);
 	});
 });
+
+describe("a large new spec written whole (#463)", () => {
+	const HINT =
+		"Next time, for a brief with HTTP routes, afora_from_contract drafts this from the route table.";
+
+	/** An entity with `count` use cases that read it, each with its own route unless `route` is false. */
+	const specOf = (count: number, route = true) =>
+		({
+			version: 1,
+			entities: { Post: entity({ title: "text" }) },
+			repositories: { Posts: { entity: "Post", actions: ["findById"] } },
+			useCases: Object.fromEntries(
+				Array.from({ length: count }, (_, i) => [
+					`GetPost${i}`,
+					{
+						input: { fields: { id: "text" } },
+						response: { fields: { id: "text" } },
+						dependencies: { posts: "Posts" },
+						...(route
+							? { route: { method: "get", path: `/posts${i}/{id}` } }
+							: {}),
+						implementation: {
+							steps: [
+								{ find: "posts.findById", args: ["$input.id"], as: "post" },
+								{ return: { id: "$input.id" } },
+							],
+						},
+					},
+				]),
+			),
+		}) as unknown as Spec;
+
+	async function written(spec: Spec, files: Record<string, string> = {}) {
+		const { client } = await setup(files);
+		const { data } = await client.call("afora_spec_write", { spec });
+		expect(data.written).toBe(true);
+		return data.hint;
+	}
+
+	test("a large new spec with routes is pointed at afora_from_contract (#463)", async () => {
+		expect(await written(specOf(6))).toBe(HINT);
+		// An existing file that declares nothing is as empty as none.
+		expect(await written(specOf(6), { "afora.json": '{ "version": 1 }' })).toBe(
+			HINT,
+		);
+	});
+
+	test("a small one, an existing file and a spec without routes get no hint (#463)", async () => {
+		expect(await written(specOf(5))).toBeUndefined();
+		expect(await written(specOf(6, false))).toBeUndefined();
+		expect(
+			await written(specOf(6), { "afora.json": JSON.stringify(SPEC) }),
+		).toBeUndefined();
+		expect(
+			await written(specOf(6), { "afora.json": "{ not json" }),
+		).toBeUndefined();
+	});
+});
