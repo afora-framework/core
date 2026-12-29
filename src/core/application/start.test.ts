@@ -5,6 +5,7 @@ import {
 	applicationOf,
 	blueprintOf,
 	commandOf,
+	type Exception,
 	ExceptionLayers,
 	entityOf,
 	environmentOf,
