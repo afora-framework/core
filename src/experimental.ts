@@ -588,7 +588,7 @@ export { declareAs } from "./core/use-case/declared";
 // hand, and `check` has used them for one minor release.
 export {
 	type DeclaredServiceMethods,
-	declaredServiceOf,
+	serviceWithMethodsOf,
 } from "./core/use-case/service";
 // promote when: an application has kept its log for one minor release without a
 // change to the stored shape.

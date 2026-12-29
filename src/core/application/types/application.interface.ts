@@ -1196,7 +1196,7 @@ export interface LogDescription {
  * How `describe` gives a service: the application that declared it and,
  * for a factory made by `serviceFactoryOf`, `kind: "catalog"` with the name
  * a catalog knows it by (`use`) and its JSON options. A factory written by
- * hand has no `kind`, and has `methods` when `declaredServiceOf` made it.
+ * hand has no `kind`, and has `methods` when `serviceWithMethodsOf` made it.
  */
 export type ServiceDescription =
 	| {

@@ -4,7 +4,7 @@ import {
 	type ServiceDescription,
 	serviceFactoryOf,
 } from "../../adapters";
-import { declaredServiceOf } from "../../experimental";
+import { serviceWithMethodsOf } from "../../experimental";
 import {
 	applicationOf,
 	InvalidUseCaseDeclaration,
@@ -187,16 +187,16 @@ describe("serviceFactoryOf (#313)", () => {
 	});
 });
 
-describe("declaredServiceOf (#356)", () => {
+describe("serviceWithMethodsOf (#356)", () => {
 	const make = () => ({
 		index: (title: string) => title,
 		remove: async (_id: string, _hard?: boolean) => {},
 	});
 
-	test("declaredServiceOf is described with its methods (#356)", async () => {
-		const first = declaredServiceOf(make, { index: 1, remove: [1, 2] });
-		const second = declaredServiceOf(make, { index: 1 });
-		const wrapped = declaredServiceOf(memoryMail(), { send: 1 });
+	test("serviceWithMethodsOf is described with its methods (#356)", async () => {
+		const first = serviceWithMethodsOf(make, { index: 1, remove: [1, 2] });
+		const second = serviceWithMethodsOf(make, { index: 1 });
+		const wrapped = serviceWithMethodsOf(memoryMail(), { send: 1 });
 		expectTypeOf(first).toEqualTypeOf<
 			ServiceFactory<ReturnType<typeof make>>
 		>();
@@ -227,15 +227,43 @@ describe("declaredServiceOf (#356)", () => {
 			[make, { constructor: 1 }],
 		] as const) {
 			expect(() =>
-				declaredServiceOf(factory as never, methods as never),
+				serviceWithMethodsOf(factory as never, methods as never),
 			).toThrow(InvalidUseCaseDeclaration);
 		}
 	});
 
 	test("a method the value lacks does not type (#356)", () => {
 		// @ts-expect-error: the value has no "nope"
-		declaredServiceOf(make, { index: 1, nope: 1 });
+		serviceWithMethodsOf(make, { index: 1, nope: 1 });
 		// @ts-expect-error: nor does the value of an async factory
-		declaredServiceOf(async () => make(), { nope: 1 });
+		serviceWithMethodsOf(async () => make(), { nope: 1 });
+
+		const maybe = () => (Math.random() > 0.5 ? make() : undefined);
+		serviceWithMethodsOf(maybe, { index: 1 });
+		// @ts-expect-error: a value that may be missing still has no "nope"
+		serviceWithMethodsOf(maybe, { nope: 1 });
+		const later = async () => (Math.random() > 0.5 ? make() : null);
+		// @ts-expect-error: nor an async one that may be null
+		serviceWithMethodsOf(later, { nope: 1 });
+
+		const versioned = () => ({ version: 2, close: () => {} });
+		serviceWithMethodsOf(versioned, { close: 0 });
+		// @ts-expect-error: a property that is not a function is no method
+		serviceWithMethodsOf(versioned, { version: 1 });
+		// @ts-expect-error: nor on a value that has no method at all
+		serviceWithMethodsOf(() => ({ version: 2 }), { version: 1 });
+
+		type Either = { open(): void } | { shut(): void };
+		const either = (): Either => ({ open: () => {} });
+		serviceWithMethodsOf(either, {});
+		// @ts-expect-error: a union without a common method has none to list
+		serviceWithMethodsOf(either, { open: 0 });
+
+		// a method that may be missing can be listed
+		serviceWithMethodsOf((): { flush?(): void } => ({}), { flush: 0 });
+
+		// what is not typed accepts any name
+		serviceWithMethodsOf((() => make()) as ServiceFactory, { anything: 1 });
+		serviceWithMethodsOf(() => JSON.parse("{}"), { anything: 1 });
 	});
 });

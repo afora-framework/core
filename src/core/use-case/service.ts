@@ -312,19 +312,32 @@ export function catalogServiceOf(
 		: undefined;
 }
 
+/** How many arguments a method takes: a count, or `[fewest, most]`. */
+type ArgumentCount = number | readonly [fewest: number, most: number];
+
 /**
  * The methods of a service and how many arguments each takes: a count, or
- * `[fewest, most]`.
+ * `[fewest, most]`. Only the functions the value has, and of a union those
+ * every member has; an optional one counts, and so does one that only some
+ * object literals of an inferred return have, which TypeScript makes
+ * optional. A value that is `any` or `unknown` accepts any name.
  *
  * @experimental
  */
-export type DeclaredServiceMethods<Value = unknown> = {
-	readonly [Method in keyof Value & string]?:
-		| number
-		| readonly [fewest: number, most: number];
-};
+export type DeclaredServiceMethods<Value = unknown> = unknown extends Value
+	? Readonly<Record<string, ArgumentCount>>
+	: // With no key at all, `{}` would accept every name.
+		[keyof NonNullable<Value> & string] extends [never]
+		? Readonly<Record<string, never>>
+		: {
+				readonly [Method in keyof NonNullable<Value> & string]?: NonNullable<
+					NonNullable<Value>[Method]
+				> extends (...args: never[]) => unknown
+					? ArgumentCount
+					: never;
+			};
 
-/** What `describe()` keeps of a factory made by {@link declaredServiceOf}. */
+/** What `describe()` keeps of a factory made by {@link serviceWithMethodsOf}. */
 const declaredServices = new WeakMap<object, DeclaredServiceMethods>();
 
 /** A name a `service` step can give a method: nothing every object has. */
@@ -357,21 +370,21 @@ const isMethodCount = (count: unknown): boolean =>
  *
  * @example
  * ```ts
- * import { declaredServiceOf } from "@afora/core/experimental";
+ * import { serviceWithMethodsOf } from "@afora/core/experimental";
  *
- * const search = declaredServiceOf(
+ * const search = serviceWithMethodsOf(
  * 	() => ({ index: (title: string) => title }),
  * 	{ index: 1 },
  * );
  * ```
  */
-export function declaredServiceOf<Value>(
+export function serviceWithMethodsOf<Value>(
 	factory: ServiceFactory<Value>,
 	methods: DeclaredServiceMethods<Awaited<Value>>,
 ): ServiceFactory<Value> {
 	const fail = (reason: string): never => {
 		throw new InvalidUseCaseDeclaration({
-			source: "declaredServiceOf",
+			source: "serviceWithMethodsOf",
 			details: { reason },
 		});
 	};
@@ -402,7 +415,7 @@ export function declaredServiceOf<Value>(
 }
 
 /**
- * The methods of a factory made by {@link declaredServiceOf}; `undefined`
+ * The methods of a factory made by {@link serviceWithMethodsOf}; `undefined`
  * for any other. @internal
  */
 export function declaredMethodsOf(

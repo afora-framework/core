@@ -292,8 +292,9 @@ describe("the service step in afora.json", () => {
 		const messages = validateSpec(spec, {}, { services }).map(
 			(each) => each.message,
 		);
+		// the list is what is wrong: the service may have the method
 		expect(messages[0]).toBe(
-			'"search" has no "push" method. It has: index, remove.',
+			'"methods" of "search" lists no "push". It lists: index, remove.',
 		);
 		expect(messages[1]).toBe('"index" of "search" takes 1 argument(s), got 0.');
 		const right = [
@@ -395,7 +396,7 @@ describe("the service step in afora.json", () => {
 
 	test("a spec without methods generates the same code (#356)", () => {
 		const text = JSON.stringify(generate(blog(steps), {}, { services }));
-		expect(text).not.toContain("declaredServiceOf");
+		expect(text).not.toContain("serviceWithMethodsOf");
 		expect(text).toContain("services: { files: memoryFiles(), search },");
 	});
 

@@ -692,7 +692,7 @@ A service written by hand lists its methods beside `import`, each with how many 
 }
 ```
 
-With `methods`, a step may name no other method, and `"methods": {}` allows none. A spec that declares the same service again, over one it extends, replaces the whole declaration, `methods` included. `methods` is not written beside `use`: those come from the catalog entry. The generated application wraps the factory, `declaredServiceOf(search, { index: 1, remove: [1, 2] })` of `@afora/core/experimental`, so a method the value lacks is an error of the compiler there, unless the import is typed `any`, and extraction writes `methods` back. A count is only compared with the value where a step calls the method. The types of the arguments stay the compiler's, and the number of arguments of an `args` that is a reference to a list is not checked.
+With `methods`, a step may name no other method, and `"methods": {}` allows none. A spec that declares the same service again, over one it extends, replaces the whole declaration, `methods` included. `methods` is not written beside `use`: those come from the catalog entry. The generated application wraps the factory, `serviceWithMethodsOf(search, { index: 1, remove: [1, 2] })` of `@afora/core/experimental`, so a name that is no method of the value is an error of the compiler there, unless the value is typed `any` or `unknown`, and extraction writes `methods` back. A count is only compared with the value where a step calls the method. The types of the arguments stay the compiler's, and the number of arguments of an `args` that is a reference to a list is not checked.
 
 What a transaction does not cover, and when to call a service, is in [A call to a service](use-cases.md#a-call-to-a-service).
 

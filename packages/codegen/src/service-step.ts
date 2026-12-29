@@ -114,9 +114,9 @@ export function checkServiceCalls(
 			const made = scope.serviceNames.get(service);
 			const use =
 				isObject(made) && typeof made.use === "string" ? made.use : undefined;
+			const listed = scope.serviceMethods.get(service);
 			const methods =
-				scope.serviceMethods.get(service) ??
-				(use === undefined ? undefined : ofCatalog.get(use));
+				listed ?? (use === undefined ? undefined : ofCatalog.get(use));
 			if (methods === undefined) continue;
 			const told = use ?? service;
 			const here: Path = ["useCases", name, "implementation", ...path];
@@ -126,7 +126,10 @@ export function checkServiceCalls(
 					issue(
 						[...here, "service"],
 						"unknown_method",
-						`"${told}" has no "${method}" method. ${among.length === 0 ? "It declares none." : `It has: ${among.join(", ")}.`}`,
+						// A list written in the spec may lack what the service has.
+						listed === undefined
+							? `"${told}" has no "${method}" method. It has: ${among.join(", ")}.`
+							: `"methods" of "${told}" lists no "${method}". ${among.length === 0 ? "It lists none." : `It lists: ${among.join(", ")}.`}`,
 						{ name: method, among },
 					),
 				);
