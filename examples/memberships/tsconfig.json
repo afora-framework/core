@@ -1,0 +1,24 @@
+{
+	"extends": "../../tsconfig.json",
+	"compilerOptions": {
+		"paths": {
+			"@afora/core": ["../../src/index.ts"],
+			"@afora/core/adapters": ["../../src/adapters.ts"],
+			"@afora/core/experimental": ["../../src/experimental.ts"],
+			"@afora/core/testing": ["../../src/testing/index.ts"],
+			"drizzle-orm": ["./node_modules/drizzle-orm"],
+			"drizzle-orm/*": ["./node_modules/drizzle-orm/*"],
+			"@afora/drizzle": ["../../packages/drizzle/src/index.ts"],
+			"@afora/codegen": ["../../packages/codegen/src/index.ts"],
+			"@afora/hono": ["../../packages/hono/src/index.ts"],
+			"@afora/ws": ["../../packages/ws/src/index.ts"],
+			"@afora/mail": ["../../packages/mail/src/index.ts"],
+			"@afora/mail/smtp": ["../../packages/mail/src/smtp.ts"],
+			"@afora/mail/testing": ["../../packages/mail/src/testing.ts"],
+			"@afora/payments": ["../../packages/payments/src/index.ts"],
+			"@afora/payments/testing": ["../../packages/payments/src/testing.ts"]
+		}
+	},
+	"include": ["**/*.ts"],
+	"exclude": ["node_modules"]
+}
