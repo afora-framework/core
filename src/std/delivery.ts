@@ -31,6 +31,8 @@ const DeliveryFields = blueprintOf((ctx) => ({
 	claimedBy: ctx.optionalOf(ctx.string),
 	/** The name and message of its last failure. */
 	lastError: ctx.optionalOf(ctx.string),
+	/** The `id` of the span that stored it, when the application has a trace. */
+	trace: ctx.optionalOf(ctx.string),
 }));
 
 const settings = {
@@ -48,22 +50,13 @@ const settings = {
 export class Delivery extends entityOf(DeliveryFields, settings) {}
 
 /**
- * `Delivery` with one more key, `trace`: the span that stored it, which the
- * span of each attempt then links to. A table made for `Delivery` needs the
- * column before, from a statement of your own (`app.migrate` does not add it);
- * until then, keep `Delivery`. Register it in the
- * place of `Delivery`, with the repository `tracedDeliveriesOf` makes:
- * `entities: { Delivery: TracedDelivery }`.
+ * The keys `Delivery` got after a table could have been made for it. They are
+ * optional, so a provider that brings tables up to date adds their columns
+ * with no lock of the shape the table has.
  */
-export class TracedDelivery extends entityOf(
-	DeliveryFields.join(
-		blueprintOf((ctx) => ({
-			/** The `id` of the span that stored it, when the application has a trace. */
-			trace: ctx.optionalOf(ctx.string),
-		})),
-	),
-	settings,
-) {}
+Object.defineProperty(Delivery, Symbol.for("afora.addedKeys"), {
+	value: Object.freeze(["trace"]),
+});
 
 /**
  * The index of a repository of deliveries, for a table that declares its
@@ -104,17 +97,6 @@ export function deliveriesOf(
 ) {
 	return repositoryOf({
 		entity: Delivery,
-		...repository,
-		...(settings.provider === undefined ? {} : { provider: settings.provider }),
-	});
-}
-
-/** The repository of `TracedDelivery`, used as the one `deliveriesOf` makes. */
-export function tracedDeliveriesOf(
-	settings: { readonly provider?: IRepositoryProvider } = {},
-) {
-	return repositoryOf({
-		entity: TracedDelivery,
 		...repository,
 		...(settings.provider === undefined ? {} : { provider: settings.provider }),
 	});

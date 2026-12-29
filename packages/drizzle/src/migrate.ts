@@ -140,6 +140,8 @@ interface MigrationInput {
 	readonly unique: readonly string[];
 	/** The keys of its blueprint, those the lock records. */
 	readonly fields?: ReadonlySet<string>;
+	/** The keys the entity says it got after tables could have been made for it. */
+	readonly addedKeys?: readonly string[] | undefined;
 	/** The SQL names of the columns the table has in the database. */
 	readonly existing: readonly string[];
 	readonly plan: MigrationPlan;
@@ -339,6 +341,9 @@ function uniqueKeysOf(
 	};
 }
 
+/** What an entity of afora names the optional keys it got later by. */
+const ADDED_KEYS = Symbol.for("afora.addedKeys");
+
 /**
  * The DDL of the structural changes of `plan` on one table, against the
  * columns it has: an added key is an `ADD COLUMN` of its Drizzle column, a
@@ -357,7 +362,8 @@ function uniqueKeysOf(
  * backfill handle them.
  *
  * A column the table lacks that no change adds is refused, not guessed: there
- * is no lock, or it is not that of the shape the table has.
+ * is no lock, or it is not that of the shape the table has. Those of
+ * `addedKeys` are added with or without one.
  */
 function migrationOf(input: MigrationInput): Migration {
 	const { columns, dialect, plan, postgres, scope } = input;
@@ -568,6 +574,11 @@ function migrationOf(input: MigrationInput): Migration {
 			);
 		}
 		add(version.column);
+	}
+	// Those of an entity of afora, which no application has a lock to add.
+	for (const key of input.addedKeys ?? []) {
+		const column = columns[key];
+		if (column !== undefined && !column.notNull) add(key);
 	}
 	const lacking = [...names].filter(([, name]) => !existing.has(fold(name)));
 	const named = (missing: typeof lacking) =>
@@ -1590,6 +1601,9 @@ function migrateOf(
 				taken: new Set([...taken, ...indexed]),
 				unique: context.unique,
 				...(fields === undefined ? {} : { fields }),
+				addedKeys: (context.entity as { [ADDED_KEYS]?: readonly string[] })[
+					ADDED_KEYS
+				],
 				file: migrations !== "apply",
 				columns,
 				existing: has,
