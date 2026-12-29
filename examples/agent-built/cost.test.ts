@@ -15,6 +15,7 @@ import {
 	fetchTranscripts,
 	unsafeMember,
 } from "./scripts/backfill-usage.ts";
+import { Budget } from "./scripts/budget.ts";
 import { makeRun } from "./scripts/eval.ts";
 import { PRICES, PRICES_AS_OF, priceOf } from "./scripts/prices.ts";
 import {
@@ -307,6 +308,7 @@ describe("a run that fails while it is made", () => {
 			{ effort: "high", maxTurns: 5 },
 			{ side: "baseline", model: SONNET, brief: 2, db: "memory", index: 1 },
 			"fails",
+			new Budget(100),
 			{ root, backoffMs: 1 },
 		);
 		expect(outcome).toBe("failed: the tool input did not parse");
