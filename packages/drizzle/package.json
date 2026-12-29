@@ -62,10 +62,17 @@
 		"@electric-sql/pglite": "0.6.3",
 		"@types/bun": "^1.4.5",
 		"drizzle-orm": "0.45.4",
+		"mysql2": "^3.27.0",
 		"typebox": "^1.4.3"
 	},
 	"peerDependencies": {
 		"@afora/core": ">=27.2.0-beta.7",
-		"drizzle-orm": "^0.45.4"
+		"drizzle-orm": "^0.45.4",
+		"mysql2": "^3.0.0"
+	},
+	"peerDependenciesMeta": {
+		"mysql2": {
+			"optional": true
+		}
 	}
 }
