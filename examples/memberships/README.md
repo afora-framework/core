@@ -36,7 +36,7 @@ No route makes a writer. With the variables above, and a database in a file, add
 ```bash
 bun -e 'import { app } from "./src/app.ts";
 import { addWriter } from "./src/seed.ts";
-await addWriter(app, { name: "Eve", email: "eve@example.com", password: "change-this-password" });
+await addWriter(app, { name: "Eve", email: "eve@example.com", password: "Change-this-passw0rd" });
 await app.stop();'
 ```
 
