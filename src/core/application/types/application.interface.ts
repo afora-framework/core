@@ -947,7 +947,7 @@ export interface RecordDescription {
 	readonly events?: Readonly<
 		Partial<
 			Record<
-				"onCreate" | "onUpdate" | "onDelete" | "emits",
+				"onCreate" | "onUpdate" | "onDelete" | "onRestore" | "emits",
 				readonly {
 					readonly name: string;
 					readonly handler: boolean;

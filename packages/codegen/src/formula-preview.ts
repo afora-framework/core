@@ -104,6 +104,7 @@ const RAISED: Readonly<Record<string, string>> = {
 	onCreate: "an event of each one created",
 	onUpdate: "an event of each one changed",
 	onDelete: "an event of each one deleted",
+	onRestore: "an event of each one restored",
 	emits: "an event its methods may raise",
 };
 

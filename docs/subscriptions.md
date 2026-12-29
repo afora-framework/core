@@ -90,7 +90,7 @@ When the event declares a [payload](entities.md#the-payload-of-an-event), `$even
 
 A path goes into records and lists (`$event.address.city`, `$event.lines.0.sku`). A text that starts with `$` is written `{ literal: "$5 off" }`.
 
-**A value the event may not have** (an optional key, an item of a list, `updatedAt`, `deletedAt`) can only fill an optional key. `updatedAt` is always there for an event that only `onUpdate` raises, and `deletedAt` for one that only `onDelete` raises, so those take it. For a required one, take a key the entity always has, or let the operation read the entity by its id.
+**A value the event may not have** (an optional key, an item of a list, `updatedAt`, `deletedAt`) can only fill an optional key. `updatedAt` is always there for an event that only `onUpdate`, `onRestore` or the two raise, and `deletedAt` for one that only `onDelete` raises, so those take it. For a required one, take a key the entity always has, or let the operation read the entity by its id.
 
 **A sensitive value is refused**, and so is a record or a list that holds one: the event carries it masked. Give the operation the id and let it read the entity.
 
@@ -141,7 +141,7 @@ What the operation raises may start other subscriptions, as long as its command 
 
 A command may raise an event when one of its use cases is given a repository of the entity that has an action that writes (`create`, `update`, `delete`, `restore`, `increment`, `patch`), deletes the entity by cascade or builds it in a step. A use case whose steps only read does not count, and neither do the standard `get` and `list`. One written by hand counts, whatever it does with such a repository: when it only reads, put it in another command, with a repository that has no action that writes, or give the command a transaction.
 
-The entity says which events it raises in `onCreate`, `onUpdate`, `onDelete` and `emits`. One raised by a method and named in none of them escapes the check. In a command without a transaction, it is stored after the commit, with the warning `subscription-not-atomic`, and a crash between the two loses it: name it in [`emits`](entities.md). When storing it fails there, the event policy of the command still runs, and `run` then throws `CommandEventFailed` with the names in `details.subscriptions`; the change is saved. `app.start()` also warns of a subscription to such an event (`subscription-event-undeclared`), as it may be a misspelled one that never runs.
+The entity says which events it raises in `onCreate`, `onUpdate`, `onDelete`, `onRestore` and `emits`. One raised by a method and named in none of them escapes the check. In a command without a transaction, it is stored after the commit, with the warning `subscription-not-atomic`, and a crash between the two loses it: name it in [`emits`](entities.md). When storing it fails there, the event policy of the command still runs, and `run` then throws `CommandEventFailed` with the names in `details.subscriptions`; the change is saved. `app.start()` also warns of a subscription to such an event (`subscription-event-undeclared`), as it may be a misspelled one that never runs.
 
 `execute` of a command gives its events to the caller and runs nothing after the call, so it stores nothing for subscriptions. Neither does `app.run(UseCase, input)`, which runs no command: raise the event through `app.commands`.
 
