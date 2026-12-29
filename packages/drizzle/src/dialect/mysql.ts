@@ -19,6 +19,7 @@ import {
 } from "drizzle-orm/mysql-core";
 import type { TableConfig } from "../create-table";
 import { readOf } from "../json-column";
+import type { LanguageKind } from "../localized";
 import { fittedNameOf } from "../names";
 import type { ColumnKind } from "../table";
 import type { SqlDialect } from ".";
@@ -198,6 +199,12 @@ function bindable(column: Column, value: unknown): boolean {
 	if (column.dataType === "json") return true;
 	if (!isScalar(value)) return false;
 	const type = column.getSQLType();
+	// Drizzle writes a date as its ISO text, which an invalid one has none of.
+	if (column.dataType === "date")
+		return (
+			(value instanceof Date || typeof value === "string") &&
+			!Number.isNaN(new Date(value).getTime())
+		);
 	if (TEXT_TYPE.test(type))
 		return typeof value === "string" || value instanceof Date;
 	if (/^(?:date|timestamp)/i.test(type))
@@ -207,6 +214,36 @@ function bindable(column: Column, value: unknown): boolean {
 	if (/^(?:(?:tiny|small|medium|big)?int|float|double|real|serial)/i.test(type))
 		return typeof value === "bigint" || Number.isFinite(value);
 	return true;
+}
+
+/** The characters MariaDB sorts whole, its `max_sort_length` being 1024 bytes. */
+export const SORTED_WHOLE = 255;
+
+/** Whether no value of `column` is longer than what MariaDB sorts. */
+function sortsWhole(column: Column): boolean {
+	const type = column.getSQLType();
+	if (/^(?:(?:medium|long)?(?:text|blob)|blob|json)/i.test(type)) return false;
+	const length = /^(?:var)?(?:char|binary)\((\d+)\)/i.exec(type)?.[1];
+	return length === undefined || Number(length) <= SORTED_WHOLE;
+}
+
+/**
+ * One language of the JSON of a localized column. `json_value` of MySQL gives
+ * nothing for a text over 512 characters, so a text is read by `json_extract`,
+ * where a JSON null is told apart first.
+ */
+function languageValue(
+	column: unknown,
+	language: string,
+	kind: LanguageKind,
+): SQL {
+	const path = sql.raw(`'$."${language}"'`);
+	if (kind === "number")
+		return sql`cast(json_value(${column}, ${path}) as double)`;
+	const held = sql`json_extract(${column}, ${path})`;
+	if (kind === "boolean")
+		return sql`(case json_unquote(${held}) when 'true' then 1 when 'false' then 0 end)`;
+	return sql`((case when json_type(${held}) <> 'NULL' then json_unquote(${held}) end) collate utf8mb4_0900_bin)`;
 }
 
 const quote = (identifier: string): string =>
@@ -291,6 +328,12 @@ export const mysqlDialect: SqlDialect = {
 	run: (exec, query) => exec.execute(query),
 	selection: (column, _ddl, read) => readOf(column, read),
 	collated,
+	grouping: (column) =>
+		isText(column) && !column.getSQLType().includes(BINARY)
+			? collated(column)
+			: undefined,
+	sortsWhole,
+	holdsDates: (column) => /^(?:datetime|timestamp)/i.test(column.getSQLType()),
 	tie: (id) => sql`${id}`,
 	plainIdOrder: true,
 	holdsText: () => true,
@@ -304,8 +347,8 @@ export const mysqlDialect: SqlDialect = {
 	asText: (column) => sql`${column}`,
 	contains: (text, value) =>
 		sql`instr(${text} collate utf8mb4_0900_bin, ${value}) > 0`,
-	languageValue: later,
-	boundBoolean: (value) => value,
+	languageValue,
+	boundBoolean: (value) => Number(value),
 	rowLocks: true,
 	// MySQL has one strength of `for update`.
 	hold: (builder) => builder.for("update"),

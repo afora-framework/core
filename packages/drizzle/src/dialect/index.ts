@@ -145,6 +145,18 @@ export interface SqlDialect {
 	selection(column: Column, ddl: DdlDialect, json: JsonReader): Column | SQL;
 	/** A column as an order compares it: text by code point. */
 	collated(column: Column): SQL;
+	/**
+	 * What `column` is grouped by, where grouping it as it is would take texts
+	 * that differ for the same.
+	 */
+	readonly grouping?: (column: Column) => SQL | undefined;
+	/**
+	 * Whether a server that sorts only the start of a long value sorts all of
+	 * `column` (MariaDB).
+	 */
+	readonly sortsWhole?: (column: Column) => boolean;
+	/** Whether `column` holds a date and time, which is no text to look in. */
+	readonly holdsDates?: (column: Column) => boolean;
 	/** What orders the rows that tie, `id` being the column of the id. */
 	tie(id: Column): SQL;
 	/**

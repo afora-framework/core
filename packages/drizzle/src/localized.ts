@@ -27,18 +27,38 @@ export type LanguageKind = "text" | "number" | "boolean";
 
 type Schema = Readonly<Record<string, unknown>>;
 
-/** The kind of the values of `language` of `base` of `entity`. */
-export function languageKindOf(
+/** The schema of `language` of `base` of `entity`, and what follows its `$ref`. */
+function languageSchemaOf(
 	entity: object,
 	base: string,
 	language: string,
-): LanguageKind {
+): { readonly schema: Schema; readonly resolved: (schema: Schema) => Schema } {
 	const document = jsonSchemaOf(entity as never) as Schema;
 	const defs = (document.$defs ?? {}) as Readonly<Record<string, Schema>>;
 	const resolved = (schema: Schema): Schema =>
 		typeof schema.$ref === "string"
 			? resolved(defs[schema.$ref.replace(/^#\/\$defs\//, "")] as Schema)
 			: schema;
+	const field = resolved(
+		(document.properties as Readonly<Record<string, Schema>>)[base] as Schema,
+	);
+	const schema = (field.properties as Readonly<Record<string, Schema>>)[
+		language
+	] as Schema;
+	return { schema, resolved };
+}
+
+/** The kind of the values of `language` of `base` of `entity`. */
+export function languageKindOf(
+	entity: object,
+	base: string,
+	language: string,
+): LanguageKind {
+	const { schema: declared, resolved } = languageSchemaOf(
+		entity,
+		base,
+		language,
+	);
 	const of = (given: Schema): LanguageKind => {
 		const schema = resolved(given);
 		const branches = (schema.anyOf ?? schema.oneOf) as Schema[] | undefined;
@@ -53,12 +73,36 @@ export function languageKindOf(
 		if (first === "boolean") return "boolean";
 		return first === "number" || first === "integer" ? "number" : "text";
 	};
-	const field = resolved(
-		(document.properties as Readonly<Record<string, Schema>>)[base] as Schema,
+	return of(declared);
+}
+
+/** The most characters a text of `language` of `base` may have, if it is bound. */
+function languageLengthOf(
+	entity: object,
+	base: string,
+	language: string,
+): number {
+	const { schema: declared, resolved } = languageSchemaOf(
+		entity,
+		base,
+		language,
 	);
-	return of(
-		(field.properties as Readonly<Record<string, Schema>>)[language] as Schema,
-	);
+	const of = (given: Schema): number => {
+		const schema = resolved(given);
+		const branches = (schema.anyOf ?? schema.oneOf) as Schema[] | undefined;
+		if (branches)
+			return Math.max(
+				...branches.filter((branch) => branch.type !== "null").map(of),
+			);
+		const values =
+			(schema.enum as unknown[] | undefined) ??
+			("const" in schema ? [schema.const] : undefined);
+		if (values) return Math.max(...values.map((value) => String(value).length));
+		return typeof schema.maxLength === "number"
+			? schema.maxLength
+			: Number.POSITIVE_INFINITY;
+	};
+	return of(declared);
 }
 
 /** One language of a localized field of a table, to query. */
@@ -66,6 +110,8 @@ export interface LanguageField {
 	/** Its value, already in the collation it is compared in. */
 	readonly value: SQL;
 	readonly dialect: SqlDialect;
+	/** The most characters its values have; 0 for a number or a boolean. */
+	length(): number;
 	/** A value of a call as it is bound; `undefined` for one no row can hold. */
 	readonly bind: (value: unknown) => string | number | boolean | undefined;
 }
@@ -97,6 +143,10 @@ export function languageFieldOf(
 		// value of a call.
 		value: dialect.languageValue(column, path.language, kind),
 		dialect,
+		length: () =>
+			kind === "text"
+				? languageLengthOf(context.entity, path.base, path.language)
+				: 0,
 		bind: (value) => {
 			if (kind === "boolean") {
 				if (typeof value !== "boolean") return undefined;

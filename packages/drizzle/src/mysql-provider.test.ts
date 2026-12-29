@@ -49,6 +49,7 @@ const accountTable = (name: string) =>
 		id: varchar("id", { length: 255 }).primaryKey(),
 		email: varchar("email", { length: 255 }).unique(),
 		name: varchar("name", { length: 255 }),
+		nameFolded: varchar("name_folded", { length: 768 }),
 		age: int("age"),
 		active: boolean("active"),
 		address: json("address"),
@@ -63,7 +64,7 @@ const accountTable = (name: string) =>
 	});
 
 const accountDdl = (name: string) =>
-	`CREATE TABLE \`${name}\` (id varchar(255) PRIMARY KEY, email varchar(255), name varchar(255), age int, active boolean, address json, tags json, \`group\` int, n int, visits int, version int, deletedAt varchar(30), expiresAt varchar(30), schema_version int, UNIQUE KEY \`${name}_email_unique\` (email)) COLLATE utf8mb4_0900_bin`;
+	`CREATE TABLE \`${name}\` (id varchar(255) PRIMARY KEY, email varchar(255), name varchar(255), name_folded varchar(768), age int, active boolean, address json, tags json, \`group\` int, n int, visits int, version int, deletedAt varchar(30), expiresAt varchar(30), schema_version int, UNIQUE KEY \`${name}_email_unique\` (email)) COLLATE utf8mb4_0900_bin`;
 
 const contractTables = () => ({
 	Accounts: accountTable("accounts"),
@@ -75,6 +76,12 @@ const contractTables = () => ({
 		name: varchar("name", { length: 255 }),
 	}),
 	ScopedAccounts: scopedTable(),
+	LocalizedAccounts: mysqlTable("localized_accounts", {
+		id: varchar("id", { length: 255 }).primaryKey(),
+		group: int("group"),
+		title: json("title"),
+		rank: json("rank"),
+	}),
 	NumberedAccounts: mysqlTable("numbered_accounts", {
 		id: varchar("id", { length: 255 }).primaryKey(),
 		tenantId: varchar("tenantId", { length: 255 }),
@@ -105,6 +112,7 @@ const CONTRACT_DDL = [
 	"CREATE TABLE serials (id int PRIMARY KEY AUTO_INCREMENT, email varchar(255), name varchar(255), UNIQUE KEY serials_email_unique (email)) COLLATE utf8mb4_0900_bin",
 	"CREATE TABLE numbered_accounts (id varchar(255) PRIMARY KEY, tenantId varchar(255), parentId varchar(255), name varchar(255), number int, deletedAt varchar(30)) COLLATE utf8mb4_0900_bin",
 	sequencesDdlOf(mysqlDialect),
+	"CREATE TABLE localized_accounts (id varchar(255) PRIMARY KEY, `group` int, title json, `rank` json) COLLATE utf8mb4_0900_bin",
 	"CREATE TABLE scoped_accounts (id varchar(255) PRIMARY KEY, tenantId varchar(255), email varchar(255), name varchar(255), visits int, version int, deletedAt varchar(30), expiresAt varchar(30), UNIQUE KEY scoped_accounts_tenantId_email_unique (tenantId, email)) COLLATE utf8mb4_0900_bin",
 ];
 
@@ -175,6 +183,7 @@ for (const { name: server, url } of MYSQL_SERVERS) {
 				"serials",
 				"scoped_accounts",
 				"numbered_accounts",
+				"localized_accounts",
 				"afora_sequences",
 			])
 				await scratch.pool.query(`delete from \`${table}\``);
@@ -409,10 +418,6 @@ for (const { name: server, url } of MYSQL_SERVERS) {
 			{
 				// Task by task: keyset, operators and text, transactions, versions,
 				// increment and patch, writes over many rows, migrate.
-				keyset: false,
-				groups: false,
-				operators: [],
-				localized: false,
 				encryption: false,
 				schemaEvolution: false,
 				schemaVersionKey: false,

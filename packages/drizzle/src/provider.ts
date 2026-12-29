@@ -56,6 +56,7 @@ import {
 	declaredIndexesOf,
 } from "./create-table";
 import { dialectOfColumns, dialectOfDb, type SqlDialect } from "./dialect";
+import { SORTED_WHOLE } from "./dialect/mysql";
 import { postgresDialect } from "./dialect/postgres";
 import { driverFailure, isOutOfRange, shielded } from "./driver-error";
 import {
@@ -854,6 +855,11 @@ function textOf(
 ): SQL {
 	const { dialect, folded } = mapping;
 	const own = columnOf(mapping, key);
+	// A range of texts over dates would read the text as a date.
+	if (dialect.holdsDates?.(own))
+		badQuery(
+			`"${key}" holds a date and time: compare it by gt, gte, lt and lte.`,
+		);
 	const kept = folded[key];
 	if (!exact && kept !== undefined) searched.add(kept.property);
 	if (exact && match === "startsWith")
@@ -970,6 +976,27 @@ function exactly(mapping: Mapping, column: Column, value: unknown): SQL {
 }
 
 /**
+ * Refuses to order or group by `key` where the server would sort only the
+ * start of its values, and so give another order.
+ */
+function assertSortsWhole(
+	mapping: Mapping,
+	context: RepositoryContext,
+	key: string,
+): void {
+	if (!mapping.server.mariadb) return;
+	const language = languageOf(mapping, context, key);
+	const whole =
+		language === undefined
+			? mapping.dialect.sortsWhole?.(columnOf(mapping, key))
+			: language.length() <= SORTED_WHOLE;
+	if (whole === false)
+		badQuery(
+			`MariaDB sorts only the first 1024 bytes of a value: "${key}" may have more than ${SORTED_WHOLE} characters, so nothing is ordered or grouped by it. Give it a maxLength of ${SORTED_WHOLE} or less.`,
+		);
+}
+
+/**
  * Ascending puts missing values first and descending last, strings compare by
  * code point (`COLLATE "C"` on Postgres, the binary collation of SQLite) and
  * ties keep insertion order (`rowid` on SQLite; on Postgres, which has no
@@ -986,6 +1013,7 @@ function orderOf(
 ): SQL[] {
 	const order: SQL[] = [];
 	for (const { key, direction = "asc" } of query.orderBy ?? []) {
+		assertSortsWhole(mapping, context, key);
 		const collated =
 			languageOf(mapping, context, key)?.value ??
 			mapping.dialect.collated(columnOf(mapping, key));
@@ -1016,7 +1044,7 @@ function orderOf(
 function compare(
 	mapping: Mapping,
 	column: Column,
-	operator: ">" | ">=" | "<" | "<=",
+	operator: "=" | ">" | ">=" | "<" | "<=",
 	value: unknown,
 ): SQL {
 	if (!canHold(column, value)) {
@@ -1068,7 +1096,10 @@ function keysetOf(
 		}
 		const column = columnOf(mapping, key);
 		const bound = toColumn(column, value);
+		const { bindable } = mapping.dialect;
 		if (
+			// A value of another kind than the column, which no row gave.
+			(!isMissing(value) && bindable?.(column, value) === false) ||
 			// A text no row can hold, so no row gave this position.
 			(typeof bound === "string" && !mapping.dialect.holdsText(bound)) ||
 			(bound instanceof Date && Number.isNaN(bound.getTime()))
@@ -1086,7 +1117,12 @@ function keysetOf(
 				: compare(mapping, column, ">", value);
 		}
 		if (later) branches.push(and(...equal, later));
-		equal.push(equality(column, value));
+		// Where the order compares a text by its bytes, so does the tie.
+		equal.push(
+			bindable === undefined || isMissing(value)
+				? equality(column, value)
+				: compare(mapping, column, "=", value),
+		);
 	});
 	return or(...branches) ?? sql`1 = 0`;
 }
@@ -1304,10 +1340,16 @@ function providerOver(
 			search === undefined
 				? orderOf(mapping, context, query)
 				: [search.order, mapping.dialect.collated(columnOf(mapping, "id"))];
+		if (query.group) assertSortsWhole(mapping, context, query.group.key);
 		if (query.group?.count) {
-			const by = columnOf(mapping, query.group.key);
+			const column = columnOf(mapping, query.group.key);
+			const by = mapping.dialect.grouping?.(column) ?? column;
 			const counted = (await exec
-				.select(countedBy(selected(mapping, query.group.key)))
+				.select(
+					countedBy(
+						by === column ? selected(mapping, query.group.key) : (by as SQL),
+					),
+				)
 				.from(mapping.table)
 				.where(matching)
 				.groupBy(by)) as Record<string, unknown>[];

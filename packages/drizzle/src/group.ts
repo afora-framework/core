@@ -42,5 +42,6 @@ export function firstOfEach(
 		"afora_position",
 		"afora_ranked",
 	].map((name) => sql.raw(dialect.quote(name)));
-	return sql`${id} IN (SELECT ${own} FROM (SELECT ${id} AS ${own}, ROW_NUMBER() OVER (PARTITION BY ${column} ORDER BY ${sql.join([...orderBy], sql`, `)}) AS ${position} FROM ${table}${matching}) AS ${ranked} WHERE ${position} <= ${limit})`;
+	const of = dialect.grouping?.(column) ?? column;
+	return sql`${id} IN (SELECT ${own} FROM (SELECT ${id} AS ${own}, ROW_NUMBER() OVER (PARTITION BY ${of} ORDER BY ${sql.join([...orderBy], sql`, `)}) AS ${position} FROM ${table}${matching}) AS ${ranked} WHERE ${position} <= ${limit})`;
 }
