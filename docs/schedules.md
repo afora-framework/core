@@ -120,6 +120,10 @@ A tick does not wait for the one before it. When a run may take longer than the 
 
 The log line and the span of each attempt name the schedule (`schedule`, `afora.delivery.schedule`), and a tick that could not be stored is logged as `delivery-drain-failed` with its schedule; the next pass tries it again. See [Logging](logging.md#what-afora-logs) and [Tracing](tracing.md#spans-and-attributes). A run asked for with `run()` is a job like any other, and names none.
 
+**The summary of a run** is what the use case answers. The `delivery-done` line of a tick holds, as `summary`, the finite numbers at the top of that answer (`{ "handled": 7, "failed": 0 }`), but those of a sensitive key: no text, list or object, which may hold values of someone. An answer that is itself a list has no summary. A number can be private too, such as a code, a salary or a document number: declare such a key `sensitive`, and it is left out.
+
+The line is `debug` for that reason, and nothing of the answer is stored. The default level is `info`, so to see summaries give the application `log: { level: "debug" }` (which turns on every other debug line too) and look for `delivery-done` with a `schedule`. For more than counts, the use case logs what it wants to keep itself. A tick whose job is in a queue with a backend has no summary.
+
 ## Running one now
 
 `app.schedules.<name>.run()` enqueues the job of a schedule with its input, whatever the clock says, for a route of your staff, a script or a test. It gives `{ id, stored }`, and two calls are two runs:

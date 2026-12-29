@@ -112,7 +112,7 @@
 			"ignoreDependencies": ["workerd"]
 		},
 		"packages/lambda": {
-			"entry": ["src/index.ts", "tests/**/*.test.ts"],
+			"entry": ["src/index.ts", "src/queue.ts", "tests/**/*.test.ts"],
 			"project": ["src/**/*.ts", "tests/**/*.ts"]
 		},
 		"packages/workers": {

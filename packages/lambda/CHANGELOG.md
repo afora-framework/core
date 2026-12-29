@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `lambdaQueueHandler` and its types are in an entry of their own, `@afora/lambda/queue`, and `@afora/lambda` no longer exports them. Migration: import them from `@afora/lambda/queue` (#680).
+- The package stays experimental. The README lists what each entry takes to be stable (#680).
+
 ## 27.2.0-beta.7 — 2026-12-28
 
 - A use case that answers in parts gives its response alone (#675).

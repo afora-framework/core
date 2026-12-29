@@ -72,7 +72,7 @@ bun run smoke           # the build, run on plain Node
 
 ## Reviewing a change
 
-Every pull request into `dev` or `main` is reviewed by a maintainer other than its author before it is merged. (While the project has only one maintainer, the author merges after the checks pass.)
+A pull request from someone who is not a maintainer is reviewed by a maintainer before it is merged. A maintainer's own pull request is merged by its author after the checks pass. Once the second maintainer is confirmed and set up ([Continuity](GOVERNANCE.md#continuity)), one that changes `.github/` or how releases are made is reviewed by the other maintainer first; until then the lead's own changes do not wait for a review.
 
 The reviewer checks that:
 
@@ -82,7 +82,11 @@ The reviewer checks that:
 - A breaking change is marked **Breaking.** and has a Migration block (before and after), as [VERSIONING.md](VERSIONING.md) asks.
 - The bench guard passes, or a raised limit has its reason next to it.
 
-On the pull request, choose "Review changes". Choose "Approve" when the checks above hold, or "Request changes" with what has to change; the author pushes the fix and asks for another look. After the approval, the author merges.
+On the pull request, choose "Review changes". Choose "Approve" when the checks above hold, or "Request changes" with what has to change; the author pushes the fix and asks for another look. After the approval, a maintainer merges.
+
+## Becoming an owner
+
+A front of the work, and later the role of maintainer, can be taken by a contributor who has worked in it. [GOVERNANCE.md](GOVERNANCE.md#becoming-an-owner-or-a-maintainer) has the roles, the open fronts and the path.
 
 ## Listing a package in the ecosystem check
 
@@ -119,7 +123,7 @@ The runner is `scripts/ecosystem.ts`. `bun scripts/ecosystem.ts selftest` (needs
 
 ## Releases
 
-Versions follow [VERSIONING.md](VERSIONING.md). Any maintainer can make a release, not only the author of the changes. All the `@afora/*` packages share one version.
+Versions follow [VERSIONING.md](VERSIONING.md). A maintainer makes a release, not necessarily the author of the changes; the publish job waits for a reviewer of the `npm` environment ([Continuity](GOVERNANCE.md#continuity)). All the `@afora/*` packages share one version.
 
 ### Prepare a release in one command
 
@@ -145,6 +149,10 @@ The same command works locally, on a clean checkout of the base: `BRANCH=<base> 
 3. Turn on **Allow auto-merge** (Settings → General → Pull Requests).
 4. In the rulesets of `dev`, `main` and `release/*` (below), require the status checks of CI (`Lint, Knip and type check`, `Unit tests` and the others of `ci.yml`), so that auto-merge waits for them. Without required checks, auto-merge merges at once; with a required review, it waits for that review too.
 
+### Before each release
+
+[`scripts/publishers.ts`](scripts/publishers.ts) runs in the release and reads who owns each package on npm. What it cannot read is checked by hand, once the second maintainer is set up ([Continuity](GOVERNANCE.md#continuity)): that both maintainers are still in the GitHub organization, are reviewers of the `npm` environment and can publish a security advisory. A new name on npm goes into the list of the script, and gets each package with `npm owner add <user> <package>`.
+
 ### By hand
 
 The manual way still works:
@@ -158,11 +166,11 @@ The manual way still works:
 
 **The Next** needs no pull request: every push to `dev` that changes `src/`, `packages/*/src/` or `package.json` publishes `<base>-alpha.<run>` to the `next` dist-tag, after CI. The version is written in the run (`bun scripts/release-channel.ts set-version`) and never committed, and it gets no git tag and no GitHub release.
 
-**Maintenance branches.** To patch a stable line while `dev` moves on, open `release/<YY>.<minor>` from the tag of its first release, once: `git switch -c release/27.0 v27.0.0 && git push -u origin release/27.0`. A line can also get its branch before its first release, from the tag of its last candidate, so that the rc closes there while `dev` starts the next minor; [A release candidate on its own branch](VERSIONING.md#a-release-candidate-on-its-own-branch) has the steps. A fix goes in a pull request against that branch, with `bun run release:version 27.0.<patch>`; the merge publishes it to `latest` if it is the newest version, and to the `release-27.0` dist-tag otherwise (its GitHub release is then not marked as the latest). The branch publishes only stable and rc versions of its line: the patches and their candidates `27.0.<patch>-rc.<n>`, which go to `release-27.0` too, and `27.0.0` and its candidates when the rc closes there (to `latest` and `rc`) (`npm install @afora/core@release-27.0`). Backport every fix to `dev` in its own pull request (`git cherry-pick -x <commit>`), so the next minor has it too.
+**Maintenance branches.** To patch a stable line while `dev` moves on, open `release/<YY>.<minor>` from the tag of its first release, once: `git switch -c release/27.0 v27.0.0 && git push -u origin release/27.0`. A line can also get its branch before its first release, from the tag of its last candidate, so that the rc closes there while `dev` starts the next minor; [A release candidate on its own branch](VERSIONING.md#a-release-candidate-on-its-own-branch) has the steps. A fix goes in a pull request against that branch, with `bun run release:version 27.0.<patch>`; the merge publishes it to `latest` if it is the newest version, and to the `release-27.0` dist-tag otherwise (its GitHub release is then not marked as the latest). The branch publishes only stable and rc versions of its line: the patches and their candidates `27.0.<patch>-rc.<n>`, which go to `release-27.0` too, and `27.0.0` and its candidates when the rc closes there (to `latest` and `rc`) (`npm install @afora/core@release-27.0`). Backport every fix to `dev` in its own pull request (`git cherry-pick -x <commit>`), so the next minor has it too. When a later `.0` has ended the line (the next minor, or the next major), copy its `## <version> — <date>` heading to the end of the line's `CHANGELOG.md` before preparing a patch, so that the table and `afora check` of that patch have the end date ([Supported versions](VERSIONING.md#supported-versions)).
 
 **Moving a dist-tag by hand.** When a tag points to the wrong version, move it for each package, logged in to npm with 2FA: `npm dist-tag add @afora/<package>@<version> <tag>` (for instance after a release made before the channels, `npm dist-tag add @afora/core@27.0.0-rc.1 rc`), and `npm dist-tag ls @afora/core` to check.
 
-Publishing uses npm trusted publishing (OIDC), with no token, and runs in the GitHub environment `npm`. A push to `main`, `dev` or `release/*` can publish, so the owner of the repository protects all three with a branch ruleset (Settings → Rules → Rulesets): changes only through a pull request with an approving review, no force push, no deletion. A maintainer who releases needs access to that environment; the owner of the repository grants it in the repository settings, under Environments, where the deployment branches of `npm` are `main`, `dev` and `release/*`. Without access, or from another branch, the publish job waits for or fails on the environment.
+Publishing uses npm trusted publishing (OIDC), with no token, and runs in the GitHub environment `npm`. A push to `main`, `dev` or `release/*` can publish, so the owner of the repository protects all three with a branch ruleset (Settings → Rules → Rulesets): changes only through a pull request with the checks of CI, no force push, no deletion. The rulesets do not require an approval; who reviews what is in [Reviewing a change](#reviewing-a-change). A maintainer who releases needs access to that environment; the owner of the repository grants it in the repository settings, under Environments, where the deployment branches of `npm` are `main`, `dev` and `release/*`. Without access, or from another branch, the publish job waits for or fails on the environment.
 
 A new package under `packages/` is added to `DIRS` in `scripts/release-setup.sh`, and the script is run once by hand (`bash scripts/release-setup.sh`), since npm cannot create a package through OIDC.
 
