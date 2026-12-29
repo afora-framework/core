@@ -24,6 +24,12 @@ import { readCalls, repairsOf, replay } from "../scripts/replay.ts";
 import { collect, sandboxed, sandboxUser } from "../scripts/sandbox.ts";
 import { type Db, isDb } from "../scripts/storage.ts";
 import { USAGE_FILE, type UsageReport } from "../scripts/usage.ts";
+import {
+	briefSections,
+	budgetSplit,
+	harnessSection,
+	hasOwnSection,
+} from "./brief-tables.ts";
 import { type HarnessVersion, isHarnessVersion } from "./harness.ts";
 import {
 	BRIEFS_TEXT,
@@ -71,6 +77,12 @@ export interface RunMeta {
 	readonly context?: Context;
 	/** The variant of the run (`"formulas"`), from brief 6. */
 	readonly formulas?: "on" | "off";
+	/** The formulas of the spec the run ended with (`"formulasUsed"`), from brief 6. */
+	readonly formulasUsed?: readonly string[];
+	/** The commit the run was made from (`"commit"`), when it says. */
+	readonly commit?: string;
+	/** The budget ended the run before its model did (`"budgetStop"`). */
+	readonly budgetStop?: true;
 	/** A cold run: the first tool of the server's list (`"entryTool"`). */
 	readonly entryTool?: string;
 	/** A cold run: whether it called `entryTool` before any `afora_docs` call, a call the loop rejected included (eval/cold.ts). */
@@ -149,6 +161,11 @@ export async function metaOf(dir: string): Promise<RunMeta> {
 		...(json.formulas === "on" || json.formulas === "off"
 			? { formulas: json.formulas }
 			: {}),
+		...(Array.isArray(json.formulasUsed)
+			? { formulasUsed: json.formulasUsed.map(String) }
+			: {}),
+		...(typeof json.commit === "string" ? { commit: json.commit } : {}),
+		...(json.budgetStop === true ? { budgetStop: true as const } : {}),
 		...coldOf(json),
 		...(typeof json.unparsedInputs === "number"
 			? { unparsedInputs: json.unparsedInputs }
@@ -304,14 +321,14 @@ export function formatCost(usd: number | undefined): string {
 }
 
 /** The context column: what an afora run was given (`full` when it names none); `—` for a baseline. */
-function contextOf(
+export function contextOf(
 	result: Pick<RunResult, "implementation" | "context">,
 ): string {
 	return result.implementation === "afora" ? (result.context ?? "full") : "—";
 }
 
 /** The afora column: the version an afora run was made with (`unknown` when it names none); `—` for a baseline. */
-function versionOf(
+export function versionOf(
 	result: Pick<RunResult, "implementation" | "aforaVersion">,
 ): string {
 	return result.implementation === "afora"
@@ -529,7 +546,7 @@ export async function runEval(): Promise<RunResult[]> {
 	return results;
 }
 
-function cell(result: RunResult, invariant: Invariant): string {
+export function cell(result: RunResult, invariant: Invariant): string {
 	if (!invariantsOf(result.brief).includes(invariant)) return "not in brief";
 	if (result.error) return "not run";
 	const checks = result.checks.filter((c) => c.invariant === invariant);
@@ -542,7 +559,7 @@ export const holdsAll = (result: RunResult): boolean =>
 	invariantsOf(result.brief).every((id) => result.passed[id] === true);
 
 /** The harness of a run: 1 (the earlier one) when its run.json names none. */
-const harnessOf = (result: RunMeta): HarnessVersion =>
+export const harnessOf = (result: RunMeta): HarnessVersion =>
 	result.harnessVersion ?? 1;
 
 /** The runs of one model, effort, version of the checks, harness, brief, database and side. */
@@ -666,7 +683,7 @@ export const rule = (header: string): string =>
 		.join("|")}|`;
 
 /** A header row and its `| --- |` row. */
-const headed = (header: string): string[] => [header, rule(header)];
+export const headed = (header: string): string[] => [header, rule(header)];
 
 function toolCostTable(groups: readonly Group[]): string[] {
 	const lines = [
@@ -775,7 +792,10 @@ function coldSection(groups: readonly Group[]): string[] {
 }
 
 /** The markdown of eval/RESULTS.md: deterministic, so it can be compared with the committed one. */
-export function resultsMarkdown(results: readonly RunResult[]): string {
+export function resultsMarkdown(all: readonly RunResult[]): string {
+	const { counted, stopped } = budgetSplit(all);
+	// briefs 6 to 8 have sections of their own, after those of 1 to 5
+	const results = counted.filter((run) => !hasOwnSection(run));
 	const groups = groupsOf(results);
 	const scripted = groups.filter((g) => g.scripted);
 	const sessions = groups.filter((g) => !g.scripted);
@@ -865,7 +885,13 @@ export function resultsMarkdown(results: readonly RunResult[]): string {
 		}
 		lines.push("");
 	}
-	return `${lines.join("\n").trimEnd()}\n`;
+	// trimmed on its own: what follows changes no byte of it
+	const tickets = lines.join("\n").trimEnd();
+	const rest = [
+		...briefSections(counted.filter(hasOwnSection)),
+		...harnessSection(stopped),
+	];
+	return `${[tickets, ...rest].join("\n").trimEnd()}\n`;
 }
 
 /** Evaluates every run and writes eval/RESULTS.md; gives the results. */
@@ -878,7 +904,7 @@ export async function writeResults(): Promise<RunResult[]> {
 if (import.meta.main) {
 	const results = await writeResults();
 	console.log(resultsMarkdown(results));
-	const aforaFailed = results.some(
+	const aforaFailed = budgetSplit(results).counted.some(
 		(r) => r.implementation === "afora" && !holdsAll(r),
 	);
 	if (Bun.argv.includes("--check") && aforaFailed) {
