@@ -32,6 +32,8 @@ const entryOf = (more: object, values = ["member", "admin"]) => ({
 });
 const SPEC = {
 	version: 1,
+	// So that the only warnings `check` can tell are those of the lock (#695).
+	experimental: ["formulas"],
 	name: "desk",
 	provider: "inMemory",
 	entities: { User: { fields: { name: "text" }, formulas: ["roled"] } },

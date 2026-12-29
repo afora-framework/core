@@ -136,6 +136,7 @@ const TOP_LEVEL_KEYS = [
 	"languages",
 	"extends",
 	"output",
+	"experimental",
 	"provider",
 	"providers",
 	"log",
@@ -1830,6 +1831,21 @@ function check(
 				),
 			);
 		}
+	}
+	const { experimental } = input;
+	if (
+		experimental !== undefined &&
+		(!Array.isArray(experimental) ||
+			!experimental.every((id) => typeof id === "string") ||
+			new Set(experimental).size !== experimental.length)
+	) {
+		issues.push(
+			issue(
+				["experimental"],
+				"invalid_experimental",
+				'"experimental" must be an array of strings, each once: the parts and package entries the project accepts.',
+			),
+		);
 	}
 	if (input.output !== undefined) {
 		const { output } = input;
