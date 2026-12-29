@@ -65,19 +65,16 @@ export const LIMITS = {
 		why: "Only the jobs that run are waited for, a second each here.",
 	},
 	/**
-	 * Provisional, each one. They are the highest median of 5 runs of 5 pairs on
-	 * an Apple M2 (8 cores, Bun 1.4.4, other work running) times 1.5, rounded:
-	 * plans 2.23, mine 1.60, editions 1.21. A single pair went from 0.73 to
-	 * 2.74, so never fewer than 5 are judged.
-	 *
-	 * One run of the CI job (Linux, pull request #952) then gave plans 2.33,
-	 * mine 1.63 and editions 1.39 (pairs 1.31 to 1.43). `editions` has the
-	 * least room: that run is already above the M2 highest, and 1.3 times it is
-	 * 1.8. All three are to be set again as the highest of 5 runs on the CI
-	 * runner times 1.3.
+	 * Provisional, each one: the highest of the two runs of the CI job so far
+	 * (Linux, pull request #952), times 1.3. The two ran on different
+	 * processors, with the same source: plans 2.33 and 3.33, mine 1.63 and
+	 * 2.15, editions 1.39 and 1.45. An Apple M2 gave at most 2.23, 1.60
+	 * and 1.21 in 5 runs. A single pair goes far from the median, so never
+	 * fewer than 5 are judged. They are to be set again as the highest of 5
+	 * runs on the CI runner times 1.3.
 	 */
 	cost: {
-		limit: { plans: 3.4, mine: 2.4, editions: 1.8 } as Readonly<
+		limit: { plans: 4.3, mine: 2.8, editions: 1.9 } as Readonly<
 			Record<string, number>
 		>,
 		why: "What the layers of the application cost over the same route by hand.",
