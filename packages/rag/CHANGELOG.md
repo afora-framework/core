@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- `retrieve` used as a dependency refuses a caller without a second factor when its `access` has `secondFactor` (experimental). The package now needs `@afora/core` 27.2.0-beta.8 or later (#668).
+- `retrieve` used as a dependency refuses a caller without a second factor when its `access` has `secondFactor` (experimental). The packages of this version need the core of this version (#668).
 
 ## 27.2.0-beta.7 — 2026-12-28
 

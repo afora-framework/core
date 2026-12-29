@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- `sse.access` takes `secondFactor` (experimental): a stream opens only for a caller who signed in with a second factor. The package now needs `@afora/core` 27.2.0-beta.8 or later (#668).
+- `sse.access` takes `secondFactor` (experimental): a stream opens only for a caller who signed in with a second factor. The packages of this version need the core of this version (#668).
 
 ## 27.2.0-beta.7 — 2026-12-28
 

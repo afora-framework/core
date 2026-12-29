@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- `access.secondFactor`, experimental: in the schema, validated (refused with `public`, and on an operation a queue message runs), generated, extracted back, shown in the diagram and told by `diff` when an operation stops asking for it. It needs `@afora/core` 27.2.0-beta.8 (#668).
+- `access.secondFactor`, experimental: in the schema, validated (refused with `public`, and on an operation a queue message runs), generated, extracted back, shown in the diagram and told by `diff` when an operation stops asking for it. The packages of this version need the core of this version (#668).
 
 ## 27.2.0-beta.7 — 2026-12-28
 
