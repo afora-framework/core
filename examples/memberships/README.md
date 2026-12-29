@@ -4,16 +4,16 @@ A paid newsletter in one [`afora.json`](afora.json): writers publish editions, r
 
 ## What each part shows
 
-| Part                             | What it shows                                                                                                                                                                               | Where                                                                                      |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| Accounts and plans               | Standard use cases: `register` (a reader cannot choose a role), `login` with a limit of attempts, `create` and `list` of plans, a draft owned by its writer.                                | [`afora.json`](afora.json)                                                                 |
-| Checkout                         | A payment service from [`@afora/payments`](../../packages/payments/README.md), here the memory gateway.                                                                                     | `Subscribe`                                                                                |
-| Webhook                          | The signature is checked before anything runs; an event is recorded once; the status in the body is not believed, the gateway is asked.                                                     | `ReceiveWebhook`, `ReadEvent`, `RecordAnswer`                                              |
-| No outside call in a transaction | The gateway and the mailer are called by commands without a transaction. A `revision` on the membership, compared under a lock, refuses an answer asked before the membership last changed. | [`membership.ts`](src/handlers/membership.ts), [`reconcile.ts`](src/handlers/reconcile.ts) |
-| Subscriptions                    | `Payment.paid` and `BillingNotice.noticed` run the use case that changes the membership.                                                                                                    | `subscriptions`                                                                            |
-| Jobs and schedules               | Grace ends by a job that runs every minute; an edition is sent at its time; mail goes on a queue of its own.                                                                                | `jobs`, `schedules`, `queues`                                                              |
-| Outbox and live update           | A membership event is published only if its transaction committed, and the reader's WebSocket is told.                                                                                      | `Lifecycle`, `Billing`, [`live.ts`](src/live.ts)                                           |
-| Two stores                       | In memory, or SQLite through [`@afora/drizzle`](../../packages/drizzle/README.md).                                                                                                          | [`database.ts`](src/database.ts)                                                           |
+| Part                             | What it shows                                                                                                                                                                                                                                                                                                                               | Where                                                                                      |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Accounts and plans               | Standard use cases: `register` (a reader cannot choose a role), `login` with a limit of attempts, `create` and `list` of plans, a draft owned by its writer.                                                                                                                                                                                | [`afora.json`](afora.json)                                                                 |
+| Checkout                         | A payment service from [`@afora/payments`](../../packages/payments/README.md), here the memory gateway.                                                                                                                                                                                                                                     | `Subscribe`                                                                                |
+| Webhook                          | The signature is checked before anything runs. Each event is kept in the transaction that queues its reading, so a 200 means kept and not applied; one not handled an hour later is queued again, for as long as it takes. The status in the body is not believed, the gateway is asked, and the plan is the one the gateway says was paid. | `ReceiveWebhook`, `RequeueEvents`, `ReadEvent`, `RecordAnswer`                             |
+| No outside call in a transaction | The gateway and the mailer are called by commands without a transaction. A `revision` on the membership, compared under a lock, refuses an answer asked before the membership last changed.                                                                                                                                                 | [`membership.ts`](src/handlers/membership.ts), [`reconcile.ts`](src/handlers/reconcile.ts) |
+| Subscriptions                    | `Payment.paid` and `BillingNotice.noticed` run the use case that changes the membership.                                                                                                                                                                                                                                                    | `subscriptions`                                                                            |
+| Jobs and schedules               | Every minute: grace that ended and a period that passed with no renewal are asked about, and events not handled are queued again. An edition is sent at its time; mail goes on a queue of its own.                                                                                                                                          | `jobs`, `schedules`, `queues`                                                              |
+| Outbox and live update           | A membership event is published only if its transaction committed, and the reader's WebSocket is told.                                                                                                                                                                                                                                      | `Lifecycle`, `Billing`, [`live.ts`](src/live.ts)                                           |
+| Two stores                       | In memory, or SQLite through [`@afora/drizzle`](../../packages/drizzle/README.md).                                                                                                                                                                                                                                                          | [`database.ts`](src/database.ts)                                                           |
 
 ## Run it
 
@@ -42,14 +42,14 @@ await app.stop();'
 
 No route simulates a payment either: the checkout address that `subscribe` answers belongs to the memory gateway and opens no page. The tests pay it.
 
-| Variable                                           |                                                                                              |
-| -------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `JWT_SECRET`                                       | Required. At least 32 characters.                                                            |
-| `PAYMENTS_WEBHOOK_SECRET`                          | Required. The secret of the webhook, `whsec_` and base64.                                    |
-| `MEMBERSHIPS_DB`                                   | A path or `:memory:` for SQLite. Unset, data is in memory. A `scheme://` address is refused. |
-| `MAIL_FROM`                                        | Who editions are from.                                                                       |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | With `SMTP_HOST`, mail goes over SMTP; without it, it is kept in memory and goes nowhere.    |
-| `PORT`                                             | 3000 by default.                                                                             |
+| Variable                                           |                                                                                                                          |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `JWT_SECRET`                                       | Required. At least 32 characters.                                                                                        |
+| `PAYMENTS_WEBHOOK_SECRET`                          | Required. The secret of the webhook: `whsec_` and at least 32 characters of base64. Else the application does not start. |
+| `MEMBERSHIPS_DB`                                   | A path or `:memory:` for SQLite. Unset, data is in memory. A `scheme://` address is refused.                             |
+| `MAIL_FROM`                                        | Who editions are from.                                                                                                   |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | With `SMTP_HOST`, mail goes over SMTP; without it, it is kept in memory and goes nowhere.                                |
+| `PORT`                                             | 3000 by default.                                                                                                         |
 
 ## The files
 
@@ -57,15 +57,16 @@ No route simulates a payment either: the checkout address that `subscribe` answe
 
 The handlers are written by hand, for what the spec does not say:
 
-| File                                                                               | Why it is code                                                                                                         |
-| ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| [`membership.ts`](src/handlers/membership.ts)                                      | The state machine is a method of the entity: which answer of the gateway moves which status, and when grace has ended. |
-| [`receive.ts`](src/handlers/receive.ts)                                            | Reads a list of events of unknown shape and skips what has no ids.                                                     |
-| [`read-gateway.ts`](src/handlers/read-gateway.ts)                                  | Takes `PaymentNotFound` of the gateway as an answer, and turns its dates into text.                                    |
-| [`record.ts`](src/handlers/record.ts), [`reconcile.ts`](src/handlers/reconcile.ts) | One rule, `apply`, shared by three use cases, with the comparison of the revision under the lock.                      |
-| [`close-lapsed.ts`](src/handlers/close-lapsed.ts)                                  | Pages until there are no more, and replaces a finished job that still holds its key.                                   |
-| [`mailing.ts`](src/handlers/mailing.ts)                                            | Pages until there are no more, and queues one job for each member.                                                     |
-| [`deliver.ts`](src/handlers/deliver.ts)                                            | Makes the title one line: a value in a step has no text functions.                                                     |
+| File                                                                                   | Why it is code                                                                                                         |
+| -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| [`membership.ts`](src/handlers/membership.ts)                                          | The state machine is a method of the entity: which answer of the gateway moves which status, and when grace has ended. |
+| [`receive.ts`](src/handlers/receive.ts)                                                | Reads a list of events of unknown shape, skips what has no ids, and keeps the rest.                                    |
+| [`requeue.ts`](src/handlers/requeue.ts), [`queue-once.ts`](src/handlers/queue-once.ts) | Pages what is not handled, and replaces a finished job that still holds its key.                                       |
+| [`read-gateway.ts`](src/handlers/read-gateway.ts)                                      | Takes `PaymentNotFound` of the gateway as an answer, and turns its dates into text.                                    |
+| [`record.ts`](src/handlers/record.ts), [`reconcile.ts`](src/handlers/reconcile.ts)     | One rule, `apply`, shared by three use cases, with the comparison of the revision under the lock.                      |
+| [`close-lapsed.ts`](src/handlers/close-lapsed.ts)                                      | Pages until there are no more, over two filters, with a job key for each membership.                                   |
+| [`mailing.ts`](src/handlers/mailing.ts)                                                | Pages until there are no more, and queues one job for each member.                                                     |
+| [`deliver.ts`](src/handlers/deliver.ts)                                                | Makes runs of spaces in the title one: a value in a step has no text functions.                                        |
 
 The rest is wiring: [`database.ts`](src/database.ts) and [`schema.ts`](src/schema.ts) (the store), [`services.ts`](src/services.ts) and [`gateway.ts`](src/gateway.ts) (mail and payments), [`realtime.ts`](src/realtime.ts) and [`live.ts`](src/live.ts) (who may follow which topic, which the spec cannot say), [`app.ts`](src/app.ts), [`server.ts`](src/server.ts), [`register.ts`](src/register.ts), [`seed.ts`](src/seed.ts) and [`catalogs.ts`](catalogs.ts).
 
@@ -74,7 +75,7 @@ The rest is wiring: [`database.ts`](src/database.ts) and [`schema.ts`](src/schem
 No test waits on real time: the clock is `manualClock`, and queued work runs when the test drains it.
 
 - `src/domain` equals what `afora.json` generates (no drift).
-- Seven invariants ([`invariants.ts`](invariants.ts)), in memory and on SQLite:
+- Ten invariants ([`invariants.ts`](invariants.ts)), in memory and on SQLite:
 
   | Invariant    | What it says                                                                        | Its careless variant                                                             |
   | ------------ | ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
@@ -83,27 +84,33 @@ No test waits on real time: the clock is `manualClock`, and queued work runs whe
   | `once`       | An event is recorded once and activates once.                                       | A record that does not look for the event.                                       |
   | `ended`      | An ended membership gets no edition.                                                | A delivery that does not look at the membership.                                 |
   | `rolledBack` | A call that rolled back publishes and queues nothing.                               | A store without transactions.                                                    |
-  | `problems`   | Errors are problem+json with the right status, never a 5xx for what a client sends. | A `receive` that throws on a subscription it does not know.                      |
+  | `problems`   | Errors are problem+json with the right status, never a 5xx for what a client sends. | An endpoint that fails on a subscription it does not know.                       |
   | `access`     | Each caller reaches only what is theirs.                                            | An answer that is another reader's; a session that lets anyone follow any topic. |
+  | `plan`       | A membership has the plan the gateway says was paid.                                | A lookup that answers the plan chosen last.                                      |
+  | `kept`       | A paid event is applied once, after any outage or dead job.                         | A schedule that queues no event again.                                           |
+  | `found`      | A cancellation that no event told is found after the period.                        | A check that asks the gateway only about memberships in grace.                   |
 
   [`variants.ts`](variants.ts) holds the careless variants, and a test asks each one to fail its invariant.
-- The webhook (bad signature, stale time, changed body, the same event twice), the states of a membership, the grace job, the schedule, the mail, the outbox, the store and the server, each in a `*.test.ts` of its own.
+- The webhook (bad signature, stale time, changed body, the same event twice), the states of a membership, the grace job, the schedule, the mail, the outbox, the recovery from outages, dead jobs and lost events, the store and the server, each in a `*.test.ts` of its own.
 - [`scenario.ts`](scenario.ts) fills every stored shape.
 
 The Stripe adapter of `@afora/payments` is not used here. In the repository it is tested only over recorded fixtures, not against the service. The handler of the webhook reads the `{ events }` body of the memory gateway; another gateway is [`gateway.ts`](src/gateway.ts), the webhook `scheme` in `afora.json` and that handler.
 
 ## Limits
 
-- **The memory gateway forgets its subscriptions on restart,** while a database in a file keeps the memberships. An unknown subscription ends a membership in grace once the grace is over.
-- **`subscriptionId` sits in clear in the delivery rows** of the jobs. No response holds it.
-- **A membership ended by grace is not cancelled at the gateway.** If the gateway later collects, the member is active again.
-- **Subscribing twice before paying opens two checkouts.** The second subscription paid is ignored and logged, not refunded.
-- **The WebSocket takes the token only in the `Authorization` header** of the upgrade, which a browser cannot set.
+- **Refunds and disputes are not handled.** A refund event names no subscription and is skipped, so access stays until the gateway says the subscription changed. After refunding or losing a dispute, cancel the subscription at the gateway: its event, or the check after the period, ends the membership.
+- **A reader can be charged twice.** A membership ended by grace is not cancelled at the gateway: if the reader subscribes and pays again, two subscriptions can be live, one of them ignored. Subscribing twice before paying does the same. Watch the `membership-other-subscription-ignored` log, and cancel and refund the extra subscription at the gateway. If the old one is collected while the membership is `ended`, the member is active again.
+- **An event that cannot be handled is asked about every hour, with no end:** a subscription the gateway does not show, or a paid plan the catalog does not have (`membership-plan-unknown` in the log; add the plan and it is applied). Its row in `GatewayEvent` stays `handled: false`. Handled rows are never removed.
+- **A lost event is found at the end of the period,** one day after `paidThrough`, and not before. A gateway that says `active` with the same period is asked again the next day.
+- **The memory gateway forgets its subscriptions on restart,** while a database in a file keeps the memberships. An unknown subscription ends a membership in grace once the grace is over, and leaves an `active` one as it is.
+- **`subscriptionId` sits in clear** in `GatewayEvent` and in the delivery rows of the jobs. No response holds it.
+- **The WebSocket takes the token only in the `Authorization` header** of the upgrade, which a browser cannot set. The socket is closed (code 4001) when the token expires.
+- **A request body has at most 1 MiB,** set in `server.ts`: the webhook has no limit of its own, so another host needs one.
 - **Sending over SMTP was not exercised.** The tests use the memory mailer.
 - **The re-sync path is not bounded:** an answer refused by the revision queues another reading, with no limit on how many.
 - **A mail may be sent twice,** if the process stops after sending; and a membership may change between the check and the send.
 - **One process.** The WebSocket hub and the memory gateway live in it: more needs `redisHub` of `@afora/ws` and a real gateway.
-- **One newsletter and one plan per membership.** There is no route to read editions, to reschedule one or to cancel a subscription. The title of an edition has at most 200 characters.
+- **One newsletter and one plan per membership.** There is no route to read editions, to reschedule one or to cancel a subscription. A title has at most 200 characters and no control character.
 
 ## Taking it out of the repository
 
