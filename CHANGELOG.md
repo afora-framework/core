@@ -36,6 +36,10 @@
 
 - **[Security](docs/security.md), a page on the OWASP API Security Top 10 (2023):** for each risk, what afora does, the test that shows it and what stays with the application (#277).
 
+### The entry for an agent
+
+- **A large new spec written whole is answered with one line** that names `afora_from_contract` for next time, and `bash scripts/codex-session.sh` sets up a project from a checkout for a session in Codex (#463).
+
 ### Maturity
 
 - **Every package and entry has a level,** experimental, stable or proven, in `packages/maturity.json`, shown in each README and in the list of packages. [VERSIONING.md](VERSIONING.md#maturity) states the conditions to move up (#695). No level changed.
