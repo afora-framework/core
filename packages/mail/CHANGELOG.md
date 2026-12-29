@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- `@afora/mail/smtp`, `smtpMail`, is stable, with no change to its exports, options or behavior. See [Limits](../../docs/mail.md#limits) (#671).
+- `@afora/mail/smtp`, `smtpMail`, is stable. It refuses, when the service is made, an option it does not take, an invalid `from`, a `tls` that is not an object and a `timeout` above 2147483647, and waits at most a second for the answer to `QUIT`. See [Limits](../../docs/mail.md#limits) (#671).
 
 ## 27.2.0-beta.7 — 2026-12-28
 

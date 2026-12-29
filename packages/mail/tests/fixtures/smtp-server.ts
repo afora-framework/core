@@ -77,6 +77,8 @@ export interface SmtpServerScript {
 	readonly injectAfterStarttls?: boolean;
 	/** Takes the first message and closes the connection in place of its `250`. */
 	readonly dropFirstReply?: boolean;
+	/** Never answers `QUIT`. */
+	readonly silentQuit?: boolean;
 	/** Never answers the greeting. */
 	readonly silent?: boolean;
 }
@@ -211,6 +213,8 @@ export async function smtpServer(
 			} else if (verb === "DATA") {
 				state = "data";
 				write("354 end with <CRLF>.<CRLF>");
+			} else if (verb === "QUIT" && script.silentQuit) {
+				return;
 			} else if (verb === "QUIT") {
 				write("221 2.0.0 bye");
 				socket.end();

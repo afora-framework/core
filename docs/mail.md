@@ -150,7 +150,7 @@ const mail = smtpMail({
 | `insecure` | `true`: send in the clear, credentials included, when the server offers no STARTTLS.                             |
 | `tls`      | `ca`, PEM certificates to trust besides the system's; `servername`, the name the certificate is checked against. |
 | `name`     | The name given in `EHLO`; `localhost` by default.                                                                |
-| `timeout`  | Milliseconds to wait for each reply; 30000 by default. See [Limits](#limits).                                    |
+| `timeout`  | Milliseconds to wait for each reply, up to 2147483647; 30000 by default. See [Limits](#limits).                  |
 | `limits`   | The limits of the checks.                                                                                        |
 
 What it does, and what it will not do:
@@ -163,7 +163,7 @@ What it does, and what it will not do:
 - **Refusals:** a reply of the server out of what each step expects throws `MailRejected` with its `code` (`550` for a refused recipient, with `details.recipient`; `535` for bad credentials). A connection that fails, a timeout, a TLS error and a server out of the protocol throw `MailTransportFailed`, with the error underneath as `cause`.
 - **Where it runs:** `node:net` and `node:tls` are looked up with `process.getBuiltinModule` when a message is sent. On a runtime without them (Workers, browsers), the module still loads and `send` throws `MailTransportFailed` that says so. A service over a provider's HTTP API is a separate package.
 
-The options are checked when `smtpMail` is called, with `InvalidMailOptions` for a bad host, port, `name`, `timeout`, variable name or limit.
+The options are checked when `smtpMail` is called, with `InvalidMailOptions` for a bad host, port, `name`, `timeout`, `tls`, `from`, variable name or limit, and for an option it does not take. Once the server has accepted a message, `send` waits at most a second for the answer to `QUIT`.
 
 ### In `afora.json`
 
@@ -192,6 +192,7 @@ The options are checked when `smtpMail` is called, with `InvalidMailOptions` for
 What `smtpMail` does not do:
 
 - **One connection per message.** There is no pool and no PIPELINING.
+- **No partial delivery.** One refused recipient, of `to`, `cc` or `bcc`, refuses the whole message: `send` throws `MailRejected` and nobody receives it.
 - **TLS is required,** implicit (`secure: true`) or by STARTTLS; `insecure: true` is the only way to send without it.
 - **`timeout` is per reply,** 30 seconds by default, and there is no deadline for the whole send. The wait for the reply that accepts the message covers its upload and what the server does with it (a scan, for one), a step RFC 5321 gives 10 minutes: raise `timeout` when you send attachments or the server is slow.
 - **No retry.** The adapter sends once; a [job](jobs.md) retries what failed.

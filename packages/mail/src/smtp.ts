@@ -10,6 +10,7 @@
  */
 import { blueprintOf, environmentOf, type ServiceFactory } from "@afora/core";
 import { serviceFactoryOf } from "@afora/core/adapters";
+import { checkMail } from "./checks";
 import { InvalidMailOptions } from "./exceptions";
 import { checkLimits, mailServiceOf } from "./service";
 import {
@@ -60,7 +61,8 @@ export interface SmtpMailOptions {
 	/**
 	 * Milliseconds to wait for each reply; 30000 by default. There is no
 	 * deadline for the whole send. The wait for the reply that accepts the
-	 * message covers its upload too: raise it for large attachments.
+	 * message covers its upload too: raise it for large attachments. At most
+	 * 2147483647.
 	 */
 	readonly timeout?: number;
 	/** The limits of the checks before sending. */
@@ -76,12 +78,53 @@ const invalid = (reason: string): never => {
 	throw new InvalidMailOptions({ source: "smtpMail", details: { reason } });
 };
 
+/** The largest delay a timer holds; a larger one fires at once. */
+const MAX_TIMEOUT = 2_147_483_647;
+const OPTION_KEYS = [
+	"host",
+	"port",
+	"secure",
+	"auth",
+	"from",
+	"insecure",
+	"tls",
+	"name",
+	"timeout",
+	"limits",
+];
+
+/** Refuses a key of `value` that is none of `keys`, by its name. */
+function onlyKnown(value: unknown, keys: readonly string[], prefix = ""): void {
+	if (typeof value !== "object" || value === null) return;
+	const unknown = Object.keys(value).find((key) => !keys.includes(key));
+	if (unknown !== undefined)
+		invalid(`smtpMail takes no "${prefix}${unknown}".`);
+}
+
+/** Refuses a default sender no message could be sent from. */
+function checkFrom(from: MailAddress): void {
+	const { issues = [] } = checkMail(
+		{ to: "to@example.com", subject: "", text: "" },
+		{ from },
+	);
+	if (issues.some((issue) => issue.path[0] === "from")) {
+		invalid("from must be an email address, or { name, address }.");
+	}
+}
+
 /** The options checked and with their defaults; throws `InvalidMailOptions`. */
 function configOf(options: SmtpMailOptions): SmtpConfig {
 	if (typeof options !== "object" || options === null) {
 		invalid("smtpMail takes an object of options.");
 	}
+	onlyKnown(options, OPTION_KEYS);
 	const { host, port, secure = false, insecure = false, tls = {} } = options;
+	if (typeof tls !== "object" || tls === null || Array.isArray(tls)) {
+		invalid("tls must be an object.");
+	}
+	onlyKnown(tls, ["ca", "servername"], "tls.");
+	onlyKnown(options.auth, ["user", "pass"], "auth.");
+	if (options.from !== undefined) checkFrom(options.from);
 	const name = options.name ?? "localhost";
 	const timeout = options.timeout ?? 30_000;
 	if (typeof host !== "string" || !HOST.test(host)) {
@@ -98,8 +141,8 @@ function configOf(options: SmtpMailOptions): SmtpConfig {
 	if (typeof name !== "string" || !EHLO_NAME.test(name)) {
 		invalid("name must be a domain name or an address in brackets.");
 	}
-	if (!Number.isInteger(timeout) || timeout < 1) {
-		invalid("timeout must be a positive integer of milliseconds.");
+	if (!Number.isInteger(timeout) || timeout < 1 || timeout > MAX_TIMEOUT) {
+		invalid(`timeout must be an integer of 1 to ${MAX_TIMEOUT} milliseconds.`);
 	}
 	const ca = tls.ca;
 	if (
@@ -260,7 +303,7 @@ export const services = [
 					},
 				},
 				name: { type: "string" },
-				timeout: { type: "integer", minimum: 1 },
+				timeout: { type: "integer", minimum: 1, maximum: MAX_TIMEOUT },
 				limits: {
 					type: "object",
 					additionalProperties: false,
