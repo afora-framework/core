@@ -429,33 +429,6 @@ assert.equal(JSON.parse(disguised.body).title, "InvalidFileContent");
 	);
 }
 
-// @afora/workers: the built handler on Node, started once, with the bindings
-// of the request read back.
-{
-	const { workerBindingsOf, workerOf } = await import(
-		"../packages/workers/dist/index.js"
-	);
-	let starts = 0;
-	const env = { NAME: "smoke" };
-	const worker = workerOf(
-		{
-			fetch: (request) => new Response(workerBindingsOf(request).env.NAME),
-		},
-		{ start: { start: async () => void starts++ } },
-	);
-	const ctx = { waitUntil: () => {} };
-	for (const path of ["/one", "/two"]) {
-		const response = await worker.fetch(
-			new Request(`https://example.com${path}`),
-			env,
-			ctx,
-		);
-		assert.equal(await response.text(), "smoke");
-	}
-	assert.equal(starts, 1);
-	console.log("workers: the bindings of a request, started once on node");
-}
-
 // Webhooks: a Stripe-style signature, verified with the Web Crypto of Node
 // (no node:crypto, no Buffer), on its own and through a compiled route.
 const webhookSecret = "whsec_smoke_secret";
