@@ -242,6 +242,36 @@ describe("inMemoryProvider", () => {
 			expect(ids(await provider.findMany(context))).toEqual(["o"]);
 		});
 
+		test("a call from inside its transaction to the provider outside it is refused, not left waiting (#344)", async () => {
+			const provider = inMemoryProvider();
+			await seed(provider, [row("a")]);
+			for (const call of [
+				() => provider.findMany(context),
+				() => provider.insert(context, row("o")),
+				() => provider.transaction?.(async () => {}),
+			]) {
+				const failing = provider.transaction?.(async (tx) => {
+					await tx.insert(context, row("t"));
+					await call();
+				});
+				await expect(failing).rejects.toThrow(
+					"waits for the transaction it was made from",
+				);
+			}
+			expect(ids(await provider.findMany(context))).toEqual(["a"]);
+		}, 60_000);
+
+		test("one that is not awaited runs when the transaction ends (#344)", async () => {
+			const provider = inMemoryProvider();
+			let outside: Promise<unknown> | undefined;
+			await provider.transaction?.(async (tx) => {
+				outside = provider.insert(context, row("o"));
+				await tx.insert(context, row("t"));
+			});
+			await outside;
+			expect(ids(await provider.findMany(context)).sort()).toEqual(["o", "t"]);
+		});
+
 		test("transactions run one at a time, in order", async () => {
 			const provider = inMemoryProvider();
 			const log: string[] = [];

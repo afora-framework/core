@@ -8,6 +8,7 @@
 - **`EntityLifecycleCycle` has one more member, `"onRestore"`:** a `switch` or a `Record` over it has one more case (#913).
 - **The formula `retrievable` of `@afora/rag` is 1.1.0** and raises `retrievableRestored`. A command whose `publishEvents` has no `events` filter publishes it, and a live route of the entity follows its topic. In `afora.json`, `afora check` reports the new version and `afora upgrade-formula retrievable` records it (#913).
 - **`applicationOf` refuses a filter of a `presentation` that no repository of its entity can serve** (each with `scans: "reject"`), with `InvalidApplicationDeclaration` and the message `validateSpec` already gave. It was accepted in code (#893).
+- **On `inMemoryProvider`, a call that waits for the transaction it was made from is refused** with `InvalidRepositoryDeclaration` once that transaction has done nothing for 5 seconds, as on SQLite. It never ended (#893).
 
 ### Repositories
 
