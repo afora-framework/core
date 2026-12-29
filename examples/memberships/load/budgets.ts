@@ -65,12 +65,14 @@ export const LIMITS = {
 		why: "Only the jobs that run are waited for, a second each here.",
 	},
 	/**
-	 * Provisional: set from runs on a developer machine with other work on it,
-	 * the highest ratio seen times 1.5. It is to be set again as the highest of
-	 * 5 runs on the CI runner times 1.3.
+	 * Provisional: the highest of 5 runs on an Apple M2 (8 cores, Bun 1.4.4)
+	 * times 1.5. The medians of 5 pairs were plans 1.98 to 2.23, mine 1.53 to
+	 * 1.60 and editions 1.13 to 1.21; a single pair went from 0.73 to 2.74, so
+	 * never fewer than 5 are judged. It is to be set again as the highest of 5
+	 * runs on the CI runner times 1.3.
 	 */
 	cost: {
-		limit: { plans: 5, mine: 4, editions: 3 } as Readonly<
+		limit: { plans: 3.4, mine: 2.4, editions: 1.8 } as Readonly<
 			Record<string, number>
 		>,
 		why: "What the layers of the application cost over the same route by hand.",

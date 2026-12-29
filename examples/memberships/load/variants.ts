@@ -53,9 +53,9 @@ const wrapped =
 		},
 	});
 
-/** Two milliseconds of work, on the processor. */
+/** A millisecond of work, on the processor. */
 const busy = () => {
-	const until = performance.now() + 2;
+	const until = performance.now() + 1;
 	while (performance.now() < until);
 };
 
@@ -119,7 +119,7 @@ export const CHANGES: Readonly<Record<Variant, () => Change>> = {
 			}),
 		};
 	},
-	/** Two milliseconds more on `GET /api/plans`. */
+	/** A millisecond more on `GET /api/plans`. */
 	slow: () => ({
 		served: wrapped(async (request, next) => {
 			if (new URL(request.url).pathname === "/api/plans") busy();

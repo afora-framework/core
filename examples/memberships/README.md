@@ -13,7 +13,7 @@ A paid newsletter in one [`afora.json`](afora.json): writers publish editions, r
 | Subscriptions                    | `Payment.paid` and `BillingNotice.noticed` run the use case that changes the membership.                                                                                                                                                                                                                                                    | `subscriptions`                                                                            |
 | Jobs and schedules               | Every minute: grace that ended and a period that passed with no renewal are asked about, and events not handled are queued again. An edition is sent at its time; mail goes on a queue of its own.                                                                                                                                          | `jobs`, `schedules`, `queues`                                                              |
 | Outbox and live update           | A membership event is published only if its transaction committed, and the reader's WebSocket is told.                                                                                                                                                                                                                                      | `Lifecycle`, `Billing`, [`live.ts`](src/live.ts)                                           |
-| Two stores                       | In memory, or SQLite or Postgres through [`@afora/drizzle`](../../packages/drizzle/README.md).                                                                                                                                                                                                                                                          | [`database.ts`](src/database.ts)                                                           |
+| Two stores                       | In memory, or SQLite or Postgres through [`@afora/drizzle`](../../packages/drizzle/README.md).                                                                                                                                                                                                                                              | [`database.ts`](src/database.ts)                                                           |
 
 ## From an event to a membership
 
@@ -52,14 +52,14 @@ await app.stop();'
 
 No route simulates a payment either: the checkout address that `subscribe` answers belongs to the memory gateway and opens no page. The tests pay it.
 
-| Variable                                           |                                                                                                                          |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `JWT_SECRET`                                       | Required. At least 32 characters.                                                                                        |
-| `PAYMENTS_WEBHOOK_SECRET`                          | Required. The secret of the webhook: `whsec_` and at least 32 characters of base64. Else the application does not start. |
-| `MEMBERSHIPS_DB`                                   | A path or `:memory:` for SQLite, or a `postgres://` address, on a pool of 10. Unset, data is in memory. Any other `scheme://` address is refused.                             |
-| `MAIL_FROM`                                        | Who editions are from.                                                                                                   |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | With `SMTP_HOST`, mail goes over SMTP; without it, it is kept in memory and goes nowhere.                                |
-| `PORT`                                             | 3000 by default.                                                                                                         |
+| Variable                                           |                                                                                                                                                   |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `JWT_SECRET`                                       | Required. At least 32 characters.                                                                                                                 |
+| `PAYMENTS_WEBHOOK_SECRET`                          | Required. The secret of the webhook: `whsec_` and at least 32 characters of base64. Else the application does not start.                          |
+| `MEMBERSHIPS_DB`                                   | A path or `:memory:` for SQLite, or a `postgres://` address, on a pool of 10. Unset, data is in memory. Any other `scheme://` address is refused. |
+| `MAIL_FROM`                                        | Who editions are from.                                                                                                                            |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | With `SMTP_HOST`, mail goes over SMTP; without it, it is kept in memory and goes nowhere.                                                         |
+| `PORT`                                             | 3000 by default.                                                                                                                                  |
 
 ## The files
 
@@ -120,21 +120,36 @@ A Postgres database with tables in it is left as it is: the run makes a `load_<p
 
 What is right comes first: these fail on any machine. Times are wide, and no one of them tells a fast application from a slow one.
 
-| Budget       | Fails when                                                                                                                                                                                                                                                                  |
-| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `answers`    | A request gets another status than the right one, or none in 30 s.                                                                                                                                                                                                          |
+| Budget       | Fails when                                                                                                                                                                                                                                                                    |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `answers`    | A request gets another status than the right one, or none in 30 s.                                                                                                                                                                                                            |
 | `invariants` | Something is lost or done twice (a draft, an event, its record, a mail, a delivery at the stop), a member is not active on the paid plan, someone who did not pay gets a mail, a reader is given another membership, or an answer holds a password hash or a subscription id. |
-| `frames`     | A reader who paid is not told on their socket.                                                                                                                                                                                                                              |
-| `jobs`       | A delivery is dead, or a mail of the steady phase is still owed 10 s after it.                                                                                                                                                                                              |
-| `held`       | Postgres: a connection is idle in a transaction for over 500 ms.                                                                                                                                                                                                            |
-| `waiting`    | A write takes 1 s or more while the gateway takes 2 s.                                                                                                                                                                                                                      |
-| `latency`    | The p99 of an operation of the steady phase is over 2 s: a hang.                                                                                                                                                                                                            |
-| `delay`      | The p95 of the time a mail leaves after its time is over 10 s.                                                                                                                                                                                                              |
-| `stop`       | The process takes over 5 s to exit with work in flight, or nothing was in flight.                                                                                                                                                                                           |
-| `cost`       | A route takes more CPU than the same route by hand, times its limit. SQLite, short run.                                                                                                                                                                                     |
-| `memory`     | The long run: the median heap of the last third is over that of the first by 8 MB or 10 %, after the first fifth.                                                                                                                                                           |
+| `frames`     | A reader who paid is not told on their socket.                                                                                                                                                                                                                                |
+| `jobs`       | A delivery is dead, or a mail of the steady phase is still owed 10 s after it.                                                                                                                                                                                                |
+| `held`       | Postgres: a connection is idle in a transaction for over 500 ms.                                                                                                                                                                                                              |
+| `waiting`    | A write takes 1 s or more while the gateway takes 2 s.                                                                                                                                                                                                                        |
+| `latency`    | The p99 of an operation of the steady phase is over 2 s: a hang.                                                                                                                                                                                                              |
+| `delay`      | The p95 of the time a mail leaves after its time is over 10 s.                                                                                                                                                                                                                |
+| `stop`       | The process takes over 5 s to exit with work in flight, or nothing was in flight.                                                                                                                                                                                             |
+| `cost`       | A route takes more CPU than the same route by hand, times its limit. SQLite, short run.                                                                                                                                                                                       |
+| `memory`     | The long run: the median heap of the last third is over that of the first by 8 MB or 10 %, after the first fifth.                                                                                                                                                             |
 
-The limits and why are in [`load/budgets.ts`](load/budgets.ts). The controls are in [`load/variants.ts`](load/variants.ts), and nothing in `src/` knows of them: `held` asks the gateway inside a transaction, `leak` keeps every request, `slow` adds 2 ms to `GET /api/plans` and `twice` sends each mail twice.
+The limits and why are in [`load/budgets.ts`](load/budgets.ts). The controls are in [`load/variants.ts`](load/variants.ts), and nothing in `src/` knows of them: `held` asks the gateway inside a transaction, `leak` keeps every request, `slow` adds 1 ms to `GET /api/plans` and `twice` sends each mail twice.
+
+**What was measured** to set them, on an Apple M2 (8 cores, 16 GB, macOS, Bun 1.4.4) with other work on it, so read them as orders of size and not as the speed of the application:
+
+| Measure                      | Seen                                           | Limit |
+| ---------------------------- | ---------------------------------------------- | ----- |
+| Slowest write, slow gateway  | 6 to 24 ms; 2 to 38 s with `held`              | 1 s   |
+| p99 of a steady operation    | 16 to 94 ms                                    | 2 s   |
+| p95 of a mail after its time | 1.8 to 2.4 s                                   | 10 s  |
+| Stop with work in flight     | about 1 s, the time of one mail here           | 5 s   |
+| Heap, 5 minutes              | -2.2 %; +160 % (460 MB) with `leak`            | 10 %  |
+| Cost: `plans`                | 1.98 to 2.23x over 5 runs (pairs 1.78 to 2.38) | 3.4x  |
+| Cost: `mine`                 | 1.53 to 1.60x (pairs 1.34 to 2.74)             | 2.4x  |
+| Cost: `editions`             | 1.13 to 1.21x (pairs 0.73 to 1.26)             | 1.8x  |
+
+The cost limits are provisional until they are set from runs of the CI runner.
 
 **By hand.** [`load/hand.ts`](load/hand.ts) is `GET /api/plans`, `GET /api/memberships/mine` and `POST /api/editions` with Hono, TypeBox and Drizzle, on the same driver and on the same table objects, which `drizzleTableOf` of afora makes. A test holds it to the same status, the same body and, for the three answers, the same statements. A refusal has the same status and keys, not the same words. It has no jobs, events or sockets, and it is not the application: its refusals and its input are those of these routes alone.
 
