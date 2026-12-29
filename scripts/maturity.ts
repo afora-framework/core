@@ -22,7 +22,11 @@ export interface Entry {
 	readonly level: Level;
 	/** The issue of the next promotion. */
 	readonly next: number | null;
-	/** Levels of catalog names that differ from the one of the entry. */
+	/**
+	 * Levels of catalog names that differ from the one of the entry. One above
+	 * experimental needs the bar of this entry, or a sibling entry with a bar
+	 * that states the same name at the same level.
+	 */
 	readonly catalog?: Readonly<Record<string, Level>>;
 	/** The version that moved it up. */
 	readonly promoted?: string;
@@ -230,6 +234,7 @@ function entryProblems(
 	specifier: string,
 	entry: Entry,
 	before: ReadonlySet<string>,
+	siblings: readonly Entry[] = [],
 ): string[] {
 	const problems: string[] = [];
 	const levels = [entry.level, ...Object.values(entry.catalog ?? {})];
@@ -240,7 +245,17 @@ function entryProblems(
 		problems.push("next is the number of an issue, or null");
 	}
 	const moved = entry.promoted !== undefined || entry.bar !== undefined;
-	const above = levels.some((level) => level !== "experimental");
+	// A catalog name an entry only exports again moved with the sibling that has
+	// its bar, which is checked as its own entry.
+	const moves = Object.entries(entry.catalog ?? {}).filter(
+		([name, level]) =>
+			!siblings.some(
+				(other) => other.bar !== undefined && other.catalog?.[name] === level,
+			),
+	);
+	const above = [entry.level, ...moves.map(([, level]) => level)].some(
+		(level) => level !== "experimental",
+	);
 	if (!moved && above && !before.has(specifier)) {
 		problems.push("a level above experimental needs its bar");
 	}
@@ -294,7 +309,8 @@ export function checkMaturity(
 				problems.push(`${name}: "${entry}" is not an export`);
 			}
 			const specifier = specifierOf(name, entry);
-			problems.push(...entryProblems(root, specifier, value, before));
+			const siblings = Object.values(stated.entries).filter((e) => e !== value);
+			problems.push(...entryProblems(root, specifier, value, before, siblings));
 		}
 	}
 	for (const [id, part] of Object.entries(data.parts)) {

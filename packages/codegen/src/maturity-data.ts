@@ -241,7 +241,17 @@ export const MATURITY_ENTRIES: Readonly<
 	},
 	"@afora/storage/std": {
 		level: "experimental",
-		next: 485,
+		catalog: {
+			s3Storage: "stable",
+		},
+		next: null,
+	},
+	"@afora/storage/s3": {
+		level: "stable",
+		catalog: {
+			s3Storage: "stable",
+		},
+		next: null,
 	},
 	"@afora/storage/images": {
 		level: "experimental",

@@ -277,3 +277,88 @@ test("a changed level makes --check fail (#695)", () => {
 		"afora-stable%20·%20marked%202027--01--02-4E7C5B",
 	);
 });
+
+interface CiStep {
+	readonly uses?: string;
+	readonly run?: string;
+	readonly with?: Record<string, unknown>;
+	readonly "continue-on-error"?: unknown;
+}
+interface CiJob {
+	readonly name: string;
+	readonly if: string;
+	readonly permissions: Record<string, string>;
+	readonly env: Record<string, string>;
+	readonly steps: CiStep[];
+	readonly "continue-on-error"?: unknown;
+}
+
+test("the MinIO job is isolated and can fail (#485)", () => {
+	const ci = readFileSync(join(root, ".github/workflows/ci.yml"), "utf8");
+	const { jobs } = Bun.YAML.parse(ci) as { jobs: Record<string, CiJob> };
+	const job = jobs["storage-s3"] as CiJob;
+	expect(job.name).toBe("Storage (s3Storage against MinIO)");
+	expect(job.if).toBe("github.workflow == 'CI'");
+	expect(job.permissions).toEqual({ contents: "read" });
+	expect(JSON.stringify(job)).not.toContain("secrets.");
+	expect(job.env.MINIO_IMAGE).toMatch(/@sha256:[0-9a-f]{64}$/);
+	expect(job.steps.map((step) => step.run).join("\n")).toContain(
+		"docker network create --internal",
+	);
+	for (const one of [job, ...job.steps]) {
+		expect(one["continue-on-error"]).toBeUndefined();
+	}
+	for (const step of job.steps) {
+		if (step.uses) expect(step.uses).toMatch(/@[0-9a-f]{40}$/);
+		if (step.uses?.startsWith("actions/checkout")) {
+			expect(step.with?.["persist-credentials"]).toBe(false);
+		}
+	}
+
+	// The checker of the bar takes this job, and refuses it if it may fail.
+	const kit = {
+		job: "storage-s3",
+		test: "packages/storage/tests/s3-integration.test.ts",
+	};
+	const folder = fixture();
+	mkdirSync(join(folder, "packages/storage/tests"), { recursive: true });
+	writeFileSync(join(folder, kit.test), "");
+	const problems = (workflow: string) => {
+		writeFileSync(join(folder, ".github/workflows/ci.yml"), workflow);
+		return problemsOf(barWith({ kit }), folder);
+	};
+	expect(problems(ci)).toBe("");
+	const soft = ci.replace(
+		"    name: Storage (s3Storage against MinIO)\n",
+		"$&    continue-on-error: true\n",
+	);
+	expect(problems(soft)).toContain("continue-on-error");
+});
+
+test("a catalog name exported again needs no second bar (#485)", () => {
+	const name: Entry = {
+		level: "experimental",
+		next: null,
+		catalog: { thing: "stable" },
+	};
+	const withSibling = (sibling: Entry) => {
+		const data = dataOf(name);
+		(data.packages["@afora/core"] as { entries: object }).entries = {
+			".": { level: "stable", next: null },
+		};
+		(data.packages["@afora/demo"] as { entries: object }).entries = {
+			".": name,
+			"./thing": sibling,
+		};
+		return checkMaturity(fixture(), data).join("\n");
+	};
+	const moved = "@afora/demo: a level above experimental needs its bar";
+	expect(
+		withSibling({ ...PROMOTED, catalog: { thing: "stable" } }),
+	).not.toContain(moved);
+	// a sibling with a bar that does not state the name covers nothing
+	expect(withSibling(PROMOTED)).toContain(moved);
+	expect(
+		withSibling({ level: "experimental", next: null, catalog: name.catalog }),
+	).toContain(moved);
+});
