@@ -69,6 +69,8 @@ const HANDLING: Record<string, string> = {
 		"An output answers 403. In your own code, check the scopes or the owner before calling, or let it through.",
 	EmailNotVerified:
 		"An output answers 403. Offer to send the verification again (`emailVerifyStart`), and call once the email is verified.",
+	SecondFactorRequired:
+		"An output answers 403. Ask the person to sign in again with a code (`loginVerify`), turning the factor on first (`totpStart`) when they have none.",
 	EntityHoldsFile:
 		"Store where the file went (a URL, a storage key) in the entity, and keep the file in the input of the use case.",
 	FormulaConflict: `${DECLARATION} The message names the formula, the part and who has it: rename yours, or leave the part out with \`without\`.`,

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Security
+
+- `access: { secondFactor: true }`, experimental, asks that the caller signed in with a second factor, else a 403 `SecondFactorRequired`. `loginVerify` marks its tokens (the claim `afora_sf`), `refresh` keeps the mark, and a session made before this version counts as made without one. API keys have none, and passkeys are not part of it. `Principal` and `JwtSubject` take `secondFactor`, and `access.secondFactor` is in `afora.json` (#668).
+
 ## 27.2.0-beta.7 — 2026-12-28
 
 The seventh beta of 27.2 lets a use case call a language model, search by meaning and answer in parts, and adds chat threads, content, localized fields, images, feature flags, notifications, and a sitemap and feed. The new packages and features are experimental ([API tiers](docs/api-tiers.md)). The adapters of Anthropic and OpenRouter were not tested against the services, nor web push against a real browser. What behaves differently comes first.

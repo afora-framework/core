@@ -1971,7 +1971,7 @@ const UseCaseAccess = Type.Union(
 				secondFactor: Type.Optional(
 					Type.Literal(true, {
 						description:
-							"The caller signed in with a second factor (docs/auth.md). An API key never does. Experimental.",
+							"Signed in with a second factor (docs/auth.md). Experimental.",
 					}),
 				),
 			},

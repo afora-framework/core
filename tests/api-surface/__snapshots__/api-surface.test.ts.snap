@@ -2397,7 +2397,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export declare function Access(access: AccessDeclaration): UseCaseDecorator;",
   ],
   "AccessDeclaration": [
-    "export type AccessDeclaration = { readonly public: true; readonly flag?: string; } | { readonly public?: false; readonly flag?: string; readonly scopes?: readonly string[]; readonly owner?: { readonly input: string; readonly claim?: string; }; readonly context?: { readonly [contextKey: string]: PrincipalValue; }; readonly tenant?: { readonly context: string; }; readonly verified?: true; };",
+    "export type AccessDeclaration = { readonly public: true; readonly flag?: string; } | { readonly public?: false; readonly flag?: string; readonly scopes?: readonly string[]; readonly owner?: { readonly input: string; readonly claim?: string; }; readonly context?: { readonly [contextKey: string]: PrincipalValue; }; readonly tenant?: { readonly context: string; }; readonly verified?: true; readonly secondFactor?: true; };",
   ],
   "AnyApplication": [
     "export type AnyApplication = IApplication<string, any>;",
@@ -3372,7 +3372,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type PluginUniqueKey<Plugins extends readonly AnyRecordPlugin[]> = Plugins[number] extends infer Plugin ? Plugin extends { readonly record: { readonly [RecordUniqueKeys]?: infer Key; }; } ? Extract<Key, string> : never : never;",
   ],
   "Principal": [
-    "export interface Principal { readonly subject: string; readonly scopes: readonly string[]; readonly tenants?: Readonly<Record<string, readonly string[]>>; readonly emailVerified?: boolean; readonly claims?: Readonly<Record<string, JsonValue>>; }",
+    "export interface Principal { readonly subject: string; readonly scopes: readonly string[]; readonly tenants?: Readonly<Record<string, readonly string[]>>; readonly emailVerified?: boolean; readonly secondFactor?: boolean; readonly claims?: Readonly<Record<string, JsonValue>>; }",
   ],
   "PropertyClass": [
     "export interface PropertyClass<SchemaType extends TSchema, Value = Static<SchemaType>> { new (value: PropertyValue<SchemaType, Value>): DeclaredProperty<SchemaType, Value>; readonly type: IPropertyType<SchemaType, Value>; safeParse(value: unknown): ParseResult<PropertyValue<SchemaType, Value>>; readonly "~standard": StandardSchemaV1.Props<PropertyValue<SchemaType, Value>, PropertyValue<SchemaType, Value>>; with<Self extends AnyPropertyConstructor>(this: Self, options: PropertyOptions<SchemaType, Value>): Self; demo<Self extends AbstractProperty<any>>(this: new (value: never) => Self): Self; }",
@@ -5209,7 +5209,7 @@ exports[`adapters entry (contract) 1`] = `
     "type AcceptedBy<Record> = Record extends { readonly [RecordAccepts]?: infer Accepts; } ? unknown extends Accepts ? never : NonNullable<Accepts> : never;",
   ],
   "(internal) AccessDeclaration": [
-    "export type AccessDeclaration = { readonly public: true; readonly flag?: string; } | { readonly public?: false; readonly flag?: string; readonly scopes?: readonly string[]; readonly owner?: { readonly input: string; readonly claim?: string; }; readonly context?: { readonly [contextKey: string]: PrincipalValue; }; readonly tenant?: { readonly context: string; }; readonly verified?: true; };",
+    "export type AccessDeclaration = { readonly public: true; readonly flag?: string; } | { readonly public?: false; readonly flag?: string; readonly scopes?: readonly string[]; readonly owner?: { readonly input: string; readonly claim?: string; }; readonly context?: { readonly [contextKey: string]: PrincipalValue; }; readonly tenant?: { readonly context: string; }; readonly verified?: true; readonly secondFactor?: true; };",
   ],
   "(internal) ActionsOf": [
     "type ActionsOf<Repository> = Repository extends { readonly actions: readonly (infer Action)[]; } ? Action : never;",
@@ -5748,7 +5748,7 @@ exports[`adapters entry (contract) 1`] = `
     "export type PresentationText = string | Readonly<Record<string, string>>;",
   ],
   "(internal) Principal": [
-    "export interface Principal { readonly subject: string; readonly scopes: readonly string[]; readonly tenants?: Readonly<Record<string, readonly string[]>>; readonly emailVerified?: boolean; readonly claims?: Readonly<Record<string, JsonValue>>; }",
+    "export interface Principal { readonly subject: string; readonly scopes: readonly string[]; readonly tenants?: Readonly<Record<string, readonly string[]>>; readonly emailVerified?: boolean; readonly secondFactor?: boolean; readonly claims?: Readonly<Record<string, JsonValue>>; }",
   ],
   "(internal) PrincipalValue": [
     "type PrincipalValue = "subject" | "scopes" | \`claims.\${string}\`;",
@@ -6276,7 +6276,7 @@ exports[`adapters entry (contract) 1`] = `
     "export interface JwtOptions { readonly secret: string | { readonly env: string; }; readonly issuer?: string; readonly audience?: string; readonly expiresIn?: number; readonly algorithm?: JwtAlgorithm; }",
   ],
   "JwtSubject": [
-    "export interface JwtSubject { readonly subject: string; readonly scopes?: readonly string[]; readonly claims?: Principal["claims"]; }",
+    "export interface JwtSubject { readonly subject: string; readonly scopes?: readonly string[]; readonly claims?: Principal["claims"]; readonly secondFactor?: boolean; }",
   ],
   "JwtTokenOptions": [
     "export interface JwtTokenOptions { readonly expiresIn?: number; readonly use?: string; }",
@@ -6662,7 +6662,7 @@ exports[`experimental entry (not contract) 1`] = `
     "type AcceptedBy<Record> = Record extends { readonly [RecordAccepts]?: infer Accepts; } ? unknown extends Accepts ? never : NonNullable<Accepts> : never;",
   ],
   "(internal) AccessDeclaration": [
-    "export type AccessDeclaration = { readonly public: true; readonly flag?: string; } | { readonly public?: false; readonly flag?: string; readonly scopes?: readonly string[]; readonly owner?: { readonly input: string; readonly claim?: string; }; readonly context?: { readonly [contextKey: string]: PrincipalValue; }; readonly tenant?: { readonly context: string; }; readonly verified?: true; };",
+    "export type AccessDeclaration = { readonly public: true; readonly flag?: string; } | { readonly public?: false; readonly flag?: string; readonly scopes?: readonly string[]; readonly owner?: { readonly input: string; readonly claim?: string; }; readonly context?: { readonly [contextKey: string]: PrincipalValue; }; readonly tenant?: { readonly context: string; }; readonly verified?: true; readonly secondFactor?: true; };",
   ],
   "(internal) ActionsOf": [
     "type ActionsOf<Repository> = Repository extends { readonly actions: readonly (infer Action)[]; } ? Action : never;",
@@ -7531,7 +7531,7 @@ exports[`experimental entry (not contract) 1`] = `
     "type PluginOfEntry<Entry> = FormulaOfEntry<Entry> extends { readonly plugins: readonly (infer Plugin extends AnyRecordPlugin)[]; } ? Plugin : never;",
   ],
   "(internal) Principal": [
-    "export interface Principal { readonly subject: string; readonly scopes: readonly string[]; readonly tenants?: Readonly<Record<string, readonly string[]>>; readonly emailVerified?: boolean; readonly claims?: Readonly<Record<string, JsonValue>>; }",
+    "export interface Principal { readonly subject: string; readonly scopes: readonly string[]; readonly tenants?: Readonly<Record<string, readonly string[]>>; readonly emailVerified?: boolean; readonly secondFactor?: boolean; readonly claims?: Readonly<Record<string, JsonValue>>; }",
   ],
   "(internal) PrincipalValue": [
     "type PrincipalValue = "subject" | "scopes" | \`claims.\${string}\`;",
@@ -8923,6 +8923,9 @@ exports[`experimental entry (not contract) 1`] = `
   "SearchLanguage": [
     "export type SearchLanguage = "arabic" | "armenian" | "basque" | "catalan" | "danish" | "dutch" | "english" | "finnish" | "french" | "german" | "greek" | "hindi" | "hungarian" | "indonesian" | "irish" | "italian" | "lithuanian" | "nepali" | "norwegian" | "portuguese" | "romanian" | "russian" | "serbian" | "spanish" | "swedish" | "tamil" | "turkish" | "yiddish";",
   ],
+  "SecondFactorRequired": [
+    "SecondFactorRequired: import("../../index.js").DeclaredExceptionClass<undefined>",
+  ],
   "SiteDocument": [
     "export interface SiteDocument { readonly path: string; readonly paths: readonly string[]; handle(request?: Pick<HttpRequest, "header" | "method">, path?: string): Promise<HttpResult>; }",
   ],
@@ -9351,7 +9354,7 @@ exports[`steps entry (not contract) 1`] = `
     "type AcceptedBy<Record> = Record extends { readonly [RecordAccepts]?: infer Accepts; } ? unknown extends Accepts ? never : NonNullable<Accepts> : never;",
   ],
   "(internal) AccessDeclaration": [
-    "export type AccessDeclaration = { readonly public: true; readonly flag?: string; } | { readonly public?: false; readonly flag?: string; readonly scopes?: readonly string[]; readonly owner?: { readonly input: string; readonly claim?: string; }; readonly context?: { readonly [contextKey: string]: PrincipalValue; }; readonly tenant?: { readonly context: string; }; readonly verified?: true; };",
+    "export type AccessDeclaration = { readonly public: true; readonly flag?: string; } | { readonly public?: false; readonly flag?: string; readonly scopes?: readonly string[]; readonly owner?: { readonly input: string; readonly claim?: string; }; readonly context?: { readonly [contextKey: string]: PrincipalValue; }; readonly tenant?: { readonly context: string; }; readonly verified?: true; readonly secondFactor?: true; };",
   ],
   "(internal) ActionsOf": [
     "type ActionsOf<Repository> = Repository extends { readonly actions: readonly (infer Action)[]; } ? Action : never;",
@@ -10060,7 +10063,7 @@ exports[`testing entry (contract) 1`] = `
     "type AcceptedBy<Record> = Record extends { readonly [RecordAccepts]?: infer Accepts; } ? unknown extends Accepts ? never : NonNullable<Accepts> : never;",
   ],
   "(internal) AccessDeclaration": [
-    "export type AccessDeclaration = { readonly public: true; readonly flag?: string; } | { readonly public?: false; readonly flag?: string; readonly scopes?: readonly string[]; readonly owner?: { readonly input: string; readonly claim?: string; }; readonly context?: { readonly [contextKey: string]: PrincipalValue; }; readonly tenant?: { readonly context: string; }; readonly verified?: true; };",
+    "export type AccessDeclaration = { readonly public: true; readonly flag?: string; } | { readonly public?: false; readonly flag?: string; readonly scopes?: readonly string[]; readonly owner?: { readonly input: string; readonly claim?: string; }; readonly context?: { readonly [contextKey: string]: PrincipalValue; }; readonly tenant?: { readonly context: string; }; readonly verified?: true; readonly secondFactor?: true; };",
   ],
   "(internal) ActionsOf": [
     "type ActionsOf<Repository> = Repository extends { readonly actions: readonly (infer Action)[]; } ? Action : never;",
@@ -10836,7 +10839,7 @@ exports[`testing entry (contract) 1`] = `
     "export type PresentationText = string | Readonly<Record<string, string>>;",
   ],
   "(internal) Principal": [
-    "export interface Principal { readonly subject: string; readonly scopes: readonly string[]; readonly tenants?: Readonly<Record<string, readonly string[]>>; readonly emailVerified?: boolean; readonly claims?: Readonly<Record<string, JsonValue>>; }",
+    "export interface Principal { readonly subject: string; readonly scopes: readonly string[]; readonly tenants?: Readonly<Record<string, readonly string[]>>; readonly emailVerified?: boolean; readonly secondFactor?: boolean; readonly claims?: Readonly<Record<string, JsonValue>>; }",
   ],
   "(internal) PrincipalValue": [
     "type PrincipalValue = "subject" | "scopes" | \`claims.\${string}\`;",
@@ -16494,6 +16497,11 @@ exports[`afora.json schema 1`] = `
                           },
                           "type": "array",
                         },
+                        "secondFactor": {
+                          "const": true,
+                          "description": "Signed in with a second factor (docs/auth.md). Experimental.",
+                          "type": "boolean",
+                        },
                         "tenant": {
                           "additionalProperties": false,
                           "description": "The scopes may be held in the tenant this context key gives, or everywhere. Needs scopes.",
@@ -17064,6 +17072,11 @@ exports[`afora.json schema 1`] = `
                             "type": "string",
                           },
                           "type": "array",
+                        },
+                        "secondFactor": {
+                          "const": true,
+                          "description": "Signed in with a second factor (docs/auth.md). Experimental.",
+                          "type": "boolean",
                         },
                         "tenant": {
                           "additionalProperties": false,

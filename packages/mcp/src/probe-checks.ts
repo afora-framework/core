@@ -14,7 +14,7 @@ type Json = Record<string, unknown>;
 
 /** What a check is about. */
 type ProbeKind =
-	/** A caller with no valid token, or without the scopes, is refused. */
+	/** A caller with no valid token, without the scopes or the second factor, is refused. */
 	| "access"
 	/** What belongs to a caller is not read nor changed by another. */
 	| "owner"
@@ -333,15 +333,23 @@ class Probe {
 				answer,
 			);
 		}
-		if (strings(operation.access.scopes).length > 0) {
-			const token = await this.#token(operation, caller, false);
+		for (const [without, needed, what] of [
+			["scopes", strings(operation.access.scopes).length > 0, "its scopes"],
+			[
+				"secondFactor",
+				operation.access.secondFactor === true,
+				"a second factor",
+			],
+		] as const) {
+			if (!needed) continue;
+			const token = await this.#token(operation, caller, without);
 			if (token === undefined) return;
 			const answer = await this.#call(operation, input, caller, { token });
 			this.#check(
 				"access",
 				operation,
 				answer.status === 403 && isProblem(answer),
-				"403 for a caller without its scopes",
+				`403 for a caller without ${what}`,
 				answer,
 			);
 		}
@@ -713,11 +721,11 @@ class Probe {
 		);
 	}
 
-	/** A token of `caller` for the output of `operation`; none when it is open, or its secret is not known. */
+	/** A token of `caller` for the output of `operation`, with all it asks for but `without`; none when it is open, or its secret is not known. */
 	async #token(
 		{ output, access }: Operation,
 		{ subject, tenant }: Caller,
-		scoped = true,
+		without?: "scopes" | "secondFactor",
 	): Promise<string | undefined> {
 		if (!access) return undefined;
 		const { pipe } = this.#declared("outputs", output);
@@ -738,7 +746,11 @@ class Probe {
 		return signed(
 			{
 				...Object.fromEntries(claims.map((claim) => [claim, tenant])),
-				...(scoped ? { scopes, scope: scopes.join(" ") } : {}),
+				...(without === "scopes" ? {} : { scopes, scope: scopes.join(" ") }),
+				// The claim `jwt.sign` writes for a subject with `secondFactor`.
+				...(access.secondFactor === true && without !== "secondFactor"
+					? { afora_sf: true }
+					: {}),
 				sub: subject,
 				...(typeof jwt.issuer === "string" ? { iss: jwt.issuer } : {}),
 				...(typeof jwt.audience === "string" ? { aud: jwt.audience } : {}),

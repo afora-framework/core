@@ -2708,7 +2708,7 @@
 												"secondFactor": {
 													"type": "boolean",
 													"const": true,
-													"description": "The caller signed in with a second factor (docs/auth.md). An API key never does. Experimental."
+													"description": "Signed in with a second factor (docs/auth.md). Experimental."
 												}
 											},
 											"additionalProperties": false,
@@ -3263,7 +3263,7 @@
 												"secondFactor": {
 													"type": "boolean",
 													"const": true,
-													"description": "The caller signed in with a second factor (docs/auth.md). An API key never does. Experimental."
+													"description": "Signed in with a second factor (docs/auth.md). Experimental."
 												}
 											},
 											"additionalProperties": false,

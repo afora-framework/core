@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `access.secondFactor`, experimental: in the schema, validated (refused with `public`, and on an operation a queue message runs), generated, extracted back, shown in the diagram and told by `diff` when an operation stops asking for it. It needs `@afora/core` 27.2.0-beta.8 (#668).
+
 ## 27.2.0-beta.7 — 2026-12-28
 
 - A formula of a package that takes options, listed by its name alone, is generated as a call (`name({})`): it was generated as the bare factory, which threw `InvalidFormula` when the application loaded (#372).
