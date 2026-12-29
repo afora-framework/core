@@ -3411,7 +3411,11 @@ export function applicationOf<
 				}
 				cause ??= error;
 				failures[entry.name] = [
-					...((error.details as { keys?: string[] } | undefined)?.keys ?? []),
+					...((
+						error.find(InvalidEnvironment)?.details as
+							| { keys?: string[] }
+							| undefined
+					)?.keys ?? []),
 				];
 			}
 		}
