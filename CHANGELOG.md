@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### What behaves differently from beta 7
+
+- **A `restore` of a row the entity rejects, or that misses a relation, writes nothing:** it throws `InvalidRepositoryData` as before, and the row stays deleted. It was written alive first (#913).
+- **`EntityLifecycleCycle` has one more member, `"onRestore"`:** a `switch` or a `Record` over it has one more case (#913).
+- **The formula `retrievable` of `@afora/rag` is 1.1.0** and raises `retrievableRestored`. A command whose `publishEvents` has no `events` filter publishes it, and a live route of the entity follows its topic. In `afora.json`, `afora check` reports the new version and `afora upgrade-formula retrievable` records it (#913).
+
+### Repositories
+
+- **`onRestore`, a new lifecycle option of an entity,** experimental: queued when the `restore` of a repository has written the row, not `onUpdate`. It is in `describe()`, in the events a formula gives, in subscriptions and in `afora.json` (#913).
+
 ### Security
 
 - **A recipe parses what another API answers** before a use case trusts it, and gives a `502` when it does not fit. See [Parse what another API answers](docs/recipes/parse-another-api.md) (#274).

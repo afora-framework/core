@@ -121,6 +121,20 @@ describe("the index of retrievable", () => {
 		expect(app.embedded).toEqual([]);
 	});
 
+	test("a restored row is retrieved again without rebuild (#913)", async () => {
+		const app = articlesOf(undefined, { soft: true });
+		const { item } = await app.run("create", article);
+		await app.drain();
+		await app.run("delete", { id: item.id });
+		await app.drain();
+		expect(await app.held()).toEqual([]);
+		await app.run("restore", { id: item.id });
+		await app.drain();
+		expect((await app.held()).map((hit) => hit.id)).toEqual([
+			`Article:${item.id}:0`,
+		]);
+	});
+
 	test("reads the row again when it changed while being embedded (#402)", async () => {
 		const store = inMemoryVectorStore();
 		let status = "live";
