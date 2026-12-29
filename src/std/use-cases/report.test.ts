@@ -178,6 +178,15 @@ describe("report", () => {
 		).rejects.toThrow('"by" is not declared');
 	});
 
+	test("report keeps access.secondFactor for the outputs to ask (#663)", async () => {
+		const Report = ctx.report(await seeded(), {
+			owner,
+			give,
+			access: { secondFactor: true },
+		});
+		expect(Report.access).toEqual({ secondFactor: true });
+	});
+
 	test("OpenAPI and the client describe the answer of report (#663)", async () => {
 		const { All, provider } = ordersOf();
 		const Report = ctx.report(
