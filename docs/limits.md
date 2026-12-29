@@ -285,6 +285,10 @@ Of [`@afora/payments/plans`](plans-and-seats.md):
 - **On Workers an environment and a provider are made once per isolate,** from the variables of then. String variables and secrets, and JSON variables as their JSON text, reach `process.env`; other bindings do not. Import a binding that is an object from `cloudflare:workers`. A connection that holds a socket cannot be shared between requests. See [Bindings a provider needs](recipes/cloudflare-workers.md#bindings-a-provider-needs).
 - **`login` keeps one dummy hash per hasher, shared by requests.** On Workers, a hasher whose `hash` waits on I/O of a request that is cancelled can leave it pending, so give a hasher that does no I/O. See [Passwords](recipes/cloudflare-workers.md#passwords).
 
+## The agent-built evaluation
+
+- **Briefs 6 to 8, the variant without formulas and the second provider have not been run with a model,** so no rate or cost of them is known. The adapter of OpenRouter was tested with a fake `fetch`, never against the service. The concurrent checks are sent to one process. See [Not yet run](../examples/agent-built/README.md#not-yet-run).
+
 ## Stability
 
 An experimental part may change in any release, outside [the compatibility policy](../VERSIONING.md#what-is-not-the-contract). Pin the version if you depend on one. [API tiers](api-tiers.md) lists the tier of every export.
