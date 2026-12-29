@@ -756,7 +756,7 @@ The check alone does not stop two concurrent calls from reading the same count; 
 
 #### Children with a find
 
-Experimental. `include` loads the children of each entity a `find` gives, or their number, with one query for each include:
+Experimental. `include` loads the children of each entity a `find` gives, their number, or values added up over them, with one query for each include:
 
 <!-- docs:code skip: two steps of a steps array, shown alone -->
 ```ts
@@ -774,7 +774,7 @@ Experimental. `include` loads the children of each entity a `find` gives, or the
 
 - Each key is a repository in `dependencies` whose `parents` name the repository read, so `describe()` and the graph show what the use case reads. An include that is not one, or a relation no `parents` declares, is an `InvalidUseCaseStep` (`invalid_include`) when the use case is declared.
 - `as` is `{ entity, languages, versions }`, or a list of those for a read that gives a list (in `items` for `findPage` and `findCursor`). With `strictSteps`, TypeScript knows both.
-- The options are `where`, `orderBy`, `limit` (per entity), `count` and `by`, whose values take references. What each does, and what the provider needs, is in [Include](repositories.md#include).
+- The options are `where`, `orderBy`, `limit` (per entity), `count`, `by` and `give`. Their values take references, except those of `give`, which is written out. What each does, and what the provider needs, is in [Include](repositories.md#include).
 - A repository is included once in a step: for its children and their number, use two steps.
 
 #### Full-text search in a step

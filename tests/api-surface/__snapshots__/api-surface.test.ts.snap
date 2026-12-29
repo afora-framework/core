@@ -311,8 +311,11 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) CheckViewed": [
     "type CheckViewed<Viewed, Reference, Source, Lacking, Scope> = { readonly view: Viewed; readonly of: CheckReference<Reference, Source | Lacking, Scope>; };",
   ],
+  "(internal) CheckedGive": [
+    "type CheckedGive<Include, Repository> = Include extends { readonly give: infer Give; } ? { readonly give: { readonly [Name in keyof Give]: AggregateValue<EntityOfRepository<Repository>>; }; } : unknown;",
+  ],
   "(internal) CheckedIncludes": [
-    "type CheckedIncludes<Includes> = { readonly [Name in keyof Includes]: Includes[Name] extends { readonly repository: infer Repository extends AnyRepository; } ? RepositoryInclude<Repository> & UnknownKeys<Includes[Name], Repository> : Includes[Name]; };",
+    "type CheckedIncludes<Includes> = { readonly [Name in keyof Includes]: Includes[Name] extends { readonly repository: infer Repository extends AnyRepository; } ? RepositoryInclude<Repository> & UnknownKeys<Includes[Name], Repository> & CheckedGive<Includes[Name], Repository> : Includes[Name]; };",
   ],
   "(internal) CheckedPath": [
     "type CheckedPath<Path, Source> = [ FieldAt<Source, Path> ] extends [ never ] ? PathsOf<Source> : Path;",
@@ -866,13 +869,13 @@ exports[`exports of the package and their declarations 1`] = `
     "export type ImportRunMaker = <Repository extends AnyRepository>(repository: Repository & UseCaseTarget<Repository, "create">, options: StdImportOptions<Repository> & { readonly storage: ServiceDeclaration<TransferStorage>; readonly route?: never; }) => TransferRunUseCase<Repository>;",
   ],
   "(internal) IncludeStep": [
-    "type IncludeStep<Step, Includes, Method, Dependencies, Scope> = CallStep<Step, Method, Scope> extends [ infer Checked, infer Result ] ? [ { readonly [Key in keyof Checked]: Key extends "include" ? StepValueCheck<Checked[Key], unknown, Scope> : Checked[Key]; }, IncludedIn<Result, IncludesOf<Includes, Dependencies>> ] : never;",
+    "type IncludeStep<Step, Includes, Method, Dependencies, Scope> = CallStep<Step, Method, Scope> extends [ infer Checked, infer Result ] ? [ { readonly [Key in keyof Checked]: Key extends "include" ? StepValueCheck<Checked[Key], unknown, Scope> : Checked[Key]; }, IncludedIn<Result, IncludesOf<ResultKeys<Includes>, Dependencies>> ] : never;",
   ],
   "(internal) IncludedIn": [
     "type IncludedIn<Result, Includes> = Result extends undefined ? undefined : Result extends readonly (infer Entity)[] ? WithIncludes<Entity, Includes>[] : Result extends { readonly items: readonly (infer Entity)[]; } ? Omit<Result, "items"> & { readonly items: readonly WithIncludes<Entity, Includes>[]; } : WithIncludes<Result, Includes>;",
   ],
   "(internal) IncludesOf": [
-    "type IncludesOf<Includes, Dependencies> = { readonly [Name in keyof Includes]: { readonly repository: Name extends keyof Dependencies ? Dependencies[Name] : never; } & (Includes[Name] extends { readonly count: true; } ? { readonly count: true; } : unknown); };",
+    "type IncludesOf<Includes, Dependencies> = { readonly [Name in keyof Includes]: { readonly repository: Name extends keyof Dependencies ? Dependencies[Name] : never; } & (Includes[Name] extends { readonly count: true; } ? { readonly count: true; } : unknown) & (Includes[Name] extends { readonly give: infer Give; } ? { readonly give: Give; } : unknown); };",
   ],
   "(internal) IncludingMethod": [
     "type IncludingMethod = \`findBy\${string}\` | \`findManyBy\${string}\` | "findMany" | "findPage" | "findCursor";",
@@ -1599,6 +1602,15 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) ReplacedDeclaration": [
     "type ReplacedDeclaration<Declaration> = Declaration extends UseCaseDependency ? Declaration : UseCaseDependency;",
   ],
+  "(internal) ReportInput": [
+    "type ReportInput<Repository, Options> = ([ WhereKeys<Options> ] extends [ never ] ? unknown : { readonly [Key in WhereKeys<Options> & KeyOf<Repository>]: FieldAt<Props<Repository>, Key>; }) & FilterInput<Repository, Options> & IBlueprintCollection;",
+  ],
+  "(internal) ReportMaker": [
+    "export type ReportMaker = <Repository extends AnyRepository, const Options extends StdReportOptions<Repository> & StdNoHookOptions>(repository: Repository & UseCaseTarget<Repository, "aggregate">, options: Options) => StepsUseCaseConstructor<ReportInput<Repository, Options>, { readonly items: IBlueprintList<PropertyClass<TUnknown, ReportRow<Repository, Options>>>; }, { readonly repository: Repository; }, OwnerContext<Repository, Options>>;",
+  ],
+  "(internal) ReportRow": [
+    "type ReportRow<Repository, Options> = AggregateRow<EntityOf<Repository>, Options extends { readonly by: infer By extends readonly unknown[]; } ? By : readonly [ ], Options extends { readonly give: infer Give; } ? Give : never>;",
+  ],
   "(internal) RepositoryAggregate": [
     "export interface RepositoryAggregate<Entity = unknown> { aggregate<const Give extends Readonly<Record<string, AggregateValue<Entity>>>, const By extends readonly AggregateGroup<Entity>[] = readonly [ ]>(options: AggregateOptions<Entity, By, Give>): Promise<AggregateRow<Entity, By, Give>[]>; }",
   ],
@@ -1719,6 +1731,9 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "(internal) Result": [
     "type Result<Output> = SuccessResult<Output> | FailureResult;",
+  ],
+  "(internal) ResultKeys": [
+    "type ResultKeys<Includes> = { readonly [Name in keyof Includes]: Pick<Includes[Name], Extract<keyof Includes[Name], "count" | "give">>; };",
   ],
   "(internal) ResultOf": [
     "type ResultOf<Value> = [ Value ] extends [ Fn ] ? Awaited<ReturnType<Value>> : unknown;",
@@ -1996,6 +2011,9 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "(internal) StdRegisterOptions": [
     "interface StdRegisterOptions<Repository> extends StdCreateOptions<Repository> { readonly takesTokenKeys?: true; readonly verify?: { readonly job: string; readonly expiresIn?: EntityDuration; }; }",
+  ],
+  "(internal) StdReportOptions": [
+    "export interface StdReportOptions<Repository> extends StdUseCaseOptions, StdOwnerOption<Repository> { readonly where?: readonly KeyOf<Repository>[]; readonly filter?: StdListOptions<Repository>["filter"]; readonly by?: readonly AggregateGroup<EntityOf<Repository>>[]; readonly give: Readonly<Record<string, AggregateValue<EntityOf<Repository>>>>; readonly maxGroups?: number; }",
   ],
   "(internal) StdSearchOptions": [
     "export interface StdSearchOptions<Repository> extends StdUseCaseOptions, StdOwnerOption<Repository> { readonly maxLimit?: number; readonly excerpts?: boolean; }",
@@ -3567,7 +3585,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type RepositoryFindManyBy<Entity, Actions extends string = string> = { readonly [Key in EntityNonUniqueKeyOf<Entity> as \`findManyBy\${Capitalize<Key>}\` extends Actions ? \`findManyBy\${Capitalize<Key>}\` : never]: { <const Includes extends RepositoryIncludes>(value: QueryValueOf<ValueAt<Entity, Key>>, options: RepositoryIncludeOptions<Includes>): Promise<ReadWithIncludes<Entity, Includes>[]>; (value: QueryValueOf<ValueAt<Entity, Key>>): Promise<EntityInstanceOf<Entity>[]>; }; };",
   ],
   "RepositoryInclude": [
-    "export interface RepositoryInclude<Repository extends AnyRepository = AnyRepository> { readonly repository: Repository; readonly where?: RepositoryWhere<EntityOfRepository<Repository>>; readonly orderBy?: readonly RepositoryOrder<EntityKeyOf<EntityOfRepository<Repository>>>[]; readonly limit?: number; readonly count?: true; readonly by?: string; }",
+    "export interface RepositoryInclude<Repository extends AnyRepository = AnyRepository> { readonly repository: Repository; readonly where?: RepositoryWhere<EntityOfRepository<Repository>>; readonly orderBy?: readonly RepositoryOrder<EntityKeyOf<EntityOfRepository<Repository>>>[]; readonly limit?: number; readonly count?: true; readonly give?: Readonly<Record<string, AggregateValue>>; readonly by?: string; }",
   ],
   "RepositoryIncludes": [
     "export type RepositoryIncludes = Readonly<Record<string, RepositoryInclude>>;",
@@ -3843,7 +3861,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export interface StdTokenOptions extends DescribedJwtOptions { readonly refresh?: { readonly expiresIn: number; }; readonly scopes?: readonly string[]; readonly scopesFrom?: string; readonly claims?: { readonly [claim: string]: string; }; readonly versionFrom?: string; readonly rotate?: boolean; }",
   ],
   "StdUseCaseContext": [
-    "export interface StdUseCaseContext { readonly create: CreateMaker; readonly get: GetMaker; readonly list: ListMaker; readonly update: UpdateMaker; readonly delete: DeleteMaker; readonly restore: RestoreMaker; readonly search: SearchMaker; readonly export: ExportMaker; readonly exportRun: ExportRunMaker; readonly import: ImportMaker; readonly importRun: ImportRunMaker; readonly transferStatus: TransferStatusMaker; readonly publish: PublishMaker; readonly unpublish: PublishMaker; readonly archive: ArchiveMaker; readonly unarchive: ArchiveMaker; readonly tag: TagMaker; readonly untag: TagMaker; readonly register: RegisterMaker; readonly login: LoginMaker; readonly changePassword: ChangePasswordMaker; readonly refresh: RefreshMaker; readonly logout: LogoutMaker; readonly sessionList: SessionListMaker; readonly sessionRevoke: SessionRevokeMaker; readonly sessionRevokeAll: SessionRevokeAllMaker; readonly loginVerify: LoginVerifyMaker; readonly totpStart: TotpStartMaker; readonly totpConfirm: TotpConfirmMaker; readonly totpStop: TotpStopMaker; readonly totpRecovery: TotpRecoveryMaker; readonly emailLinkStart: EmailLinkStartMaker; readonly emailLinkSend: EmailLinkSendMaker; readonly emailLinkFinish: EmailLinkFinishMaker; readonly oauthStart: OAuthStartMaker; readonly oauthCallback: OAuthCallbackMaker; readonly oauthLinkStart: OAuthLinkStartMaker; readonly oauthLink: OAuthLinkMaker; readonly passwordResetStart: PasswordResetStartMaker; readonly passwordResetSend: PasswordResetSendMaker; readonly passwordResetFinish: PasswordResetFinishMaker; readonly emailVerifyStart: EmailVerifyStartMaker; readonly emailVerifySend: EmailVerifySendMaker; readonly emailVerifyFinish: EmailVerifyFinishMaker; readonly changeEmail: ChangeEmailMaker; readonly apiKeyCreate: ApiKeyCreateMaker; readonly apiKeyRevoke: ApiKeyRevokeMaker; readonly teamCreate: TeamCreateMaker; readonly teamInvite: TeamInviteMaker; readonly teamInviteSend: TeamInviteSendMaker; readonly teamInvitations: TeamInvitationsMaker; readonly teamJoin: TeamJoinMaker; readonly teamRole: TeamRoleMaker; readonly teamRemove: TeamRemoveMaker; readonly auditOf: AuditOfMaker; readonly auditLog: AuditLogMaker; }",
+    "export interface StdUseCaseContext { readonly create: CreateMaker; readonly get: GetMaker; readonly list: ListMaker; readonly update: UpdateMaker; readonly delete: DeleteMaker; readonly restore: RestoreMaker; readonly search: SearchMaker; readonly report: ReportMaker; readonly export: ExportMaker; readonly exportRun: ExportRunMaker; readonly import: ImportMaker; readonly importRun: ImportRunMaker; readonly transferStatus: TransferStatusMaker; readonly publish: PublishMaker; readonly unpublish: PublishMaker; readonly archive: ArchiveMaker; readonly unarchive: ArchiveMaker; readonly tag: TagMaker; readonly untag: TagMaker; readonly register: RegisterMaker; readonly login: LoginMaker; readonly changePassword: ChangePasswordMaker; readonly refresh: RefreshMaker; readonly logout: LogoutMaker; readonly sessionList: SessionListMaker; readonly sessionRevoke: SessionRevokeMaker; readonly sessionRevokeAll: SessionRevokeAllMaker; readonly loginVerify: LoginVerifyMaker; readonly totpStart: TotpStartMaker; readonly totpConfirm: TotpConfirmMaker; readonly totpStop: TotpStopMaker; readonly totpRecovery: TotpRecoveryMaker; readonly emailLinkStart: EmailLinkStartMaker; readonly emailLinkSend: EmailLinkSendMaker; readonly emailLinkFinish: EmailLinkFinishMaker; readonly oauthStart: OAuthStartMaker; readonly oauthCallback: OAuthCallbackMaker; readonly oauthLinkStart: OAuthLinkStartMaker; readonly oauthLink: OAuthLinkMaker; readonly passwordResetStart: PasswordResetStartMaker; readonly passwordResetSend: PasswordResetSendMaker; readonly passwordResetFinish: PasswordResetFinishMaker; readonly emailVerifyStart: EmailVerifyStartMaker; readonly emailVerifySend: EmailVerifySendMaker; readonly emailVerifyFinish: EmailVerifyFinishMaker; readonly changeEmail: ChangeEmailMaker; readonly apiKeyCreate: ApiKeyCreateMaker; readonly apiKeyRevoke: ApiKeyRevokeMaker; readonly teamCreate: TeamCreateMaker; readonly teamInvite: TeamInviteMaker; readonly teamInviteSend: TeamInviteSendMaker; readonly teamInvitations: TeamInvitationsMaker; readonly teamJoin: TeamJoinMaker; readonly teamRole: TeamRoleMaker; readonly teamRemove: TeamRemoveMaker; readonly auditOf: AuditOfMaker; readonly auditLog: AuditLogMaker; }",
   ],
   "StdUseCaseErrors": [
     "export interface StdUseCaseErrors { readonly notFound?: AnyExceptionClass; readonly conflict?: AnyExceptionClass; readonly invalid?: AnyExceptionClass; readonly owner?: AnyExceptionClass; }",
@@ -3873,7 +3891,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type StepFindTarget<Dependencies> = { [Key in RepositoryKeys<Dependencies>]: \`\${Key}.\${Extract<ActionsOf<Dependencies[Key]>, StepReadAction>}\`; }[RepositoryKeys<Dependencies>];",
   ],
   "StepInclude": [
-    "export interface StepInclude { readonly where?: StepValue; readonly orderBy?: StepValue; readonly limit?: StepValue; readonly count?: true; readonly by?: string; }",
+    "export interface StepInclude { readonly where?: StepValue; readonly orderBy?: StepValue; readonly limit?: StepValue; readonly count?: true; readonly give?: Readonly<Record<string, AggregateValue>>; readonly by?: string; }",
   ],
   "StepReadAction": [
     "export type StepReadAction = \`findBy\${string}\` | \`findManyBy\${string}\` | "findMany" | "exists" | "findPage" | "findCursor" | "count" | "aggregate" | "search";",
@@ -4161,7 +4179,7 @@ exports[`exports of the package and their declarations 1`] = `
     "WebhookSecretMissing: import("../../index.js").DeclaredExceptionClass<{ readonly variables: readonly string[]; }>",
   ],
   "WithIncludes": [
-    "export type WithIncludes<Entity, Includes> = { readonly entity: Entity; } & { readonly [Name in keyof Includes]: Includes[Name] extends { readonly count: true; } ? number : Includes[Name] extends { readonly repository: infer Repository; } ? EntityInstanceOf<EntityOfRepository<Repository>>[] : never; };",
+    "export type WithIncludes<Entity, Includes> = { readonly entity: Entity; } & { readonly [Name in keyof Includes]: Includes[Name] extends { readonly count: true; } ? number : Includes[Name] extends { readonly repository: infer Repository; readonly give: infer Give; } ? AggregateRow<EntityOfRepository<Repository>, readonly [ ], Give> : Includes[Name] extends { readonly repository: infer Repository; } ? EntityInstanceOf<EntityOfRepository<Repository>>[] : never; };",
   ],
   "applicationOf": [
     "export declare function applicationOf<const Name extends string, const Extended extends readonly AnyApplication[] = readonly [ ], const Properties extends ApplicationCollections["properties"] = Record<never, never>, const Blueprints extends ApplicationCollections["blueprints"] = Record<never, never>, const Records extends ApplicationCollections["records"] = Record<never, never>, const Entities extends ApplicationCollections["entities"] = Record<never, never>, const Environments extends ApplicationCollections["environments"] = Record<never, never>, const Repositories extends ApplicationCollections["repositories"] = Record<never, never>, const UseCases extends ApplicationCollections["useCases"] = Record<never, never>, const Commands extends ApplicationCollections["commands"] = Record<never, never>, const Outputs extends ApplicationCollections["outputs"] = Record<never, never>, const Exceptions extends ApplicationCollections["exceptions"] = Record<never, never>, Services extends ServiceFactories = Record<never, never>, const Jobs extends JobCollection = Record<never, never>, const Schedules extends ScheduleCollection = Record<never, never>>(settings: ApplicationSettings<Name, Extended, { properties: Properties; blueprints: Blueprints; records: Records; entities: Entities; environments: Environments; repositories: Repositories; useCases: UseCases; commands: Commands; outputs: Outputs; exceptions: Exceptions; }, Services, Jobs, Schedules>): IApplication<Name, MergedCollections<{ properties: Properties; blueprints: Blueprints; records: Records; entities: Entities; environments: Environments; repositories: Repositories; useCases: UseCases; commands: Commands; outputs: Outputs; exceptions: Exceptions; }, Extended>, MergedServices<Services, Extended>, JobHandles<Jobs, Commands & InheritedCommands<Extended>> & InheritedJobs<Extended>, ScheduleHandles<Schedules> & InheritedSchedules<Extended>>;",
@@ -5217,6 +5235,12 @@ exports[`adapters entry (contract) 1`] = `
   "(internal) AggregatePeriod": [
     "export type AggregatePeriod = "hour" | "day" | "week" | "month" | "year";",
   ],
+  "(internal) AggregateRow": [
+    "export type AggregateRow<Entity, By extends readonly unknown[], Give> = Flat<{ readonly [Group in By[number] as IsHeld<Entity, Group> extends true ? GroupName<Group> : never]: GroupValue<Entity, Group>; } & { readonly [Group in By[number] as IsHeld<Entity, Group> extends true ? never : GroupName<Group>]?: NonNullable<GroupValue<Entity, Group>>; } & { readonly [Name in keyof Give as IsGiven<Entity, By, Give[Name]> extends true ? Name : never]: SureValue<Entity, Give[Name]>; } & { readonly [Name in keyof Give as IsGiven<Entity, By, Give[Name]> extends true ? never : Name]?: GivenValue<Entity, Give[Name]>; }>;",
+  ],
+  "(internal) AggregateValue": [
+    "export type AggregateValue<Entity = unknown> = "count" | { readonly sum: KeyHolding<Entity, number | Carried>; } | { readonly avg: KeyHolding<Entity, number | Carried>; } | { readonly min: KeyHolding<Entity, number | string | Carried>; } | { readonly max: KeyHolding<Entity, number | string | Carried>; } | { readonly countDistinct: KeyHolding<Entity, Scalar>; };",
+  ],
   "(internal) AnyBlueprint": [
     "export type AnyBlueprint = IBlueprint<any, boolean>;",
   ],
@@ -5310,8 +5334,14 @@ exports[`adapters entry (contract) 1`] = `
   "(internal) BlueprintValue": [
     "export type BlueprintValue<Properties extends IBlueprintCollection> = CollectionValue<Properties, "value">;",
   ],
+  "(internal) Carried": [
+    "type Carried = { readonly amount: number; readonly currency: string; };",
+  ],
+  "(internal) CheckedGive": [
+    "type CheckedGive<Include, Repository> = Include extends { readonly give: infer Give; } ? { readonly give: { readonly [Name in keyof Give]: AggregateValue<EntityOfRepository<Repository>>; }; } : unknown;",
+  ],
   "(internal) CheckedIncludes": [
-    "type CheckedIncludes<Includes> = { readonly [Name in keyof Includes]: Includes[Name] extends { readonly repository: infer Repository extends AnyRepository; } ? RepositoryInclude<Repository> & UnknownKeys<Includes[Name], Repository> : Includes[Name]; };",
+    "type CheckedIncludes<Includes> = { readonly [Name in keyof Includes]: Includes[Name] extends { readonly repository: infer Repository extends AnyRepository; } ? RepositoryInclude<Repository> & UnknownKeys<Includes[Name], Repository> & CheckedGive<Includes[Name], Repository> : Includes[Name]; };",
   ],
   "(internal) Cleared": [
     "Cleared: unique symbol",
@@ -5499,6 +5529,9 @@ exports[`adapters entry (contract) 1`] = `
   "(internal) FlagDescription": [
     "export interface FlagDescription { readonly from: string; readonly field: FieldDescription; readonly default?: unknown; readonly visible?: true; }",
   ],
+  "(internal) Flat": [
+    "type Flat<Value> = { [Key in keyof Value]: Value[Key]; };",
+  ],
   "(internal) FormulaChange": [
     "export type FormulaChange = "restore" | "publish" | "unpublish" | "archive" | "unarchive" | "tag" | "untag" | "register" | "apiKeyCreate" | "apiKeyRevoke" | "search";",
   ],
@@ -5528,6 +5561,15 @@ exports[`adapters entry (contract) 1`] = `
   ],
   "(internal) FormulaUseCase": [
     "export interface FormulaUseCase { readonly plugin: AnyUseCasePlugin | string; readonly options?: Readonly<Record<string, unknown>>; readonly route?: RouteSettings; readonly access?: AccessDeclaration; }",
+  ],
+  "(internal) GivenValue": [
+    "type GivenValue<Entity, Value> = Value extends "count" | { readonly countDistinct: unknown; } ? number : Value extends { readonly sum: infer Key; } | { readonly avg: infer Key; } | { readonly min: infer Key; } | { readonly max: infer Key; } ? NonNullable<ValueAt<Entity, Key>> : never;",
+  ],
+  "(internal) GroupName": [
+    "type GroupName<Group> = Group extends string ? Group : Group extends { readonly key: infer Key extends string; } ? Key : "currency";",
+  ],
+  "(internal) GroupValue": [
+    "type GroupValue<Entity, Group> = Group extends string ? ValueAt<Entity, Group> : string;",
   ],
   "(internal) IBlueprint": [
     "export interface IBlueprint<Properties extends IBlueprintCollection, Optional extends boolean = false> { readonly [Kind]: "blueprint"; readonly plugins: readonly IBlueprintPlugin[]; readonly properties: Properties; readonly schema: ISchema<BlueprintSchema<Properties>, BlueprintData<Properties>>; readonly optional: Optional; safeParse(value: unknown): ParseResult<OptionalValue<BlueprintValue<Properties>, Optional>>; parse(value: unknown): OptionalValue<BlueprintValue<Properties>, Optional>; readonly "~standard": StandardSchemaV1.Props<Optional extends true ? BlueprintInput<Properties> | undefined : BlueprintInput<Properties>, OptionalValue<BlueprintValue<Properties>, Optional>>; join<const Blueprints extends readonly AnyBlueprint[]>(...blueprints: Blueprints): IBlueprint<JoinedProperties<readonly [ { readonly properties: Properties; }, ...Blueprints ]>>; }",
@@ -5595,6 +5637,15 @@ exports[`adapters entry (contract) 1`] = `
   "(internal) InstanceIdOf": [
     "type InstanceIdOf<Instance> = Instance extends { readonly id: infer Id; } ? Id : string;",
   ],
+  "(internal) IsCount": [
+    "type IsCount<Value> = Value extends "count" | { readonly countDistinct: unknown; } ? true : false;",
+  ],
+  "(internal) IsGiven": [
+    "type IsGiven<Entity, By extends readonly unknown[], Value> = IsCount<Value> extends true ? true : By extends readonly [ ] ? false : number extends By["length"] ? false : IsHeld<Entity, Value[keyof Value]>;",
+  ],
+  "(internal) IsHeld": [
+    "type IsHeld<Entity, Group> = undefined extends ValueAt<Entity, Group extends string ? Group : Group extends { readonly key: infer Key; } ? Key : Group extends { readonly currency: infer Key; } ? Key : never> ? false : true;",
+  ],
   "(internal) Issue": [
     "export interface Issue extends StandardSchemaV1.Issue { readonly code: IssueCode; readonly path: readonly (string | number)[]; readonly source: string; readonly cause?: Exception; }",
     "interface Issue { readonly message: string; readonly path?: ReadonlyArray<PropertyKey | PathSegment> | undefined; }",
@@ -5638,6 +5689,9 @@ exports[`adapters entry (contract) 1`] = `
   ],
   "(internal) JsonVariant": [
     "type JsonVariant<Key extends string, Variants, Data> = Data extends { readonly [Name in Key]: infer Tag extends keyof Variants; } ? Variants[Tag] extends AnyRecordClass ? { readonly [Name in Key]: Tag; } & JsonOfRecord<Variants[Tag], Data> : Variants[Tag] extends { readonly properties: infer Properties extends IBlueprintCollection; } ? JsonKeys<Properties, Data, never> : Data : Data;",
+  ],
+  "(internal) KeyHolding": [
+    "type KeyHolding<Entity, Wanted> = unknown extends Entity ? string : { [Key in EntityKeyOf<Entity>]: Key extends keyof EntityValueOf<Entity> ? [ NonNullable<EntityValueOf<Entity>[Key]> ] extends [ Wanted ] ? Key : never : never; }[EntityKeyOf<Entity>];",
   ],
   "(internal) LanguagesOf": [
     "type LanguagesOf<Field> = Field extends IBlueprint<infer Properties, boolean> ? [ Extract<Properties[keyof Properties], LocalizedDefault> ] extends [ never ] ? never : keyof Properties & string : never;",
@@ -5889,7 +5943,7 @@ exports[`adapters entry (contract) 1`] = `
     "export type RepositoryFindManyBy<Entity, Actions extends string = string> = { readonly [Key in EntityNonUniqueKeyOf<Entity> as \`findManyBy\${Capitalize<Key>}\` extends Actions ? \`findManyBy\${Capitalize<Key>}\` : never]: { <const Includes extends RepositoryIncludes>(value: QueryValueOf<ValueAt<Entity, Key>>, options: RepositoryIncludeOptions<Includes>): Promise<ReadWithIncludes<Entity, Includes>[]>; (value: QueryValueOf<ValueAt<Entity, Key>>): Promise<EntityInstanceOf<Entity>[]>; }; };",
   ],
   "(internal) RepositoryInclude": [
-    "export interface RepositoryInclude<Repository extends AnyRepository = AnyRepository> { readonly repository: Repository; readonly where?: RepositoryWhere<EntityOfRepository<Repository>>; readonly orderBy?: readonly RepositoryOrder<EntityKeyOf<EntityOfRepository<Repository>>>[]; readonly limit?: number; readonly count?: true; readonly by?: string; }",
+    "export interface RepositoryInclude<Repository extends AnyRepository = AnyRepository> { readonly repository: Repository; readonly where?: RepositoryWhere<EntityOfRepository<Repository>>; readonly orderBy?: readonly RepositoryOrder<EntityKeyOf<EntityOfRepository<Repository>>>[]; readonly limit?: number; readonly count?: true; readonly give?: Readonly<Record<string, AggregateValue>>; readonly by?: string; }",
   ],
   "(internal) RepositoryIncludeOptions": [
     "export interface RepositoryIncludeOptions<Includes> { readonly include: Includes & CheckedIncludes<Includes>; }",
@@ -5962,6 +6016,9 @@ exports[`adapters entry (contract) 1`] = `
   ],
   "(internal) RouteSuccessStatus": [
     "export type RouteSuccessStatus = 200 | 201 | 202 | 204;",
+  ],
+  "(internal) Scalar": [
+    "type Scalar = string | number | bigint | boolean;",
   ],
   "(internal) ScheduleDescription": [
     "export type ScheduleDescription = ScheduleSettings & { readonly from: string; };",
@@ -6054,7 +6111,7 @@ exports[`adapters entry (contract) 1`] = `
     "type StepHandlerDescription = Omit<StepHandler, "steps"> & { readonly steps: readonly UseCaseStepDescription[]; };",
   ],
   "(internal) StepInclude": [
-    "export interface StepInclude { readonly where?: StepValue; readonly orderBy?: StepValue; readonly limit?: StepValue; readonly count?: true; readonly by?: string; }",
+    "export interface StepInclude { readonly where?: StepValue; readonly orderBy?: StepValue; readonly limit?: StepValue; readonly count?: true; readonly give?: Readonly<Record<string, AggregateValue>>; readonly by?: string; }",
   ],
   "(internal) StepOperand": [
     "export type StepOperand = StepReference | string | number | boolean | null | readonly StepOperand[] | { readonly literal: StepValue; } | StepExpression;",
@@ -6106,6 +6163,9 @@ exports[`adapters entry (contract) 1`] = `
   ],
   "(internal) SuccessResult": [
     "interface SuccessResult<Output> { readonly value: Output; readonly issues?: undefined; }",
+  ],
+  "(internal) SureValue": [
+    "type SureValue<Entity, Value> = IsCount<Value> extends true ? number : GivenValue<Entity, Value>;",
   ],
   "(internal) TeamDescription": [
     "export interface TeamDescription { readonly from: string; readonly keys?: string; readonly invitations?: string; readonly verified?: string; readonly teams: string; readonly members: string; readonly accounts: string; readonly context: string; readonly roles: TeamRoles; readonly owner: string; readonly manage: string; }",
@@ -6187,6 +6247,7 @@ exports[`adapters entry (contract) 1`] = `
   ],
   "(internal) ValueAt": [
     "type ValueAt<Entity, Key extends string> = Key extends keyof EntityValueOf<Entity> ? EntityValueOf<Entity>[Key] : never;",
+    "type ValueAt<Entity, Key> = Key extends keyof EntityValueOf<Entity> ? EntityValueOf<Entity>[Key] : unknown;",
   ],
   "(internal) VariantMember": [
     "type VariantMember<Key extends string, Tag, Variant, Mode extends FieldMode> = Variant extends AnyRecordClass ? Mode extends "value" ? InstanceType<Variant> : Mode extends "input" ? InstanceType<Variant> | Evaluate<{ readonly [Name in Key]: Tag; } & RecordInput<Variant>> : Evaluate<{ readonly [Name in Key]: Tag; } & RecordValueOf<Variant, "data">> : Evaluate<{ readonly [Name in Key]: Tag; } & FieldValue<Variant, Mode>>;",
@@ -6198,7 +6259,7 @@ exports[`adapters entry (contract) 1`] = `
     "type VariantValue<Key extends string, Variants, Mode extends FieldMode> = 0 extends 1 & Variants ? any : { [Tag in keyof Variants & string]: VariantMember<Key, Tag, Variants[Tag], Mode>; }[keyof Variants & string];",
   ],
   "(internal) WithIncludes": [
-    "export type WithIncludes<Entity, Includes> = { readonly entity: Entity; } & { readonly [Name in keyof Includes]: Includes[Name] extends { readonly count: true; } ? number : Includes[Name] extends { readonly repository: infer Repository; } ? EntityInstanceOf<EntityOfRepository<Repository>>[] : never; };",
+    "export type WithIncludes<Entity, Includes> = { readonly entity: Entity; } & { readonly [Name in keyof Includes]: Includes[Name] extends { readonly count: true; } ? number : Includes[Name] extends { readonly repository: infer Repository; readonly give: infer Give; } ? AggregateRow<EntityOfRepository<Repository>, readonly [ ], Give> : Includes[Name] extends { readonly repository: infer Repository; } ? EntityInstanceOf<EntityOfRepository<Repository>>[] : never; };",
   ],
   "ApplicationDescription": [
     "export interface ApplicationDescription { readonly name: string; readonly extends: readonly string[]; readonly provider?: ProviderDescription | ProviderReference; readonly providers?: Readonly<Record<string, ProviderDescription & { readonly from: string; }>>; readonly log?: LogDescription | { readonly kind: "opaque"; }; readonly trace?: { readonly kind: "opaque"; }; readonly runtime?: { readonly clock?: { readonly kind: "opaque"; }; readonly idGenerator?: { readonly kind: "opaque"; }; readonly random?: { readonly kind: "opaque"; }; readonly hasher?: { readonly kind: "opaque"; }; readonly counter?: { readonly kind: "opaque"; }; }; readonly publishers?: Readonly<Record<string, { readonly from: string; }>>; readonly queues?: Readonly<Record<string, QueueDescription>>; readonly jobs?: Readonly<Record<string, JobDescription>>; readonly schedules?: Readonly<Record<string, ScheduleDescription>>; readonly flags?: Readonly<Record<string, FlagDescription>>; readonly teams?: Readonly<Record<string, TeamDescription>>; readonly delivery?: DeliveryDescription; readonly subscriptions?: Readonly<Record<string, SubscriptionDescription>>; readonly idempotency?: IdempotencyDescription; readonly audit?: AuditDescription; readonly services?: Readonly<Record<string, ServiceDescription>>; readonly replacements?: { readonly repositories?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly useCases?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly environments?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly services?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly publishers?: Readonly<Record<string, { readonly kind: "opaque"; }>>; }; readonly properties: Readonly<Record<string, PropertyDescription & { readonly from: string; }>>; readonly blueprints: Readonly<Record<string, { readonly from: string; readonly fields: FieldsDescription; readonly view?: ViewDescription; readonly presentation?: BlueprintPresentation; readonly origin?: FormulaOrigin; }>>; readonly records: Readonly<Record<string, RecordDescription>>; readonly entities: Readonly<Record<string, RecordDescription>>; readonly environments: Readonly<Record<string, { readonly from: string; readonly fields: FieldsDescription; }>>; readonly repositories: Readonly<Record<string, { readonly from: string; readonly entity: string; readonly actions: readonly string[]; readonly deletion: "hard" | "soft"; readonly indexes: Readonly<Record<string, RepositoryIndex & { readonly origin?: FormulaOrigin; }>>; readonly text?: readonly string[]; readonly scans: RepositoryScans; readonly audit?: true; readonly relations: readonly string[]; readonly parents?: Readonly<Record<string, { readonly repository: string; readonly onDelete: "cascade" | "restrict"; }>>; readonly scope?: RepositoryScope; readonly environments: readonly string[]; readonly provider?: ProviderDescription | ProviderReference; }>>; readonly useCases: Readonly<Record<string, UseCaseDescription>>; readonly commands: Readonly<Record<string, CommandDescription>>; readonly outputs: Readonly<Record<string, OutputDescription>>; readonly exceptions: Readonly<Record<string, ExceptionDescription>>; }",
@@ -6835,8 +6896,11 @@ exports[`experimental entry (not contract) 1`] = `
   "(internal) ChangeKeyOf": [
     "type ChangeKeyOf<Entity> = EntityInstanceOf<Entity> extends { readonly change: infer Change; } ? keyof Change & string : never;",
   ],
+  "(internal) CheckedGive": [
+    "type CheckedGive<Include, Repository> = Include extends { readonly give: infer Give; } ? { readonly give: { readonly [Name in keyof Give]: AggregateValue<EntityOfRepository<Repository>>; }; } : unknown;",
+  ],
   "(internal) CheckedIncludes": [
-    "type CheckedIncludes<Includes> = { readonly [Name in keyof Includes]: Includes[Name] extends { readonly repository: infer Repository extends AnyRepository; } ? RepositoryInclude<Repository> & UnknownKeys<Includes[Name], Repository> : Includes[Name]; };",
+    "type CheckedIncludes<Includes> = { readonly [Name in keyof Includes]: Includes[Name] extends { readonly repository: infer Repository extends AnyRepository; } ? RepositoryInclude<Repository> & UnknownKeys<Includes[Name], Repository> & CheckedGive<Includes[Name], Repository> : Includes[Name]; };",
   ],
   "(internal) Cleared": [
     "Cleared: unique symbol",
@@ -7762,7 +7826,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export type RepositoryFindManyBy<Entity, Actions extends string = string> = { readonly [Key in EntityNonUniqueKeyOf<Entity> as \`findManyBy\${Capitalize<Key>}\` extends Actions ? \`findManyBy\${Capitalize<Key>}\` : never]: { <const Includes extends RepositoryIncludes>(value: QueryValueOf<ValueAt<Entity, Key>>, options: RepositoryIncludeOptions<Includes>): Promise<ReadWithIncludes<Entity, Includes>[]>; (value: QueryValueOf<ValueAt<Entity, Key>>): Promise<EntityInstanceOf<Entity>[]>; }; };",
   ],
   "(internal) RepositoryInclude": [
-    "export interface RepositoryInclude<Repository extends AnyRepository = AnyRepository> { readonly repository: Repository; readonly where?: RepositoryWhere<EntityOfRepository<Repository>>; readonly orderBy?: readonly RepositoryOrder<EntityKeyOf<EntityOfRepository<Repository>>>[]; readonly limit?: number; readonly count?: true; readonly by?: string; }",
+    "export interface RepositoryInclude<Repository extends AnyRepository = AnyRepository> { readonly repository: Repository; readonly where?: RepositoryWhere<EntityOfRepository<Repository>>; readonly orderBy?: readonly RepositoryOrder<EntityKeyOf<EntityOfRepository<Repository>>>[]; readonly limit?: number; readonly count?: true; readonly give?: Readonly<Record<string, AggregateValue>>; readonly by?: string; }",
   ],
   "(internal) RepositoryIncludeOptions": [
     "export interface RepositoryIncludeOptions<Includes> { readonly include: Includes & CheckedIncludes<Includes>; }",
@@ -7975,7 +8039,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export type StepFindTarget<Dependencies> = { [Key in RepositoryKeys<Dependencies>]: \`\${Key}.\${Extract<ActionsOf<Dependencies[Key]>, StepReadAction>}\`; }[RepositoryKeys<Dependencies>];",
   ],
   "(internal) StepInclude": [
-    "export interface StepInclude { readonly where?: StepValue; readonly orderBy?: StepValue; readonly limit?: StepValue; readonly count?: true; readonly by?: string; }",
+    "export interface StepInclude { readonly where?: StepValue; readonly orderBy?: StepValue; readonly limit?: StepValue; readonly count?: true; readonly give?: Readonly<Record<string, AggregateValue>>; readonly by?: string; }",
   ],
   "(internal) StepReadAction": [
     "export type StepReadAction = \`findBy\${string}\` | \`findManyBy\${string}\` | "findMany" | "exists" | "findPage" | "findCursor" | "count" | "aggregate" | "search";",
@@ -8171,7 +8235,7 @@ exports[`experimental entry (not contract) 1`] = `
     "WebhookEndpoint_base: import("../../index.js").EntityConstructor<import("../../experimental.js").StoredFields<{ id: typeof import("../../index.js").Id; createdAt: typeof import("../../index.js").CreatedAt; updatedAt: typeof import("../../index.js").UpdatedAt; deletedAt: typeof import("../../index.js").DeletedAt; }> & import("../../index.js").IEntityVersion, import("../../experimental.js").StoredFields<{ url: typeof Url; topics: import("../../index.js").IBlueprintList<import("../../index.js").PropertyClass<Type.TString, string>, false>; active: import("../../index.js").CallableProperty<import("../../index.js").PropertyClass<Type.TBoolean, boolean>>; secret: import("../../index.js").PropertyClass<Type.TString, string> & { readonly type: { readonly sensitive: true; }; }; failures: import("../../index.js").CallableProperty<import("../../index.js").PropertyClass<Type.TInteger, number>>; }>, readonly [ "url", "topics", "active", "secret", "failures" ], readonly never[], unknown, never, "active" | "failures" | "secret">",
   ],
   "(internal) WithIncludes": [
-    "export type WithIncludes<Entity, Includes> = { readonly entity: Entity; } & { readonly [Name in keyof Includes]: Includes[Name] extends { readonly count: true; } ? number : Includes[Name] extends { readonly repository: infer Repository; } ? EntityInstanceOf<EntityOfRepository<Repository>>[] : never; };",
+    "export type WithIncludes<Entity, Includes> = { readonly entity: Entity; } & { readonly [Name in keyof Includes]: Includes[Name] extends { readonly count: true; } ? number : Includes[Name] extends { readonly repository: infer Repository; readonly give: infer Give; } ? AggregateRow<EntityOfRepository<Repository>, readonly [ ], Give> : Includes[Name] extends { readonly repository: infer Repository; } ? EntityInstanceOf<EntityOfRepository<Repository>>[] : never; };",
   ],
   "(internal) WithoutCookies": [
     "type WithoutCookies<Response, Keys> = [ Keys ] extends [ never ] ? Response : { readonly [Key in keyof Response as Key extends Keys ? never : Key]: Response[Key]; };",
@@ -8974,6 +9038,9 @@ exports[`experimental entry (not contract) 1`] = `
   "StdOAuthProvider": [
     "export type StdOAuthProvider = { readonly clientId: string | { readonly env: string; }; readonly clientSecret?: { readonly env: string; }; readonly redirectUri: string | { readonly env: string; }; readonly scopes?: readonly string[]; readonly allowLoopback?: boolean; } & ({ readonly issuer: string; readonly hosts?: readonly string[]; } | { readonly authorizationUrl: string; readonly tokenUrl: string; readonly userInfoUrl: string; readonly subject: string; });",
   ],
+  "StdReportOptions": [
+    "export interface StdReportOptions<Repository> extends StdUseCaseOptions, StdOwnerOption<Repository> { readonly where?: readonly KeyOf<Repository>[]; readonly filter?: StdListOptions<Repository>["filter"]; readonly by?: readonly AggregateGroup<EntityOf<Repository>>[]; readonly give: Readonly<Record<string, AggregateValue<EntityOf<Repository>>>>; readonly maxGroups?: number; }",
+  ],
   "StdSearchOptions": [
     "export interface StdSearchOptions<Repository> extends StdUseCaseOptions, StdOwnerOption<Repository> { readonly maxLimit?: number; readonly excerpts?: boolean; }",
   ],
@@ -9362,6 +9429,12 @@ exports[`steps entry (not contract) 1`] = `
   "(internal) AggregatePeriod": [
     "export type AggregatePeriod = "hour" | "day" | "week" | "month" | "year";",
   ],
+  "(internal) AggregateRow": [
+    "export type AggregateRow<Entity, By extends readonly unknown[], Give> = Flat<{ readonly [Group in By[number] as IsHeld<Entity, Group> extends true ? GroupName<Group> : never]: GroupValue<Entity, Group>; } & { readonly [Group in By[number] as IsHeld<Entity, Group> extends true ? never : GroupName<Group>]?: NonNullable<GroupValue<Entity, Group>>; } & { readonly [Name in keyof Give as IsGiven<Entity, By, Give[Name]> extends true ? Name : never]: SureValue<Entity, Give[Name]>; } & { readonly [Name in keyof Give as IsGiven<Entity, By, Give[Name]> extends true ? never : Name]?: GivenValue<Entity, Give[Name]>; }>;",
+  ],
+  "(internal) AggregateValue": [
+    "export type AggregateValue<Entity = unknown> = "count" | { readonly sum: KeyHolding<Entity, number | Carried>; } | { readonly avg: KeyHolding<Entity, number | Carried>; } | { readonly min: KeyHolding<Entity, number | string | Carried>; } | { readonly max: KeyHolding<Entity, number | string | Carried>; } | { readonly countDistinct: KeyHolding<Entity, Scalar>; };",
+  ],
   "(internal) AnyBlueprint": [
     "export type AnyBlueprint = IBlueprint<any, boolean>;",
   ],
@@ -9449,8 +9522,14 @@ exports[`steps entry (not contract) 1`] = `
   "(internal) BlueprintValue": [
     "export type BlueprintValue<Properties extends IBlueprintCollection> = CollectionValue<Properties, "value">;",
   ],
+  "(internal) Carried": [
+    "type Carried = { readonly amount: number; readonly currency: string; };",
+  ],
+  "(internal) CheckedGive": [
+    "type CheckedGive<Include, Repository> = Include extends { readonly give: infer Give; } ? { readonly give: { readonly [Name in keyof Give]: AggregateValue<EntityOfRepository<Repository>>; }; } : unknown;",
+  ],
   "(internal) CheckedIncludes": [
-    "type CheckedIncludes<Includes> = { readonly [Name in keyof Includes]: Includes[Name] extends { readonly repository: infer Repository extends AnyRepository; } ? RepositoryInclude<Repository> & UnknownKeys<Includes[Name], Repository> : Includes[Name]; };",
+    "type CheckedIncludes<Includes> = { readonly [Name in keyof Includes]: Includes[Name] extends { readonly repository: infer Repository extends AnyRepository; } ? RepositoryInclude<Repository> & UnknownKeys<Includes[Name], Repository> & CheckedGive<Includes[Name], Repository> : Includes[Name]; };",
   ],
   "(internal) Cleared": [
     "Cleared: unique symbol",
@@ -9557,6 +9636,18 @@ exports[`steps entry (not contract) 1`] = `
   "(internal) FieldValue": [
     "type FieldValue<Field, Mode extends FieldMode> = 0 extends 1 & Field ? Static<TSchema> : Field extends { readonly type: IPropertyType<infer SchemaType, infer Value>; } ? 0 extends 1 & SchemaType ? Static<TSchema> : Value : Field extends AnyRecordClass ? RecordValueOf<Field, Mode> : Field extends OptionalRecord<infer Record> ? RecordValueOf<Record, Mode> : Field extends { readonly properties: infer Properties extends IBlueprintCollection; } ? CollectionValue<Properties, Mode> : Field extends { readonly item: infer Item; } ? FieldValue<Item, Mode>[] : Field extends { readonly key: infer Key extends string; readonly variants: infer Variants; } ? VariantValue<Key, Variants, Mode> : Field extends { readonly [Cleared]: infer Inner; } ? FieldValue<Inner, Mode> | null : never;",
   ],
+  "(internal) Flat": [
+    "type Flat<Value> = { [Key in keyof Value]: Value[Key]; };",
+  ],
+  "(internal) GivenValue": [
+    "type GivenValue<Entity, Value> = Value extends "count" | { readonly countDistinct: unknown; } ? number : Value extends { readonly sum: infer Key; } | { readonly avg: infer Key; } | { readonly min: infer Key; } | { readonly max: infer Key; } ? NonNullable<ValueAt<Entity, Key>> : never;",
+  ],
+  "(internal) GroupName": [
+    "type GroupName<Group> = Group extends string ? Group : Group extends { readonly key: infer Key extends string; } ? Key : "currency";",
+  ],
+  "(internal) GroupValue": [
+    "type GroupValue<Entity, Group> = Group extends string ? ValueAt<Entity, Group> : string;",
+  ],
   "(internal) IBlueprint": [
     "export interface IBlueprint<Properties extends IBlueprintCollection, Optional extends boolean = false> { readonly [Kind]: "blueprint"; readonly plugins: readonly IBlueprintPlugin[]; readonly properties: Properties; readonly schema: ISchema<BlueprintSchema<Properties>, BlueprintData<Properties>>; readonly optional: Optional; safeParse(value: unknown): ParseResult<OptionalValue<BlueprintValue<Properties>, Optional>>; parse(value: unknown): OptionalValue<BlueprintValue<Properties>, Optional>; readonly "~standard": StandardSchemaV1.Props<Optional extends true ? BlueprintInput<Properties> | undefined : BlueprintInput<Properties>, OptionalValue<BlueprintValue<Properties>, Optional>>; join<const Blueprints extends readonly AnyBlueprint[]>(...blueprints: Blueprints): IBlueprint<JoinedProperties<readonly [ { readonly properties: Properties; }, ...Blueprints ]>>; }",
   ],
@@ -9608,6 +9699,15 @@ exports[`steps entry (not contract) 1`] = `
   "(internal) InstanceIdOf": [
     "type InstanceIdOf<Instance> = Instance extends { readonly id: infer Id; } ? Id : string;",
   ],
+  "(internal) IsCount": [
+    "type IsCount<Value> = Value extends "count" | { readonly countDistinct: unknown; } ? true : false;",
+  ],
+  "(internal) IsGiven": [
+    "type IsGiven<Entity, By extends readonly unknown[], Value> = IsCount<Value> extends true ? true : By extends readonly [ ] ? false : number extends By["length"] ? false : IsHeld<Entity, Value[keyof Value]>;",
+  ],
+  "(internal) IsHeld": [
+    "type IsHeld<Entity, Group> = undefined extends ValueAt<Entity, Group extends string ? Group : Group extends { readonly key: infer Key; } ? Key : Group extends { readonly currency: infer Key; } ? Key : never> ? false : true;",
+  ],
   "(internal) Issue": [
     "export interface Issue extends StandardSchemaV1.Issue { readonly code: IssueCode; readonly path: readonly (string | number)[]; readonly source: string; readonly cause?: Exception; }",
     "interface Issue { readonly message: string; readonly path?: ReadonlyArray<PropertyKey | PathSegment> | undefined; }",
@@ -9636,6 +9736,9 @@ exports[`steps entry (not contract) 1`] = `
   ],
   "(internal) JsonVariant": [
     "type JsonVariant<Key extends string, Variants, Data> = Data extends { readonly [Name in Key]: infer Tag extends keyof Variants; } ? Variants[Tag] extends AnyRecordClass ? { readonly [Name in Key]: Tag; } & JsonOfRecord<Variants[Tag], Data> : Variants[Tag] extends { readonly properties: infer Properties extends IBlueprintCollection; } ? JsonKeys<Properties, Data, never> : Data : Data;",
+  ],
+  "(internal) KeyHolding": [
+    "type KeyHolding<Entity, Wanted> = unknown extends Entity ? string : { [Key in EntityKeyOf<Entity>]: Key extends keyof EntityValueOf<Entity> ? [ NonNullable<EntityValueOf<Entity>[Key]> ] extends [ Wanted ] ? Key : never : never; }[EntityKeyOf<Entity>];",
   ],
   "(internal) Kind": [
     "Kind: unique symbol",
@@ -9857,7 +9960,7 @@ exports[`steps entry (not contract) 1`] = `
     "export type RepositoryFindManyBy<Entity, Actions extends string = string> = { readonly [Key in EntityNonUniqueKeyOf<Entity> as \`findManyBy\${Capitalize<Key>}\` extends Actions ? \`findManyBy\${Capitalize<Key>}\` : never]: { <const Includes extends RepositoryIncludes>(value: QueryValueOf<ValueAt<Entity, Key>>, options: RepositoryIncludeOptions<Includes>): Promise<ReadWithIncludes<Entity, Includes>[]>; (value: QueryValueOf<ValueAt<Entity, Key>>): Promise<EntityInstanceOf<Entity>[]>; }; };",
   ],
   "(internal) RepositoryInclude": [
-    "export interface RepositoryInclude<Repository extends AnyRepository = AnyRepository> { readonly repository: Repository; readonly where?: RepositoryWhere<EntityOfRepository<Repository>>; readonly orderBy?: readonly RepositoryOrder<EntityKeyOf<EntityOfRepository<Repository>>>[]; readonly limit?: number; readonly count?: true; readonly by?: string; }",
+    "export interface RepositoryInclude<Repository extends AnyRepository = AnyRepository> { readonly repository: Repository; readonly where?: RepositoryWhere<EntityOfRepository<Repository>>; readonly orderBy?: readonly RepositoryOrder<EntityKeyOf<EntityOfRepository<Repository>>>[]; readonly limit?: number; readonly count?: true; readonly give?: Readonly<Record<string, AggregateValue>>; readonly by?: string; }",
   ],
   "(internal) RepositoryIncludeOptions": [
     "export interface RepositoryIncludeOptions<Includes> { readonly include: Includes & CheckedIncludes<Includes>; }",
@@ -9916,6 +10019,9 @@ exports[`steps entry (not contract) 1`] = `
   "(internal) RouteSuccessStatus": [
     "export type RouteSuccessStatus = 200 | 201 | 202 | 204;",
   ],
+  "(internal) Scalar": [
+    "type Scalar = string | number | bigint | boolean;",
+  ],
   "(internal) SchemaChange": [
     "export interface SchemaChange { readonly entity: string; readonly key?: string; readonly change: SchemaChangeKind; readonly class: SchemaChangeClass; readonly satisfied: boolean; readonly destructive: boolean; readonly from?: string; readonly detail?: string; }",
   ],
@@ -9968,7 +10074,7 @@ exports[`steps entry (not contract) 1`] = `
     "export interface StepHandler<Dependencies extends UseCaseCollection = UseCaseCollection> { readonly on?: readonly string[]; readonly when?: StepExpression; readonly as?: string; readonly steps: readonly UseCaseStep<Dependencies>[]; }",
   ],
   "(internal) StepInclude": [
-    "export interface StepInclude { readonly where?: StepValue; readonly orderBy?: StepValue; readonly limit?: StepValue; readonly count?: true; readonly by?: string; }",
+    "export interface StepInclude { readonly where?: StepValue; readonly orderBy?: StepValue; readonly limit?: StepValue; readonly count?: true; readonly give?: Readonly<Record<string, AggregateValue>>; readonly by?: string; }",
   ],
   "(internal) StepOperand": [
     "export type StepOperand = StepReference | string | number | boolean | null | readonly StepOperand[] | { readonly literal: StepValue; } | StepExpression;",
@@ -10000,6 +10106,9 @@ exports[`steps entry (not contract) 1`] = `
   "(internal) SuccessResult": [
     "interface SuccessResult<Output> { readonly value: Output; readonly issues?: undefined; }",
   ],
+  "(internal) SureValue": [
+    "type SureValue<Entity, Value> = IsCount<Value> extends true ? number : GivenValue<Entity, Value>;",
+  ],
   "(internal) Types": [
     "interface Types<Input = unknown, Output = Input> { readonly input: Input; readonly output: Output; }",
   ],
@@ -10020,6 +10129,7 @@ exports[`steps entry (not contract) 1`] = `
   ],
   "(internal) ValueAt": [
     "type ValueAt<Entity, Key extends string> = Key extends keyof EntityValueOf<Entity> ? EntityValueOf<Entity>[Key] : never;",
+    "type ValueAt<Entity, Key> = Key extends keyof EntityValueOf<Entity> ? EntityValueOf<Entity>[Key] : unknown;",
   ],
   "(internal) VariantMember": [
     "type VariantMember<Key extends string, Tag, Variant, Mode extends FieldMode> = Variant extends AnyRecordClass ? Mode extends "value" ? InstanceType<Variant> : Mode extends "input" ? InstanceType<Variant> | Evaluate<{ readonly [Name in Key]: Tag; } & RecordInput<Variant>> : Evaluate<{ readonly [Name in Key]: Tag; } & RecordValueOf<Variant, "data">> : Evaluate<{ readonly [Name in Key]: Tag; } & FieldValue<Variant, Mode>>;",
@@ -10031,7 +10141,7 @@ exports[`steps entry (not contract) 1`] = `
     "type VariantValue<Key extends string, Variants, Mode extends FieldMode> = 0 extends 1 & Variants ? any : { [Tag in keyof Variants & string]: VariantMember<Key, Tag, Variants[Tag], Mode>; }[keyof Variants & string];",
   ],
   "(internal) WithIncludes": [
-    "export type WithIncludes<Entity, Includes> = { readonly entity: Entity; } & { readonly [Name in keyof Includes]: Includes[Name] extends { readonly count: true; } ? number : Includes[Name] extends { readonly repository: infer Repository; } ? EntityInstanceOf<EntityOfRepository<Repository>>[] : never; };",
+    "export type WithIncludes<Entity, Includes> = { readonly entity: Entity; } & { readonly [Name in keyof Includes]: Includes[Name] extends { readonly count: true; } ? number : Includes[Name] extends { readonly repository: infer Repository; readonly give: infer Give; } ? AggregateRow<EntityOfRepository<Repository>, readonly [ ], Give> : Includes[Name] extends { readonly repository: infer Repository; } ? EntityInstanceOf<EntityOfRepository<Repository>>[] : never; };",
   ],
   "(internal) ZoneOffset": [
     "export interface ZoneOffset { readonly from: number; readonly seconds: number; }",
@@ -10070,6 +10180,12 @@ exports[`testing entry (contract) 1`] = `
   ],
   "(internal) AggregatePeriod": [
     "export type AggregatePeriod = "hour" | "day" | "week" | "month" | "year";",
+  ],
+  "(internal) AggregateRow": [
+    "export type AggregateRow<Entity, By extends readonly unknown[], Give> = Flat<{ readonly [Group in By[number] as IsHeld<Entity, Group> extends true ? GroupName<Group> : never]: GroupValue<Entity, Group>; } & { readonly [Group in By[number] as IsHeld<Entity, Group> extends true ? never : GroupName<Group>]?: NonNullable<GroupValue<Entity, Group>>; } & { readonly [Name in keyof Give as IsGiven<Entity, By, Give[Name]> extends true ? Name : never]: SureValue<Entity, Give[Name]>; } & { readonly [Name in keyof Give as IsGiven<Entity, By, Give[Name]> extends true ? never : Name]?: GivenValue<Entity, Give[Name]>; }>;",
+  ],
+  "(internal) AggregateValue": [
+    "export type AggregateValue<Entity = unknown> = "count" | { readonly sum: KeyHolding<Entity, number | Carried>; } | { readonly avg: KeyHolding<Entity, number | Carried>; } | { readonly min: KeyHolding<Entity, number | string | Carried>; } | { readonly max: KeyHolding<Entity, number | string | Carried>; } | { readonly countDistinct: KeyHolding<Entity, Scalar>; };",
   ],
   "(internal) AnyApplication": [
     "export type AnyApplication = IApplication<string, any>;",
@@ -10224,8 +10340,14 @@ exports[`testing entry (contract) 1`] = `
   "(internal) BlueprintValue": [
     "export type BlueprintValue<Properties extends IBlueprintCollection> = CollectionValue<Properties, "value">;",
   ],
+  "(internal) Carried": [
+    "type Carried = { readonly amount: number; readonly currency: string; };",
+  ],
+  "(internal) CheckedGive": [
+    "type CheckedGive<Include, Repository> = Include extends { readonly give: infer Give; } ? { readonly give: { readonly [Name in keyof Give]: AggregateValue<EntityOfRepository<Repository>>; }; } : unknown;",
+  ],
   "(internal) CheckedIncludes": [
-    "type CheckedIncludes<Includes> = { readonly [Name in keyof Includes]: Includes[Name] extends { readonly repository: infer Repository extends AnyRepository; } ? RepositoryInclude<Repository> & UnknownKeys<Includes[Name], Repository> : Includes[Name]; };",
+    "type CheckedIncludes<Includes> = { readonly [Name in keyof Includes]: Includes[Name] extends { readonly repository: infer Repository extends AnyRepository; } ? RepositoryInclude<Repository> & UnknownKeys<Includes[Name], Repository> & CheckedGive<Includes[Name], Repository> : Includes[Name]; };",
   ],
   "(internal) Cipher": [
     "export interface Cipher { currentKeyId(): string; encrypt(plain: Uint8Array, use: CipherUse): Promise<Uint8Array>; decrypt(data: Uint8Array, use: CipherUse): Promise<Uint8Array | undefined>; }",
@@ -10476,6 +10598,9 @@ exports[`testing entry (contract) 1`] = `
   "(internal) FlagStore": [
     "export interface FlagStore extends FlagProvider { save(flag: AnyFlag, rules: unknown, options?: { readonly tenant?: string | number; }): Promise<void>; }",
   ],
+  "(internal) Flat": [
+    "type Flat<Value> = { [Key in keyof Value]: Value[Key]; };",
+  ],
   "(internal) FormParts": [
     "export interface FormParts { entries(): Iterable<readonly [ string, unknown ]>; }",
   ],
@@ -10544,6 +10669,15 @@ exports[`testing entry (contract) 1`] = `
   ],
   "(internal) FormulaUseCase": [
     "export interface FormulaUseCase { readonly plugin: AnyUseCasePlugin | string; readonly options?: Readonly<Record<string, unknown>>; readonly route?: RouteSettings; readonly access?: AccessDeclaration; }",
+  ],
+  "(internal) GivenValue": [
+    "type GivenValue<Entity, Value> = Value extends "count" | { readonly countDistinct: unknown; } ? number : Value extends { readonly sum: infer Key; } | { readonly avg: infer Key; } | { readonly min: infer Key; } | { readonly max: infer Key; } ? NonNullable<ValueAt<Entity, Key>> : never;",
+  ],
+  "(internal) GroupName": [
+    "type GroupName<Group> = Group extends string ? Group : Group extends { readonly key: infer Key extends string; } ? Key : "currency";",
+  ],
+  "(internal) GroupValue": [
+    "type GroupValue<Entity, Group> = Group extends string ? ValueAt<Entity, Group> : string;",
   ],
   "(internal) HttpOptions": [
     "export interface HttpOptions extends RouteOptions { readonly docs?: { readonly path: string; readonly info: OpenAPISinkOptions["info"]; readonly servers?: OpenAPISinkOptions["servers"]; }; readonly contracts?: { readonly path?: string; readonly access?: "public" | "all"; readonly include?: readonly string[]; }; readonly languages?: { readonly negotiate?: boolean; }; readonly debug?: boolean; readonly maxParts?: number; readonly context?: { readonly headers?: { readonly [contextKey: string]: string; }; readonly variables?: { readonly [contextKey: string]: string; }; }; readonly auth?: { readonly jwt?: DescribedJwtOptions & { readonly header?: string; readonly cookie?: string; readonly tenants?: string; }; readonly check?: { readonly repository: string; readonly versionFrom: string; }; readonly apiKey?: { readonly repository: string; readonly header?: string; readonly tenant?: string; }; readonly team?: { readonly repository: string; }; readonly verified?: { readonly repository: string; }; }; readonly webhooks?: { readonly [operationId: string]: WebhookOptions; }; readonly sitemap?: SinkStage<SiteDocument>; readonly feed?: SinkStage<SiteDocument> | readonly SinkStage<SiteDocument>[]; }",
@@ -10644,6 +10778,15 @@ exports[`testing entry (contract) 1`] = `
   "(internal) InstanceIdOf": [
     "type InstanceIdOf<Instance> = Instance extends { readonly id: infer Id; } ? Id : string;",
   ],
+  "(internal) IsCount": [
+    "type IsCount<Value> = Value extends "count" | { readonly countDistinct: unknown; } ? true : false;",
+  ],
+  "(internal) IsGiven": [
+    "type IsGiven<Entity, By extends readonly unknown[], Value> = IsCount<Value> extends true ? true : By extends readonly [ ] ? false : number extends By["length"] ? false : IsHeld<Entity, Value[keyof Value]>;",
+  ],
+  "(internal) IsHeld": [
+    "type IsHeld<Entity, Group> = undefined extends ValueAt<Entity, Group extends string ? Group : Group extends { readonly key: infer Key; } ? Key : Group extends { readonly currency: infer Key; } ? Key : never> ? false : true;",
+  ],
   "(internal) Issue": [
     "export interface Issue extends StandardSchemaV1.Issue { readonly code: IssueCode; readonly path: readonly (string | number)[]; readonly source: string; readonly cause?: Exception; }",
     "interface Issue { readonly message: string; readonly path?: ReadonlyArray<PropertyKey | PathSegment> | undefined; }",
@@ -10693,6 +10836,9 @@ exports[`testing entry (contract) 1`] = `
   ],
   "(internal) JwtOptions": [
     "export interface JwtOptions { readonly secret: string | { readonly env: string; }; readonly issuer?: string; readonly audience?: string; readonly expiresIn?: number; readonly algorithm?: JwtAlgorithm; }",
+  ],
+  "(internal) KeyHolding": [
+    "type KeyHolding<Entity, Wanted> = unknown extends Entity ? string : { [Key in EntityKeyOf<Entity>]: Key extends keyof EntityValueOf<Entity> ? [ NonNullable<EntityValueOf<Entity>[Key]> ] extends [ Wanted ] ? Key : never : never; }[EntityKeyOf<Entity>];",
   ],
   "(internal) Kind": [
     "Kind: unique symbol",
@@ -11079,7 +11225,7 @@ exports[`testing entry (contract) 1`] = `
     "export type RepositoryFindManyBy<Entity, Actions extends string = string> = { readonly [Key in EntityNonUniqueKeyOf<Entity> as \`findManyBy\${Capitalize<Key>}\` extends Actions ? \`findManyBy\${Capitalize<Key>}\` : never]: { <const Includes extends RepositoryIncludes>(value: QueryValueOf<ValueAt<Entity, Key>>, options: RepositoryIncludeOptions<Includes>): Promise<ReadWithIncludes<Entity, Includes>[]>; (value: QueryValueOf<ValueAt<Entity, Key>>): Promise<EntityInstanceOf<Entity>[]>; }; };",
   ],
   "(internal) RepositoryInclude": [
-    "export interface RepositoryInclude<Repository extends AnyRepository = AnyRepository> { readonly repository: Repository; readonly where?: RepositoryWhere<EntityOfRepository<Repository>>; readonly orderBy?: readonly RepositoryOrder<EntityKeyOf<EntityOfRepository<Repository>>>[]; readonly limit?: number; readonly count?: true; readonly by?: string; }",
+    "export interface RepositoryInclude<Repository extends AnyRepository = AnyRepository> { readonly repository: Repository; readonly where?: RepositoryWhere<EntityOfRepository<Repository>>; readonly orderBy?: readonly RepositoryOrder<EntityKeyOf<EntityOfRepository<Repository>>>[]; readonly limit?: number; readonly count?: true; readonly give?: Readonly<Record<string, AggregateValue>>; readonly by?: string; }",
   ],
   "(internal) RepositoryIncludeOptions": [
     "export interface RepositoryIncludeOptions<Includes> { readonly include: Includes & CheckedIncludes<Includes>; }",
@@ -11158,6 +11304,9 @@ exports[`testing entry (contract) 1`] = `
   ],
   "(internal) RuntimeServices": [
     "export interface RuntimeServices { hasher?: PasswordHasher; idGenerator?: IdGenerator; random?: RandomSource; clock?: Clock; counter?: LimitCounter; cipher?: Cipher; }",
+  ],
+  "(internal) Scalar": [
+    "type Scalar = string | number | bigint | boolean;",
   ],
   "(internal) ScheduleDescription": [
     "export type ScheduleDescription = ScheduleSettings & { readonly from: string; };",
@@ -11295,7 +11444,7 @@ exports[`testing entry (contract) 1`] = `
     "type StepHandlerDescription = Omit<StepHandler, "steps"> & { readonly steps: readonly UseCaseStepDescription[]; };",
   ],
   "(internal) StepInclude": [
-    "export interface StepInclude { readonly where?: StepValue; readonly orderBy?: StepValue; readonly limit?: StepValue; readonly count?: true; readonly by?: string; }",
+    "export interface StepInclude { readonly where?: StepValue; readonly orderBy?: StepValue; readonly limit?: StepValue; readonly count?: true; readonly give?: Readonly<Record<string, AggregateValue>>; readonly by?: string; }",
   ],
   "(internal) StepOperand": [
     "export type StepOperand = StepReference | string | number | boolean | null | readonly StepOperand[] | { readonly literal: StepValue; } | StepExpression;",
@@ -11347,6 +11496,9 @@ exports[`testing entry (contract) 1`] = `
   ],
   "(internal) SuccessResult": [
     "interface SuccessResult<Output> { readonly value: Output; readonly issues?: undefined; }",
+  ],
+  "(internal) SureValue": [
+    "type SureValue<Entity, Value> = IsCount<Value> extends true ? number : GivenValue<Entity, Value>;",
   ],
   "(internal) TeamDescription": [
     "export interface TeamDescription { readonly from: string; readonly keys?: string; readonly invitations?: string; readonly verified?: string; readonly teams: string; readonly members: string; readonly accounts: string; readonly context: string; readonly roles: TeamRoles; readonly owner: string; readonly manage: string; }",
@@ -11434,6 +11586,7 @@ exports[`testing entry (contract) 1`] = `
   ],
   "(internal) ValueAt": [
     "type ValueAt<Entity, Key extends string> = Key extends keyof EntityValueOf<Entity> ? EntityValueOf<Entity>[Key] : never;",
+    "type ValueAt<Entity, Key> = Key extends keyof EntityValueOf<Entity> ? EntityValueOf<Entity>[Key] : unknown;",
   ],
   "(internal) VariantMember": [
     "type VariantMember<Key extends string, Tag, Variant, Mode extends FieldMode> = Variant extends AnyRecordClass ? Mode extends "value" ? InstanceType<Variant> : Mode extends "input" ? InstanceType<Variant> | Evaluate<{ readonly [Name in Key]: Tag; } & RecordInput<Variant>> : Evaluate<{ readonly [Name in Key]: Tag; } & RecordValueOf<Variant, "data">> : Evaluate<{ readonly [Name in Key]: Tag; } & FieldValue<Variant, Mode>>;",
@@ -11457,7 +11610,7 @@ exports[`testing entry (contract) 1`] = `
     "export type WebhookScheme = (typeof WEBHOOK_SCHEMES)[number];",
   ],
   "(internal) WithIncludes": [
-    "export type WithIncludes<Entity, Includes> = { readonly entity: Entity; } & { readonly [Name in keyof Includes]: Includes[Name] extends { readonly count: true; } ? number : Includes[Name] extends { readonly repository: infer Repository; } ? EntityInstanceOf<EntityOfRepository<Repository>>[] : never; };",
+    "export type WithIncludes<Entity, Includes> = { readonly entity: Entity; } & { readonly [Name in keyof Includes]: Includes[Name] extends { readonly count: true; } ? number : Includes[Name] extends { readonly repository: infer Repository; readonly give: infer Give; } ? AggregateRow<EntityOfRepository<Repository>, readonly [ ], Give> : Includes[Name] extends { readonly repository: infer Repository; } ? EntityInstanceOf<EntityOfRepository<Repository>>[] : never; };",
   ],
   "(internal) ZoneOffset": [
     "export interface ZoneOffset { readonly from: number; readonly seconds: number; }",
@@ -12272,6 +12425,28 @@ exports[`afora.json schema 1`] = `
                     "count": {
                       "const": true,
                       "type": "boolean",
+                    },
+                    "give": {
+                      "description": "What to aggregate of them, as "aggregate".",
+                      "patternProperties": {
+                        "^.*$": {
+                          "anyOf": [
+                            {
+                              "const": "count",
+                              "type": "string",
+                            },
+                            {
+                              "patternProperties": {
+                                "^.*$": {
+                                  "type": "string",
+                                },
+                              },
+                              "type": "object",
+                            },
+                          ],
+                        },
+                      },
+                      "type": "object",
                     },
                     "limit": {
                       "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $now, $name.path), a JSON literal ({ "literal": "$5" } for a string that starts with $), { "expr": <expression> } or a mapping of values.",
@@ -17147,7 +17322,7 @@ exports[`afora.json schema 1`] = `
                   "type": "string",
                 },
                 "generic": {
-                  "description": "A standard use case (afora_catalog useCases): create, get, list, update, delete, restore, publish, unpublish, archive, unarchive, tag, untag, register, login, changePassword, refresh, logout, sessionList, sessionRevoke, sessionRevokeAll, loginVerify, totpStart, totpConfirm, totpStop, totpRecovery, emailLinkStart, emailLinkSend, emailLinkFinish, oauthStart, oauthCallback, oauthLinkStart, oauthLink, passwordResetStart, passwordResetSend, passwordResetFinish, emailVerifyStart, emailVerifySend, emailVerifyFinish, changeEmail, apiKeyCreate, apiKeyRevoke, teamCreate, teamInvite, teamInviteSend, teamInvitations, teamJoin, teamRole, teamRemove, auditOf, auditLog, export, exportRun, import, importRun or transferStatus; health or ready (GET /health, /ready); or one a formula of a package brings.",
+                  "description": "A standard use case (afora_catalog useCases): create, get, list, report, update, delete, restore, publish, unpublish, archive, unarchive, tag, untag, register, login, changePassword, refresh, logout, sessionList, sessionRevoke, sessionRevokeAll, loginVerify, totpStart, totpConfirm, totpStop, totpRecovery, emailLinkStart, emailLinkSend, emailLinkFinish, oauthStart, oauthCallback, oauthLinkStart, oauthLink, passwordResetStart, passwordResetSend, passwordResetFinish, emailVerifyStart, emailVerifySend, emailVerifyFinish, changeEmail, apiKeyCreate, apiKeyRevoke, teamCreate, teamInvite, teamInviteSend, teamInvitations, teamJoin, teamRole, teamRemove, auditOf, auditLog, export, exportRun, import, importRun or transferStatus; health or ready (GET /health, /ready); or one a formula of a package brings.",
                   "type": "string",
                 },
                 "idempotent": {
@@ -17219,7 +17394,7 @@ exports[`afora.json schema 1`] = `
                   "type": "object",
                 },
                 "options": {
-                  "description": ""errors" ({ "notFound" | "conflict" | "invalid" | "owner": an exception name }) and those of each in afora_catalog useCases: "as" (the response key), "owner" ({ "key"?, "context" }; "key": "id" for an entity that is the caller, not for create and register), and per use case "omit", "values", "relations" (create, register and update: { <key>: { "shared": true } } lets the input name an entity of another owner), "takesTokenKeys" (register: true lets it take the keys a token is made from, which a public register refuses; only with an access that asks for scopes, and never the token version key), "set", "computed" (create: a list of keys of the entity that the input does not take and that "before", which it needs, gives back; they may be required keys of the entity), "where" (list: a list of keys of the entity, each a required key of the input matched by equality, e.g. the parent of the children it lists), "filter" (list: optional input keys, or { "key", "range": true }: "<key>.gt", ".gte", ".lt", ".lte"), "search" (list: keys of the text of the repository, searched by the optional input "q"), "orderBy", "maxLimit" (list: the largest limit, 100 by default), "columns", "storage" and "job" for export, import and transferStatus (docs/std-use-cases.md), and "token" for login and refresh ({ "secret": { "env": "NAME" }, "issuer"?, "audience"?, "expiresIn"?, "algorithm"?, "refresh"?: { "expiresIn" }, "scopes"?, "scopesFrom"?, "claims"?, "versionFrom"?, "rotate"? }: login then answers a token; "versionFrom" names a required, integer, sensitive key listed in change, the token version that each refresh token carries and refresh compares with the stored one; "rotate": true makes refresh add 1 to it, so a refresh token is used once), and for logout and changePassword (the same object, or { "versionFrom" }: they add 1 to the token version, ending the refresh tokens issued before; logout then needs "owner": { "key": "id", "context" }), "sessions" for login, refresh and logout (the name of a repository of an entity with the plugin "session", with create, findById, increment and delete: a session per device, each refresh token used once, a reuse ends the session; logout then takes the refreshToken and ends that session only; needs token.refresh, not with rotate), for changePassword and passwordResetFinish (with findMany and delete: they end every session of the account); "device" for login and emailLinkFinish ({ "label"?: "context.<key>", "address"?: "context.<key>" }, kept in the session with the plugin "sessionDevice"); sessionList, sessionRevoke and sessionRevokeAll need "owner": { "key": "subject", "context" }; "factors" for login, emailLinkFinish, oauthCallback, loginVerify and totp* (the name of a repository of a versioned entity with the plugin "secondFactor": login then answers a challenge to an account with a second factor on; docs/auth.md); "attempts" for login, emailLinkStart, passwordResetStart, emailVerifyStart, changeEmail and an emailVerifyFinish of codes ({ "max": 5, "window": { "minutes": 15 }, "by": ["email", "context.address"] }; then a 429); "verified": true for login (403 until the email is proven) and "verify" for register ({ "job", "expiresIn"? }); those of emailLink*, oauth*, passwordReset*, emailVerify*, changeEmail and apiKey* (apiKeyCreate: "scopes", "prefix", "maxLife") are in docs/auth.md, those of teamInvit* in docs/teams.md; "team" for team* and apiKeyCreate (a key of "teams"); those that write also take "before" and "after" ({ "import": "./file.ts#function" }, run before and after the write), "dependencies" (key -> name of a use case, repository or environment, for them) and "throws" (the exceptions they throw, as in "errors").",
+                  "description": ""errors" ({ "notFound" | "conflict" | "invalid" | "owner": an exception name }) and those of each in afora_catalog useCases: "as" (the response key), "owner" ({ "key"?, "context" }; "key": "id" for an entity that is the caller, not for create and register), and per use case "omit", "values", "relations" (create, register and update: { <key>: { "shared": true } } lets the input name an entity of another owner), "takesTokenKeys" (register: true lets it take the keys a token is made from, which a public register refuses; only with an access that asks for scopes, and never the token version key), "set", "computed" (create: a list of keys of the entity that the input does not take and that "before", which it needs, gives back; they may be required keys of the entity), "where" (list: a list of keys of the entity, each a required key of the input matched by equality, e.g. the parent of the children it lists), "filter" (list: optional input keys, or { "key", "range": true }: "<key>.gt", ".gte", ".lt", ".lte"), "search" (list: keys of the text of the repository, searched by the optional input "q"), "orderBy", "maxLimit" (list: the largest limit, 100 by default), "by", "give" and "maxGroups" (report: those of "aggregate", written out; it takes "where" and "filter" as list does), "columns", "storage" and "job" for export, import and transferStatus (docs/std-use-cases.md), and "token" for login and refresh ({ "secret": { "env": "NAME" }, "issuer"?, "audience"?, "expiresIn"?, "algorithm"?, "refresh"?: { "expiresIn" }, "scopes"?, "scopesFrom"?, "claims"?, "versionFrom"?, "rotate"? }: login then answers a token; "versionFrom" names a required, integer, sensitive key listed in change, the token version that each refresh token carries and refresh compares with the stored one; "rotate": true makes refresh add 1 to it, so a refresh token is used once), and for logout and changePassword (the same object, or { "versionFrom" }: they add 1 to the token version, ending the refresh tokens issued before; logout then needs "owner": { "key": "id", "context" }), "sessions" for login, refresh and logout (the name of a repository of an entity with the plugin "session", with create, findById, increment and delete: a session per device, each refresh token used once, a reuse ends the session; logout then takes the refreshToken and ends that session only; needs token.refresh, not with rotate), for changePassword and passwordResetFinish (with findMany and delete: they end every session of the account); "device" for login and emailLinkFinish ({ "label"?: "context.<key>", "address"?: "context.<key>" }, kept in the session with the plugin "sessionDevice"); sessionList, sessionRevoke and sessionRevokeAll need "owner": { "key": "subject", "context" }; "factors" for login, emailLinkFinish, oauthCallback, loginVerify and totp* (the name of a repository of a versioned entity with the plugin "secondFactor": login then answers a challenge to an account with a second factor on; docs/auth.md); "attempts" for login, emailLinkStart, passwordResetStart, emailVerifyStart, changeEmail and an emailVerifyFinish of codes ({ "max": 5, "window": { "minutes": 15 }, "by": ["email", "context.address"] }; then a 429); "verified": true for login (403 until the email is proven) and "verify" for register ({ "job", "expiresIn"? }); those of emailLink*, oauth*, passwordReset*, emailVerify*, changeEmail and apiKey* (apiKeyCreate: "scopes", "prefix", "maxLife") are in docs/auth.md, those of teamInvit* in docs/teams.md; "team" for team* and apiKeyCreate (a key of "teams"); those that write also take "before" and "after" ({ "import": "./file.ts#function" }, run before and after the write), "dependencies" (key -> name of a use case, repository or environment, for them) and "throws" (the exceptions they throw, as in "errors").",
                   "patternProperties": {
                     "^[A-Za-z_$][A-Za-z0-9_$]*$": {},
                   },

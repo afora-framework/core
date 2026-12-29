@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `report`, experimental, and `give` on the `include` of a `find` step: in the schema, validated, generated and extracted back; `diff` and subscriptions take `report` for a read (#663).
 - `access.secondFactor`, experimental: in the schema, validated (refused with `public`, and on an operation a queue message runs), generated, extracted back, shown in the diagram and told by `diff` when an operation stops asking for it. The packages of this version need the core of this version (#668).
 - `check` warns once for each experimental part and package entry a spec uses (`experimental_part`), with the exit code unchanged (#695).
 - A spec takes `experimental`, the parts it accepts: in the schema and validated (`invalid_experimental`); it generates nothing and is not extracted (#695).

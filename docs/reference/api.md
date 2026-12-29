@@ -2710,7 +2710,7 @@ The `findManyBy<Key>` of `Actions`, one for each key that is not unique
 
 An include of a read: the children of each entity it gives, held by
 `repository`, whose `parents` name the repository read. With `count`, their
-number.
+number; with `give`, values added up over them.
 
 ### RepositoryIncludes
 
@@ -3407,7 +3407,7 @@ The plugins of `StdUseCases`, by name.
 The standard use cases, by name, for the `useCases` of `commandOf` to
 pick from, as `(ctx) => ({ create: ctx.create(Posts) })`: `create`, `get`,
 `list`, `update`, `delete` and `restore` for any entity; `search` for one
-whose repository has an index with `search`; `export` and `import` for a
+whose repository has an index with `search`; `report` for what one with `aggregate` adds up; `export` and `import` for a
 listing as a CSV or JSON Lines file, with `exportRun`, `importRun` and
 `transferStatus` for the large ones that a job runs; `publish`,
 `unpublish`, `archive`, `unarchive`, `tag` and `untag` for the entities
@@ -3465,7 +3465,7 @@ A core exception or one registered in the application, by name.
 *interface* · tier: stable · `import type { StepInclude } from "@afora/core"`
 
 An include of a `find` step: the children of each entity it gives, or, with
-`count`, their number.
+`count`, their number, or with `give`, values added up over them.
 
 ### StepReadAction
 
@@ -4146,7 +4146,7 @@ None of the variables that hold a webhook secret is set (500: configuration).
 
 *type* · tier: stable · `import type { WithIncludes } from "@afora/core"`
 
-An entity read with `Includes`: `{ entity, <include>: children or their number }`.
+An entity read with `Includes`: `{ entity, <include>: children, their number or what `give` asks of them }`.
 
 ### applicationOf
 
@@ -7510,7 +7510,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 372 exports.
+Tier: experimental (may change in any release). 373 exports.
 
 ### AbstractProperty
 
@@ -9198,6 +9198,12 @@ environment variable. With OpenID Connect its addresses and its keys come
 from the configuration of the `issuer`; without it (GitHub) they are
 given, and the id of the account is the `subject` of its user info.
 Experimental.
+
+### StdReportOptions
+
+*interface* · tier: experimental · `import type { StdReportOptions } from "@afora/core/experimental"`
+
+The options of `report`.
 
 ### StdSearchOptions
 

@@ -1122,6 +1122,8 @@ Experimental. A `find` of `aggregate` counts and adds up a repository by group (
 }
 ```
 
+The standard use case [`report`](std-use-cases.md#report) does the same without steps: `"generic": "report"`, with `by`, `give`, `maxGroups`, `owner`, `where` and `filter` in `options`. The `include` of a `find` step takes `give` too, written out.
+
 `by` also takes `{ "key": "paidAt", "every": "day", "zone": "America/Sao_Paulo" }` and `{ "currency": "total" }`, and `give` the functions `sum`, `avg`, `min`, `max` and `countDistinct`, as `{ "revenue": { "sum": "total" } }`. Both are written out, never a reference: `check` reports a key that does not exist (`unknown_key`), and one that is sensitive or of a kind its function does not take (`invalid_aggregate`). A row has a type, checked against the response: a sum of an optional key, or without `by`, is optional.
 
 ## Writes over many rows
