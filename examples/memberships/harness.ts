@@ -18,6 +18,21 @@ process.env.JWT_SECRET = SECRET;
 process.env.PAYMENTS_WEBHOOK_SECRET = WEBHOOK_SECRET;
 const jwt = jwtOf({ secret: SECRET });
 
+/**
+ * argon2id as in production, at a small cost: the tests sign many accounts up
+ * and in, and what they look at is that no password or hash goes out, not how
+ * long a hash takes.
+ */
+const hasher = {
+	hash: (plain: string) =>
+		Bun.password.hash(plain, {
+			algorithm: "argon2id",
+			memoryCost: 1024,
+			timeCost: 1,
+		}),
+	verify: (plain: string, hash: string) => Bun.password.verify(plain, hash),
+};
+
 // biome-ignore lint/suspicious/noExplicitAny: a JSON body, read by the tests
 export type Json = any;
 
@@ -83,12 +98,12 @@ export async function worldOf({
 				...replace?.services,
 			},
 		}),
-		{ provider, runtime: { clock, idGenerator: sequentialIds() } },
+		{ provider, runtime: { clock, hasher, idGenerator: sequentialIds() } },
 	);
 	// The same store with nothing replaced, to see what is in it.
 	const { repositories: stored } = await testApplicationOf(App, {
 		provider,
-		runtime: { clock, idGenerator: sequentialIds() },
+		runtime: { clock, hasher, idGenerator: sequentialIds() },
 	});
 	const api = app.outputs.Api.build();
 	// A schedule new to the store runs at once. It runs here, so that a later
