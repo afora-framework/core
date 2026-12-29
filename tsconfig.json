@@ -43,6 +43,7 @@
 		"examples/lambda-deploy",
 		"examples/memberships",
 		"bench",
+		"tests/stored",
 		"packages"
 	]
 }
