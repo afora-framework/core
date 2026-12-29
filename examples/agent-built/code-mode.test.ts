@@ -14,6 +14,7 @@ import {
 	type RunResult,
 	resultsMarkdown,
 } from "./eval/run.ts";
+import { Budget } from "./scripts/budget.ts";
 import {
 	buildAgentRun,
 	codeTools,
@@ -125,6 +126,7 @@ describe("a code mode run", () => {
 			{ effort: "high", maxTurns: 5, context: "code" },
 			{ side: "afora", model: SONNET, brief: 2, db: "memory", index: 1 },
 			"code-ok",
+			new Budget(100),
 			{ root: ROOT, backoffMs: 1 },
 		);
 		const dir = join(ROOT, "runs/code-ok");
@@ -189,6 +191,7 @@ describe("a code mode run", () => {
 			{ effort: "high", maxTurns: 5, context: "code" },
 			{ side: "afora", model: SONNET, brief: 2, db: "memory", index: 1 },
 			"code-fails",
+			new Budget(100),
 			{ root: ROOT, backoffMs: 1 },
 		);
 		expect(outcome).toBe("2 tool calls in 3 turns, stopped on end_turn");
@@ -248,6 +251,7 @@ describe("a code mode run", () => {
 				db: "memory",
 				maxTurns: 5,
 				context: "code",
+				budget: new Budget(100),
 			},
 			dir,
 			{ start: async () => failing },
