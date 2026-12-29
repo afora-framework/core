@@ -579,19 +579,22 @@ function github({ runs, issues = [], made = {} }: FakeGitHub) {
 		}
 		if (command === "run list")
 			return option("--commit") === sha("b") ? '[{"number":124}]' : "[]";
-		if (args[0] === "api" && args[1]?.includes("/actions/workflows/"))
+		if (args[0] === "api" && args[1]?.includes("/actions/workflows/")) {
+			// as GitHub does: the runs of one event, when one is asked for
+			const event = /[?&]event=(\w+)/.exec(args[1])?.[1];
 			return JSON.stringify({
 				workflow_runs: Object.keys(runs)
 					.map(Number)
 					.sort((a, b) => b - a)
+					.filter((id) => !event || (made[id]?.event ?? "schedule") === event)
 					.map((id) => ({
 						id,
-						event: made[id]?.event ?? "schedule",
 						head_repository: {
 							full_name: made[id]?.repository ?? "owner/core",
 						},
 					})),
 			});
+		}
 		if (args[0] === "api")
 			return JSON.stringify(
 				issues.map(({ login, ...issue }) => ({ ...issue, user: { login } })),
@@ -747,10 +750,12 @@ describe("what the report trusts", () => {
 				9: [forged],
 				8: [forged],
 				7: [result({ sha: sha("a"), outcome: "pass" })],
+				6: [result({ sha: sha("e"), outcome: "pass" })],
 			},
-			// a fork's branch can be called main, and its run is listed here
+			// a fork's branch can be called main, and its run is listed here;
+			// run 9 differs by its event alone, run 8 by its repository alone
 			made: {
-				9: { event: "pull_request", repository: "someone/core" },
+				9: { event: "pull_request" },
 				8: { repository: "someone/core" },
 				7: { event: "workflow_dispatch" },
 			},
@@ -761,7 +766,15 @@ describe("what the report trusts", () => {
 		const downloaded = hub.calls
 			.filter((args) => args[1] === "download")
 			.map((args) => args[2]);
+		// the newest first, across both events
 		expect(downloaded).toEqual(["1", "7"]);
+		const queries = hub.calls
+			.map((args) => args[1] ?? "")
+			.filter((path) => path.includes("/actions/workflows/"));
+		expect(queries.map((path) => /event=(\w+)/.exec(path)?.[1])).toEqual([
+			"schedule",
+			"workflow_dispatch",
+		]);
 	});
 
 	test("a run that left no result at all reads as no result, not as a crash (#345)", () => {

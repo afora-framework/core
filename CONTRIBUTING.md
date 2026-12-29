@@ -107,7 +107,7 @@ The check installs the package with Bun, once with the control version and once 
 | Outcome | What happened | What it does |
 | ------- | ------------- | ------------ |
 | `pass` | Both runs passed | Nothing |
-| `regression` | The control passed and the new core failed, to install or to test | Blocks the release pull request; the weekly run opens an issue |
+| `regression` | The control passed and the new core failed, to install or to test | Turns the check red, which blocks a release pull request once the maintainers require `ecosystem / Ecosystem`; the weekly run opens an issue |
 | `control-failed` | The pinned `ref` could not be fetched, or it fails with the published core | A warning; blocks nothing |
 | `untestable` | It passes with the published core and needs an `@afora/*` package that is not built from this repository: it cannot be tested here | A warning, named in the report; blocks nothing |
 

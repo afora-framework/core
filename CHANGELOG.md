@@ -23,7 +23,7 @@
 
 ### Ecosystem check
 
-- The tests of the packages listed in `ecosystem.json` run against the next core, in containers with no secret and, for the test, no network: every week against `dev` and on a release pull request. A package that passes with the published core and fails with the new one blocks the release; the weekly run opens one issue with the commits since its last pass. See [how a package is added](CONTRIBUTING.md#listing-a-package-in-the-ecosystem-check) (#345).
+- The tests of the packages listed in `ecosystem.json` run against the next core, in containers with no secret and, for the test, no network: every week against `dev` and on a release pull request. A package that passes with the published core and fails with the new one turns the check red, which blocks a release once the maintainers require `ecosystem / Ecosystem`; the weekly run opens one issue with the commits since its last pass. See [how a package is added](CONTRIBUTING.md#listing-a-package-in-the-ecosystem-check) (#345).
 
 ## 27.2.0-beta.7 — 2026-12-28
 

@@ -135,27 +135,29 @@ function download(input: ReportInput, run: number) {
  * with whatever results it cares to upload.
  */
 function earlierRuns(input: ReportInput): number[] {
-	const { workflow_runs } = JSON.parse(
-		input.gh([
-			"api",
-			`repos/${input.repository}/actions/workflows/${WORKFLOW}/runs?branch=main&per_page=100`,
-		]),
-	) as {
-		workflow_runs: {
-			id: number;
-			event?: string;
-			head_repository?: { full_name?: string };
-		}[];
-	};
-	return workflow_runs
+	// asked for by event, so that the runs of others do not fill the page
+	return ["schedule", "workflow_dispatch"]
+		.flatMap((event) => {
+			const { workflow_runs } = JSON.parse(
+				input.gh([
+					"api",
+					`repos/${input.repository}/actions/workflows/${WORKFLOW}/runs?branch=main&event=${event}&per_page=100`,
+				]),
+			) as {
+				workflow_runs: {
+					id: number;
+					head_repository?: { full_name?: string };
+				}[];
+			};
+			return workflow_runs;
+		})
 		.filter(
-			({ id, event, head_repository }) =>
-				id !== input.runId &&
-				(event === "schedule" || event === "workflow_dispatch") &&
-				head_repository?.full_name === input.repository,
+			({ id, head_repository }) =>
+				id !== input.runId && head_repository?.full_name === input.repository,
 		)
-		.slice(0, RUNS)
-		.map(({ id }) => id);
+		.map(({ id }) => id)
+		.sort((a, b) => b - a)
+		.slice(0, RUNS);
 }
 
 /** The commit of the last pass of each name, in those runs. */
