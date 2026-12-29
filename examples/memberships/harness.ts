@@ -1,4 +1,4 @@
-import { inMemoryProvider } from "@afora/core";
+import { inMemoryProvider, type Principal } from "@afora/core";
 import { jwtOf } from "@afora/core/adapters";
 import {
 	manualClock,
@@ -25,6 +25,8 @@ export interface Answer {
 	readonly status: number;
 	readonly body: Json;
 	readonly text: string;
+	/** The content type of the response. */
+	readonly type: string;
 }
 
 type Replace = Parameters<typeof App.with>[0];
@@ -38,12 +40,15 @@ export async function worldOf({
 	replace,
 	around = (gateway) => gateway,
 	mails = memoryMail(),
+	atomic = true,
 }: {
 	replace?: Replace;
 	/** Wraps the gateway the application calls: one that waits or fails. */
 	around?: (gateway: MemoryGateway) => MemoryGateway;
 	/** The mail service of the application. */
 	mails?: MemoryMail;
+	/** `false`: what a commit that fails had written stays, as with no transaction. */
+	atomic?: boolean;
 } = {}) {
 	const gateway: MemoryGateway = memoryGateway({
 		webhookSecret: WEBHOOK_SECRET,
@@ -57,15 +62,17 @@ export async function worldOf({
 	if (transaction === undefined) throw new Error("No transactions in memory.");
 	const provider: typeof memory = {
 		...memory,
-		transaction: (run) =>
-			transaction(async (inside) => {
+		transaction: (run) => {
+			const failed = async (inside: Parameters<typeof run>[0]) => {
 				const result = await run(inside);
 				if (failing) {
 					failing = false;
 					throw new Error("The commit failed.");
 				}
 				return result;
-			}),
+			};
+			return failing && !atomic ? failed(memory) : transaction(failed);
+		},
 	};
 	const app = await testApplicationOf(
 		App.with({
@@ -78,6 +85,11 @@ export async function worldOf({
 		}),
 		{ provider, runtime: { clock, idGenerator: sequentialIds() } },
 	);
+	// The same store with nothing replaced, to see what is in it.
+	const { repositories: stored } = await testApplicationOf(App, {
+		provider,
+		runtime: { clock, idGenerator: sequentialIds() },
+	});
 	const api = app.outputs.Api.build();
 	// A schedule new to the store runs at once. It runs here, so that a later
 	// drain counts what the test queued and what the time it moved brought.
@@ -87,22 +99,27 @@ export async function worldOf({
 	async function fetch(
 		method: string,
 		path: string,
-		{ body, token }: { body?: unknown; token?: string } = {},
+		{
+			body,
+			token,
+			raw = body === undefined ? undefined : JSON.stringify(body),
+		}: { body?: unknown; token?: string; raw?: string } = {},
 	): Promise<Answer> {
 		const response = await api.request(`/api${path}`, {
 			method,
 			headers: {
 				...(token !== undefined && { authorization: `Bearer ${token}` }),
-				...(body !== undefined && { "content-type": "application/json" }),
+				...(raw !== undefined && { "content-type": "application/json" }),
 			},
-			...(body !== undefined && { body: JSON.stringify(body) }),
+			...(raw !== undefined && { body: raw }),
 		});
 		const text = await response.text();
-		const json = response.headers.get("content-type")?.includes("json");
+		const type = response.headers.get("content-type") ?? "";
 		return {
 			status: response.status,
-			body: json ? JSON.parse(text) : undefined,
+			body: type.includes("json") ? JSON.parse(text) : undefined,
 			text,
+			type,
 		};
 	}
 
@@ -118,7 +135,12 @@ export async function worldOf({
 			body: new Uint8Array(body),
 		});
 		const text = await response.text();
-		return { status: response.status, text, body: JSON.parse(text) as Json };
+		return {
+			status: response.status,
+			text,
+			body: JSON.parse(text) as Json,
+			type: response.headers.get("content-type") ?? "",
+		};
 	}
 
 	/** Signs `events` as the gateway does and sends them. */
@@ -185,19 +207,32 @@ export async function worldOf({
 		return found;
 	}
 
-	/** What a socket of a reader, following their membership, is pushed from now on. */
-	async function follow(id: string) {
-		const pushed: Json[] = [];
+	/**
+	 * A socket of `principal`, or of no one: `send` answers the reply to a
+	 * message, and `frames` holds all it was sent.
+	 */
+	function connect(principal: Principal | null) {
+		const frames: Json[] = [];
 		const session = sessionOf(
 			app.outputs.Live.build(),
-			{ send: (text) => void pushed.push(JSON.parse(text)) },
-			{ subject: id, scopes: [] },
+			{ send: (text) => void frames.push(JSON.parse(text)) },
+			principal,
 		);
-		await session.message(
-			JSON.stringify({ id: 1, subscribe: `memberships/${id}` }),
-		);
-		pushed.length = 0;
-		return pushed;
+		return {
+			frames,
+			async send(message: object): Promise<Json> {
+				await session.message(JSON.stringify({ id: 1, ...message }));
+				return frames.at(-1);
+			},
+		};
+	}
+
+	/** What a socket of a reader, following their membership, is pushed from now on. */
+	async function follow(id: string) {
+		const socket = connect({ subject: id, scopes: [] });
+		await socket.send({ subscribe: `memberships/${id}` });
+		socket.frames.length = 0;
+		return socket.frames;
 	}
 
 	/** Signs a reader up and in. */
@@ -233,6 +268,7 @@ export async function worldOf({
 
 	return {
 		app,
+		stored,
 		fetch,
 		reader,
 		writer,
@@ -244,6 +280,7 @@ export async function worldOf({
 		subscriber,
 		member,
 		membershipOf,
+		connect,
 		follow,
 		/** The next transaction of the store rolls back instead of committing. */
 		failNextCommit: () => {
