@@ -162,12 +162,9 @@ for (const { name: server, url } of MYSQL_SERVERS) {
 			};
 		};
 
-		const stored = async () => {
-			const [rows] = await scratch.pool.query(
-				`select status, attempts from delivery_${round}`,
-			);
-			return rows;
-		};
+		/** The `columns` of every delivery. */
+		const stored = async (columns = "status, attempts"): Promise<unknown> =>
+			(await scratch.pool.query(`select ${columns} from delivery_${round}`))[0];
 
 		it("a job whose connection drops while it is claimed runs once (#681)", async () => {
 			const provider = await fresh(Delivery, another(2));
@@ -183,10 +180,7 @@ for (const { name: server, url } of MYSQL_SERVERS) {
 			await first;
 			expect(ran).toEqual([]);
 			// The claim was never committed: nobody holds the delivery.
-			const [kept] = await scratch.pool.query(
-				`select status, attempts, claimedBy from delivery_${round}`,
-			);
-			expect(kept).toEqual([
+			expect(await stored("status, attempts, claimedBy")).toEqual([
 				{ status: "pending", attempts: 0, claimedBy: null },
 			]);
 			// One that could not be claimed is left alone for a while.
