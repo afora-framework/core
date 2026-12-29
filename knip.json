@@ -1,6 +1,10 @@
 {
 	"$schema": "https://unpkg.com/knip@6/schema.json",
-	"ignore": ["examples/**", "packages/create-afora/templates/**"],
+	"ignore": [
+		"examples/**",
+		"packages/create-afora/templates/**",
+		"tests/stored/**"
+	],
 	"ignoreBinaries": ["run.ts"],
 	"tags": ["-@internal"],
 	"workspaces": {

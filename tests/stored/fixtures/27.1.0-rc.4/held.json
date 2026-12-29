@@ -1,0 +1,966 @@
+{
+	"jwtSecret": "stored-fixtures-fake-secret-0123456789",
+	"lock": {
+		"lockVersion": 1,
+		"entities": {
+			"Note": {
+				"fields": {
+					"locale": {
+						"fill": "pt",
+						"optional": false,
+						"schema": {
+							"enum": [
+								"pt",
+								"en"
+							]
+						}
+					},
+					"title": {
+						"optional": false,
+						"renamedFrom": "name",
+						"schema": {
+							"minLength": 1,
+							"type": "string"
+						}
+					}
+				},
+				"previousNames": [],
+				"schemaVersion": 2,
+				"unique": []
+			},
+			"Post": {
+				"fields": {
+					"author": {
+						"optional": false,
+						"schema": {
+							"entity": "User",
+							"type": "string"
+						}
+					},
+					"title": {
+						"optional": false,
+						"schema": {
+							"type": "string"
+						}
+					},
+					"views": {
+						"optional": false,
+						"schema": {
+							"type": "integer"
+						}
+					}
+				},
+				"previousNames": [],
+				"schemaVersion": 1,
+				"unique": []
+			},
+			"Ticket": {
+				"fields": {
+					"title": {
+						"optional": false,
+						"schema": {
+							"type": "string"
+						},
+						"unique": true
+					}
+				},
+				"previousNames": [],
+				"schemaVersion": 1,
+				"unique": [
+					"title"
+				]
+			},
+			"User": {
+				"fields": {
+					"active": {
+						"optional": true,
+						"schema": {
+							"type": "boolean"
+						}
+					},
+					"address": {
+						"fields": {
+							"city": {
+								"optional": false,
+								"schema": {
+									"type": "string"
+								}
+							},
+							"zip": {
+								"optional": true,
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"optional": true,
+						"schema": {
+							"type": "object"
+						}
+					},
+					"age": {
+						"optional": true,
+						"schema": {
+							"type": "integer"
+						}
+					},
+					"balance": {
+						"optional": true,
+						"schema": {
+							"type": "number"
+						}
+					},
+					"bornAt": {
+						"optional": true,
+						"schema": {
+							"format": "date-time",
+							"type": "string"
+						}
+					},
+					"name": {
+						"optional": false,
+						"schema": {
+							"type": "string"
+						}
+					},
+					"nickname": {
+						"optional": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					"phone": {
+						"optional": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					"slug": {
+						"optional": false,
+						"schema": {
+							"maxLength": 255,
+							"pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+							"type": "string"
+						},
+						"unique": true
+					},
+					"tags": {
+						"optional": false,
+						"schema": {
+							"items": {
+								"type": "string"
+							},
+							"type": "array"
+						}
+					}
+				},
+				"previousNames": [],
+				"schemaVersion": 1,
+				"unique": [
+					"slug"
+				]
+			},
+			"Voucher": {
+				"fields": {
+					"code": {
+						"optional": false,
+						"schema": {
+							"type": "string"
+						},
+						"unique": true
+					},
+					"until": {
+						"optional": false,
+						"schema": {
+							"format": "date-time",
+							"type": "string"
+						}
+					}
+				},
+				"previousNames": [],
+				"schemaVersion": 1,
+				"unique": [
+					"code"
+				]
+			}
+		}
+	},
+	"sqlite": {
+		"users": [
+			{
+				"id": "01a2c30f-02b9-76a6-b112-8c8ed7a80c6c",
+				"createdAt": "2026-12-29T18:27:50.585Z",
+				"version": 1,
+				"name": "Ana",
+				"slug": "ana",
+				"age": 31,
+				"active": true,
+				"balance": 10.5,
+				"tags": [
+					"a",
+					"é ç",
+					""
+				],
+				"address": {
+					"city": "Recife",
+					"zip": "50000-000"
+				},
+				"bornAt": "1995-04-01T12:00:00.000Z",
+				"phone": "********",
+				"nickname": "aninha",
+				"email": "ana@example.com",
+				"password": "********"
+			},
+			{
+				"id": "01a2c30f-05a4-734e-a47a-bc0eb69dd4e9",
+				"createdAt": "2026-12-29T18:27:51.332Z",
+				"updatedAt": "2026-12-29T18:27:51.924Z",
+				"version": 2,
+				"name": "Caio Lima",
+				"slug": "caio",
+				"tags": [],
+				"email": "caio@example.com",
+				"password": "********"
+			},
+			{
+				"id": "01a2c30f-06c8-7757-8318-841ea3f0913a",
+				"createdAt": "2026-12-29T18:27:51.624Z",
+				"updatedAt": "2026-12-29T18:27:51.938Z",
+				"version": 3,
+				"name": "Duda",
+				"slug": "duda",
+				"age": 40,
+				"tags": [],
+				"email": "duda@example.com",
+				"password": "********"
+			},
+			{
+				"id": "01a2c30f-07ea-723e-b4fc-98feb469efa8",
+				"createdAt": "2026-12-29T18:27:51.914Z",
+				"deletedAt": "2026-12-29T18:27:51.930Z",
+				"version": 2,
+				"name": "Eva",
+				"slug": "eva",
+				"age": 19,
+				"tags": [],
+				"email": "eva@example.com",
+				"password": "********"
+			},
+			{
+				"id": "01a2c30f-0445-77c7-adb9-5d10ddab6d81",
+				"createdAt": "2026-12-29T18:27:50.981Z",
+				"version": 1,
+				"name": "Bia",
+				"slug": "bia",
+				"age": 25,
+				"tags": [],
+				"email": "bia@example.com",
+				"password": "********"
+			}
+		],
+		"posts": [
+			{
+				"id": "01a2c30f-080d-75a8-bc7e-b72a24bd8555",
+				"createdAt": "2026-12-29T18:27:51.949Z",
+				"author": {
+					"id": "01a2c30f-02b9-76a6-b112-8c8ed7a80c6c",
+					"createdAt": "2026-12-29T18:27:50.585Z",
+					"version": 1,
+					"name": "Ana",
+					"slug": "ana",
+					"age": 31,
+					"active": true,
+					"balance": 10.5,
+					"tags": [
+						"a",
+						"é ç",
+						""
+					],
+					"address": {
+						"city": "Recife",
+						"zip": "50000-000"
+					},
+					"bornAt": "1995-04-01T12:00:00.000Z",
+					"phone": "********",
+					"nickname": "aninha",
+					"email": "ana@example.com",
+					"password": "********"
+				},
+				"title": "Second",
+				"views": 2
+			},
+			{
+				"id": "01a2c30f-080e-74ba-90b9-13f7dbe5236f",
+				"createdAt": "2026-12-29T18:27:51.950Z",
+				"author": {
+					"id": "01a2c30f-0445-77c7-adb9-5d10ddab6d81",
+					"createdAt": "2026-12-29T18:27:50.981Z",
+					"version": 1,
+					"name": "Bia",
+					"slug": "bia",
+					"age": 25,
+					"tags": [],
+					"email": "bia@example.com",
+					"password": "********"
+				},
+				"title": "Third",
+				"views": 0
+			},
+			{
+				"id": "01a2c30f-0805-70a0-8d7c-091125fab81b",
+				"createdAt": "2026-12-29T18:27:51.941Z",
+				"updatedAt": "2026-12-29T18:27:51.945Z",
+				"author": {
+					"id": "01a2c30f-02b9-76a6-b112-8c8ed7a80c6c",
+					"createdAt": "2026-12-29T18:27:50.585Z",
+					"version": 1,
+					"name": "Ana",
+					"slug": "ana",
+					"age": 31,
+					"active": true,
+					"balance": 10.5,
+					"tags": [
+						"a",
+						"é ç",
+						""
+					],
+					"address": {
+						"city": "Recife",
+						"zip": "50000-000"
+					},
+					"bornAt": "1995-04-01T12:00:00.000Z",
+					"phone": "********",
+					"nickname": "aninha",
+					"email": "ana@example.com",
+					"password": "********"
+				},
+				"title": "First",
+				"views": 7
+			}
+		],
+		"vouchers": [
+			{
+				"id": "01a2c30f-081a-7058-9ded-017d920627c4",
+				"createdAt": "2026-12-29T18:27:51.962Z",
+				"code": "OVER",
+				"until": "2000-01-01T00:00:00.000Z"
+			},
+			{
+				"id": "01a2c30f-0818-76fa-9c53-7bc1c1e6d64b",
+				"createdAt": "2026-12-29T18:27:51.960Z",
+				"code": "LIVE",
+				"until": "2100-01-01T00:00:00.000Z"
+			}
+		],
+		"liveVouchers": [
+			{
+				"id": "01a2c30f-0818-76fa-9c53-7bc1c1e6d64b",
+				"createdAt": "2026-12-29T18:27:51.960Z",
+				"code": "LIVE",
+				"until": "2100-01-01T00:00:00.000Z"
+			}
+		],
+		"notes": [
+			{
+				"id": "01a2c30f-081d-740d-8554-154f79708849",
+				"createdAt": "2026-12-29T18:27:51.965Z",
+				"title": "Olá",
+				"locale": "en"
+			},
+			{
+				"id": "01a2c30f-081e-751a-a2ff-94d0e0b73c01",
+				"createdAt": "2026-12-29T18:27:51.966Z",
+				"title": "Second",
+				"locale": "pt"
+			}
+		],
+		"tickets": [
+			{
+				"id": 1,
+				"createdAt": "2026-12-29T18:27:51.952Z",
+				"title": "one"
+			},
+			{
+				"id": 2,
+				"createdAt": "2026-12-29T18:27:51.954Z",
+				"title": "two"
+			}
+		],
+		"deletedHighest": 3,
+		"cursors": [
+			{
+				"repository": "Users",
+				"query": {
+					"orderBy": [
+						{
+							"key": "name"
+						}
+					],
+					"limit": 2
+				},
+				"after": "eyJ2IjoxLCJrIjpbIm5hbWU6YXNjIiwiaWQ6YXNjIl0sImEiOlsiQmlhIiwiMDFhMmMzMGYtMDQ0NS03N2M3LWFkYjktNWQxMGRkYWI2ZDgxIl19",
+				"ids": [
+					"01a2c30f-05a4-734e-a47a-bc0eb69dd4e9",
+					"01a2c30f-06c8-7757-8318-841ea3f0913a"
+				]
+			},
+			{
+				"repository": "Users",
+				"query": {
+					"orderBy": [
+						{
+							"key": "age",
+							"direction": "desc"
+						}
+					],
+					"limit": 2
+				},
+				"after": "eyJ2IjoxLCJrIjpbImFnZTpkZXNjIiwiaWQ6YXNjIl0sImEiOlszMSwiMDFhMmMzMGYtMDJiOS03NmE2LWIxMTItOGM4ZWQ3YTgwYzZjIl19",
+				"ids": [
+					"01a2c30f-0445-77c7-adb9-5d10ddab6d81",
+					"01a2c30f-05a4-734e-a47a-bc0eb69dd4e9"
+				]
+			},
+			{
+				"repository": "Posts",
+				"query": {
+					"orderBy": [
+						{
+							"key": "createdAt",
+							"direction": "desc"
+						}
+					],
+					"limit": 1
+				},
+				"after": "eyJ2IjoxLCJrIjpbImNyZWF0ZWRBdDpkZXNjIiwiaWQ6YXNjIl0sImEiOlsiMjAyNi0xMi0yOVQxODoyNzo1MS45NTBaIiwiMDFhMmMzMGYtMDgwZS03NGJhLTkwYjktMTNmN2RiZTUyMzZmIl19",
+				"ids": [
+					"01a2c30f-080d-75a8-bc7e-b72a24bd8555"
+				]
+			}
+		],
+		"accounts": {
+			"userId": "01a2c30f-02b9-76a6-b112-8c8ed7a80c6c",
+			"email": "ana@example.com",
+			"password": "Not-a-real-password-27",
+			"token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIwMWEyYzMwZi0wMmI5LTc2YTYtYjExMi04YzhlZDdhODBjNmMiLCJzY29wZSI6IiIsImlhdCI6MTc5ODU2ODg3MiwiZXhwIjoyNzQ0NjQ4ODcyLCJpc3MiOiJzdG9yZWQifQ.51MIroWeH5P9dg8OJkvtthXBr88iN1macuhbxcmuH4I",
+			"refreshToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzaW5jZSI6MTc5ODU2ODg3MDU4NSwic3ViIjoiMDFhMmMzMGYtMDJiOS03NmE2LWIxMTItOGM4ZWQ3YTgwYzZjIiwic2NvcGUiOiIiLCJpYXQiOjE3OTg1Njg4NzIsImV4cCI6Mjc0NDY0ODg3MiwiaXNzIjoic3RvcmVkIiwidXNlIjoicmVmcmVzaDpVc2VyIn0.d32rkb04QIOeNCM_YPyi1UHFROmLRwqtj1-xSYWNKqg"
+		}
+	},
+	"postgres": {
+		"users": [
+			{
+				"id": "01a2c30f-0db4-764c-b510-88b929627b21",
+				"createdAt": "2026-12-29T18:27:53.396Z",
+				"version": 1,
+				"name": "Ana",
+				"slug": "ana",
+				"age": 31,
+				"active": true,
+				"balance": 10.5,
+				"tags": [
+					"a",
+					"é ç",
+					""
+				],
+				"address": {
+					"city": "Recife",
+					"zip": "50000-000"
+				},
+				"bornAt": "1995-04-01T12:00:00.000Z",
+				"phone": "********",
+				"nickname": "aninha",
+				"email": "ana@example.com",
+				"password": "********"
+			},
+			{
+				"id": "01a2c30f-0ef1-727d-b049-ffd3e89ee415",
+				"createdAt": "2026-12-29T18:27:53.713Z",
+				"version": 1,
+				"name": "Bia",
+				"slug": "bia",
+				"age": 25,
+				"tags": [],
+				"email": "bia@example.com",
+				"password": "********"
+			},
+			{
+				"id": "01a2c30f-0fd4-702e-a12a-bc9f01592853",
+				"createdAt": "2026-12-29T18:27:53.940Z",
+				"updatedAt": "2026-12-29T18:27:54.647Z",
+				"version": 2,
+				"name": "Caio Lima",
+				"slug": "caio",
+				"tags": [],
+				"email": "caio@example.com",
+				"password": "********"
+			},
+			{
+				"id": "01a2c30f-1122-74ba-8c9b-3306716ff9ed",
+				"createdAt": "2026-12-29T18:27:54.274Z",
+				"updatedAt": "2026-12-29T18:27:54.671Z",
+				"version": 3,
+				"name": "Duda",
+				"slug": "duda",
+				"age": 40,
+				"tags": [],
+				"email": "duda@example.com",
+				"password": "********"
+			},
+			{
+				"id": "01a2c30f-1288-77ef-b854-dd6e1fed6560",
+				"createdAt": "2026-12-29T18:27:54.632Z",
+				"deletedAt": "2026-12-29T18:27:54.658Z",
+				"version": 2,
+				"name": "Eva",
+				"slug": "eva",
+				"age": 19,
+				"tags": [],
+				"email": "eva@example.com",
+				"password": "********"
+			}
+		],
+		"posts": [
+			{
+				"id": "01a2c30f-12b5-7407-958e-f4ac531e1291",
+				"createdAt": "2026-12-29T18:27:54.677Z",
+				"updatedAt": "2026-12-29T18:27:54.683Z",
+				"author": {
+					"id": "01a2c30f-0db4-764c-b510-88b929627b21",
+					"createdAt": "2026-12-29T18:27:53.396Z",
+					"version": 1,
+					"name": "Ana",
+					"slug": "ana",
+					"age": 31,
+					"active": true,
+					"balance": 10.5,
+					"tags": [
+						"a",
+						"é ç",
+						""
+					],
+					"address": {
+						"city": "Recife",
+						"zip": "50000-000"
+					},
+					"bornAt": "1995-04-01T12:00:00.000Z",
+					"phone": "********",
+					"nickname": "aninha",
+					"email": "ana@example.com",
+					"password": "********"
+				},
+				"title": "First",
+				"views": 7
+			},
+			{
+				"id": "01a2c30f-12bf-74a7-83cf-167299f853db",
+				"createdAt": "2026-12-29T18:27:54.687Z",
+				"author": {
+					"id": "01a2c30f-0db4-764c-b510-88b929627b21",
+					"createdAt": "2026-12-29T18:27:53.396Z",
+					"version": 1,
+					"name": "Ana",
+					"slug": "ana",
+					"age": 31,
+					"active": true,
+					"balance": 10.5,
+					"tags": [
+						"a",
+						"é ç",
+						""
+					],
+					"address": {
+						"city": "Recife",
+						"zip": "50000-000"
+					},
+					"bornAt": "1995-04-01T12:00:00.000Z",
+					"phone": "********",
+					"nickname": "aninha",
+					"email": "ana@example.com",
+					"password": "********"
+				},
+				"title": "Second",
+				"views": 2
+			},
+			{
+				"id": "01a2c30f-12c2-72a0-8ba8-f942900cc649",
+				"createdAt": "2026-12-29T18:27:54.690Z",
+				"author": {
+					"id": "01a2c30f-0ef1-727d-b049-ffd3e89ee415",
+					"createdAt": "2026-12-29T18:27:53.713Z",
+					"version": 1,
+					"name": "Bia",
+					"slug": "bia",
+					"age": 25,
+					"tags": [],
+					"email": "bia@example.com",
+					"password": "********"
+				},
+				"title": "Third",
+				"views": 0
+			}
+		],
+		"vouchers": [
+			{
+				"id": "01a2c30f-12cf-73f4-b3e9-d81a5ca7b0de",
+				"createdAt": "2026-12-29T18:27:54.703Z",
+				"code": "LIVE",
+				"until": "2100-01-01T00:00:00.000Z"
+			},
+			{
+				"id": "01a2c30f-12d4-7200-b442-58d76af3e31d",
+				"createdAt": "2026-12-29T18:27:54.708Z",
+				"code": "OVER",
+				"until": "2000-01-01T00:00:00.000Z"
+			}
+		],
+		"liveVouchers": [
+			{
+				"id": "01a2c30f-12cf-73f4-b3e9-d81a5ca7b0de",
+				"createdAt": "2026-12-29T18:27:54.703Z",
+				"code": "LIVE",
+				"until": "2100-01-01T00:00:00.000Z"
+			}
+		],
+		"notes": [
+			{
+				"id": "01a2c30f-12d7-755c-9ffa-7ec261d519a4",
+				"createdAt": "2026-12-29T18:27:54.711Z",
+				"title": "Olá",
+				"locale": "en"
+			},
+			{
+				"id": "01a2c30f-12db-74b1-9795-d2804dd901aa",
+				"createdAt": "2026-12-29T18:27:54.715Z",
+				"title": "Second",
+				"locale": "pt"
+			}
+		],
+		"tickets": [
+			{
+				"id": 1,
+				"createdAt": "2026-12-29T18:27:54.693Z",
+				"title": "one"
+			},
+			{
+				"id": 2,
+				"createdAt": "2026-12-29T18:27:54.697Z",
+				"title": "two"
+			}
+		],
+		"deletedHighest": 3,
+		"cursors": [
+			{
+				"repository": "Users",
+				"query": {
+					"orderBy": [
+						{
+							"key": "name"
+						}
+					],
+					"limit": 2
+				},
+				"after": "eyJ2IjoxLCJrIjpbIm5hbWU6YXNjIiwiaWQ6YXNjIl0sImEiOlsiQmlhIiwiMDFhMmMzMGYtMGVmMS03MjdkLWIwNDktZmZkM2U4OWVlNDE1Il19",
+				"ids": [
+					"01a2c30f-0fd4-702e-a12a-bc9f01592853",
+					"01a2c30f-1122-74ba-8c9b-3306716ff9ed"
+				]
+			},
+			{
+				"repository": "Users",
+				"query": {
+					"orderBy": [
+						{
+							"key": "age",
+							"direction": "desc"
+						}
+					],
+					"limit": 2
+				},
+				"after": "eyJ2IjoxLCJrIjpbImFnZTpkZXNjIiwiaWQ6YXNjIl0sImEiOlszMSwiMDFhMmMzMGYtMGRiNC03NjRjLWI1MTAtODhiOTI5NjI3YjIxIl19",
+				"ids": [
+					"01a2c30f-0ef1-727d-b049-ffd3e89ee415",
+					"01a2c30f-0fd4-702e-a12a-bc9f01592853"
+				]
+			},
+			{
+				"repository": "Posts",
+				"query": {
+					"orderBy": [
+						{
+							"key": "createdAt",
+							"direction": "desc"
+						}
+					],
+					"limit": 1
+				},
+				"after": "eyJ2IjoxLCJrIjpbImNyZWF0ZWRBdDpkZXNjIiwiaWQ6YXNjIl0sImEiOlsiMjAyNi0xMi0yOVQxODoyNzo1NC42OTBaIiwiMDFhMmMzMGYtMTJjMi03MmEwLThiYTgtZjk0MjkwMGNjNjQ5Il19",
+				"ids": [
+					"01a2c30f-12bf-74a7-83cf-167299f853db"
+				]
+			}
+		],
+		"accounts": {
+			"userId": "01a2c30f-0db4-764c-b510-88b929627b21",
+			"email": "ana@example.com",
+			"password": "Not-a-real-password-27",
+			"token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIwMWEyYzMwZi0wZGI0LTc2NGMtYjUxMC04OGI5Mjk2MjdiMjEiLCJzY29wZSI6IiIsImlhdCI6MTc5ODU2ODg3NCwiZXhwIjoyNzQ0NjQ4ODc0LCJpc3MiOiJzdG9yZWQifQ.phuanz4QUDrbUlQs18CAexUDHjCykMmibP59eMhL7Ow",
+			"refreshToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzaW5jZSI6MTc5ODU2ODg3MzM5Niwic3ViIjoiMDFhMmMzMGYtMGRiNC03NjRjLWI1MTAtODhiOTI5NjI3YjIxIiwic2NvcGUiOiIiLCJpYXQiOjE3OTg1Njg4NzQsImV4cCI6Mjc0NDY0ODg3NCwiaXNzIjoic3RvcmVkIiwidXNlIjoicmVmcmVzaDpVc2VyIn0.9r-_AvoLtnVrRvSUjjXyVdvdC1G2QpsjXyx5v5rQovE"
+		}
+	},
+	"dynamodb": {
+		"users": [
+			{
+				"id": "01a2c30f-1a5b-709d-bd7f-3d9fca895518",
+				"createdAt": "2026-12-29T18:27:56.635Z",
+				"updatedAt": "2026-12-29T18:27:57.520Z",
+				"version": 3,
+				"name": "Duda",
+				"slug": "duda",
+				"age": 40,
+				"tags": [],
+				"email": "duda@example.com",
+				"password": "********"
+			},
+			{
+				"id": "01a2c30f-1ce4-70da-901a-96d2089114ae",
+				"createdAt": "2026-12-29T18:27:57.284Z",
+				"deletedAt": "2026-12-29T18:27:57.403Z",
+				"version": 2,
+				"name": "Eva",
+				"slug": "eva",
+				"age": 19,
+				"tags": [],
+				"email": "eva@example.com",
+				"password": "********"
+			},
+			{
+				"id": "01a2c30f-16e9-760c-9a9c-8b51a094c44b",
+				"createdAt": "2026-12-29T18:27:55.753Z",
+				"version": 1,
+				"name": "Ana",
+				"slug": "ana",
+				"age": 31,
+				"active": true,
+				"balance": 10.5,
+				"tags": [
+					"a",
+					"é ç",
+					""
+				],
+				"address": {
+					"city": "Recife",
+					"zip": "50000-000"
+				},
+				"bornAt": "1995-04-01T12:00:00.000Z",
+				"phone": "********",
+				"nickname": "aninha",
+				"email": "ana@example.com",
+				"password": "********"
+			},
+			{
+				"id": "01a2c30f-17f7-7707-8a94-96edeeb8dc88",
+				"createdAt": "2026-12-29T18:27:56.023Z",
+				"version": 1,
+				"name": "Bia",
+				"slug": "bia",
+				"age": 25,
+				"tags": [],
+				"email": "bia@example.com",
+				"password": "********"
+			},
+			{
+				"id": "01a2c30f-18f6-72e7-8e51-d5a64e9d6a4b",
+				"createdAt": "2026-12-29T18:27:56.278Z",
+				"updatedAt": "2026-12-29T18:27:57.340Z",
+				"version": 2,
+				"name": "Caio Lima",
+				"slug": "caio",
+				"tags": [],
+				"email": "caio@example.com",
+				"password": "********"
+			}
+		],
+		"posts": [
+			{
+				"id": "01a2c30f-1dff-7271-b2ef-68578f998c42",
+				"createdAt": "2026-12-29T18:27:57.567Z",
+				"updatedAt": "2026-12-29T18:27:57.604Z",
+				"author": {
+					"id": "01a2c30f-16e9-760c-9a9c-8b51a094c44b",
+					"createdAt": "2026-12-29T18:27:55.753Z",
+					"version": 1,
+					"name": "Ana",
+					"slug": "ana",
+					"age": 31,
+					"active": true,
+					"balance": 10.5,
+					"tags": [
+						"a",
+						"é ç",
+						""
+					],
+					"address": {
+						"city": "Recife",
+						"zip": "50000-000"
+					},
+					"bornAt": "1995-04-01T12:00:00.000Z",
+					"phone": "********",
+					"nickname": "aninha",
+					"email": "ana@example.com",
+					"password": "********"
+				},
+				"title": "First",
+				"views": 7
+			},
+			{
+				"id": "01a2c30f-1e5a-73fd-a5f7-9416075bb4be",
+				"createdAt": "2026-12-29T18:27:57.658Z",
+				"author": {
+					"id": "01a2c30f-16e9-760c-9a9c-8b51a094c44b",
+					"createdAt": "2026-12-29T18:27:55.753Z",
+					"version": 1,
+					"name": "Ana",
+					"slug": "ana",
+					"age": 31,
+					"active": true,
+					"balance": 10.5,
+					"tags": [
+						"a",
+						"é ç",
+						""
+					],
+					"address": {
+						"city": "Recife",
+						"zip": "50000-000"
+					},
+					"bornAt": "1995-04-01T12:00:00.000Z",
+					"phone": "********",
+					"nickname": "aninha",
+					"email": "ana@example.com",
+					"password": "********"
+				},
+				"title": "Second",
+				"views": 2
+			},
+			{
+				"id": "01a2c30f-1e70-77ee-8d3c-0c37e08a026a",
+				"createdAt": "2026-12-29T18:27:57.680Z",
+				"author": {
+					"id": "01a2c30f-17f7-7707-8a94-96edeeb8dc88",
+					"createdAt": "2026-12-29T18:27:56.023Z",
+					"version": 1,
+					"name": "Bia",
+					"slug": "bia",
+					"age": 25,
+					"tags": [],
+					"email": "bia@example.com",
+					"password": "********"
+				},
+				"title": "Third",
+				"views": 0
+			}
+		],
+		"vouchers": [
+			{
+				"id": "01a2c30f-1e91-724a-ab7c-f0f7bcd3d1bf",
+				"createdAt": "2026-12-29T18:27:57.713Z",
+				"code": "LIVE",
+				"until": "2100-01-01T00:00:00.000Z"
+			},
+			{
+				"id": "01a2c30f-1eb6-74d2-b2eb-15edba37a92e",
+				"createdAt": "2026-12-29T18:27:57.750Z",
+				"code": "OVER",
+				"until": "2000-01-01T00:00:00.000Z"
+			}
+		],
+		"liveVouchers": [
+			{
+				"id": "01a2c30f-1e91-724a-ab7c-f0f7bcd3d1bf",
+				"createdAt": "2026-12-29T18:27:57.713Z",
+				"code": "LIVE",
+				"until": "2100-01-01T00:00:00.000Z"
+			}
+		],
+		"notes": [
+			{
+				"id": "01a2c30f-1edc-70b9-beb0-51f6c2db8679",
+				"createdAt": "2026-12-29T18:27:57.788Z",
+				"title": "Olá",
+				"locale": "en"
+			},
+			{
+				"id": "01a2c30f-1ef6-74e5-a4c8-83e5221f835b",
+				"createdAt": "2026-12-29T18:27:57.814Z",
+				"title": "Second",
+				"locale": "pt"
+			}
+		],
+		"cursors": [
+			{
+				"repository": "Users",
+				"query": {
+					"orderBy": [
+						{
+							"key": "name"
+						}
+					],
+					"limit": 2
+				},
+				"after": "eyJ2IjoxLCJrIjpbIm5hbWU6YXNjIiwiaWQ6YXNjIl0sImEiOlsiQmlhIiwiMDFhMmMzMGYtMTdmNy03NzA3LThhOTQtOTZlZGVlYjhkYzg4Il19",
+				"ids": [
+					"01a2c30f-18f6-72e7-8e51-d5a64e9d6a4b",
+					"01a2c30f-1a5b-709d-bd7f-3d9fca895518"
+				]
+			},
+			{
+				"repository": "Users",
+				"query": {
+					"orderBy": [
+						{
+							"key": "age",
+							"direction": "desc"
+						}
+					],
+					"limit": 2
+				},
+				"after": "eyJ2IjoxLCJrIjpbImFnZTpkZXNjIiwiaWQ6YXNjIl0sImEiOlszMSwiMDFhMmMzMGYtMTZlOS03NjBjLTlhOWMtOGI1MWEwOTRjNDRiIl19",
+				"ids": [
+					"01a2c30f-17f7-7707-8a94-96edeeb8dc88",
+					"01a2c30f-18f6-72e7-8e51-d5a64e9d6a4b"
+				]
+			},
+			{
+				"repository": "Posts",
+				"query": {
+					"orderBy": [
+						{
+							"key": "createdAt",
+							"direction": "desc"
+						}
+					],
+					"limit": 1
+				},
+				"after": "eyJ2IjoxLCJrIjpbImNyZWF0ZWRBdDpkZXNjIiwiaWQ6YXNjIl0sImEiOlsiMjAyNi0xMi0yOVQxODoyNzo1Ny42ODBaIiwiMDFhMmMzMGYtMWU3MC03N2VlLThkM2MtMGMzN2UwOGEwMjZhIl19",
+				"ids": [
+					"01a2c30f-1e5a-73fd-a5f7-9416075bb4be"
+				]
+			}
+		],
+		"accounts": {
+			"userId": "01a2c30f-16e9-760c-9a9c-8b51a094c44b",
+			"email": "ana@example.com",
+			"password": "Not-a-real-password-27",
+			"token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIwMWEyYzMwZi0xNmU5LTc2MGMtOWE5Yy04YjUxYTA5NGM0NGIiLCJzY29wZSI6IiIsImlhdCI6MTc5ODU2ODg3OCwiZXhwIjoyNzQ0NjQ4ODc4LCJpc3MiOiJzdG9yZWQifQ.qDB7D3O3NHO1ZvVugCZs6QfrW0OZ_0rpA-MsWaoAy_s",
+			"refreshToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzaW5jZSI6MTc5ODU2ODg3NTc1Mywic3ViIjoiMDFhMmMzMGYtMTZlOS03NjBjLTlhOWMtOGI1MWEwOTRjNDRiIiwic2NvcGUiOiIiLCJpYXQiOjE3OTg1Njg4NzgsImV4cCI6Mjc0NDY0ODg3OCwiaXNzIjoic3RvcmVkIiwidXNlIjoicmVmcmVzaDpVc2VyIn0.T075qS5UZNS5MV6aKfoqpWClQo17yftdsoN27AoU4hs"
+		},
+		"imported": [
+			{
+				"id": "01900000-0000-7000-8000-000000000001",
+				"createdAt": "2026-01-01T00:00:00.000Z",
+				"code": "A1",
+				"label": "moved"
+			}
+		]
+	}
+}
