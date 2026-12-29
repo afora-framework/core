@@ -526,6 +526,23 @@ Cached.describe().services;
 
 The options are what the spec gives, exactly: `describe()` reports them and extraction writes them back, so a builder applies its defaults inside `create` and passes `options` as it got them (a key whose value is `undefined` is dropped, as `JSON.stringify` drops it). They are also public, readable in `describe()` and in the extracted `afora.json`: a password, a token or an API key does not go in them, but in an environment that `create` reads with `scope.environment(Env)`.
 
+A factory written by hand says which methods its value has, and how many arguments each takes, with `declaredServiceOf` of `@afora/core/experimental` (experimental). It makes the same value, and `describe()` reports `{ from, methods }`, which an `afora.json` writes beside `import` (see [Calling a service from a step](afora-json.md#calling-a-service-from-a-step)). A method the value lacks does not type, unless the factory is typed `any`. A factory of `serviceFactoryOf` wrapped in it is described this way too, not as one of the catalog, and extraction writes it as an `import`.
+
+<!-- docs:code continue -->
+```ts
+import { declaredServiceOf } from "@afora/core/experimental";
+
+const search = declaredServiceOf(
+	() => ({
+		index: (title: string) => title,
+		remove: (_id: string, _hard?: boolean) => {},
+	}),
+	{ index: 1, remove: [1, 2] },
+);
+```
+
+`declaredServiceOf` throws `InvalidUseCaseDeclaration` when the factory is not a function or `methods` is not an object of such counts by method name.
+
 `serviceFactoryOf` throws `InvalidUseCaseDeclaration` when `name` is not an identifier, `options` is not a JSON object or `create` is not a function. To check an implementation against what its kind of service must do, run `serviceContract` of `@afora/core/testing` (see [Testing](testing.md#services)). [`@afora/mail`](mail.md) is one such package: a contract, a service in memory, a kit and `smtpMail` in the catalog.
 
 ### Another application as a service
