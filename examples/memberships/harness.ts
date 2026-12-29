@@ -1,5 +1,5 @@
 import { inMemoryProvider, type Principal } from "@afora/core";
-import { jwtOf } from "@afora/core/adapters";
+import { type IRepositoryProvider, jwtOf } from "@afora/core/adapters";
 import {
 	manualClock,
 	sequentialIds,
@@ -56,6 +56,7 @@ export async function worldOf({
 	around = (gateway) => gateway,
 	mails = memoryMail(),
 	atomic = true,
+	store = inMemoryProvider(),
 }: {
 	replace?: Replace;
 	/** Wraps the gateway the application calls: one that waits or fails. */
@@ -64,20 +65,21 @@ export async function worldOf({
 	mails?: MemoryMail;
 	/** `false`: what a commit that fails had written stays, as with no transaction. */
 	atomic?: boolean;
+	/** The store of the application, such as `databaseOf(":memory:")`. */
+	store?: IRepositoryProvider;
 } = {}) {
 	const gateway: MemoryGateway = memoryGateway({
 		webhookSecret: WEBHOOK_SECRET,
 	});
 	const called = around(gateway);
 	const clock = manualClock(Date.now());
-	const memory = inMemoryProvider();
 	let failing = false;
-	// The memory store, with a commit that fails when the test asks.
-	const transaction = memory.transaction?.bind(memory);
-	if (transaction === undefined) throw new Error("No transactions in memory.");
-	const provider: typeof memory = {
-		...memory,
-		transaction: (run) => {
+	// The store, with a commit that fails when the test asks.
+	const transaction = store.transaction?.bind(store);
+	if (transaction === undefined) throw new Error("No transactions in it.");
+	const provider: IRepositoryProvider = {
+		...store,
+		transaction: (run, ...options) => {
 			const failed = async (inside: Parameters<typeof run>[0]) => {
 				const result = await run(inside);
 				if (failing) {
@@ -86,7 +88,9 @@ export async function worldOf({
 				}
 				return result;
 			};
-			return failing && !atomic ? failed(memory) : transaction(failed);
+			return failing && !atomic
+				? failed(store)
+				: transaction(failed, ...options);
 		},
 	};
 	const app = await testApplicationOf(
@@ -100,6 +104,8 @@ export async function worldOf({
 		}),
 		{ provider, runtime: { clock, hasher, idGenerator: sequentialIds() } },
 	);
+	// Creates the tables of a database that needs them.
+	await app.migrate({ mode: "apply" });
 	// The same store with nothing replaced, to see what is in it.
 	const { repositories: stored } = await testApplicationOf(App, {
 		provider,
