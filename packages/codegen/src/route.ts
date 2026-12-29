@@ -271,6 +271,7 @@ const ACCESS_KEYS = [
 	"context",
 	"tenant",
 	"verified",
+	"secondFactor",
 	"flag",
 ];
 
@@ -290,7 +291,7 @@ export function checkAccess(
 	if (!isObject(access)) {
 		bad(
 			path,
-			'"access" is { "public": true } or { "scopes"?, "owner"?, "context"?, "tenant"?, "verified"? }, with "flag"? in either.',
+			'"access" is { "public": true } or { "scopes"?, "owner"?, "context"?, "tenant"?, "verified"?, "secondFactor"? }, with "flag"? in either.',
 		);
 		return;
 	}
@@ -318,7 +319,13 @@ export function checkAccess(
 		}
 		return;
 	}
-	const { scopes, owner, context, tenant, verified } = access;
+	const { scopes, owner, context, tenant, verified, secondFactor } = access;
+	if (secondFactor !== undefined && secondFactor !== true) {
+		bad(
+			[...path, "secondFactor"],
+			'"secondFactor" must be true: the caller signed in with a second factor. Leave it out otherwise.',
+		);
+	}
 	if (verified !== undefined && verified !== true) {
 		bad(
 			[...path, "verified"],

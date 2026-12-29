@@ -480,6 +480,18 @@ describe("afora add and afora explain", () => {
 		expect(JSON.parse(spec.text())).toEqual(given);
 	});
 
+	test("one access of secondFactor alone is for all of the resource (#668)", async () => {
+		const given = specWith([]);
+		given.commands.Desk.resources.Items.access = { secondFactor: true };
+		const spec = written(given);
+		const { code, text } = await run(
+			add(spec.file, "--access", access, "--yes"),
+		);
+		expect(code).toBe(1);
+		expect(text).toContain("one access for all of it");
+		expect(JSON.parse(spec.text())).toEqual(given);
+	});
+
 	test("an application in TypeScript gets what to write, and no file changes (#687)", async () => {
 		const project = await buildProject([{ root: ".", spec: specWith([]) }]);
 		const { code, text } = await run([

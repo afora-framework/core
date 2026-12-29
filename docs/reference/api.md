@@ -51,6 +51,8 @@ an authenticated caller (`{}` asks for nothing more), and may add:
   tenant is refused. Needs `scopes`;
 - `verified`: the caller proved to have the email of their account, else a
   403 `EmailNotVerified`. Experimental.
+- `secondFactor`: the caller signed in with a second factor, else a 403
+  `SecondFactorRequired`. An API key has none. Experimental.
 
 ### AnyApplication
 
@@ -7466,7 +7468,7 @@ name; 400 for invalid input or context (and any exception whose
 `InvalidCommandEnvironment`, a 500); 404 for a missing entity or operation; 409 for
 a unique violation, a concurrency conflict, an entity that already exists
 a delete its children restrict or an idempotency key in use; 401 for
-`UseCaseInvalidCredentials` and `Unauthenticated`; 403 for `Forbidden` and `EmailNotVerified`; 429 for `UseCaseLimitReached` and the
+`UseCaseInvalidCredentials` and `Unauthenticated`; 403 for `Forbidden`, `EmailNotVerified` and `SecondFactorRequired`; 429 for `UseCaseLimitReached` and the
 `ModelLimitReached` of `@afora/ai`; 502 for `IdentityProviderFailed`; 503 for `FlagUnavailable`; 422 for `IdempotencyKeyReused` and a class in `operation.errors`; 499 for `CallAborted`; 500 for the
 rest, errors that are not exceptions included. Exceptions match by name,
 or by class for `operation.errors`.
@@ -7508,7 +7510,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 371 exports.
+Tier: experimental (may change in any release). 372 exports.
 
 ### AbstractProperty
 
@@ -9078,6 +9080,15 @@ The language of the texts an index searches, for a store that knows its
 words: Postgres finds a word by its stem, and leaves out those too common to
 tell texts apart. SQLite and the memory compare the words as they are
 written, whatever it says.
+
+### SecondFactorRequired
+
+*const* · tier: experimental · `import { SecondFactorRequired } from "@afora/core/experimental"`
+
+The caller did not sign in with a second factor: an `access` with
+`secondFactor`. A 403.
+Here, and not with those of the use case, since no step runs it: the bundle
+of `@afora/core/steps` does not carry it.
 
 ### SiteDocument
 

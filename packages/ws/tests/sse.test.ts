@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { stageDescriptionOf } from "@afora/core/adapters";
+import { jwtOf, stageDescriptionOf } from "@afora/core/adapters";
 import { hono } from "../../hono/src/index";
 import {
 	type SseOptions,
@@ -9,7 +9,7 @@ import {
 	wsHub,
 } from "../src/index";
 import { fakeSocket, realtime } from "./fixture";
-import { AUTH, live } from "./sse-fixture";
+import { AUTH, follow, live } from "./sse-fixture";
 
 const options: SseOptions = {
 	path: "/events",
@@ -34,6 +34,36 @@ describe("the sse stage", () => {
 		];
 		for (const [given, reason] of bad) {
 			expect(() => sse({ ...options, ...given } as SseOptions)).toThrow(reason);
+		}
+	});
+
+	test("an sse stream asks for the second factor (#668)", async () => {
+		const app = live(hono(AUTH), { access: { secondFactor: true } });
+		const { fetch } = app.build() as unknown as {
+			fetch(request: Request): Response;
+		};
+		const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch });
+		const url = `http://127.0.0.1:${server.port}/events?topic=notes`;
+		try {
+			const ana = await app.member();
+			const refused = await follow(url, ana.headers);
+			expect(refused.status).toBe(403);
+			expect(await refused.problem()).toMatchObject({
+				title: "SecondFactorRequired",
+			});
+			const token = await jwtOf({
+				secret: { env: "AFORA_SSE_TEST_SECRET" },
+			}).sign({
+				subject: ana.id,
+				scopes: [],
+				claims: { ver: 0 },
+				secondFactor: true,
+			});
+			const stream = await follow(url, { authorization: `Bearer ${token}` });
+			expect(stream.status).toBe(200);
+			stream.close();
+		} finally {
+			server.stop(true);
 		}
 	});
 
