@@ -29,6 +29,19 @@ jobs:
       - run: bun run lint
       - run: bun run knip
       - run: bun run typecheck
+      - run: bun check -p tests/stored/tsconfig.json
+      # What a published version wrote is recorded once: a fixture already on
+      # the base branch is never changed, moved or removed.
+      - name: No recorded fixture changes
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch --no-tags --depth=1 origin "$GITHUB_BASE_REF"
+          changed=$(git diff --name-status --diff-filter=MDR FETCH_HEAD HEAD -- tests/stored/fixtures)
+          if [ -n "$changed" ]; then
+            echo "Recorded fixtures changed (tests/stored/fixtures):"
+            echo "$changed"
+            exit 1
+          fi
       - run: bun run --cwd packages/codegen typecheck
       - run: bun run --cwd packages/mcp typecheck
       - run: bun run --cwd packages/hono typecheck
@@ -218,6 +231,8 @@ jobs:
       - run: bun run test:ws
       - run: bun run test:drizzle
       - run: bun run test:dynamodb
+      # What earlier versions stored is read, and 27.1 works beside this one.
+      - run: bun run test:stored
       - run: bun run test:otel
       - run: bun run test:mvc
       - run: bun run test:cli

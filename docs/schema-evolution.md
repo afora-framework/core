@@ -196,6 +196,19 @@ git show v1.4.0:afora.lock.json > production.lock.json
 
 With the new lock the plan is empty, and `@afora/drizzle` refuses a table that lacks a column.
 
+## While two versions of afora run
+
+A deploy that replaces instances one at a time runs two versions of afora on one database for a while. What is held to, and tested on SQLite, Postgres and DynamoDB Local, is the previous minor beside the current one, with the same application on both: 27.1 beside 27.2. Each reads and writes the accounts and entities of the other, a unique value is taken once, a stale versioned update conflicts, and a refresh token or a cursor given by one is taken by the other. A prerelease is not such a pair, and what only the new version has (a queue, an idempotency key, a session) is for when the old one is gone.
+
+The changes an application ships in the same deploy follow their own rules:
+
+- **A key added in a SQL database** can roll: run `app.migrate` of the new version first, which adds the column, then replace the instances. The old version does not read the column, and its updates keep what it holds.
+- **A key added in DynamoDB cannot.** An item is read whole, and a version that does not declare the key refuses the row that holds it (`InvalidRepositoryData`). Deploy a version that declares the key, optional, and writes nothing to it; once every instance has it, deploy the one that writes it, and only then run `app.migrate` with a `fill`.
+- **A renamed column cannot.** The old version no longer finds it. Stop the old instances before `app.migrate`, or add the new key beside the old one and remove the old one in a later deploy.
+- **A `scope` added on DynamoDB cannot:** see [Tenants](../packages/dynamodb/README.md#tenants).
+
+A row, a token or a cursor written by an earlier version of the same major is read by a later one: rows recorded by 27.0.0 and 27.1.0 candidates are part of the test suite of afora.
+
 ## Providers
 
 A provider needs nothing new to support schema evolution: the core brings rows up, and the backfill uses `findMany`, `update`, `insert` and `remove` (and `findOne`, to read a row again, and for `increment` or `patch` of a renamed key). A provider that stores rows as documents keeps `$v` as any key; one with a fixed set of columns needs a column for it, or maps `context.schema.key` to one of its own.

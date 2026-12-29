@@ -56,6 +56,12 @@ See [Localized fields](localized.md).
 - **An `increment` whose response was lost can be applied twice** when the SDK sends it again. Where that matters, store a row with an id of its own and count the rows. See [Capabilities](../packages/dynamodb/README.md#capabilities).
 - **Sizes are DynamoDB's:** 400 KB for an item, 99 unique values for an entity, 1024 bytes for a sort key, five indexes by default. See [Limits](../packages/dynamodb/README.md#limits).
 
+## Two versions at once
+
+- **One minor beside the next, no further.** See [While two versions of afora run](schema-evolution.md#while-two-versions-of-afora-run). The betas of a minor are not run beside each other.
+- **A new key on DynamoDB is not rolling:** an instance that does not declare it refuses the row. Neither is a `scope` added there, or a renamed column anywhere. See [what can roll](schema-evolution.md#while-two-versions-of-afora-run).
+- **Rows written by MySQL or MariaDB have no record from an earlier version,** and neither have the files of exports and imports, vector tables, threads of `@afora/ai`, the names on disk of `@afora/storage` or the preview tokens of `@afora/content`: nothing checks that a later version reads them. See [Releases](../CONTRIBUTING.md#releases).
+
 ## `@afora/drizzle`
 
 - **MySQL is not supported** ([#681](https://github.com/afora-framework/core/issues/681)). Use Postgres or SQLite. See [the package](../packages/drizzle/README.md).
