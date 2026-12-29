@@ -59,6 +59,8 @@ export interface ApiUsage {
 		readonly ephemeral_5m_input_tokens?: number | null;
 		readonly ephemeral_1h_input_tokens?: number | null;
 	} | null;
+	/** What the provider says the request cost, in US dollars: preferred to the price table. */
+	readonly cost?: number;
 }
 
 /**
@@ -202,6 +204,8 @@ function share(total: number, weights: readonly number[]): number[] {
 interface Request {
 	readonly usage: Usage;
 	readonly model: string;
+	/** What the provider says it cost, when it does. */
+	readonly cost?: number;
 	readonly uses: readonly ToolUse[];
 	/** The lengths of the results that answered it, when the transcript has them. */
 	readonly results: Map<string, number>;
@@ -233,6 +237,7 @@ export function usageReport(
 		requests.push({
 			usage: usageOfResponse(entry.usage),
 			model: entry.model ?? model,
+			...(entry.usage.cost === undefined ? {} : { cost: entry.usage.cost }),
 			uses: toolUsesOf(entry.content),
 			results: next?.role === "user" ? resultLengths(next.content) : new Map(),
 		});
@@ -242,11 +247,10 @@ export function usageReport(
 	const unpriced = new Set<string>();
 	for (const request of requests) {
 		const price = priceOf(request.model);
-		if (!price) unpriced.add(request.model);
-		cost =
-			price && cost !== undefined
-				? cost + costOf(request.usage, price)
-				: undefined;
+		const own =
+			request.cost ?? (price ? costOf(request.usage, price) : undefined);
+		if (own === undefined) unpriced.add(request.model);
+		cost = own !== undefined && cost !== undefined ? cost + own : undefined;
 	}
 
 	// what each response's results added to the next request, when the growth isolates it

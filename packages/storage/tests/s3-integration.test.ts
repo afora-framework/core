@@ -1,6 +1,6 @@
 /**
  * The kit against a real S3-compatible server (MinIO in the CI job
- * `integration`). Skipped unless STORAGE_INTEGRATION=1. Reads
+ * `storage-s3`). Skipped unless STORAGE_INTEGRATION=1. Reads
  * STORAGE_S3_ENDPOINT (http://localhost:9000), STORAGE_S3_BUCKET
  * (afora-kit), STORAGE_S3_REGION (us-east-1), AWS_ACCESS_KEY_ID and
  * AWS_SECRET_ACCESS_KEY; the bucket is made when missing.
@@ -20,6 +20,12 @@ const credentials = {
 	secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY ?? "",
 };
 const run = enabled ? describe : describe.skip;
+
+// GitHub sets GITHUB_JOB, so a misspelled variable cannot make the required
+// job pass with the kit skipped.
+test("the required job really reaches a server (#485)", () => {
+	if (process.env.GITHUB_JOB === "storage-s3") expect(enabled).toBe(true);
+});
 
 if (enabled) {
 	beforeAll(async () => {

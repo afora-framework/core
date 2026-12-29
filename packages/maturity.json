@@ -348,7 +348,27 @@
 				},
 				"./std": {
 					"level": "experimental",
-					"next": 485
+					"next": null,
+					"catalog": {
+						"s3Storage": "stable"
+					}
+				},
+				"./s3": {
+					"level": "stable",
+					"next": null,
+					"catalog": {
+						"s3Storage": "stable"
+					},
+					"promoted": "27.2.0-beta.8",
+					"bar": {
+						"kit": {
+							"job": "storage-s3",
+							"test": "packages/storage/tests/s3-integration.test.ts"
+						},
+						"release": "27.1.0-beta.4",
+						"stores": "none: the caller's bytes and content type",
+						"docs": "docs/storage.md#limits"
+					}
 				},
 				"./images": {
 					"level": "experimental",
@@ -638,6 +658,7 @@
 				"HttpOptions.auth.verified"
 			]
 		},
+		"storage-uploads": { "level": "experimental", "next": null },
 		"no-store": {
 			"level": "experimental",
 			"next": null,

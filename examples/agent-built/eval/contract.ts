@@ -1,3 +1,6 @@
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+import { patchSpec } from "@afora/codegen";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { McpSession } from "../scripts/mcp.ts";
 
@@ -211,4 +214,102 @@ export async function calledContract(dir: string): Promise<boolean> {
 	if (!(await file.exists())) return false;
 	const calls = (await file.json()) as { tool?: string }[];
 	return calls.some(({ tool }) => tool === CONTRACT_TOOL);
+}
+
+/**
+ * The variant of an afora run (`--formulas`, briefs 6 to 8): with `off`, the
+ * server refuses a spec with `formulas` on an entity, before it writes it, so
+ * the project is left as it was. `resources` and the record plugins stay: they
+ * are no formulas.
+ */
+export type FormulasVariant = "on" | "off";
+
+/** The line an `off` run is told after its instructions. */
+export const NO_FORMULAS_LINE =
+	"- Formulas are not available in this run: declare each use case yourself (no `formulas`).";
+
+const REFUSAL =
+	"Formulas are not available in this run: declare each use case yourself (no `formulas`). Nothing was written.";
+
+type Json = Record<string, unknown>;
+
+const isJson = (value: unknown): value is Json =>
+	typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** The formulas a declaration of an entity lists, as written. */
+const formulasOf = (entity: unknown): unknown[] =>
+	isJson(entity) && entity.formulas !== undefined && entity.formulas !== null
+		? [entity.formulas].flat()
+		: [];
+
+const entitiesOf = (spec: unknown): unknown[] =>
+	isJson(spec) && isJson(spec.entities) ? Object.values(spec.entities) : [];
+
+/** Whether a call that writes a spec would leave a formula in it. */
+async function addsFormulas(
+	name: string,
+	args: Json,
+	dir: string,
+): Promise<boolean> {
+	if (name === "afora_spec_write") {
+		return entitiesOf(args.spec).some((e) => formulasOf(e).length > 0);
+	}
+	if (name !== "afora_spec_upsert") return false;
+	if (args.ops !== undefined) {
+		// the spec the patch would give, over the file it is made on
+		const file = typeof args.spec === "string" ? args.spec : "afora.json";
+		try {
+			const path = resolve(dir, file);
+			// with no file yet, the server patches an empty spec
+			const current = existsSync(path)
+				? await Bun.file(path).json()
+				: { version: 1 };
+			const ops =
+				typeof args.ops === "string" ? JSON.parse(args.ops) : args.ops;
+			return entitiesOf(patchSpec(current, ops as never)).some(
+				(e) => formulasOf(e).length > 0,
+			);
+		} catch {
+			// a file or a patch that cannot be read: the server refuses it
+			return false;
+		}
+	}
+	const upserts = Array.isArray(args.upserts) ? args.upserts : [];
+	return [args, ...upserts].some(
+		(upsert) =>
+			isJson(upsert) &&
+			upsert.kind === "entity" &&
+			formulasOf(upsert.declaration).length > 0,
+	);
+}
+
+/** The server of an `off` run, over the project in `dir`. */
+export function withoutFormulas(mcp: McpSession, dir: string): McpSession {
+	return {
+		...mcp,
+		async callTool(name, args) {
+			return (await addsFormulas(name, args, dir))
+				? { isError: true, text: REFUSAL }
+				: mcp.callTool(name, args);
+		},
+	};
+}
+
+/** The names of the formulas of every afora.json of `dir`, once each, in order. */
+export async function formulasUsedIn(dir: string): Promise<string[]> {
+	const names = new Set<string>();
+	for await (const file of new Bun.Glob("**/afora.json").scan({ cwd: dir })) {
+		if (file.includes("node_modules")) continue;
+		let spec: unknown;
+		try {
+			spec = await Bun.file(resolve(dir, file)).json();
+		} catch {
+			continue;
+		}
+		for (const entry of entitiesOf(spec).flatMap(formulasOf)) {
+			const name = isJson(entry) ? entry.use : entry;
+			if (typeof name === "string") names.add(name);
+		}
+	}
+	return [...names].sort();
 }

@@ -5,6 +5,7 @@
  */
 import { MATURITY_ENTRIES, MATURITY_PARTS } from "./maturity-data";
 import { everyStepOf } from "./nested-steps";
+import { serviceCallOf } from "./service-step";
 import type { CodegenOptions, ResolvedSpec, SpecIssue } from "./spec/types";
 
 type Json = Readonly<Record<string, unknown>>;
@@ -190,8 +191,32 @@ const plugin = (...names: string[]) =>
 		),
 	);
 
-/** What finds each part of `maturity.json` in a spec, by the id of the part. */
-export const PART_DETECTORS: Readonly<Record<string, (spec: Json) => Found>> = {
+/**
+ * A step that calls `uploadUrl` or `stat` of an `s3Storage`: experimental,
+ * though the entry it comes from is stable.
+ */
+const storageUploads = (spec: Json, services: Json): Found =>
+	inSection("useCases", (useCase) => {
+		const dependencies = isObject(useCase.dependencies)
+			? useCase.dependencies
+			: {};
+		const found = everyStepOf(useCase.implementation).find(({ step }) => {
+			const [key, method] = serviceCallOf(step.service) ?? [];
+			if (method !== "uploadUrl" && method !== "stat") return false;
+			const service = services[String(dependencies[key as string] ?? key)];
+			return isObject(service) && service.use === "s3Storage";
+		});
+		return found && ["implementation", ...found.path, "service"];
+	})(spec);
+
+/**
+ * What finds each part of `maturity.json` in a spec, by the id of the part.
+ * `services` are those of the spec and of what it extends.
+ */
+export const PART_DETECTORS: Readonly<
+	Record<string, (spec: Json, services: Json) => Found>
+> = {
+	"storage-uploads": storageUploads,
 	delivery: topKey("delivery"),
 	queues: topKey("queues"),
 	"on-restore": inSection("entities", ({ events }) =>
@@ -373,10 +398,14 @@ export function experimentalPartsOf(
 	try {
 		if (!isObject(input)) return [];
 		const specs: [Json, Path][] = [[input, []], ...extendedSpecs(extended)];
+		const services: Json = Object.assign(
+			{},
+			...specs.map(([spec]) => spec.services).reverse(),
+		);
 		for (const [id, part] of Object.entries(MATURITY_PARTS)) {
 			if (part.level !== "experimental") continue;
 			for (const [spec, within] of specs) {
-				const at = PART_DETECTORS[id]?.(spec);
+				const at = PART_DETECTORS[id]?.(spec, services);
 				if (at) add(id, [...within, ...at], part.next);
 			}
 		}

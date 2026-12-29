@@ -25,7 +25,7 @@ export interface S3StorageOptions {
 	readonly region: string;
 	/**
 	 * The origin of the service: `https://s3.<region>.amazonaws.com` by
-	 * default; `https://<account>.r2.cloudflarestorage.com` for R2,
+	 * default (`.amazonaws.com.cn` for a `cn-` region); `https://<account>.r2.cloudflarestorage.com` for R2,
 	 * `http://localhost:9000` for a local MinIO. An origin only: no path,
 	 * no query, no credentials.
 	 */
@@ -152,11 +152,14 @@ function originOf(endpoint: string, insecure: boolean): URL {
  * `PutObject` whose content type, length and `If-None-Match: *` are signed,
  * so it stores one object, once, and `stat` a `HeadObject`. Any other answer throws
  * `StorageTransportFailed` with the status and the S3 error code, never the
- * message. Experimental: see the promotion condition in `docs/storage.md`.
+ * message.
  *
  * @throws {@link InvalidStorageDeclaration} for a bucket name S3 refuses, a
  * region that is not one, an endpoint that is not an http(s) origin, or an
  * http endpoint off loopback without `insecure: true`.
+ *
+ * `uploadUrl` and `stat` of the storage it gives are experimental, outside
+ * the stable contract of `@afora/storage/s3`.
  */
 export function s3Storage(options: S3StorageOptions): StorageWithUploads {
 	const { bucket, region } = options ?? ({} as S3StorageOptions);
@@ -183,7 +186,8 @@ export function s3Storage(options: S3StorageOptions): StorageWithUploads {
 		declare("The insecure of s3Storage is true or false.");
 	}
 	const origin = originOf(
-		options.endpoint ?? `https://s3.${region}.amazonaws.com`,
+		options.endpoint ??
+			`https://s3.${region}.amazonaws.com${region.startsWith("cn-") ? ".cn" : ""}`,
 		options.insecure === true,
 	);
 	// A bucket with a dot does not match the certificate of `*.<endpoint host>`
@@ -236,7 +240,8 @@ export function s3Storage(options: S3StorageOptions): StorageWithUploads {
 			"x-amz-date": amzDateOf(date).amzDate,
 		};
 		if (contentType !== undefined) headers["content-type"] = contentType;
-		if (credentials.sessionToken !== undefined) {
+		// An empty variable is no token, as for the AWS SDKs.
+		if (credentials.sessionToken) {
 			headers["x-amz-security-token"] = credentials.sessionToken;
 		}
 		const authorization = await authorizationOf({
