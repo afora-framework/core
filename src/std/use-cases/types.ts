@@ -130,7 +130,10 @@ type Optional<Field> = Field extends AnyPropertyConstructor
 export interface StdUseCaseErrors {
 	/** For an entity that is not found, or is not the caller's. `UseCaseEntityNotFound` by default. */
 	readonly notFound?: AnyExceptionClass;
-	/** For an entity that already exists (`register`). `UseCaseEntityConflict` by default. */
+	/**
+	 * For an entity that already exists (`register`, `UseCaseEntityConflict` by
+	 * default; `create`, `RepositoryUniqueViolation` by default).
+	 */
 	readonly conflict?: AnyExceptionClass;
 	/** For credentials that do not match (`login`, `changePassword`). `UseCaseInvalidCredentials` by default. */
 	readonly invalid?: AnyExceptionClass;
