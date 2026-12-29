@@ -257,19 +257,15 @@ function shop({
 						}),
 					}
 				: {}),
-		},
-		...(ownReport
-			? {
-					commands: {
-						Cashier,
-						Receipts: Desk,
+			...(ownReport
+				? {
 						Posts: commandOf({
 							name: "Posts",
 							useCases: { report: reportAPost.make(Payments, {}) },
 						}),
-					},
-				}
-			: {}),
+					}
+				: {}),
+		},
 		publishers: { broker },
 		delivery: { repository: Deliveries },
 		log: { providers: [log], level: "debug" },
