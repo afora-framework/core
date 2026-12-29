@@ -205,9 +205,20 @@ export function declare(version: Version, rename?: Rename) {
 				return { done: true };
 			}
 		}
+		/** As the `login` of 27.0.0 and rc.4 was declared, which `refresh` follows. */
+		const token = {
+			secret: { env: "STORED_JWT_SECRET" },
+			issuer: "stored",
+			expiresIn: 60 * 60 * 24 * 365 * 30,
+			refresh: { expiresIn: 60 * 60 * 24 * 365 * 30 },
+		};
 		const Accounts = commandOf({
 			name: "Accounts",
-			useCases: (ctx) => ({ register: ctx.register(Users) }),
+			useCases: (ctx) => ({
+				register: ctx.register(Users),
+				login: ctx.login(Users, { token }),
+				refresh: ctx.refresh(Users, { token }),
+			}),
 		});
 		const legacy = rc4 && !sql;
 		const app = applicationOf({

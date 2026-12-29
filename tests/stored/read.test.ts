@@ -11,114 +11,52 @@ import {
 	it,
 	setDefaultTimeout,
 } from "bun:test";
-import { rm } from "node:fs/promises";
-import { join } from "node:path";
-import { drizzleProvider } from "@afora/drizzle";
-import { dynamoDbProvider } from "@afora/dynamodb";
-import { DeleteTableCommand, DynamoDBClient } from "@aws-sdk/client-dynamodb";
-import { SQL } from "bun";
-import { drizzle as onPostgres } from "drizzle-orm/bun-sql";
-import { drizzle as onSqlite } from "drizzle-orm/bun-sqlite";
 import {
 	RepositoryConcurrencyConflict,
 	RepositoryUniqueViolation,
 	resetRuntime,
 } from "../../src/index";
-import { manualClock } from "../../src/testing/clock";
 import { declare, type Rename, type Version } from "./app/repositories";
-import { loadDynamoDb, loadPostgres, loadSqlite } from "./load";
+import {
+	available,
+	cleanUp,
+	clockAt,
+	fixture,
+	openStore,
+	STORES,
+	type Store,
+} from "./stores";
 
 // Argon2 runs for every user, and each test makes its own stores.
 setDefaultTimeout(120_000);
 
-const fixtures = join(import.meta.dirname, "fixtures");
-const scratch = join(import.meta.dirname, `.tmp-read-${process.pid}`);
 const PASSWORD_KEY = "password";
 
-const postgresUrl = process.env.AFORA_POSTGRES_URL;
-const endpoint = process.env.DYNAMODB_ENDPOINT;
-if (process.env.GITHUB_ACTIONS && !(postgresUrl && endpoint))
-	throw new Error("Set AFORA_POSTGRES_URL and DYNAMODB_ENDPOINT in CI.");
+afterEach(cleanUp);
 
-const STORES = ["sqlite", "postgres", "dynamodb"] as const;
-type Store = (typeof STORES)[number];
-const available: Record<Store, boolean> = {
-	sqlite: true,
-	postgres: postgresUrl !== undefined,
-	dynamodb: endpoint !== undefined,
-};
-
-const client = new DynamoDBClient({
-	endpoint: endpoint ?? "http://localhost:8000",
-	region: "local",
-	credentials: { accessKeyId: "local", secretAccessKey: "local" },
-});
-
-/** What to undo once a test is done with the stores it made. */
-const cleanups: (() => Promise<unknown>)[] = [];
-let made = 0;
-
-afterEach(async () => {
-	for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
-});
-
-afterAll(async () => {
-	await rm(scratch, { recursive: true, force: true });
-	client.destroy();
+afterAll(() => {
 	delete process.env.AFORA_ENCRYPTION_KEYS;
 	resetRuntime();
 });
-
-const fixture = (version: Version, file: string) =>
-	Bun.file(join(fixtures, version, file)).json();
 
 /** A fresh store loaded with the fixture of `version`, and a provider on it. */
 async function storeOf(version: Version, store: Store, rename?: Rename) {
 	const { tables, application } = declare(version, rename);
 	const held = await fixture(version, "held.json");
-	const dump = await fixture(version, `${store}.json`);
-	const name = `stored_${version.replaceAll(/[^a-z0-9]/gi, "_")}_${process.pid}_${++made}`;
 	process.env.AFORA_ENCRYPTION_KEYS = held.encryptionKeys ?? "";
-	resetRuntime();
-	let provider: unknown;
-	if (store === "sqlite") {
-		await Bun.write(join(scratch, ".keep"), "");
-		const db = loadSqlite(dump, join(scratch, `${name}.sqlite`));
-		cleanups.push(async () => db.close());
-		provider = drizzleProvider({
-			db: onSqlite(db),
-			tables: tables("sqlite"),
-			migrations: "apply",
-		});
-	} else if (store === "postgres") {
-		const admin = new SQL(postgresUrl as string, { max: 1 });
-		await admin.unsafe(`CREATE DATABASE ${name.toLowerCase()}`);
-		const url = new URL(postgresUrl as string);
-		url.pathname = `/${name.toLowerCase()}`;
-		const connection = new SQL(url.href, { max: 2 });
-		cleanups.push(async () => {
-			await connection.close();
-			await admin.unsafe(`DROP DATABASE ${name.toLowerCase()}`);
-			await admin.close();
-		});
-		await loadPostgres(dump, connection);
-		provider = drizzleProvider({
-			db: onPostgres({ client: connection }),
-			tables: tables("postgres"),
-			migrations: "apply",
-		});
-	} else {
-		const TableName = name.replaceAll("_", "-");
-		await loadDynamoDb(dump, client, TableName);
-		cleanups.push(() => client.send(new DeleteTableCommand({ TableName })));
-		const indexes =
-			version === "27.0.0"
-				? false
-				: version === "27.1.0-rc.4"
-					? ["gsi1"]
-					: ["gsi1", "gsi2"];
-		provider = dynamoDbProvider({ table: TableName, client, indexes });
-	}
+	process.env.STORED_JWT_SECRET = held.jwtSecret ?? "";
+	await clockAt(version);
+	const indexes =
+		version === "27.0.0"
+			? false
+			: version === "27.1.0-rc.4"
+				? ["gsi1"]
+				: ["gsi1", "gsi2"];
+	const provider = await openStore(
+		await fixture(version, `${store}.json`),
+		store,
+		{ tables, indexes },
+	);
 	const sql = store !== "dynamodb";
 	return {
 		...application(provider, sql),
@@ -134,12 +72,6 @@ const byId = (a: { id: unknown }, b: { id: unknown }) =>
 const all = (items: readonly unknown[]) => plain(items).sort(byId);
 const idsOf = (items: readonly { id: unknown }[]) =>
 	items.map((item) => item.id).sort();
-
-/** The clock of the reader: a minute after the fixture was written. */
-async function clockOf(version: Version) {
-	const { recordedAt } = await fixture(version, "manifest.json");
-	manualClock(new Date(Date.parse(recordedAt) + 60_000).toISOString());
-}
 
 /** Nothing of the walk of `app.migrate` is left out as invalid. */
 async function migrate(app: any, lock?: unknown) {
@@ -352,7 +284,6 @@ async function writeEach(
 }
 
 const readRows = (version: Version, name: string) => async (store: Store) => {
-	await clockOf(version);
 	const loaded = await storeOf(version, store);
 	await migrate(loaded.app);
 	const report = await migrate(loaded.app, loaded.lock);
@@ -386,7 +317,6 @@ for (const store of STORES) {
 				"27.1.0-rc.4",
 				"27.2.0-beta.7",
 			] as const) {
-				await clockOf(version);
 				const { app, inProject, held } = await storeOf(version, store);
 				await migrate(app);
 				const follow = async (repository: any, cursor: any) => {
@@ -411,7 +341,6 @@ for (const store of STORES) {
 
 		it("a renamed key with no evolution fails the read (#696)", async () => {
 			for (const version of ["27.0.0", "27.2.0-beta.7"] as const) {
-				await clockOf(version);
 				const read = async (rename: Rename) => {
 					const loaded = await storeOf(version, store, rename);
 					await migrate(loaded.app, loaded.lock);
