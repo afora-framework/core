@@ -210,15 +210,26 @@ function kindOfType(type: unknown): ColumnKind | undefined {
 	}
 }
 
+/** The characters of the longest of `values`, when all of them are texts. */
+const longestOf = (values: readonly unknown[]): number | undefined =>
+	values.every((value) => typeof value === "string")
+		? Math.max(0, ...values.map((value) => [...(value as string)].length))
+		: undefined;
+
 /**
- * The format and the longest length of a string of `schema`, through a
+ * The format and the longest length of a string of `schema`, and that of the
+ * longest of its choices (`enumOf`), through a
  * reference and the one branch of a union that is not `null`.
  */
 function stringShapeOf(
 	schema: Schema,
 	defs: Readonly<Record<string, Schema>>,
 	seen: ReadonlySet<string> = new Set(),
-): { readonly format?: string; readonly maxLength?: number } {
+): {
+	readonly format?: string;
+	readonly maxLength?: number;
+	readonly choices?: number;
+} {
 	const ref = schema.$ref;
 	if (typeof ref === "string") {
 		const name = ref.replace(/^#\/\$defs\//, "");
@@ -240,6 +251,9 @@ function stringShapeOf(
 		...(typeof schema.format === "string" ? { format: schema.format } : {}),
 		...(typeof schema.maxLength === "number"
 			? { maxLength: schema.maxLength }
+			: {}),
+		...(Array.isArray(schema.enum) && longestOf(schema.enum) !== undefined
+			? { choices: longestOf(schema.enum) as number }
 			: {}),
 	};
 }
@@ -268,8 +282,8 @@ function referencedEntityOf(field: unknown): object | undefined {
  * index for each of `options.indexes`; and a column of folded text for each
  * key of `options.text`.
  *
- * On MySQL and MariaDB (`"mysql"`), a string is a `varchar` when it is indexed
- * or at most 255 characters long, else a `longtext`, both compared byte for
+ * On MySQL and MariaDB (`"mysql"`), a string is a `varchar` when it is indexed,
+ * an `enumOf` or at most 255 characters long, else a `longtext`, both compared byte for
  * byte; a date and time is a `datetime(3)`, in UTC, and a date a
  * `varchar(10)`; integers are `bigint`, numbers `double` and the rest `json`.
  * `search`, an index on a localized field and an index over 3072 bytes are

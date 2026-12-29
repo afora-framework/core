@@ -51,6 +51,8 @@ export interface KeyShape {
 	readonly format?: string | undefined;
 	/** The `maxLength` of its schema, or the `length` of a column of your own. */
 	readonly maxLength?: number | undefined;
+	/** The characters of the longest of its choices, for an `enumOf`. */
+	readonly choices?: number | undefined;
 	/** Whether it is stored as the text a cipher makes. */
 	readonly encrypted?: boolean;
 }
@@ -75,7 +77,8 @@ export interface TextLengths {
  * The length of each text column: a key that is indexed (`listed`) is a
  * `varchar`, of its `maxLength` up to 768 characters and of 255 otherwise; any
  * other one when its `maxLength` is 255 or less. In each of `groups`, those
- * longer than 255 take what the other columns leave of the 3072 bytes.
+ * longer than 255 take what the other columns leave of the 3072 bytes. An
+ * `enumOf` is a `varchar(255)`, indexed or not, or as long as its longest choice.
  */
 export function textLengthsOf(
 	shapes: ReadonlyMap<string, KeyShape>,
@@ -87,8 +90,11 @@ export function textLengthsOf(
 	for (const [key, shape] of shapes) {
 		if (shape.kind !== "text" || shape.encrypted) continue;
 		if (shape.format === "date-time" || shape.format === "date") continue;
-		const { maxLength } = shape;
-		if (listed.has(key))
+		const { maxLength, choices } = shape;
+		// Never the length of the longest choice, which a new one may pass.
+		if (choices !== undefined && choices <= LONGEST)
+			columns.set(key, Math.max(DEFAULT_LENGTH, choices));
+		else if (listed.has(key))
 			columns.set(
 				key,
 				maxLength !== undefined && maxLength <= LONGEST

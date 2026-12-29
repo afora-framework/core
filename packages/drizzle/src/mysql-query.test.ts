@@ -12,9 +12,11 @@ import type {
 	RepositoryContext,
 } from "@afora/core/adapters";
 import { localizedPluginOf } from "@afora/core/experimental";
+import { getTableColumns } from "drizzle-orm";
 import {
 	datetime,
 	MySqlDialect,
+	type MySqlTable,
 	mysqlTable,
 	varchar,
 } from "drizzle-orm/mysql-core";
@@ -49,6 +51,23 @@ class Note extends entityOf(
 const context = {
 	entity: Note,
 	name: "Note",
+	unique: ["id"],
+	env: {},
+} as unknown as RepositoryContext;
+
+const LONG_VALUE = "v".repeat(300);
+
+class Ticket extends entityOf(
+	blueprintBuilderOf(Std)((ctx) => ({
+		status: ctx.enumOf(["open", "closed"]),
+		kind: ctx.optionalOf(ctx.enumOf(["a", LONG_VALUE])),
+	})),
+	{ name: "Ticket" },
+) {}
+
+const ticketContext = {
+	entity: Ticket,
+	name: "Ticket",
 	unique: ["id"],
 	env: {},
 } as unknown as RepositoryContext;
@@ -136,6 +155,45 @@ for (const { name: server, url } of MYSQL_SERVERS) {
 		};
 		const ids = (rows: readonly Record<string, unknown>[]) =>
 			rows.map((row) => row.id).sort();
+
+		it("an enumOf key is a varchar(255), ordered and grouped by (#681)", async () => {
+			const tickets = drizzleTableOf(Ticket, { dialect: "mysql" });
+			const columns = getTableColumns(tickets as MySqlTable);
+			expect(columns.status?.getSQLType()).toStartWith("varchar(255) ");
+			expect(columns.kind?.getSQLType()).toStartWith("varchar(300) ");
+			await scratch.pool.query("drop table if exists ticket");
+			for (const statement of createStatementsOf(
+				[tickets],
+				new MySqlDialect() as never,
+			))
+				await scratch.pool.query(statement);
+			const store = drizzleProvider({
+				db: drizzle(scratch.pool),
+				tables: { Ticket: tickets },
+			});
+			for (const [id, status] of [
+				["1", "open"],
+				["2", "closed"],
+				["3", "open"],
+			])
+				await store.insert(ticketContext, {
+					id,
+					createdAt: "2026-01-01T00:00:00.000Z",
+					status,
+				});
+			const sorted = await store.findMany(ticketContext, {
+				orderBy: [{ key: "status" }, { key: "id" }],
+			} as never);
+			expect(sorted.map((row) => row.id)).toEqual(["2", "1", "3"]);
+			const firsts = await store.findMany(ticketContext, {
+				group: { key: "status", limit: 1 },
+			} as never);
+			expect(ids(firsts)).toHaveLength(2);
+			const counts = await store.findMany(ticketContext, {
+				group: { key: "status", count: true },
+			} as never);
+			expect(counts).toHaveLength(2);
+		});
 
 		it("a string id of another kind matches no row (#681)", async () => {
 			const store = await seeded({ name: "1abc", n: 1 });
