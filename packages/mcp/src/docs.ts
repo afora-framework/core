@@ -38,6 +38,7 @@ const NOT_SHIPPED = new Set([
 	"bench/RESULTS.md",
 	"CONTRIBUTING.md",
 	"docs/brand.md",
+	"docs/built-with.md",
 	"GOVERNANCE.md",
 	"docs/scope.md",
 	"docs/site.md",
