@@ -13,7 +13,8 @@
  * version 2, with the same six invariants probed by eval/brief-5.ts.
  * Version 6 (BRIEF.v6.md) is another product, a store, with its own probes
  * (eval/brief-6.ts) and its own list of invariants (eval/briefs.ts), as is
- * version 7 (BRIEF.v7.md), workspaces with seats (eval/brief-7.ts).
+ * version 7 (BRIEF.v7.md), workspaces with seats (eval/brief-7.ts), and
+ * version 8 (BRIEF.v8.md), a back office (eval/brief-8.ts).
  */
 
 import { BRIEF_VERSIONS, type BriefVersion, briefEntry } from "./briefs.ts";
@@ -35,6 +36,9 @@ export const INVARIANTS = {
 	totals: "A total is the sum of the catalog's prices, never taken from input",
 	isolation: "A workspace and its notes are only its members' (401, 403/404)",
 	seats: "Seats hold when the last ones are taken at once",
+	staff: "Customers and orders are the staff's only (401)",
+	search: "A search never matches a secret, and keeps its pages",
+	report: "A report says what was created, and nothing else",
 } as const;
 export type Invariant = keyof typeof INVARIANTS;
 export const INVARIANT_IDS = Object.keys(INVARIANTS) as Invariant[];
