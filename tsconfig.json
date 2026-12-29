@@ -41,6 +41,7 @@
 		"examples/articles",
 		"examples/agent-built",
 		"examples/lambda-deploy",
+		"examples/memberships",
 		"bench",
 		"packages"
 	]

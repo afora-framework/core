@@ -105,6 +105,7 @@ jobs:
       - run: bun run test:rental
       - run: bun run test:team
       - run: bun run test:store-example
+      - run: bun run test:memberships
       - run: bun run test:chat-example
       - run: bun run test:articles
       - run: bun run test:agent-built
