@@ -2,8 +2,11 @@
  * One object per SQL dialect (#681): whatever differs between them is asked of
  * it, so no caller tells the dialects apart.
  */
-import { type Column, getTableColumns } from "drizzle-orm";
+import type { ProviderGroup, ProviderMeasure } from "@afora/core/adapters";
+import { type Column, getTableColumns, type SQL } from "drizzle-orm";
 import type { DdlDialect, TableConfig } from "../create-table";
+import type { JsonReader } from "../json-column";
+import type { LanguageKind } from "../localized";
 import type { DrizzleTable } from "../provider";
 import type { ColumnKind, DrizzleDialect } from "../table";
 import { postgresDialect } from "./postgres";
@@ -12,6 +15,19 @@ import { sqliteDialect } from "./sqlite";
 /** A column builder of either dialect. */
 // biome-ignore lint/suspicious/noExplicitAny: the builders share no type
 export type Builder = any;
+
+/** A comparison of an order. */
+type Comparison = ">" | ">=" | "<" | "<=";
+
+/** The exact sum of `list`, numbers or the text of decimals, as the text of a decimal. */
+export type AddUp = (list: readonly (number | string)[]) => string;
+
+/** The sum of a measure: the fields it selects and how a row of them is read. */
+interface SumStatement {
+	/** The text of each field, by name. */
+	readonly fields: Readonly<Record<string, string>>;
+	read(row: Readonly<Record<string, unknown>>): unknown;
+}
 
 export interface SqlDialect {
 	readonly name: DrizzleDialect;
@@ -84,6 +100,88 @@ export interface SqlDialect {
 		columns: readonly unknown[],
 		language: string | undefined,
 	): unknown[];
+
+	// The queries and writes of the provider.
+
+	/** Sends a statement that reads no row. */
+	// biome-ignore lint/suspicious/noExplicitAny: a database or a transaction
+	run(exec: any, query: SQL): unknown;
+	/** What a read of `column` selects. */
+	selection(column: Column, ddl: DdlDialect, json: JsonReader): Column | SQL;
+	/** A column as an order compares it: text by code point. */
+	collated(column: Column): SQL;
+	/** What orders the rows that tie, `id` being the column of the id. */
+	tie(id: Column): SQL;
+	/**
+	 * Whether the id is ordered without saying where missing values go, and ends
+	 * the order.
+	 */
+	readonly plainIdOrder: boolean;
+	/** Whether a row can hold this text. */
+	holdsText(text: string): boolean;
+	/** Whether a column is compared as a text, byte for byte. */
+	comparesText(column: Column): boolean;
+	/** `column` equals the text `value`, byte for byte. */
+	equalBytes(column: Column, value: string): SQL;
+	/**
+	 * The column of a text compared by code point with `value`, `stored` as the
+	 * column takes it; `plain` is the comparison of the column as it is.
+	 */
+	comparedText(
+		column: Column,
+		operator: Comparison,
+		value: unknown,
+		stored: unknown,
+		plain: () => SQL,
+	): SQL;
+	/** A column as the text `contains` looks in. */
+	asText(column: Column): SQL;
+	/** Whether `text` holds `value`. */
+	contains(text: SQL, value: string): SQL;
+	/** The value of `language` in the JSON of a localized `column`. */
+	languageValue(column: unknown, language: string, kind: LanguageKind): SQL;
+	/** A boolean of a language as it is compared. */
+	boundBoolean(value: boolean): boolean | number;
+	/** Whether a transaction holds rows it read, by locking them. */
+	readonly rowLocks: boolean;
+	/** `builder`, holding the rows it reads, where the database locks rows. */
+	// biome-ignore lint/suspicious/noExplicitAny: a query builder
+	hold(builder: any, strength: "update" | "no key update"): any;
+	/** Where the catalog lists what searches a table, and the rows named `names`. */
+	searchCatalog(names: readonly string[]): {
+		readonly from: SQL;
+		readonly where: SQL;
+	};
+	/** What a search is called in a message. */
+	readonly searchNoun: string;
+	/**
+	 * Whether an insert that conflicts on the id may meet another unique index
+	 * first.
+	 */
+	readonly conflictOnIdOnly: boolean;
+	/**
+	 * Whether a statement that fails aborts its transaction, whose `COMMIT` is
+	 * then no error.
+	 */
+	readonly abortsTransaction: boolean;
+
+	// `aggregate`.
+
+	/** A part of an amount kept in the JSON of `column`. */
+	amountPart(column: Column, part: "amount" | "currency"): SQL;
+	/** The value of a column as it is grouped and counted. */
+	grouped(column: Column, isText: boolean): SQL;
+	/** The second (since 1970) of a date (`dateOnly`), or of a date and time. */
+	secondOf(column: Column, dateOnly: boolean): SQL;
+	/** The period that holds the second `local`, as `periodOf` writes it. */
+	period(every: ProviderGroup["every"], local: string): string;
+	/** The sum of `value`, selected as `name`. */
+	sumOf(
+		name: string,
+		value: string,
+		measure: ProviderMeasure,
+		addUp: AddUp,
+	): SumStatement;
 }
 
 const named: Readonly<Record<DrizzleDialect, () => SqlDialect>> = {
@@ -100,6 +198,15 @@ export const dialectNamed = (name: unknown): SqlDialect | undefined =>
 /** The dialect of the columns of a table: that of Postgres, or SQLite. */
 export const dialectOfColumns = (columns: readonly Column[]): SqlDialect =>
 	columns.some((column) => column.columnType.startsWith("Pg"))
+		? postgresDialect
+		: sqliteDialect;
+
+/**
+ * The dialect of a database or a transaction: a Postgres one runs a statement
+ * with `execute`, which SQLite does not have.
+ */
+export const dialectOfDb = (db: unknown): SqlDialect =>
+	typeof (db as { readonly execute?: unknown }).execute === "function"
 		? postgresDialect
 		: sqliteDialect;
 

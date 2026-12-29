@@ -16,7 +16,7 @@ import type { PgTableWithColumns } from "drizzle-orm/pg-core";
 import type { SQLiteTableWithColumns } from "drizzle-orm/sqlite-core";
 import { type Builder, dialectNamed, type SqlDialect } from "./dialect";
 import { foldedNameOf, unfilledOf } from "./folded";
-import { languageExpression, languageKindOf } from "./localized";
+import { languageKindOf } from "./localized";
 import { pendingNameOf, snakeCaseOf } from "./migrate";
 import { uniqueNameOf } from "./names";
 import { entityNameOf } from "./provider";
@@ -487,11 +487,10 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 			base: string;
 			language: string;
 		};
-		return languageExpression(
+		return own.languageValue(
 			table[base],
 			language,
 			languageKindOf(entity, base, language),
-			own.name === "postgres",
 		);
 	};
 	const declaredIndexes = (table: Record<string, unknown>) =>

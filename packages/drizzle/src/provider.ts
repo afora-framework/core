@@ -46,21 +46,11 @@ import {
 	type SQL,
 	sql,
 } from "drizzle-orm";
-import {
-	type PgDatabase,
-	getTableConfig as pgConfigOf,
-} from "drizzle-orm/pg-core";
-import {
-	type BaseSQLiteDatabase,
-	getTableConfig as sqliteConfigOf,
-} from "drizzle-orm/sqlite-core";
+import type { PgDatabase } from "drizzle-orm/pg-core";
+import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core";
 import { aggregateStatementOf } from "./aggregate";
-import {
-	columnNameOf,
-	type DdlDialect,
-	isPostgresTable,
-	quote,
-} from "./create-table";
+import { columnNameOf, type DdlDialect } from "./create-table";
+import { dialectOfColumns, dialectOfDb, type SqlDialect } from "./dialect";
 import { driverFailure, isOutOfRange, shielded } from "./driver-error";
 import {
 	assertFilled,
@@ -78,7 +68,7 @@ import {
 	withKept,
 } from "./folded";
 import { countedBy, countOf, firstOfEach, type QueryGroup } from "./group";
-import { type JsonReader, jsonReaderOf, readOf } from "./json-column";
+import { type JsonReader, jsonReaderOf } from "./json-column";
 import { lazyTransactions, type Transaction } from "./lazy-transaction";
 import {
 	type LanguageField,
@@ -388,39 +378,22 @@ export interface Mapping {
 	readonly kept: readonly KeptColumn[];
 	/** The data key of the schema version, mapped to its column when the table has one. */
 	readonly schemaKey: string;
-	readonly postgres: boolean;
+	/** The dialect of the table. */
+	readonly dialect: SqlDialect;
 	/** What a read selects, by data key. */
 	readonly selection: Readonly<Record<string, Column | SQL>>;
 }
 
-/**
- * The columns a read of one table selects. Drizzle names them without their
- * table, and SQLite reads a quoted name no column has as a text: `"mood"`
- * would give the value "mood" in every row. With its table, a column that is
- * missing is an error, as on Postgres. It is written once, as every read uses
- * it, and a `numeric` read as a `bigint` comes as text, as Drizzle reads it:
- * the driver would round it.
- */
-const qualified = (column: Column, dialect: DdlDialect): SQL => {
-	const name = `${quote(getTableName(column.table))}.${quote(columnNameOf(column, dialect))}`;
-	return sql
-		.raw(
-			column.columnType === "SQLiteNumericBigInt"
-				? `cast(${name} as text)`
-				: name,
-		)
-		.mapWith(column);
-};
-
+/** What a read of one table selects, by data key. */
 const selectionOf = (
 	columns: Readonly<Record<string, Column>>,
-	postgres: boolean,
+	own: SqlDialect,
 	{ json, dialect }: Settings,
 ): Record<string, Column | SQL> =>
 	Object.fromEntries(
 		Object.entries(columns).map(([key, column]) => [
 			key,
-			postgres ? readOf(column, json) : qualified(column, dialect),
+			own.selection(column, dialect, json),
 		]),
 	);
 
@@ -466,11 +439,7 @@ export function versionPropertyOf(
 /** Whether `column` is unique by itself: a column, an index or a constraint on it alone. */
 function uniqueAlone(mapping: Mapping, column: Column): boolean {
 	if (column.isUnique) return true;
-	const config = (
-		(mapping.postgres ? pgConfigOf : sqliteConfigOf) as (
-			table: never,
-		) => unknown
-	)(mapping.table as never) as {
+	const config = mapping.dialect.tableConfig(mapping.table) as unknown as {
 		indexes: { config: { unique?: boolean; columns: unknown[] } }[];
 		uniqueConstraints: { columns: { name: string }[] }[];
 	};
@@ -565,9 +534,7 @@ function mappingOfTable(
 		columns[dataKey] = column;
 		property[dataKey] = key;
 	}
-	const postgres = Object.values(declared).some((column) =>
-		column.columnType.startsWith("Pg"),
-	);
+	const dialect = dialectOfColumns(Object.values(declared));
 	const mapping: Mapping = {
 		entity: context.entity,
 		table,
@@ -576,8 +543,8 @@ function mappingOfTable(
 		folded,
 		kept,
 		schemaKey,
-		postgres,
-		selection: selectionOf(columns, postgres, settings),
+		dialect,
+		selection: selectionOf(columns, dialect, settings),
 	};
 	settings.mappings.set(table, mapping);
 	return mapping;
@@ -595,7 +562,7 @@ const languageOf = (
 	context: RepositoryContext,
 	key: string,
 ): LanguageField | undefined =>
-	languageFieldOf(context, mapping.columns, mapping.postgres, key, badQuery);
+	languageFieldOf(context, mapping.columns, mapping.dialect, key, badQuery);
 
 /** What a read of the column of `key` selects. */
 const selected = (mapping: Mapping, key: string): Column | SQL =>
@@ -807,11 +774,13 @@ function rangeOf(
 		}
 		const operator = SIDES[side][inclusive ? "closed" : "open"];
 		if (!text) return compare(mapping, column, operator, value);
-		if (!mapping.postgres)
-			return sql`${column} ${sql.raw(operator)} ${sql.param(toColumn(column, value), column)} COLLATE BINARY`;
-		return isPgText(column)
-			? compare(mapping, column, operator, value)
-			: sql`CAST(${column} AS text) COLLATE "C" ${sql.raw(operator)} ${value}`;
+		return mapping.dialect.comparedText(
+			column,
+			operator,
+			value,
+			toColumn(column, value),
+			() => compare(mapping, column, operator, value),
+		);
 	};
 	return and(
 		range.lower && endOf("lower", range.lower),
@@ -832,7 +801,7 @@ function textOf(
 	{ match, exact, value }: TextCondition,
 	searched: Set<string>,
 ): SQL {
-	const { postgres, folded } = mapping;
+	const { dialect, folded } = mapping;
 	const own = columnOf(mapping, key);
 	const kept = folded[key];
 	if (!exact && kept !== undefined) searched.add(kept.property);
@@ -850,9 +819,7 @@ function textOf(
 			upper && compare(mapping, column, "<", upper.value),
 		) as SQL;
 	}
-	return postgres
-		? sql`strpos(CAST(${column} AS text) COLLATE "C", ${value}) > 0`
-		: sql`instr(${column}, ${value}) > 0`;
+	return dialect.contains(dialect.asText(column), value);
 }
 
 /** Each of `conditions` in SQL: a row must meet them all. */
@@ -941,26 +908,14 @@ function exactly(mapping: Mapping, column: Column, value: unknown): SQL {
 	if (
 		typeof value !== "string" ||
 		column.getSQLType() === "uuid" ||
-		(mapping.postgres && column.dataType === "json")
+		!mapping.dialect.comparesText(column)
 	)
 		return eq(column, toColumn(column, value));
 	// The plain equality first, which an index of the column serves.
 	return and(
 		eq(column, value),
-		mapping.postgres
-			? sql`CAST(${column} AS text) COLLATE "C" = ${value}`
-			: sql`${column} = ${sql.param(value, column)} COLLATE BINARY`,
+		mapping.dialect.equalBytes(column, value),
 	) as SQL;
-}
-
-const isPgText = (column: Column): boolean =>
-	/^Pg(Text|Varchar|Char)/.test(column.columnType);
-
-/** A text column compared bytewise on Postgres, whose default collation is the database's. */
-function collate(mapping: Mapping, column: Column): SQL {
-	return mapping.postgres && isPgText(column)
-		? sql`${column} COLLATE "C"`
-		: sql`${column}`;
 }
 
 /**
@@ -982,8 +937,8 @@ function orderOf(
 	for (const { key, direction = "asc" } of query.orderBy ?? []) {
 		const collated =
 			languageOf(mapping, context, key)?.value ??
-			collate(mapping, columnOf(mapping, key));
-		if (mapping.postgres && key === "id") {
+			mapping.dialect.collated(columnOf(mapping, key));
+		if (mapping.dialect.plainIdOrder && key === "id") {
 			order.push(direction === "desc" ? sql`${collated} DESC` : collated);
 			// No two rows share an id, so nothing after it changes the order.
 			return order;
@@ -994,9 +949,7 @@ function orderOf(
 				: sql`${collated} ASC NULLS FIRST`,
 		);
 	}
-	order.push(
-		mapping.postgres ? collate(mapping, columnOf(mapping, "id")) : sql`rowid`,
-	);
+	order.push(mapping.dialect.tie(columnOf(mapping, "id")));
 	return order;
 }
 
@@ -1017,7 +970,7 @@ function compare(
 			: sql`1 = 0`;
 	}
 	const bound = sql.param(toColumn(column, value), column);
-	return sql`${collate(mapping, column)} ${sql.raw(operator)} ${bound}`;
+	return sql`${mapping.dialect.collated(column)} ${sql.raw(operator)} ${bound}`;
 }
 
 /**
@@ -1058,8 +1011,8 @@ function keysetOf(
 		const column = columnOf(mapping, key);
 		const bound = toColumn(column, value);
 		if (
-			// Postgres has no text with a NUL, so no row gave this position.
-			(mapping.postgres && typeof bound === "string" && bound.includes("\0")) ||
+			// A text no row can hold, so no row gave this position.
+			(typeof bound === "string" && !mapping.dialect.holdsText(bound)) ||
 			(bound instanceof Date && Number.isNaN(bound.getTime()))
 		)
 			badCursor(context.name);
@@ -1254,7 +1207,7 @@ function providerOver(
 		const order =
 			search === undefined
 				? orderOf(mapping, context, query)
-				: [search.order, collate(mapping, columnOf(mapping, "id"))];
+				: [search.order, mapping.dialect.collated(columnOf(mapping, "id"))];
 		if (query.group?.count) {
 			const by = columnOf(mapping, query.group.key);
 			const counted = (await exec
@@ -1271,6 +1224,7 @@ function providerOver(
 				group?.limit === undefined
 					? matching
 					: firstOfEach(
+							mapping.dialect,
 							mapping.table,
 							columnOf(mapping, "id"),
 							columnOf(mapping, group.key),
@@ -1285,8 +1239,11 @@ function providerOver(
 		if (query.offset) builder = builder.offset(query.offset);
 		// The rest of the providers here run their transactions one at a time.
 		// `app.migrate` lets the rows that refer to the one it holds be inserted.
-		if (query.lock && mapping.postgres)
-			builder = builder.for(query[HELD_ROW] ? "no key update" : "update");
+		if (query.lock)
+			builder = mapping.dialect.hold(
+				builder,
+				query[HELD_ROW] ? "no key update" : "update",
+			);
 		return ((await builder) as Record<string, unknown>[]).map(dataFromRow);
 	};
 
@@ -1296,24 +1253,21 @@ function providerOver(
 	 */
 	const assertSearch = async (
 		context: RepositoryContext,
-		{ table, postgres }: Mapping,
+		{ table, dialect }: Mapping,
 	): Promise<void> => {
 		const known = settings.filled.get(table) ?? new Set();
 		if (known.has(SEARCHED)) return;
-		const names = searchObjectsOf(table, postgres);
+		const names = searchObjectsOf(table, dialect.name === "postgres");
+		const catalog = dialect.searchCatalog(names);
 		const [found] = await exec
 			.select({ total: sql<number>`count(*)` })
-			.from(postgres ? sql`pg_class` : sql`sqlite_master`)
-			.where(
-				postgres
-					? sql`oid = to_regclass(${quote(names[0] as string)}::text)`
-					: inArray(sql`name`, names),
-			);
+			.from(catalog.from)
+			.where(catalog.where);
 		if (Number(found?.total) < names.length) {
 			throw new InvalidRepositoryQuery({
 				source: context.name,
 				details: {
-					reason: `Nothing indexes the words of "${context.name}" in the database yet: run app.migrate({ mode: "apply" }) with migrations or createTables, which makes the ${postgres ? "index" : "FTS5 table"}.`,
+					reason: `Nothing indexes the words of "${context.name}" in the database yet: run app.migrate({ mode: "apply" }) with migrations or createTables, which makes the ${dialect.searchNoun}.`,
 				},
 			});
 		}
@@ -1377,10 +1331,8 @@ function providerOver(
 	): Statements<{ id: string | number; sequences: Record<string, number> }> {
 		const counters =
 			settings.tables[SEQUENCES_TABLE] ??
-			drizzleSequencesTable(mapping.postgres ? "postgres" : "sqlite");
-		const schema = mapping.postgres
-			? pgConfigOf(mapping.table).schema
-			: undefined;
+			drizzleSequencesTable(mapping.dialect.name);
+		const { schema } = mapping.dialect.tableConfig(mapping.table);
 		const table = getTableName(mapping.table);
 		const sequences: Record<string, number> = {};
 		for (const key of Object.keys(context.sequences ?? {})) {
@@ -1666,11 +1618,11 @@ function providerOver(
 					searched,
 					hooks.inTransaction(),
 				);
-				const { table, postgres } = mapping;
+				const { table, dialect } = mapping;
 				const { fields, from, groupBy, rowOf } = aggregateStatementOf(
 					{
 						table,
-						postgres,
+						dialect,
 						columnOf: (key) => columnOf(mapping, key),
 						isText: (key) => orderKindOf(context.entity, key) === "text",
 						refuse: badQuery,
@@ -1853,7 +1805,7 @@ function providerOver(
 				}
 				const row = dataOf(mapping, { ...options.create, id });
 				if (
-					isPostgresTable(Object.values(mapping.columns)) &&
+					mapping.dialect.conflictOnIdOnly &&
 					context.unique.some((key) => key !== "id")
 				) {
 					// `ON CONFLICT (id)` does not cover the other unique indexes, where
@@ -1984,7 +1936,7 @@ function providerOver(
 					try {
 						const count = await write(context, mapping, () =>
 							whole(at, (tx) =>
-								manyWrittenBy(tx, target, limit, mapping.postgres),
+								manyWrittenBy(tx, target, limit, mapping.dialect),
 							),
 						);
 						return { count: count as number };
@@ -2093,7 +2045,7 @@ function providerOver(
 							? isNull(column)
 							: exactly(mapping, column, toColumn(column, value)),
 					after: (id) => compare(mapping, columnOf(mapping, "id"), ">", id),
-					byId: collate(mapping, columnOf(mapping, "id")),
+					byId: mapping.dialect.collated(columnOf(mapping, "id")),
 				},
 				options,
 			);
@@ -2233,9 +2185,10 @@ async function assertCommits(
 	exec: Executor,
 	failures: readonly unknown[],
 ): Promise<void> {
-	if (failures.length === 0 || typeof exec.execute !== "function") return;
+	const dialect = dialectOfDb(exec);
+	if (failures.length === 0 || !dialect.abortsTransaction) return;
 	try {
-		await exec.execute(sql`SELECT 1`);
+		await dialect.run(exec, sql`SELECT 1`);
 	} catch (aborted) {
 		// The first error of the database is the one that aborted it.
 		const first = failures.find(
@@ -2508,10 +2461,8 @@ export function drizzleProvider(
 	const ping = async () => {
 		const exec = db as Executor;
 		const query = sql`SELECT 1`;
-		await shielded(SOURCE, "ping", () =>
-			typeof exec.execute === "function"
-				? exec.execute(query)
-				: exec.run(query),
+		await shielded(SOURCE, "ping", async () =>
+			dialectOfDb(exec).run(exec, query),
 		);
 	};
 	if (migrations === undefined)

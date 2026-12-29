@@ -20,6 +20,7 @@ import {
 	type SQL,
 	sql,
 } from "drizzle-orm";
+import type { SqlDialect } from "./dialect";
 
 /** What a language of a localized field holds. */
 export type LanguageKind = "text" | "number" | "boolean";
@@ -60,34 +61,11 @@ export function languageKindOf(
 	);
 }
 
-/**
- * The value of `language` in the JSON of `column`, `NULL` when it has none.
- * The language is written in the statement, so that an index on it serves the
- * query: it is one the field was declared with, a BCP 47 tag, never a value of
- * a call. On Postgres the JSON is read through its text, which also reads what
- * Bun SQL stores, a JSON string holding the JSON; a text is compared by code
- * point.
- */
-export function languageExpression(
-	column: unknown,
-	language: string,
-	kind: LanguageKind,
-	postgres: boolean,
-): SQL {
-	if (!postgres) {
-		return sql`json_extract(${column}, ${sql.raw(`'$."${language}"'`)})`;
-	}
-	const text = sql`((${column} #>> '{}')::jsonb ->> ${sql.raw(`'${language}'`)})`;
-	if (kind === "number") return sql`(${text}::double precision)`;
-	if (kind === "boolean") return sql`(${text}::boolean)`;
-	return sql`(${text} COLLATE "C")`;
-}
-
 /** One language of a localized field of a table, to query. */
 export interface LanguageField {
 	/** Its value, already in the collation it is compared in. */
 	readonly value: SQL;
-	readonly postgres: boolean;
+	readonly dialect: SqlDialect;
 	/** A value of a call as it is bound; `undefined` for one no row can hold. */
 	readonly bind: (value: unknown) => string | number | boolean | undefined;
 }
@@ -99,7 +77,7 @@ export interface LanguageField {
 export function languageFieldOf(
 	context: Pick<RepositoryContext, "entity">,
 	columns: Readonly<Record<string, Column>>,
-	postgres: boolean,
+	dialect: SqlDialect,
 	key: string,
 	invalid: (reason: string) => never,
 ): LanguageField | undefined {
@@ -114,12 +92,15 @@ export function languageFieldOf(
 	}
 	const kind = languageKindOf(context.entity, path.base, path.language);
 	return {
-		value: languageExpression(column, path.language, kind, postgres),
-		postgres,
+		// The language is written in the statement, so that an index on it serves
+		// the query: it is one the field was declared with, a BCP 47 tag, never a
+		// value of a call.
+		value: dialect.languageValue(column, path.language, kind),
+		dialect,
 		bind: (value) => {
 			if (kind === "boolean") {
 				if (typeof value !== "boolean") return undefined;
-				return postgres ? value : Number(value);
+				return dialect.boundBoolean(value);
 			}
 			if (kind === "number") {
 				return typeof value === "number" && Number.isFinite(value)
@@ -127,8 +108,8 @@ export function languageFieldOf(
 					: undefined;
 			}
 			const text = value instanceof Date ? value.toISOString() : value;
-			// Postgres has no text with a NUL, so no row holds one.
-			return typeof text === "string" && !(postgres && text.includes("\0"))
+			// Not every database holds every text (a NUL on Postgres).
+			return typeof text === "string" && dialect.holdsText(text)
 				? text
 				: undefined;
 		},
@@ -196,9 +177,7 @@ export function languageConditionOf(
 					upper && end(field, "<", upper),
 				) as SQL;
 			}
-			return field.postgres
-				? sql`strpos(${value}, ${condition.value}) > 0`
-				: sql`instr(${value}, ${condition.value}) > 0`;
+			return field.dialect.contains(value, condition.value);
 		}
 	}
 }

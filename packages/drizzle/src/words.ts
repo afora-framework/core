@@ -170,7 +170,7 @@ export interface SearchStatement {
 /** `asked` over the table of `mapping`, refused when the table keeps no words of its keys. */
 export function searchStatementOf(
 	source: string,
-	{ table, postgres, columns, kept }: Mapping,
+	{ table, dialect, columns, kept }: Mapping,
 	asked: ProviderSearch,
 ): SearchStatement {
 	const search = searchOfTable.get(table);
@@ -187,6 +187,7 @@ export function searchStatementOf(
 			},
 		});
 	}
+	const postgres = dialect.name === "postgres";
 	const properties = [...search.columns.values()];
 	const byProperty = new Map(
 		kept.map(({ property, column }) => [property, column]),

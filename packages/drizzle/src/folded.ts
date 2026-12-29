@@ -401,7 +401,8 @@ export async function copiesInClearOf(
 	among: (ids: readonly unknown[]) => SQL,
 	keys: readonly string[],
 ): Promise<CopiesInClear | undefined> {
-	const { table, postgres } = mapping;
+	const { table } = mapping;
+	const postgres = mapping.dialect.name === "postgres";
 	const tableName = getTableName(table);
 	const schema = schemaOf(table);
 	const named = copyColumnsOf(mapping, keys, dialect);
@@ -568,7 +569,8 @@ export async function fillFolded(
 	{ context, mapping, dialect, run, equals, after, byId }: Filling,
 	{ apply = true, pageSize = 500 }: FillOptions = {},
 ): Promise<number> {
-	const { table, postgres } = mapping;
+	const { table } = mapping;
+	const postgres = mapping.dialect.name === "postgres";
 	const id = mapping.columns.id as Column;
 	const existing = new Set(
 		await run((exec) =>

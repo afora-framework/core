@@ -1,5 +1,6 @@
 import { keyOutsideOf, type ProviderManyWrite } from "@afora/core/adapters";
 import { type Column, inArray, type SQL } from "drizzle-orm";
+import type { SqlDialect } from "./dialect";
 
 /** A Drizzle database or transaction, as the provider drives them. */
 // biome-ignore lint/suspicious/noExplicitAny: the builders of the two dialects share no type
@@ -49,7 +50,7 @@ export function* manyWrittenBy(
 	tx: Executor,
 	{ table, id, matches, changes, added, bounds }: ManyTarget,
 	limit: number,
-	postgres: boolean,
+	dialect: SqlDialect,
 ): Statements<number> {
 	const found = tx
 		.select({ id })
@@ -68,12 +69,13 @@ export function* manyWrittenBy(
 		}
 		return rows.length;
 	};
-	if (!postgres) {
+	if (!dialect.rowLocks) {
 		const written = yield write(inArray(id, found));
 		if (written.length > limit) throw PAST_LIMIT;
 		return inside(written);
 	}
-	const held = yield found.for(
+	const held = yield dialect.hold(
+		found,
 		changes === undefined ? "update" : "no key update",
 	);
 	if (held.length > limit) throw PAST_LIMIT;
