@@ -14,6 +14,8 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 const SOURCE = "/src";
 const WORK = "/work/package";
 const TARBALLS = "/packages";
+/** Told apart from a failed install by scripts/ecosystem.ts. */
+const NO_TARBALL = 3;
 const FIELDS = [
 	"dependencies",
 	"devDependencies",
@@ -64,7 +66,8 @@ const specOf = (name: string): string => {
 	const tarball = tarballs[name];
 	if (!tarball) {
 		console.error(`no tarball of ${name} was built`);
-		process.exit(1);
+		// the core is always built: without it something here is broken
+		process.exit(name === "@afora/core" ? 1 : NO_TARBALL);
 	}
 	return `file:${TARBALLS}/${tarball.file}`;
 };

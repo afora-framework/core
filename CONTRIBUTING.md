@@ -86,7 +86,10 @@ On the pull request, choose "Review changes". Choose "Approve" when the checks a
 
 ## Listing a package in the ecosystem check
 
-A package outside this repository is added to `ecosystem.json` by a pull request. The reviewer checks that the repository is public and licensed and that its tests run without secrets; `bun run test:ecosystem` checks the shape of the entry.
+A package outside this repository is added to `ecosystem.json` by a pull request. `bun run test:ecosystem` checks the shape of the entry; the reviewer checks by hand that
+
+- the repository is public and licensed, and its tests run without secrets;
+- `ref` is on a branch or a tag of that repository: GitHub also serves the commits of its forks under its address.
 
 ```json
 {
@@ -106,6 +109,9 @@ The check installs the package with Bun, once with the control version and once 
 | `pass` | Both runs passed | Nothing |
 | `regression` | The control passed and the new core failed, to install or to test | Blocks the release pull request; the weekly run opens an issue |
 | `control-failed` | The pinned `ref` could not be fetched, or it fails with the published core | A warning; blocks nothing |
+| `untestable` | It passes with the published core and needs an `@afora/*` package that is not built from this repository: it cannot be tested here | A warning, named in the report; blocks nothing |
+
+A listed project can turn the check red: a pinned `ref` does not pin what its install fetches, and its test can tell the two cores apart. Any maintainer of this repository may remove an entry, without waiting for the project's answer, when its failure is not shown to be the core's; a release may go on once the entry is removed from the branch being released.
 
 A job with no result (cancelled or timed out) fails the check, as does a problem of the runner itself (Docker, the image, npm).
 

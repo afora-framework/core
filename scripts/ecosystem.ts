@@ -39,6 +39,8 @@ export const IMAGE =
 	"oven/bun:1.4.4@sha256:1d22548f177f4ff38e0c15baa3c2c46c6c2060ba2d1bc573bb4720b407548f1d";
 /** Each phase has its own limit, under the 20 minutes of the job. */
 const PHASE_MS = 8 * 60_000;
+/** The exit of ecosystem-container.ts for an `@afora/*` with no tarball. */
+const NO_TARBALL = 3;
 
 export interface ExecOptions {
 	readonly env: Record<string, string>;
@@ -59,7 +61,12 @@ export interface Deps {
 	readonly latest: () => Promise<string>;
 }
 
-export type Outcome = "pass" | "regression" | "control-failed";
+export type Outcome =
+	| "pass"
+	| "regression"
+	| "control-failed"
+	/** It needs an `@afora/*` package that is not built here. */
+	| "untestable";
 
 /** What result.json holds, and nothing else. */
 export interface Result {
@@ -183,10 +190,12 @@ async function container(deps: Deps, options: Container) {
 			await docker(["docker", "start", name]);
 			// its exit is not the container's: it ends when the output does
 			const logs = await deps.exec(["docker", "logs", "-f", name], limit);
-			if (logs.timedOut) return { passed: false, timedOut: true };
+			const hung = { passed: false, timedOut: true, code: undefined };
+			if (logs.timedOut) return hung;
 			const ended = await docker(["docker", "wait", name], { capture: true });
-			if (ended.timedOut) return { passed: false, timedOut: true };
-			return { passed: ended.stdout?.trim() === "0", timedOut: false };
+			if (ended.timedOut) return hung;
+			const code = Number(ended.stdout?.trim());
+			return { passed: code === 0, timedOut: false, code };
 		} finally {
 			await deps.exec(["docker", "rm", "-f", name], {
 				env: dockerEnv(),
@@ -278,7 +287,7 @@ export async function runEntry(input: RunInput): Promise<Run> {
 	const passes = async (
 		source: string,
 		side: "control" | "new",
-	): Promise<boolean> => {
+	): Promise<"passed" | "failed" | "untestable"> => {
 		const config = JSON.stringify({
 			directory: entry.directory ?? ".",
 			uses: entry.uses ?? [],
@@ -301,7 +310,8 @@ export async function runEntry(input: RunInput): Promise<Run> {
 				command: ["bun", "/runner/prepare.ts", config],
 			});
 			if (prepared.passed) break;
-			if (prepared.timedOut || attempt === 1) return false;
+			if (side === "new" && prepared.code === NO_TARBALL) return "untestable";
+			if (prepared.timedOut || attempt === 1) return "failed";
 		}
 		const test = () =>
 			container(deps, {
@@ -317,10 +327,11 @@ export async function runEntry(input: RunInput): Promise<Run> {
 			});
 		const first = await test();
 		// a hang is not run again: two would take the whole job
-		if (first.passed || first.timedOut) return first.passed;
+		if (first.passed) return "passed";
+		if (first.timedOut) return "failed";
 		const second = await test();
 		flaky ||= second.passed;
-		return second.passed;
+		return second.passed ? "passed" : "failed";
 	};
 
 	try {
@@ -333,8 +344,11 @@ export async function runEntry(input: RunInput): Promise<Run> {
 					source = target;
 				else if (attempt === 1) return done("control-failed");
 			}
-		if (!(await passes(source, "control"))) return done("control-failed");
-		return done((await passes(source, "new")) ? "pass" : "regression");
+		if ((await passes(source, "control")) !== "passed")
+			return done("control-failed");
+		const next = await passes(source, "new");
+		if (next === "untestable") return done(next);
+		return done(next === "passed" ? "pass" : "regression");
 	} finally {
 		try {
 			rmSync(base, { recursive: true, force: true });
@@ -445,7 +459,23 @@ function summarize({ result, flaky }: Run) {
 		console.log(
 			`::warning::${result.name}: the control run with ${result.control} failed, so the new core was not checked`,
 		);
+	if (result.outcome === "untestable")
+		console.log(
+			`::warning::${result.name}: cannot be tested here, it needs an @afora package that is not built from this ref`,
+		);
 	console.log(row);
+}
+
+const OWN_ENTRY = "afora-blog";
+
+/**
+ * The listed package of this repository's own, which selftest runs. By name: a
+ * package of someone else must not decide whether the runner works.
+ */
+export function ownEntry<E extends { name: string }>(entries: readonly E[]): E {
+	const own = entries.find(({ name }) => name === OWN_ENTRY);
+	if (!own) throw new Error(`ecosystem.json: ${OWN_ENTRY} is not listed`);
+	return own;
 }
 
 /**
@@ -492,8 +522,7 @@ async function selftest(): Promise<number> {
 			...JSON.parse(readFileSync(join(from, "entry.json"), "utf8")),
 			path,
 		};
-		const [blog] = readEcosystem(join(root, "ecosystem.json"));
-		if (!blog) throw new Error("ecosystem.json is empty");
+		const blog = ownEntry(readEcosystem(join(root, "ecosystem.json")));
 
 		const cases: [string, RunnableEntry, string, Outcome][] = [
 			["the fixture on this core", fixture, good, "pass"],
@@ -509,6 +538,12 @@ async function selftest(): Promise<number> {
 				{ ...fixture, test: "exit 125" },
 				good,
 				"control-failed",
+			],
+			[
+				"a package of ours that is not built here",
+				{ ...fixture, uses: ["@afora/core", "@afora/ws"] },
+				good,
+				"untestable",
 			],
 			[blog.name, blog, good, "pass"],
 		];

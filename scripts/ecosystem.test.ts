@@ -17,6 +17,7 @@ import {
 	type ExecOptions,
 	exitCodeOf,
 	IMAGE,
+	ownEntry,
 	RunnerError,
 	runEntry,
 } from "./ecosystem.ts";
@@ -39,7 +40,7 @@ const refused = (change: object) => () =>
 describe("ecosystem.json", () => {
 	test("the repository's list is valid (#345)", () => {
 		const entries = readEcosystem(join(root, "ecosystem.json"));
-		expect(entries.map(({ name }) => name)).toEqual(["afora-blog"]);
+		expect(entries.map(({ name }) => name)).toContain("afora-blog");
 		expect(parseEcosystem(listOf())).toEqual([]);
 		expect(
 			parseEcosystem(
@@ -83,6 +84,14 @@ describe("ecosystem.json", () => {
 		expect(() => parseEcosystem('{"packages":[],"more":1}')).toThrow(/more/);
 		expect(() => parseEcosystem("[]")).toThrow(/packages/);
 		expect(() => parseEcosystem(listOf(null))).toThrow(/entry 0/);
+	});
+});
+
+describe("selftest", () => {
+	test("selftest takes its own entry by name, wherever it is in the list (#345)", () => {
+		const blog = { ...entry, name: "afora-blog" };
+		expect(ownEntry([entry, blog])).toBe(blog);
+		expect(() => ownEntry([entry])).toThrow(/afora-blog/);
 	});
 });
 
@@ -230,6 +239,14 @@ describe("the runner", () => {
 			),
 		).toBe("regression");
 
+		// a package of ours that is not built here is no verdict on either side
+		const missing = fake((call, side) =>
+			isPrepare(call) && side === "new" ? 3 : 0,
+		);
+		expect((await run(missing.deps)).result.outcome).toBe("untestable");
+		expect(missing.calls.filter(isPrepare)).toHaveLength(2);
+		expect(exitCodeOf("untestable")).toBe(0);
+
 		const { result } = await run(fake().deps);
 		expect(result).toEqual({
 			name: "some-package",
@@ -337,6 +354,7 @@ function unsafe(file: Workflow): string[] {
 	for (const event of Object.keys(file.on))
 		if (!["workflow_call", "workflow_dispatch"].includes(event))
 			found.push(`event ${event}`);
+	if (file["cache-mode"] !== "none") found.push("cache of the workflow");
 	const text = JSON.stringify(file);
 	for (const word of [
 		/secrets\b/i,
@@ -350,6 +368,7 @@ function unsafe(file: Workflow): string[] {
 		if (job.permissions !== undefined && !readOnly(job.permissions))
 			found.push(`permissions of ${id}`);
 		if (job.environment !== undefined) found.push(`environment of ${id}`);
+		if (job["cache-mode"] !== undefined) found.push(`cache of ${id}`);
 		for (const step of [job, ...(job.steps ?? [])]) {
 			const uses: string | undefined = step.uses;
 			if (uses && !/^(\.\/|\$\/)|@[0-9a-f]{40}$/.test(uses))
@@ -384,6 +403,12 @@ describe("the workflows", () => {
 
 		// each rule fails on a copy that breaks it
 		const broken: ((copy: Workflow) => void)[] = [
+			(copy) => {
+				delete copy["cache-mode"];
+			},
+			(copy) => {
+				copy.jobs.pack["cache-mode"] = "write";
+			},
 			(copy) => {
 				copy.permissions.issues = "write";
 			},
@@ -533,9 +558,11 @@ interface FakeGitHub {
 	/** The results of each run, by its id; 1 is the current one. */
 	readonly runs: Record<number, unknown[]>;
 	readonly issues?: { number: number; title: string; login: string }[];
+	/** Who made an earlier run; this repository's schedule when not said. */
+	readonly made?: Record<number, { event?: string; repository?: string }>;
 }
 
-function github({ runs, issues = [] }: FakeGitHub) {
+function github({ runs, issues = [], made = {} }: FakeGitHub) {
 	const calls: string[][] = [];
 	const bodies: string[] = [];
 	const gh = (args: string[]) => {
@@ -550,17 +577,21 @@ function github({ runs, issues = [] }: FakeGitHub) {
 			artifacts(option("--dir"), found);
 			return "";
 		}
-		if (command === "run list") {
-			if (option("--workflow") === "release.yml")
-				return option("--commit") === sha("b") ? '[{"number":124}]' : "[]";
-			return JSON.stringify(
-				Object.keys(runs)
+		if (command === "run list")
+			return option("--commit") === sha("b") ? '[{"number":124}]' : "[]";
+		if (args[0] === "api" && args[1]?.includes("/actions/workflows/"))
+			return JSON.stringify({
+				workflow_runs: Object.keys(runs)
 					.map(Number)
 					.sort((a, b) => b - a)
-					.concat(1)
-					.map((databaseId) => ({ databaseId })),
-			);
-		}
+					.map((id) => ({
+						id,
+						event: made[id]?.event ?? "schedule",
+						head_repository: {
+							full_name: made[id]?.repository ?? "owner/core",
+						},
+					})),
+			});
 		if (args[0] === "api")
 			return JSON.stringify(
 				issues.map(({ login, ...issue }) => ({ ...issue, user: { login } })),
@@ -689,8 +720,10 @@ describe("the report", () => {
 		expect(body).toContain("No result");
 		expect(body).toContain("`silent`");
 		expect(body).toContain("https://github.com/owner/core/actions/runs/1");
-		const listed = hub.calls.find((args) => args.includes("--branch"));
-		expect(listed).toContain("main");
+		const listed = hub.calls.find((args) =>
+			args[1]?.includes("/actions/workflows/ecosystem-scheduled.yml/runs"),
+		);
+		expect(listed?.[1]).toContain("branch=main");
 
 		const first = github({
 			runs: {
@@ -705,6 +738,61 @@ describe("the report", () => {
 	});
 });
 
+describe("what the report trusts", () => {
+	test("an earlier run counts only when it is a schedule or a dispatch of this repository (#345)", () => {
+		const forged = result({ sha: sha("f"), outcome: "pass" });
+		const hub = github({
+			runs: {
+				1: [result()],
+				9: [forged],
+				8: [forged],
+				7: [result({ sha: sha("a"), outcome: "pass" })],
+			},
+			// a fork's branch can be called main, and its run is listed here
+			made: {
+				9: { event: "pull_request", repository: "someone/core" },
+				8: { repository: "someone/core" },
+				7: { event: "workflow_dispatch" },
+			},
+		});
+		reportOf(hub.gh);
+		expect(hub.bodies[0]).toContain(`Last passing: ${sha("a")}`);
+		expect(hub.bodies[0]).not.toContain(sha("f"));
+		const downloaded = hub.calls
+			.filter((args) => args[1] === "download")
+			.map((args) => args[2]);
+		expect(downloaded).toEqual(["1", "7"]);
+	});
+
+	test("a run that left no result at all reads as no result, not as a crash (#345)", () => {
+		const hub = github({ runs: {} });
+		const text = reportOf(hub.gh);
+		expect(text).toContain("No result");
+		expect(text).toContain("`some-package`");
+		expect(hub.written()).toEqual([]);
+
+		const none = () => {
+			throw new Error(
+				"gh run download failed: no artifact matches any of the names or patterns provided",
+			);
+		};
+		expect(reportOf(none)).toContain("No result");
+		const down = () => {
+			throw new Error("gh run download failed: HTTP 502");
+		};
+		expect(() => reportOf(down)).toThrow(/502/);
+	});
+
+	test("a package that cannot be tested here is said, and opens no issue (#345)", () => {
+		const hub = github({ runs: { 1: [result({ outcome: "untestable" })] } });
+		const text = reportOf(hub.gh);
+		expect(text).toContain("Cannot be tested here");
+		expect(text).toContain("`some-package`");
+		expect(text).not.toContain("No result");
+		expect(hub.written()).toEqual([]);
+	});
+});
+
 /** Why the scheduled workflow gives or runs too much; empty when it does not. */
 function overreaching(file: Workflow): string[] {
 	const found: string[] = [];
@@ -712,6 +800,12 @@ function overreaching(file: Workflow): string[] {
 		JSON.stringify(a) === JSON.stringify(b);
 	if (!same(file.permissions, { contents: "read" }))
 		found.push("permissions of the workflow");
+	const jobs = Object.values<Workflow>(file.jobs);
+	if (
+		file["cache-mode"] !== "none" ||
+		jobs.some((job) => job["cache-mode"] !== undefined)
+	)
+		found.push("cache");
 	if (!same(Object.keys(file.on), ["schedule", "workflow_dispatch"]))
 		found.push("events");
 	if (/secrets\b|id-token|pull_request/i.test(JSON.stringify(file)))
@@ -766,6 +860,12 @@ describe("the scheduled workflow", () => {
 		}
 
 		const broken: ((copy: Workflow) => void)[] = [
+			(copy) => {
+				copy["cache-mode"] = "write";
+			},
+			(copy) => {
+				copy.jobs.run["cache-mode"] = "write";
+			},
 			(copy) => {
 				copy.permissions.issues = "write";
 			},

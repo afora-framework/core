@@ -26,6 +26,10 @@ on:
 permissions:
   contents: read
 
+# No job restores or saves a cache of Actions: it builds and installs what is
+# not reviewed for a release, and a run on main writes what main reads.
+cache-mode: none
+
 jobs:
   pack:
     name: Build and pack

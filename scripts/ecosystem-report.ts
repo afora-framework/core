@@ -38,7 +38,8 @@ const isVersion = (value: string) => parseVersion(value) !== undefined;
 
 const FIELDS: Record<keyof Result, (value: string) => boolean> = {
 	name: isPackageName,
-	outcome: (value) => ["pass", "regression", "control-failed"].includes(value),
+	outcome: (value) =>
+		["pass", "regression", "control-failed", "untestable"].includes(value),
 	control: isVersion,
 	core: isVersion,
 	sha: (value) => /^[0-9a-f]{40}$/.test(value),
@@ -128,31 +129,43 @@ function download(input: ReportInput, run: number) {
 	}
 }
 
-/** The commit of the last pass of each name, in the earlier runs on main. */
+/**
+ * The earlier runs of this workflow on main that only this repository can make.
+ * A pull request of a fork whose branch is called main is listed there too,
+ * with whatever results it cares to upload.
+ */
+function earlierRuns(input: ReportInput): number[] {
+	const { workflow_runs } = JSON.parse(
+		input.gh([
+			"api",
+			`repos/${input.repository}/actions/workflows/${WORKFLOW}/runs?branch=main&per_page=100`,
+		]),
+	) as {
+		workflow_runs: {
+			id: number;
+			event?: string;
+			head_repository?: { full_name?: string };
+		}[];
+	};
+	return workflow_runs
+		.filter(
+			({ id, event, head_repository }) =>
+				id !== input.runId &&
+				(event === "schedule" || event === "workflow_dispatch") &&
+				head_repository?.full_name === input.repository,
+		)
+		.slice(0, RUNS)
+		.map(({ id }) => id);
+}
+
+/** The commit of the last pass of each name, in those runs. */
 function lastPasses(input: ReportInput, names: readonly string[]) {
 	const passes = new Map<string, string>();
-	const runs = JSON.parse(
-		input.gh([
-			"run",
-			"list",
-			"--repo",
-			input.repository,
-			"--workflow",
-			WORKFLOW,
-			"--branch",
-			"main",
-			"--limit",
-			String(RUNS),
-			"--json",
-			"databaseId",
-		]),
-	) as { databaseId: number }[];
-	for (const { databaseId } of runs) {
+	for (const run of earlierRuns(input)) {
 		if (passes.size === names.length) break;
-		if (databaseId === input.runId) continue;
 		let results: Result[];
 		try {
-			({ results } = download(input, databaseId));
+			({ results } = download(input, run));
 		} catch {
 			// expired, or a run that wrote none
 			continue;
@@ -162,6 +175,18 @@ function lastPasses(input: ReportInput, names: readonly string[]) {
 				passes.set(name, sha);
 	}
 	return passes;
+}
+
+/** This run's results; none at all when every job ended before writing one. */
+function current(input: ReportInput) {
+	try {
+		return download(input, input.runId);
+	} catch (error) {
+		// what `gh` says of a run with no artifact, or none of this name
+		if (!/no valid artifacts|no artifact matches/.test(String(error)))
+			throw error;
+		return { results: [] as Result[], dropped: 0 };
+	}
 }
 
 /** The commit and the run that published it to `next`, when there is one. */
@@ -215,17 +240,25 @@ function openIssue(input: ReportInput): number | undefined {
  */
 export function report(input: ReportInput): string {
 	if (input.names.length === 0) return "No package is listed.";
-	const { results, dropped } = download(input, input.runId);
+	const { results, dropped } = current(input);
 	const regressions = results.filter(({ outcome }) => outcome === "regression");
 	const answered = new Set(results.map(({ name }) => name));
 	const silent = input.names.filter((name) => !answered.has(name));
 	const run = `${input.server}/${input.repository}/actions/runs/${input.runId}`;
 
+	const untestable = results
+		.filter(({ outcome }) => outcome === "untestable")
+		.map(({ name }) => name);
+	const quoted = (names: readonly string[]) =>
+		names.map((name) => `\`${name}\``).join(", ");
+
 	const notes: string[] = [];
-	if (silent.length > 0)
+	if (untestable.length > 0)
 		notes.push(
-			`No result (cancelled or timed out): ${silent.map((name) => `\`${name}\``).join(", ")}.`,
+			`Cannot be tested here, for an \`@afora\` package that is not built from this ref: ${quoted(untestable)}.`,
 		);
+	if (silent.length > 0)
+		notes.push(`No result (cancelled or timed out): ${quoted(silent)}.`);
 	if (dropped > 0)
 		notes.push(
 			`${dropped} result file(s) not as the runner writes them were left out.`,
@@ -288,8 +321,11 @@ export function report(input: ReportInput): string {
 }
 
 const gh: Gh = (args) => {
-	const done = Bun.spawnSync(["gh", ...args], { stderr: "inherit" });
-	if (done.exitCode !== 0) throw new Error(`gh ${args[0]} ${args[1]} failed`);
+	const done = Bun.spawnSync(["gh", ...args], { stderr: "pipe" });
+	const problem = done.stderr.toString();
+	process.stderr.write(problem);
+	if (done.exitCode !== 0)
+		throw new Error(`gh ${args[0]} ${args[1]} failed: ${problem.trim()}`);
 	return done.stdout.toString();
 };
 
