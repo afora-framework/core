@@ -132,6 +132,7 @@ describe("the standard formulas in afora.json", () => {
 		get: "a read",
 		list: "a read",
 		search: "a read",
+		report: "a read",
 		export: "a read",
 		transferStatus: "the transfer of the caller",
 		import: "refused over such an entity without `owner`, by itself (#665)",
