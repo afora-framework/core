@@ -1372,6 +1372,16 @@ const StepInclude = Type.Optional(
 				by: Type.Optional(
 					Type.String({ description: "The parent key, if several." }),
 				),
+				give: Type.Optional(
+					Type.Record(
+						Type.String(),
+						Type.Union([
+							Type.Literal("count"),
+							Type.Record(Type.String(), Type.String()),
+						]),
+						{ description: 'What to aggregate of them, as "aggregate".' },
+					),
+				),
 			},
 			{ additionalProperties: false },
 		),

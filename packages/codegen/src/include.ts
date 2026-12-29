@@ -1,3 +1,4 @@
+import { checkAggregate } from "./aggregate";
 import { parentRepositoriesOf } from "./graph";
 import type { Decl, Scope } from "./scope";
 import { isObject } from "./spec/field";
@@ -7,11 +8,17 @@ type Json = Record<string, unknown>;
 type Path = readonly (string | number)[];
 
 /** What an include of a `find` step takes. */
-const OPTIONS = ["where", "orderBy", "limit", "count", "by"];
+const OPTIONS = ["where", "orderBy", "limit", "count", "by", "give"];
 const INCLUDING = /^(?:findBy.+|findManyBy.+|findMany|findPage|findCursor)$/;
 
 const isRef = (value: unknown): boolean =>
 	typeof value === "string" && value.startsWith("$");
+
+const actionOf = (options: unknown): string => {
+	if (!isObject(options)) return "findMany";
+	if (options.give !== undefined) return "aggregate";
+	return options.count === true ? "count" : "findMany";
+};
 
 /** The repository dependencies the `include` of `step` names, and the read each is. */
 export const includesOfStep = (
@@ -20,8 +27,7 @@ export const includesOfStep = (
 	typeof step.find === "string" && isObject(step.include)
 		? Object.entries(step.include).map(([name, options]) => ({
 				name,
-				action:
-					isObject(options) && options.count === true ? "count" : "findMany",
+				action: actionOf(options),
 			}))
 		: [];
 
@@ -121,7 +127,7 @@ export function checkInclude(step: Json, context: IncludeContext): void {
 			);
 			continue;
 		}
-		const { by, count, where, orderBy, limit } = options;
+		const { by, count, where, orderBy, limit, give } = options;
 		if (by === undefined ? keys.length > 1 : !keys.includes(by as string)) {
 			wrong(
 				`"by" must say which key holds the parent: ${named.join(" or ")}.`,
@@ -140,6 +146,18 @@ export function checkInclude(step: Json, context: IncludeContext): void {
 				? scope.decls.get(child.spec.entity)
 				: undefined;
 		const known = entity?.kind === "entity" ? keysOf(entity) : undefined;
+		if (give !== undefined) {
+			if (
+				count !== undefined ||
+				orderBy !== undefined ||
+				limit !== undefined
+			) {
+				wrong('"give" takes neither "count", "orderBy" nor "limit".');
+			}
+			if (entity?.kind === "entity") {
+				checkAggregate({ give }, { entity, scope, at, fail });
+			}
+		}
 		const checkKey = (key: string, path: Path) => {
 			if (known === undefined || known.includes(key)) return;
 			fail(

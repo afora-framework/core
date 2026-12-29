@@ -10,7 +10,7 @@ import {
 	specSchema,
 	validateSpec,
 } from "../src";
-import { makeProject, removeProject } from "./project";
+import { makeProject, removeProject, run } from "./project";
 
 const projects: string[] = [];
 afterAll(async () => {
@@ -208,4 +208,107 @@ describe("include in a find step", () => {
 			issuesOf({ languages: {} }, { find: "projects.count", args: [] }),
 		).toEqual([{ code: "invalid_include", at: "include" }]);
 	});
+});
+
+/** `spec`, where the versions of the project are aggregated and answered through a view of a blueprint. */
+function tallied(
+	versions: unknown = {
+		give: { literal: "count", last: { max: "number" } },
+	},
+): Spec {
+	const base = spec({
+		include: { versions },
+	}) as unknown as {
+		repositories: { Versions: { actions: string[] } };
+		blueprints: unknown;
+		views: unknown;
+		useCases: { ShowProject: Record<string, unknown> };
+	};
+	base.repositories.Versions.actions = ["create", "aggregate"];
+	base.blueprints = {
+		Tally: { fields: { literal: "integer", last: "integer?" } },
+	};
+	base.views = {
+		TallyView: {
+			of: "Tally",
+			fields: { total: "$.literal", last: "$.last" },
+		},
+	};
+	Object.assign(base.useCases.ShowProject, {
+		response: { fields: { name: "string", versions: "TallyView" } },
+		implementation: {
+			steps: [
+				{
+					find: "projects.findById",
+					args: ["$input.id"],
+					include: { versions },
+					as: "project",
+				},
+				{ ensure: "exists", value: "$project", error: "ProjectNotFound" },
+				{
+					return: {
+						name: "$project.entity.name",
+						versions: { view: "TallyView", of: "$project.versions" },
+					},
+				},
+			],
+		},
+	});
+	return base as unknown as Spec;
+}
+
+test("a step include with give type-checks and round-trips (#663)", async () => {
+	const input = tallied();
+	expect(validateSpec(input)).toEqual([]);
+	expect(Value.Check(specSchema, input)).toBe(true);
+	const files = generate(input);
+	const dir = await makeProject(files);
+	projects.push(dir);
+	expect(await run(dir, "bun", "check")).toMatchObject({ code: 0 });
+	const { App } = await import(join(dir, "src/domain/index.ts"));
+	const { Projects, Versions } = App.repositories;
+	const { id: projectId } = await Projects.create({ name: "site" });
+	for (const number of [1, 3]) await Versions.create({ projectId, number });
+	const shown = await App.commands.Catalog.run("show", {
+		id: projectId,
+		most: 0,
+	});
+	expect(JSON.parse(JSON.stringify(shown))).toEqual({
+		name: "site",
+		versions: { total: 2, last: 3 },
+	});
+	expect(normalizeSpec(extractSpec(App))).toEqual(normalizeSpec(input));
+	expect(generate(extractSpec(App))).toEqual(files);
+}, 60_000);
+
+test("what an include gives is checked as an aggregate (#663)", () => {
+	const at = "useCases.ShowProject.implementation.steps.0.include.versions";
+	const told = (versions: unknown) =>
+		validateSpec(tallied(versions))
+			.map(({ path, message }) => `${path.join(".")}: ${message}`)
+			.join("\n");
+	expect(told({ give: { literal: { sum: "nope" } } })).toContain(
+		`${at}.give.literal.sum: "nope" is not a key`,
+	);
+	expect(told({ give: {} })).toContain('"give" is an object of 1 to 32');
+	expect(told({ give: { literal: { sum: "$input.id" } } })).toContain(
+		"written out",
+	);
+	for (const other of [{ count: true }, { limit: 1 }, { orderBy: [] }]) {
+		expect(told({ give: { literal: "count" }, ...other })).toContain(
+			'"give" takes neither "count", "orderBy" nor "limit".',
+		);
+	}
+});
+
+test("an include gives nothing of a sensitive key (#663)", () => {
+	const input = tallied() as unknown as {
+		entities: { Version: { sensitive?: string[] } };
+	};
+	input.entities.Version.sensitive = ["number"];
+	expect(
+		validateSpec(input as unknown as Spec)
+			.map(({ message }) => message)
+			.join("\n"),
+	).toContain('"number" is sensitive');
 });
