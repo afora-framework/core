@@ -283,6 +283,7 @@ describe("check", () => {
 				},
 			},
 		],
+		["steps", { services: { a: { import: "./s#a", methods: {} } } }],
 		["on-restore", { entities: { A: { events: { onRestore: "Back" } } } }],
 		["messages", { outputs: { A: { pipe: [{ sink: "messages" }] } } }],
 		["account", { entities: { A: { plugins: ["verifiable"] } } }],

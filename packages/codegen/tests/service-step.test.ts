@@ -354,4 +354,75 @@ describe("the service step in afora.json", () => {
 		const redeclared = child({ import: "../services.ts#search" });
 		expect(told(redeclared, extended(hand))).toEqual([]);
 	});
+
+	test("methods are generated, type-checked and extracted back (#356)", async () => {
+		const spec = withMethods({ ...hand, methods: { index: 1 } }, steps);
+		const code = generate(spec, {}, { services });
+		const dir = await makeProject(code, FILES);
+		projects.push(dir);
+		const tsc = await run(dir, "bunx", "tsc", "--noEmit", "-p", dir);
+		expect(tsc.output).toBe("");
+		const { App } = await import(join(dir, "src/domain/index.ts"));
+		expect(App.describe().services.search).toEqual({
+			from: "blog",
+			methods: { index: 1 },
+		});
+		const extracted = extractSpec(App, {
+			imports: { "services.search": "../services.ts#search" },
+			services,
+		});
+		expect(extracted.services?.search).toEqual({
+			import: "../services.ts#search",
+			methods: { index: 1 },
+		});
+		expect(normalizeSpec(extracted).services).toEqual(
+			normalizeSpec(spec).services,
+		);
+		// a method the value lacks is told by the compiler, in the generated file
+		const lacking = await project(
+			withMethods({ ...hand, methods: { nope: 1 } }, [done]),
+		);
+		const { output } = await run(
+			lacking,
+			"bunx",
+			"tsc",
+			"--noEmit",
+			"-p",
+			lacking,
+		);
+		expect(output).toContain("nope");
+	}, 120_000);
+
+	test("a spec without methods generates the same code (#356)", () => {
+		const text = JSON.stringify(generate(blog(steps), {}, { services }));
+		expect(text).not.toContain("declaredServiceOf");
+		expect(text).toContain("services: { files: memoryFiles(), search },");
+	});
+
+	test("a child of a spec with a service generates the same code (#356)", () => {
+		const { services: _, ...own } = blog([
+			{ service: "search.index", args: ["$input.id"] },
+			done,
+		]);
+		const child = {
+			...own,
+			extends: ["./base"],
+			services: { files: { use: "memoryFiles" } },
+		} as unknown as Spec;
+		const of = (search: object) =>
+			generate(
+				child,
+				{
+					"./base": {
+						spec: {
+							version: 1,
+							name: "base",
+							services: { search },
+						} as unknown as Spec,
+					},
+				},
+				{ services },
+			);
+		expect(of(hand)).toEqual(of({ import: hand.import }));
+	});
 });
