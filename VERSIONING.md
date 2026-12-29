@@ -118,7 +118,7 @@ Written from the CHANGELOG when a release is prepared; npm has the versions publ
 
 <!-- versions:end -->
 
-`afora check` warns (`unsupported_version`) when the installed `@afora/core` is on a line with an end date. It uses no network, so it knows only the dates known when the installed `@afora/codegen` was published: an old installation checked by its own old CLI stays quiet.
+`afora check` warns (`unsupported_core_version`) when the installed `@afora/core` is on a line with an end date. It uses no network, so it knows only the dates known when the installed `@afora/codegen` was published: an old installation checked by its own old CLI stays quiet.
 
 ## Supported ranges
 

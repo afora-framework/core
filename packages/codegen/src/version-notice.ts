@@ -39,5 +39,5 @@ export function versionNoticeOf(
 	if (!ends) return [];
 	const status = ends < today ? "stopped getting fixes on" : "gets fixes until";
 	const message = `@afora/core ${version} is on the ${line} line, which ${status} ${ends}. See ${LINK}`;
-	return [{ code: "unsupported_version", path: [], message }];
+	return [{ code: "unsupported_core_version", path: [], message }];
 }

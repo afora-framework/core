@@ -36,7 +36,7 @@ const notice = (version: string | undefined, today: string) =>
 test("check says once that a line ended (#697)", async () => {
 	expect(notice("27.0.0", "2027-02-02")).toEqual([
 		{
-			code: "unsupported_version",
+			code: "unsupported_core_version",
 			path: [],
 			message:
 				"@afora/core 27.0.0 is on the 27.0 line, which stopped getting fixes on 2027-02-01. See https://github.com/afora-framework/core/blob/main/VERSIONING.md#supported-versions",
@@ -61,7 +61,7 @@ test("check says once that a line ended (#697)", async () => {
 				if (event.kind === "warnings") warnings.push(...event.warnings);
 			},
 		});
-		const told = warnings.filter((each) => each.code === "unsupported_version");
+		const told = warnings.filter((each) => each.code === "unsupported_core_version");
 		return { code, told };
 	};
 	const ended = await checked("0.0.13");
