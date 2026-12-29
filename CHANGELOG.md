@@ -73,6 +73,10 @@ An application stops at start when it gives `smtpMail` an option it does not tak
 
 - The tests of the packages listed in `ecosystem.json` run against the next core, in containers with no secret and, for the test, no network: every week against `dev` and on a release pull request. A package that passes with the published core and fails with the new one turns the check red, which blocks a release once the maintainers require `ecosystem / Ecosystem`; the weekly run opens one issue with the commits since its last pass. See [how a package is added](CONTRIBUTING.md#listing-a-package-in-the-ecosystem-check) (#345).
 
+### Support
+
+- [VERSIONING.md](VERSIONING.md#supported-versions) says which lines get fixes, with a table written from this CHANGELOG, and SECURITY.md links it (#697).
+
 ### Project
 
 - [GOVERNANCE.md](GOVERNANCE.md) says who decides, who owns each front and how someone becomes an owner or a maintainer (#701).
