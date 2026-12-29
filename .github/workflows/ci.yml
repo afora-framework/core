@@ -122,6 +122,7 @@ jobs:
       - run: bun run docs:maturity:check
       # bench/RESULTS.md, the chart and the block of the README are what bench/results/latest.json gives
       - run: bun run bench:check
+      - run: bun test ./bench/render-load.test.ts
 
   bench:
     name: Validation speed against Zod 4
@@ -139,6 +140,51 @@ jobs:
         working-directory: bench
       # fails when blueprint.safeParse is over the limit of a case against Zod 4 safeParse (bench/guard.limits.ts)
       - run: bun run bench:guard
+
+  # examples/memberships under load (#694): what is right first (nothing lost,
+  # nothing twice), then counts and wide times; no budget is a speed of the
+  # runner alone, and the cost is a ratio of two processes of this job.
+  load:
+    name: Load on the reference application
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+        env:
+          POSTGRES_PASSWORD: afora
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      MEMBERSHIPS_PG_URL: postgres://postgres:afora@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      - run: bun install --frozen-lockfile
+        working-directory: examples/memberships
+      - run: bun test ./scripts/load-workflow.test.ts
+      # the tests that need Postgres are skipped everywhere else
+      - run: bun test --timeout 60000 postgres.test.ts load/
+        working-directory: examples/memberships
+      - run: bun run load -- --database sqlite --json load-sqlite.json
+        working-directory: examples/memberships
+      - run: bun run load -- --database postgres --json load-postgres.json
+        if: success() || failure()
+        working-directory: examples/memberships
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: success() || failure()
+        with:
+          name: load
+          path: examples/memberships/load-*.json
 
   api-surface:
     name: Public API surface
