@@ -89,6 +89,8 @@ import {
 	type MysqlServer,
 	mysqlChecksOf,
 } from "./mysql-checks";
+import { mysqlConnection } from "./mysql-connection";
+import { type LockedRow, writeLocked } from "./mysql-writes";
 import { distinctUniqueNameOf, uniqueNameOf } from "./names";
 import {
 	hasEnded,
@@ -1128,8 +1130,10 @@ export function violatedKey(
 		return keys.find((key) => key !== scope) ?? keys[0];
 	};
 	const table = getTableName(mapping.table);
-	const { duplicateIndex, foldName, madeName } = mapping.dialect;
+	// A mapping made by hand may come without a dialect.
+	const duplicateIndex = mapping.dialect?.duplicateIndex;
 	if (duplicateIndex !== undefined) {
+		const { foldName, madeName } = mapping.dialect;
 		// Only the message of the driver names the index: another may hold values.
 		const name = causesOf(error)
 			.map(duplicateIndex)
@@ -1623,6 +1627,48 @@ function providerOver(
 		};
 	};
 
+	/** The row of `id` as `writeLocked` holds it on MySQL. */
+	const lockedRow = (
+		context: RepositoryContext,
+		mapping: Mapping,
+		id: string | number,
+		expected: number | undefined,
+	): LockedRow => {
+		const column = columnOf(mapping, "id");
+		const tenant = tenantOf(context, mapping);
+		return {
+			table: mapping.table,
+			id: column,
+			row: isRow(column, id),
+			tenant: tenant && {
+				selected: tenant.selected,
+				refuses: tenant.refuses,
+				mismatch: () => tenant.mismatch(id),
+			},
+			version:
+				expected === undefined
+					? undefined
+					: { column: versionOf(context, mapping), expected },
+			notFound: () => notFound(context, id),
+			conflict: (stored) => versionConflict(context, id, expected, stored),
+		};
+	};
+
+	const versionConflict = (
+		context: RepositoryContext,
+		id: string | number,
+		expected: number | undefined,
+		stored: unknown,
+	) =>
+		new RepositoryConcurrencyConflict({
+			source: context.name,
+			details: {
+				id,
+				expected: expected as number,
+				...(typeof stored === "number" ? { actual: stored } : {}),
+			},
+		});
+
 	/** The `version` column, which an expected version needs. */
 	const versionOf = (context: RepositoryContext, mapping: Mapping): Column =>
 		mapping.columns.version ??
@@ -1778,6 +1824,16 @@ function providerOver(
 				delete row[mapping.property.id as string];
 				const id = columnOf(mapping, "id");
 				const { expectedVersion: expected } = options;
+				if (!mapping.dialect.returning) {
+					assertFits(context, mapping, row);
+					const held = lockedRow(context, mapping, data.id as string, expected);
+					return writeLocked(exec, held, async (tx) => {
+						await inTurn(uniqueChecks(tx, context, mapping, data, true));
+						await write(context, mapping, () =>
+							tx.update(mapping.table).set(row).where(held.row),
+						);
+					});
+				}
 				const version =
 					expected === undefined ? undefined : versionOf(context, mapping);
 				const tenant = tenantOf(context, mapping);
@@ -1834,16 +1890,12 @@ function providerOver(
 						data.id as string,
 					);
 				}
-				throw new RepositoryConcurrencyConflict({
-					source: context.name,
-					details: {
-						id: data.id as string,
-						expected: expected as number,
-						...(typeof stored.version === "number"
-							? { actual: stored.version }
-							: {}),
-					},
-				});
+				throw versionConflict(
+					context,
+					data.id as string,
+					expected,
+					stored.version,
+				);
 			}),
 		increment: (context, id, deltas, options = {}) =>
 			guarded(context, "increment", async () => {
@@ -2056,6 +2108,14 @@ function providerOver(
 				const column = columnOf(mapping, "id");
 				const tenant = tenantOf(context, mapping);
 				const { expectedVersion: expected } = options;
+				if (!mapping.dialect.returning) {
+					const held = lockedRow(context, mapping, id, expected);
+					return writeLocked(exec, held, (tx) =>
+						write(context, mapping, () =>
+							tx.delete(mapping.table).where(held.row),
+						),
+					);
+				}
 				const version =
 					expected === undefined ? undefined : versionOf(context, mapping);
 				if (tenant) {
@@ -2096,16 +2156,7 @@ function providerOver(
 					if (stored && tenant?.refuses(stored.tenant))
 						throw tenant.mismatch(id);
 					if (stored && version) {
-						throw new RepositoryConcurrencyConflict({
-							source: context.name,
-							details: {
-								id,
-								expected: expected as number,
-								...(typeof stored.version === "number"
-									? { actual: stored.version }
-									: {}),
-							},
-						});
+						throw versionConflict(context, id, expected, stored.version);
 					}
 				}
 				throw notFound(context, id);
@@ -2176,7 +2227,7 @@ function replacingExpired(
 }
 
 /** One executor, and how a transaction begins over it. */
-interface Connection {
+export interface Connection {
 	readonly exec: Executor;
 	/** Runs `work` in a transaction, or in a savepoint of the current one. */
 	transaction<Result>(
@@ -2391,8 +2442,12 @@ function scoped(settings: Settings, scope: Scope): IRepositoryProvider {
 		(kind: keyof Turns): Guard =>
 		async (work) =>
 			runAt(innermost(scope), kind, work);
+	// On MySQL a write is several statements, and after a deadlock the next one
+	// would be committed by itself: each operation has the connection to itself.
+	const shared =
+		dialectOfDb(scope.connection.exec).name === "mysql" ? "alone" : "share";
 	return providerOver(settings, scope.connection.exec, {
-		guard: inTurnOf("share"),
+		guard: inTurnOf(shared),
 		alone: inTurnOf("alone"),
 		inTransaction: () => true,
 		transaction: async (run) => {
@@ -2544,7 +2599,11 @@ export function drizzleProvider(
 		dialect: (db as Executor).dialect,
 		server: { mariadb: false },
 	};
-	const eager = transactionsOver(settings, connectionOf(db), undefined);
+	const eager = transactionsOver(
+		settings,
+		dialectOfDb(db).name === "mysql" ? mysqlConnection(db) : connectionOf(db),
+		undefined,
+	);
 	const single = isSyncSqlite(db) ? singleConnection(settings, db) : undefined;
 	const provider =
 		single?.provider ??

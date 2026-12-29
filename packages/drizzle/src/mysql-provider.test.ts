@@ -4,8 +4,12 @@ import {
 	entityOf,
 	InvalidRepositoryDeclaration,
 	InvalidRepositoryQuery,
+	RepositoryConcurrencyConflict,
+	RepositoryEntityNotFound,
+	RepositoryUniqueViolation,
 	repositoryOf,
 	Serial,
+	TenantMismatch,
 } from "@afora/core";
 import type { RepositoryContext } from "@afora/core/adapters";
 import { providerContract } from "@afora/core/testing";
@@ -20,7 +24,7 @@ import {
 import { drizzle as proxy } from "drizzle-orm/mysql-proxy";
 import { drizzle } from "drizzle-orm/mysql2";
 import { sqliteTable, text } from "drizzle-orm/sqlite-core";
-import { createConnection, createPool } from "mysql2/promise";
+import { createConnection, createPool, type Pool } from "mysql2/promise";
 import {
 	MYSQL_SERVERS,
 	type ScratchDatabase,
@@ -63,13 +67,27 @@ const contractTables = () => ({
 		email: varchar("email", { length: 255 }).unique("serials_email_unique"),
 		name: varchar("name", { length: 255 }),
 	}),
+	ScopedAccounts: scopedTable(),
 });
+
+const scopedTable = () =>
+	mysqlTable("scoped_accounts", {
+		id: varchar("id", { length: 255 }).primaryKey(),
+		tenantId: varchar("tenantId", { length: 255 }),
+		email: varchar("email", { length: 255 }),
+		name: varchar("name", { length: 255 }),
+		visits: int("visits"),
+		version: int("version"),
+		deletedAt: varchar("deletedAt", { length: 30 }),
+		expiresAt: varchar("expiresAt", { length: 30 }),
+	});
 
 const CONTRACT_DDL = [
 	accountDdl("accounts"),
 	accountDdl("one"),
 	accountDdl("two"),
 	"CREATE TABLE serials (id int PRIMARY KEY AUTO_INCREMENT, email varchar(255), name varchar(255), UNIQUE KEY serials_email_unique (email)) COLLATE utf8mb4_0900_bin",
+	"CREATE TABLE scoped_accounts (id varchar(255) PRIMARY KEY, tenantId varchar(255), email varchar(255), name varchar(255), visits int, version int, deletedAt varchar(30), expiresAt varchar(30), UNIQUE KEY scoped_accounts_tenantId_email_unique (tenantId, email)) COLLATE utf8mb4_0900_bin",
 ];
 
 const ddlOf = (table: object) =>
@@ -132,7 +150,13 @@ for (const { name: server, url } of MYSQL_SERVERS) {
 		});
 
 		const empty = async () => {
-			for (const table of ["accounts", "one", "two", "serials"])
+			for (const table of [
+				"accounts",
+				"one",
+				"two",
+				"serials",
+				"scoped_accounts",
+			])
 				await scratch.pool.query(`delete from \`${table}\``);
 		};
 
@@ -149,14 +173,224 @@ for (const { name: server, url } of MYSQL_SERVERS) {
 			return { pool, provider };
 		};
 
+		const provider = (pool: Pool = scratch.pool) =>
+			drizzleProvider({ db: drizzle(pool), tables: contractTables() });
+
+		/** Waits until a statement of another connection waits for a lock. */
+		const lockWait = async () => {
+			// MySQL reads innodb_trx anew only after 100 ms without a read of it.
+			for (let tries = 0; tries < 40; tries++) {
+				const [rows] = await scratch.pool.query(
+					"select count(*) as total from information_schema.innodb_trx t join information_schema.processlist p on p.id = t.trx_mysql_thread_id where t.trx_state = 'LOCK WAIT' and p.db = database()",
+				);
+				if (Number((rows as { total: unknown }[])[0]?.total) > 0) return;
+				await Bun.sleep(150);
+			}
+			throw new Error("nothing waited for a lock");
+		};
+
+		/**
+		 * Runs `write` while another connection holds what `statements` did and
+		 * has not committed, then commits them; gives what `write` threw.
+		 */
+		const meanwhile = async (
+			statements: readonly string[],
+			write: () => Promise<unknown>,
+		): Promise<unknown> => {
+			const other = await scratch.pool.getConnection();
+			try {
+				await other.beginTransaction();
+				for (const statement of statements) await other.query(statement);
+				const outcome = write().then(
+					() => undefined,
+					(error: unknown) => error,
+				);
+				await lockWait();
+				await other.commit();
+				return await outcome;
+			} finally {
+				await other.rollback();
+				other.release();
+			}
+		};
+
+		const storedOf = async (table: string) => {
+			const [rows] = await scratch.pool.query(
+				`select * from \`${table}\` order by id`,
+			);
+			return rows as Record<string, unknown>[];
+		};
+
+		const account = (id: string, more: Record<string, unknown> = {}) => ({
+			id,
+			email: `${id}@example.com`,
+			name: id,
+			...more,
+		});
+
+		it("a stale version conflicts when two write at once (#681)", async () => {
+			await empty();
+			const context = accountContext();
+			const accounts = provider();
+			await accounts.insert(context, account("1", { version: 1 }));
+			const write = (name: string) =>
+				accounts.update(context, account("1", { name, version: 2 }), {
+					expectedVersion: 1,
+				});
+			const error = await meanwhile(
+				["update accounts set version = 2, name = 'other' where id = '1'"],
+				() => write("mine"),
+			);
+			expect(error).toBeInstanceOf(RepositoryConcurrencyConflict);
+			expect((error as { details: object }).details).toEqual({
+				id: "1",
+				expected: 1,
+				actual: 2,
+			});
+			expect((await storedOf("accounts"))[0]?.name).toBe("other");
+
+			for (let round = 0; round < 10; round++) {
+				await scratch.pool.query("update accounts set version = 1");
+				const outcomes = await Promise.allSettled([write("a"), write("b")]);
+				expect(outcomes.map(({ status }) => status).sort()).toEqual([
+					"fulfilled",
+					"rejected",
+				]);
+			}
+			// A removal waits for the row as well.
+			expect(
+				await meanwhile(
+					["update accounts set version = 3 where id = '1'"],
+					() => accounts.remove(context, "1", { expectedVersion: 2 }),
+				),
+			).toBeInstanceOf(RepositoryConcurrencyConflict);
+			expect(await storedOf("accounts")).toHaveLength(1);
+		});
+
+		it("another tenant's row is never written (#681)", async () => {
+			await empty();
+			class ScopedAccount extends entityOf(
+				blueprintOf((ctx) => ({
+					tenantId: ctx.string,
+					email: ctx.string,
+					name: ctx.string,
+				})),
+				{ name: "ScopedAccounts" },
+			) {}
+			const context = {
+				entity: ScopedAccount,
+				name: "ScopedAccounts",
+				unique: ["id", "email"],
+				scope: { key: "tenantId", value: "a" },
+				env: {},
+			} as unknown as RepositoryContext;
+			const accounts = provider();
+			const data = account("1", { tenantId: "a" });
+			await accounts.insert(context, data);
+			const move = "update scoped_accounts set tenantId = 'b'";
+			for (const write of [
+				() => accounts.update(context, { ...data, name: "mine" }),
+				() => accounts.remove(context, "1"),
+			]) {
+				await scratch.pool.query("update scoped_accounts set tenantId = 'a'");
+				expect(await meanwhile([move], write)).toBeInstanceOf(TenantMismatch);
+				const rows = await storedOf("scoped_accounts");
+				expect(rows.map((row) => [row.tenantId, row.name])).toEqual([
+					["b", "1"],
+				]);
+			}
+		});
+
+		it("an unchanged update succeeds (#681)", async () => {
+			await empty();
+			const context = accountContext();
+			// Without the flag, MySQL counts the rows changed, not those found.
+			for (const flags of [["FOUND_ROWS"], ["-FOUND_ROWS"]]) {
+				const pool = createPool({ uri: address, flags });
+				const accounts = provider(pool);
+				const data = account(flags[0] as string);
+				await accounts.insert(context, data);
+				await accounts.update(context, data);
+				await accounts.update(context, data);
+				expect(
+					await accounts.findOne(context, { where: { id: data.id } }),
+				).toEqual(data);
+				await accounts.remove(context, data.id);
+				await expect(accounts.update(context, data)).rejects.toBeInstanceOf(
+					RepositoryEntityNotFound,
+				);
+				await expect(accounts.remove(context, data.id)).rejects.toBeInstanceOf(
+					RepositoryEntityNotFound,
+				);
+				await pool.end();
+			}
+		});
+
+		it("a unique key taken meanwhile is named (#681)", async () => {
+			await empty();
+			const context = accountContext();
+			const accounts = provider();
+			await accounts.insert(context, account("1"));
+			// A value that reads as the end of the message names nothing.
+			const taken = "x' for key 'PRIMARY";
+			const take = (id: string) =>
+				`insert into accounts (id, email) values ('${id}', 'x'' for key ''PRIMARY')`;
+			const writes = [
+				[
+					"email",
+					() => accounts.update(context, account("1", { email: taken })),
+				],
+				[
+					"email",
+					() => accounts.insert(context, account("3", { email: taken })),
+				],
+				["id", () => accounts.insert(context, account("2"))],
+			] as const;
+			for (const [key, write] of writes) {
+				await scratch.pool.query("delete from accounts where id <> '1'");
+				const error = await meanwhile([take("2")], write);
+				expect(error).toBeInstanceOf(RepositoryUniqueViolation);
+				expect((error as { details: unknown }).details).toEqual({ key });
+			}
+			expect((await storedOf("accounts"))[0]?.email).toBe("1@example.com");
+		});
+
+		it("writes in the transaction of the caller, which reads what is committed (#681)", async () => {
+			await empty();
+			const context = accountContext();
+			const accounts = provider();
+			const data = account("1");
+			await accounts.insert(context, data);
+			const undone = new Error("undone");
+			const work = accounts.transaction?.(async (inside) => {
+				expect(await inside.count(context)).toBe(1);
+				await scratch.pool.query("insert into accounts (id) values ('2')");
+				expect(await inside.count(context)).toBe(2);
+				await Promise.all([
+					inside.update(context, { ...data, name: "mine" }),
+					inside.remove(context, "2"),
+				]);
+				expect(await inside.findMany(context)).toEqual([
+					{ ...data, name: "mine" },
+				]);
+				throw undone;
+			});
+			await expect(work).rejects.toBe(undone);
+			expect((await storedOf("accounts")).map((row) => row.name)).toEqual([
+				"1",
+				null,
+			]);
+		});
+
 		providerContract(
 			{
 				describe,
 				expect,
 				it: (name: string, body: () => unknown) =>
-					it.skipIf(
-						/update|remove|writeMany|aggregate|JSON value back/i.test(name),
-					)(name, body as () => void),
+					it.skipIf(/writeMany|aggregate/i.test(name))(
+						name,
+						body as () => void,
+					),
 			},
 			async () => {
 				await empty();
@@ -172,10 +406,8 @@ for (const { name: server, url } of MYSQL_SERVERS) {
 				groups: false,
 				operators: [],
 				transactions: false,
-				versioning: false,
 				atomic: false,
 				patch: false,
-				scopes: false,
 				sequences: false,
 				localized: false,
 				encryption: false,
