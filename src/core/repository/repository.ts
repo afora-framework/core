@@ -2088,6 +2088,8 @@ const restore = writeAction(async (self, target: unknown, options: unknown) => {
 	if (written.version !== undefined) {
 		storeEntityVersion(entity, written.version as number);
 	}
+	// After the write: a row refused or in conflict raises nothing.
+	enqueueLifecycle(entity, "onRestore");
 	return entity;
 });
 

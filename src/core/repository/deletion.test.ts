@@ -290,5 +290,5 @@ test("restore gives the version it wrote (#913)", async () => {
 	const row = await Rows.create({ name: "a" });
 	await Rows.delete(row.id);
 	const restored = await Rows.restore(row.id);
-	expect(restored.version).toBe((await Rows.findById(row.id))?.version);
+	expect((await Rows.findById(row.id))?.version).toBe(restored.version);
 });
