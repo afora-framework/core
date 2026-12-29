@@ -1,0 +1,59 @@
+name: Add an application
+description: List an application that runs on afora in docs/built-with.md
+labels: [documentation]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        What you write here is public as soon as the issue is opened. Do not add e-mail addresses, keys or anything private.
+        A maintainer confirms with you before the application is listed in [Built with afora](https://github.com/afora-framework/core/blob/main/docs/built-with.md).
+  - type: input
+    id: name
+    attributes:
+      label: Application
+    validations:
+      required: true
+  - type: input
+    id: link
+    attributes:
+      label: Link
+      description: A public address, when there is one.
+  - type: textarea
+    id: what
+    attributes:
+      label: What it does
+    validations:
+      required: true
+  - type: textarea
+    id: parts
+    attributes:
+      label: Parts of afora it uses
+      description: Packages and features.
+    validations:
+      required: true
+  - type: input
+    id: since
+    attributes:
+      label: In use since
+      placeholder: YYYY-MM
+    validations:
+      required: true
+  - type: textarea
+    id: sentence
+    attributes:
+      label: A sentence from who runs it
+    validations:
+      required: true
+  - type: checkboxes
+    id: consent
+    attributes:
+      label: Consent
+      options:
+        - label: I run this application or speak for who does, and agree to it being listed, with my name or handle published as who confirmed it.
+          required: true
+  - type: checkboxes
+    id: case-note
+    attributes:
+      label: Case note
+      options:
+        - label: I would also help write a short case note, with what afora did not have.
