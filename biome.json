@@ -15,6 +15,7 @@
 			"!examples/rental/src/domain",
 			"!examples/team/src/domain",
 			"!examples/store/src/domain",
+			"!examples/memberships/src/domain",
 			"!examples/agent-built/runs",
 			"!examples/agent-built/baseline/runs",
 			"!examples/agent-built/eval/RESULTS.md",

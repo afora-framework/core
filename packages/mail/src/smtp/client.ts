@@ -52,6 +52,8 @@ interface Reply {
 }
 
 const SERVICE = "smtp";
+/** The message is accepted before `QUIT`: its answer is not worth more of the caller's time. */
+const QUIT_WAIT = 1000;
 /** A reply line longer than this, or a reply of more lines, is not SMTP. */
 const MAX_BUFFER = 64 * 1024;
 const MAX_LINES = 256;
@@ -220,16 +222,16 @@ class Session {
 	}
 
 	/** The next reply, or the failure of the connection, within the timeout. */
-	read(): Promise<Reply> {
+	read(timeout = this.#timeout): Promise<Reply> {
 		const next = this.#replies.shift();
 		if (next !== undefined) return Promise.resolve(next);
 		if (this.#failure !== undefined) return Promise.reject(this.#failure);
 		return new Promise<Reply>((resolve, reject) => {
 			const timer = setTimeout(() => {
 				this.#fail(
-					transportFailed(`The server did not answer in ${this.#timeout} ms.`),
+					transportFailed(`The server did not answer in ${timeout} ms.`),
 				);
-			}, this.#timeout);
+			}, timeout);
 			this.#waiting = {
 				resolve: (reply) => {
 					clearTimeout(timer);
@@ -249,9 +251,9 @@ class Session {
 	}
 
 	/** Writes `line` and reads the reply. */
-	async command(line: string): Promise<Reply> {
+	async command(line: string, timeout?: number): Promise<Reply> {
 		this.write(`${line}\r\n`);
-		return this.read();
+		return this.read(timeout);
 	}
 
 	/** Waits for the TLS handshake of `socket`, which must end trusted. */
@@ -431,7 +433,7 @@ export async function sendOverSmtp(
 		session.write(dotStuffed(delivery.raw()));
 		expected(await session.command("."), [250]);
 		try {
-			await session.command("QUIT");
+			await session.command("QUIT", Math.min(config.timeout, QUIT_WAIT));
 		} catch {
 			// The message is accepted; how the server says goodbye does not change that.
 		}

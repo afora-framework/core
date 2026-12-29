@@ -1,0 +1,151 @@
+# The adapters against the real services, weekly and by hand. Never on a pull
+# request or a push, so no secret reaches one. The secrets are in the
+# environment `live`, which is to be limited to `main`; a service with none is
+# skipped, never passed. Both triggers need this file on `main`, and GitHub
+# turns a schedule off after 60 days without activity in the repository.
+name: Adapters (real services)
+
+on:
+  schedule:
+    - cron: "23 6 * * 3"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    # Says which services have their secrets. It reads only whether each is set.
+    name: Which services run
+    if: github.repository == 'afora-framework/core'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: live
+    outputs:
+      stripe: ${{ steps.gate.outputs.stripe }}
+      pix: ${{ steps.gate.outputs.pix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: gate
+        run: bash scripts/live-gate.sh report
+        env:
+          HAS_STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY != '' }}
+          HAS_PIX_BASE_URL: ${{ secrets.PIX_BASE_URL != '' }}
+          HAS_PIX_CLIENT_ID: ${{ secrets.PIX_CLIENT_ID != '' }}
+          HAS_PIX_CLIENT_SECRET: ${{ secrets.PIX_CLIENT_SECRET != '' }}
+          HAS_PIX_KEY: ${{ secrets.PIX_KEY != '' }}
+          HAS_PIX_CERT: ${{ secrets.PIX_CERT != '' }}
+          HAS_PIX_CERT_KEY: ${{ secrets.PIX_CERT_KEY != '' }}
+
+  live-smtp:
+    # No secret: the servers are the two Mailpit of the job `mail-smtp` of
+    # ci.yml, which this one repeats.
+    name: SMTP (smtpMail against Mailpit)
+    if: github.repository == 'afora-framework/core'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    services:
+      mailpit:
+        image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+        ports: ["1025:1025", "8025:8025"]
+        env:
+          # A certificate for localhost, made by Mailpit when it starts.
+          MP_SMTP_TLS_CERT: sans:localhost
+          MP_SMTP_TLS_KEY: sans:localhost
+          MP_SMTP_REQUIRE_STARTTLS: "true"
+          # A test account of this job only: the container is gone when it ends.
+          MP_SMTP_AUTH: "afora:integration-only"
+          # The refused recipient of a case is one outside this pattern.
+          MP_SMTP_ALLOWED_RECIPIENTS: "@example\\.com$"
+      mailpit-tls:
+        image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+        ports: ["1465:1025", "8026:8025"]
+        env:
+          MP_SMTP_TLS_CERT: sans:localhost
+          MP_SMTP_TLS_KEY: sans:localhost
+          MP_SMTP_REQUIRE_TLS: "true"
+          MP_SMTP_AUTH: "afora:integration-only"
+          MP_SMTP_ALLOWED_RECIPIENTS: "@example\\.com$"
+    env:
+      MAIL_INTEGRATION: "1"
+      MAIL_INTEGRATION_HOST: localhost
+      MAIL_INTEGRATION_PORT: "1025"
+      MAIL_INTEGRATION_API: http://localhost:8025
+      MAIL_INTEGRATION_TLS_PORT: "1465"
+      MAIL_INTEGRATION_TLS_API: http://localhost:8026
+      MAIL_INTEGRATION_USER: afora
+      MAIL_INTEGRATION_PASS: integration-only
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile --ignore-scripts
+      # The kit also checks that each server is refused without its certificate.
+      - name: Trust the certificates of Mailpit
+        run: |
+          bash scripts/mailpit-ca.sh 1025 starttls MAIL_INTEGRATION_CA
+          bash scripts/mailpit-ca.sh 1465 tls MAIL_INTEGRATION_TLS_CA
+      - name: mailContract against smtpMail and Mailpit
+        run: bun test --timeout 60000 --cwd packages/mail tests/smtp-integration.test.ts
+
+  live-stripe:
+    name: Stripe (test mode)
+    needs: gate
+    if: github.repository == 'afora-framework/core' && needs.gate.outputs.stripe == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: live
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - name: paymentGatewayContract against Stripe
+        run: bun test --timeout 60000 --cwd packages/payments tests/stripe-live.test.ts
+        env:
+          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
+
+  live-pix:
+    name: API Pix (sandbox)
+    needs: gate
+    if: github.repository == 'afora-framework/core' && needs.gate.outputs.pix == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: live
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Every secret of API Pix is set
+        run: bash scripts/live-gate.sh pix
+        env:
+          HAS_PIX_BASE_URL: ${{ secrets.PIX_BASE_URL != '' }}
+          HAS_PIX_CLIENT_ID: ${{ secrets.PIX_CLIENT_ID != '' }}
+          HAS_PIX_CLIENT_SECRET: ${{ secrets.PIX_CLIENT_SECRET != '' }}
+          HAS_PIX_KEY: ${{ secrets.PIX_KEY != '' }}
+          HAS_PIX_CERT: ${{ secrets.PIX_CERT != '' }}
+          HAS_PIX_CERT_KEY: ${{ secrets.PIX_CERT_KEY != '' }}
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - name: paymentGatewayContract against the Pix sandbox
+        run: bun test --timeout 60000 --cwd packages/payments tests/api-pix-live.test.ts
+        env:
+          PIX_BASE_URL: ${{ secrets.PIX_BASE_URL }}
+          PIX_CLIENT_ID: ${{ secrets.PIX_CLIENT_ID }}
+          PIX_CLIENT_SECRET: ${{ secrets.PIX_CLIENT_SECRET }}
+          PIX_KEY: ${{ secrets.PIX_KEY }}
+          PIX_CERT: ${{ secrets.PIX_CERT }}
+          PIX_CERT_KEY: ${{ secrets.PIX_CERT_KEY }}
+          PIX_TOKEN_URL: ${{ secrets.PIX_TOKEN_URL }}
