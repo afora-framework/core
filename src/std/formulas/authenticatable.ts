@@ -119,6 +119,9 @@ export const authenticatable: IFormula<
 	description:
 		"An email and a password, and the use cases of an account: register, sign in and out, refresh the token, change the password.",
 	plugins: [Authenticatable],
+	// each reaches the account whose credentials it asks for, and `ownable` adds
+	// the owner to `register`
+	carriesOwner: true,
 	keeps: {
 		register: {
 			reason:

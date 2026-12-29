@@ -18,7 +18,7 @@ import {
 	runInSpan,
 	startSpan,
 } from "../tracing/tracing";
-import { isPrincipal } from "../use-case/access";
+import { isPrincipal, isTenantValue } from "../use-case/access";
 import { IDEMPOTENCY_HEADER } from "../use-case/idempotent";
 import { respondedWith, responseJsonOf } from "../use-case/response";
 import { HEADER_NAME } from "../use-case/route";
@@ -44,6 +44,7 @@ import {
 	UndeclaredStatus,
 	WebhookSecretMissing,
 } from "./exceptions";
+import { flagTenantOf, flagValuesFor, visibleFlagsOf } from "./flag-client";
 import {
 	contentMismatchOf,
 	DEFAULT_MAX_PARTS,
@@ -53,10 +54,12 @@ import {
 	isMultipart,
 	TooManyParts,
 } from "./form";
+import { inLanguagesOf, languagesOptionIssue } from "./language";
 import {
 	type OpenAPISinkOptions,
 	type OperationRoute,
 	openapi,
+	openapiDocumentOf,
 	operationRoutes,
 	ROUTE_OPTION_KEYS,
 	type RouteOptions,
@@ -65,8 +68,17 @@ import {
 } from "./openapi-sink";
 import { tracerOfOperation, uncountedCallOf } from "./output";
 import { outputValueOf, PROBLEM_MEDIA_TYPE, problemOf } from "./problem";
+import { stageDescriptionOf } from "./stage";
 import { statusOf } from "./status";
-import { compileStreams, type KnownCaller, withStreams } from "./streams";
+import {
+	acceptsEventStream,
+	compileStreams,
+	EVENT_STREAM_HEADERS,
+	type KnownCaller,
+	partsStreamOf,
+	variesOnAccept,
+	withStreams,
+} from "./streams";
 import { teamAuthOf, teamOptionIssue } from "./team-auth";
 import type {
 	Authenticator,
@@ -81,8 +93,11 @@ import type {
 import type {
 	OperationCallOptions,
 	OperationDescriptor,
+	SinkStage,
+	Stage,
 	StageContext,
 } from "./types/output.interface";
+import type { SiteDocument } from "./types/site.interface";
 import {
 	asksVerifiedEmail,
 	verifiedAuthOf,
@@ -110,6 +125,17 @@ function onlyKeys(value: Obj, allowed: readonly string[], where: string) {
 	return undefined;
 }
 
+/** `serve` with `Cache-Control: no-store` on every answer. */
+const notStored =
+	<Args extends unknown[]>(serve: (...args: Args) => Promise<HttpResult>) =>
+	async (...args: Args): Promise<HttpResult> => {
+		const result = await serve(...args);
+		return {
+			...result,
+			headers: { ...result.headers, "cache-control": "no-store" },
+		};
+	};
+
 /** The option names of {@link HttpOptions}, for sinks that list their options. */
 export const HTTP_OPTION_KEYS = [
 	...ROUTE_OPTION_KEYS,
@@ -120,6 +146,9 @@ export const HTTP_OPTION_KEYS = [
 	"context",
 	"auth",
 	"webhooks",
+	"languages",
+	"sitemap",
+	"feed",
 ] as const;
 
 /** The options of `auth` that say who calls, at least one of which is there. */
@@ -149,7 +178,13 @@ export function httpOptionsIssue(
 	) {
 		return `Expected ${where}.maxParts to be a whole number, 1 or more.`;
 	}
-	const { docs, contracts, context, auth, webhooks } = given;
+	const { docs, contracts, context, auth, webhooks, languages } = given;
+	const documents = documentsIssue(options, where);
+	if (documents) return documents;
+	if (languages !== undefined) {
+		const bad = languagesOptionIssue(languages, where);
+		if (bad) return bad;
+	}
 	if (webhooks !== undefined) {
 		const bad = webhooksIssue(webhooks, `${where}.webhooks`);
 		if (bad) return bad;
@@ -310,6 +345,26 @@ export function httpOptionsIssue(
 		}
 	}
 	return undefined;
+}
+
+/** Whether `value` is the stage `name`, as its factory makes it. */
+function isDocumentStage(value: unknown, name: string): boolean {
+	const description = stageDescriptionOf(value as Stage);
+	return description.kind === "sink" && description.name === name;
+}
+
+/** Why `sitemap` and `feed` are not the stages they take. */
+function documentsIssue(
+	{ sitemap, feed }: HttpOptions,
+	where: string,
+): string | undefined {
+	if (sitemap !== undefined && !isDocumentStage(sitemap, "sitemap")) {
+		return `Expected ${where}.sitemap to be sitemap({ … }), the stage of @afora/core/experimental.`;
+	}
+	return feed === undefined ||
+		[feed].flat().every((one) => isDocumentStage(one, "feed"))
+		? undefined
+		: `Expected ${where}.feed to be feed({ … }) of @afora/core/experimental, or a list of them.`;
 }
 
 /** Whether `path` can be the path of a document a sink serves: no parameter, query or pattern. */
@@ -481,6 +536,8 @@ interface RequestTrace {
 	error?: { readonly thrown: unknown };
 	/** The title of the problem that answered it, when nothing was thrown. */
 	refused?: string;
+	/** The call of a stream of parts, which ends after its request is answered. */
+	streamed?: Promise<{ readonly error: unknown } | undefined>;
 }
 
 /**
@@ -519,6 +576,14 @@ interface RequestTrace {
  *   (the output `statuses` first), and `Retry-After` when a limit was
  *   reached. `requestId` puts the request id on every
  *   result, `notFound` and `failure` included.
+ * - An operation with `parts` answers a request that `takesStream` and whose
+ *   `Accept` names `text/event-stream`, with no lower q than it gives
+ *   `application/json`, with a stream: a `part` event for
+ *   each part, masked as a response, then one `result` or `problem` event.
+ *   What fails before the first part is answered as for any request; after
+ *   it, the status is 200 and a status of `withStatus` is checked and not
+ *   sent. Any other request gets the final value. Both have `Vary: Accept`.
+ *   A client that leaves aborts the call. Experimental.
  * - `docs.path` serves the `openapi` document of the same operations, and
  *   `contracts.path` their contracts (`contractsDocumentOf`).
  *
@@ -583,6 +648,10 @@ export function compileRoutes(
 				? undefined
 				: `${source}.webhooks["${id}"] needs the body as it was received, and the requests of ${source} have no bytes(): a body re-encoded from parsed text is not what was signed.`);
 		if (reason) throw new InvalidOutputStage({ source, details: { reason } });
+	}
+	const wrong = documentsIssue(options, source);
+	if (wrong) {
+		throw new InvalidOutputStage({ source, details: { reason: wrong } });
 	}
 	const decoder = new TextDecoder();
 
@@ -790,6 +859,36 @@ export function compileRoutes(
 				return JSON.parse(JSON.stringify(responseJsonOf(body)) ?? "null");
 			});
 		}
+
+		// The static headers of the route, under those a stream needs.
+		const streamHeaders = Object.freeze({
+			...Object.fromEntries(
+				Object.entries(route.headers).filter(
+					([name]) => !Object.hasOwn(EVENT_STREAM_HEADERS, name.toLowerCase()),
+				),
+			),
+			...EVENT_STREAM_HEADERS,
+		});
+
+		/** The status and the response of a call, masked by what the operation declares. */
+		const answerOf = async (
+			input: unknown,
+			call: OperationCallOptions | undefined,
+		): Promise<{ readonly sent: number; readonly response: unknown }> => {
+			// The status the use case chose: the route status or one it lists.
+			// Masked by the response the operation declares, whatever gave it.
+			const { status: chosen, body: response } = takeStatus(
+				respondedWith(operation.response, await operation.invoke(input, call)),
+			);
+			if (chosen === undefined) return { sent: status, response };
+			if (chosen !== status && !statuses.includes(chosen)) {
+				throw new UndeclaredStatus({
+					source: operation.id,
+					details: { status: chosen, statuses: [status, ...statuses] },
+				});
+			}
+			return { sent: chosen, response };
+		};
 
 		const respond = async (
 			request: HttpRequest,
@@ -1011,24 +1110,50 @@ export function compileRoutes(
 					call = { ...call, [CallerSpanKey]: tracing.span } as typeof call;
 				}
 
-				// The status the use case chose: the route status or one it lists.
-				// Masked by the response the operation declares, whatever gave it.
-				const { status: chosen, body: response } = takeStatus(
-					respondedWith(
-						operation.response,
-						await operation.invoke(input, call),
-					),
-				);
-				let sent: number = status;
-				if (chosen !== undefined) {
-					if (chosen !== status && !statuses.includes(chosen)) {
-						throw new UndeclaredStatus({
-							source: operation.id,
-							details: { status: chosen, statuses: [status, ...statuses] },
-						});
-					}
-					sent = chosen;
+				const { parts } = operation;
+				if (
+					parts !== undefined &&
+					request.takesStream === true &&
+					request.method !== "HEAD" &&
+					acceptsEventStream(request.header("accept"))
+				) {
+					const { stream, done } = await partsStreamOf({
+						// Masked by the `parts` the operation declares, as a response.
+						part: (part) =>
+							JSON.stringify(responseJsonOf(respondedWith(parts, part))),
+						signal: request.signal,
+						run: async (streamed) => {
+							const { sent, response } = await answerOf(input, {
+								...call,
+								...streamed,
+							});
+							// A 204 has no body, so the event has no response.
+							return sent === 204
+								? "null"
+								: (JSON.stringify(responseJsonOf(response)) ?? "null");
+						},
+						// Without the request, which the server may have let go.
+						problem: (error) =>
+							fail(error, operation, undefined).body as string,
+					});
+					if (tracing) tracing.streamed = done;
+					return {
+						status: 200,
+						headers: headersOf(streamHeaders, request),
+						cookies: NO_COOKIES,
+						body: null,
+						stream,
+					};
 				}
+
+				// A use case in parts that is asked for one answer is aborted with
+				// the request too: what it has done so far is what it keeps.
+				const { sent, response } = await answerOf(
+					input,
+					parts === undefined || request.signal === undefined
+						? call
+						: { ...call, signal: request.signal },
+				);
 				const etag =
 					etagKey !== undefined && sent < 300
 						? etagOf(etagKey, response)
@@ -1070,10 +1195,14 @@ export function compileRoutes(
 				return failed(error, operation, request);
 			}
 		};
+		const served = inLanguagesOf(respond, operation, options, problem);
+		// `no-store` of the use case route holds for its problems too.
+		const serve =
+			operation.route?.cache === undefined ? served : notStored(served);
 		const spanName = `output ${output.name} ${method.toUpperCase()} ${path}`;
-		const handle = async (request: HttpRequest): Promise<HttpResult> => {
+		const traced = async (request: HttpRequest): Promise<HttpResult> => {
 			const tracer = tracerOfOperation(output, operation);
-			if (tracer === undefined) return respond(request, undefined);
+			if (tracer === undefined) return serve(request, undefined);
 			const span = startSpan(
 				tracer,
 				spanName,
@@ -1086,18 +1215,32 @@ export function compileRoutes(
 				},
 				undefined,
 			);
-			if (span === undefined) return respond(request, undefined);
+			if (span === undefined) return serve(request, undefined);
 			const tracing: RequestTrace = { span };
 			const result = await runInSpan(tracer, span, () =>
-				respond(request, tracing),
+				serve(request, tracing),
 			);
-			if (tracing.error) {
+			if (tracing.streamed !== undefined) {
+				// The span lasts as long as the call, not as the answer to it.
+				void tracing.streamed.then((failure) =>
+					failure
+						? failSpan(span, failure.error, ExceptionLayers.Output)
+						: endSpan(span),
+				);
+			} else if (tracing.error) {
 				failSpan(span, tracing.error.thrown, ExceptionLayers.Output);
 			} else if (tracing.refused !== undefined) {
 				refuseSpan(span, tracing.refused);
 			} else endSpan(span);
 			return result;
 		};
+		const handle =
+			operation.parts === undefined
+				? traced
+				: async (request: HttpRequest): Promise<HttpResult> => {
+						const result = await traced(request);
+						return { ...result, headers: variesOnAccept(result.headers) };
+					};
 		return Object.freeze({ operation, method, path, parameters, handle });
 	});
 
@@ -1128,11 +1271,17 @@ export function compileRoutes(
 		if (first !== undefined) {
 			routing.security = { schemes: { [first]: schemes[first] } };
 		}
-		const built = openapi({
+		const stage = openapi({
 			info,
 			...(servers ? { servers } : {}),
 			...(routing as RouteOptions),
-		}).build(operations, context);
+		});
+		const built = openapiDocumentOf(
+			operations,
+			stage.options as OpenAPISinkOptions,
+			context.output,
+			options.languages?.negotiate === true,
+		);
 		const document =
 			first === undefined ? built : withAlternatives(built, first, schemes);
 		const streamed = withStreams(document, added, Object.keys(schemes));
@@ -1187,6 +1336,124 @@ export function compileRoutes(
 		});
 	}
 
+	let flags: RouteTable["flags"];
+	const visible = contracts ? visibleFlagsOf(operations) : [];
+	if (contracts && visible.length > 0) {
+		const path = `${trimmed(contracts.path)}/flags`;
+		if (
+			(docs && trimmed(docs.path) === path) ||
+			compiled.some(
+				(route) => route.method === "get" && patternMatches(route.path, path),
+			)
+		) {
+			throw new InvalidOutputStage({
+				source,
+				details: {
+					reason: `The path of the flags "${path}" collides with docs.path or a GET operation route: change ${source}.contracts.path.`,
+				},
+			});
+		}
+		const tenantOf = flagTenantOf(operations);
+		// What an authenticator is told it is asked for: no operation.
+		const operation = Object.freeze({
+			kind: "operation" as const,
+			version: 1 as const,
+			id: "afora.flags",
+			command: "afora",
+			name: "flags",
+			useCase: "Flags",
+			tags: Object.freeze([]),
+			deprecated: false,
+			access: Object.freeze({}),
+			errors: Object.freeze([]),
+			meta: Object.freeze({}),
+		}) as unknown as OperationDescriptor;
+		const headers = Object.freeze({
+			"content-type": JSON_TYPE,
+			"cache-control": "private, no-store",
+		});
+		flags = Object.freeze({
+			path,
+			handle: async (request: HttpRequest): Promise<HttpResult> => {
+				try {
+					let principal: Principal | null = null;
+					if (authenticator !== undefined) {
+						const cookies = cookiesOf(request.header("cookie"));
+						const known = await callerOf(request, operation, (name) =>
+							cookies.get(name),
+						);
+						if (isPrincipal(known.principal)) principal = known.principal;
+					}
+					const tenant = principal ? tenantOf?.(principal)?.value : undefined;
+					if (principal && teamAuth && isTenantValue(tenant)) {
+						principal = await teamAuth.read(
+							principal,
+							tenant as string | number,
+						);
+					}
+					const values = await flagValuesFor(visible, principal, tenant);
+					return {
+						status: 200,
+						headers: headersOf(headers, request),
+						cookies: NO_COOKIES,
+						body: JSON.stringify(values),
+					};
+				} catch (error) {
+					return fail(error, undefined, request);
+				}
+			},
+		});
+	}
+
+	const documents: NonNullable<RouteTable["documents"]>[number][] = [];
+	const served = new Set<string>();
+	for (const stage of [options.sitemap, options.feed].flat()) {
+		if (stage === undefined) continue;
+		const document = (stage as SinkStage<SiteDocument>).build(
+			operations,
+			context,
+		);
+		for (const path of document.paths) {
+			const route = compiled.find(
+				(route) => route.method === "get" && patternMatches(route.path, path),
+			);
+			const at = trimmed(path);
+			const other = route
+				? `the GET operation route "${route.path}"`
+				: docs && trimmed(docs.path) === at
+					? "docs.path"
+					: contracts && trimmed(contracts.path) === at
+						? "contracts.path"
+						: flags?.path === at
+							? "the path of the flags"
+							: served.has(at)
+								? "the path of another document"
+								: undefined;
+			if (other) {
+				throw new InvalidOutputStage({
+					source,
+					details: {
+						reason: `${source}.${stage.name} path "${path}" collides with ${other}.`,
+					},
+				});
+			}
+			served.add(at);
+			documents.push(
+				Object.freeze({
+					path,
+					handle: async (request: HttpRequest): Promise<HttpResult> => {
+						const result = await document.handle(request, path);
+						return {
+							...result,
+							headers: headersOf(result.headers, request),
+							cookies: NO_COOKIES,
+						};
+					},
+				}),
+			);
+		}
+	}
+
 	const streams = compileStreams(added, {
 		source,
 		callerOf: async (request, operation) => {
@@ -1211,6 +1478,8 @@ export function compileRoutes(
 			);
 			if (route) return `the GET operation route "${route.path}"`;
 			if (docs && trimmed(docs.path) === path) return "docs.path";
+			if (flags?.path === path) return "the path of the flags";
+			if (served.has(path)) return "the path of a document";
 			return contracts && trimmed(contracts.path) === path
 				? "contracts.path"
 				: undefined;
@@ -1222,6 +1491,8 @@ export function compileRoutes(
 		...(streams.length > 0 ? { streams: Object.freeze(streams) } : {}),
 		...(docs ? { docs } : {}),
 		...(contracts ? { contracts } : {}),
+		...(flags ? { flags } : {}),
+		...(documents.length > 0 ? { documents: Object.freeze(documents) } : {}),
 		notFound: (request?: Pick<HttpRequest, "header">) =>
 			problem(
 				{

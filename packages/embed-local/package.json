@@ -1,0 +1,160 @@
+{
+	"name": "@afora/embed-local",
+	"version": "27.2.0-beta.7",
+	"description": "Embedders for @afora/rag that run on your machine: a small multilingual model with Transformers.js, downloaded when you ask, and one for Ollama. Experimental.",
+	"keywords": [
+		"afora",
+		"afora-service",
+		"rag",
+		"embeddings",
+		"onnx",
+		"ollama"
+	],
+	"author": "Alan Reis <alanreisanjo@gmail.com> (https://github.com/Hoyasumii)",
+	"license": "MIT",
+	"homepage": "https://github.com/afora-framework/core/tree/main/packages/embed-local#readme",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/afora-framework/core.git",
+		"directory": "packages/embed-local"
+	},
+	"type": "module",
+	"sideEffects": false,
+	"main": "./dist/index.js",
+	"module": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"bin": {
+		"afora-embed-local": "dist/bin.js"
+	},
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js",
+			"default": "./dist/index.js"
+		},
+		"./ollama": {
+			"types": "./dist/ollama.d.ts",
+			"import": "./dist/ollama.js",
+			"default": "./dist/ollama.js"
+		},
+		"./std": {
+			"types": "./dist/std.d.ts",
+			"import": "./dist/std.js",
+			"default": "./dist/std.js"
+		},
+		"./package.json": "./package.json"
+	},
+	"files": [
+		"dist",
+		"LICENSE"
+	],
+	"engines": {
+		"bun": ">=1.4.4",
+		"node": ">=22"
+	},
+	"afora": {
+		"services": [
+			{
+				"name": "localEmbedder",
+				"module": "@afora/embed-local/std",
+				"export": "localEmbedderService",
+				"methods": {
+					"embed": [
+						1,
+						2
+					]
+				},
+				"description": "An embedder that runs a small multilingual model on the machine (experimental). The model is downloaded only with `afora-embed-local download`, or with offline false.",
+				"options": {
+					"type": "object",
+					"additionalProperties": false,
+					"properties": {
+						"model": {
+							"type": "string",
+							"minLength": 1
+						},
+						"revision": {
+							"type": "string",
+							"pattern": "^[0-9a-f]{40}$"
+						},
+						"cacheDir": {
+							"type": "string",
+							"minLength": 1
+						},
+						"offline": {
+							"type": "boolean"
+						}
+					}
+				}
+			},
+			{
+				"name": "ollamaEmbedder",
+				"module": "@afora/embed-local/std",
+				"export": "ollamaEmbedderService",
+				"methods": {
+					"embed": [
+						1,
+						2
+					]
+				},
+				"description": "An embedder over a server of Ollama that you run (experimental).",
+				"options": {
+					"type": "object",
+					"additionalProperties": false,
+					"required": [
+						"model",
+						"dimensions"
+					],
+					"properties": {
+						"model": {
+							"type": "string",
+							"minLength": 1
+						},
+						"dimensions": {
+							"type": "integer",
+							"minimum": 1
+						},
+						"baseUrl": {
+							"type": "string",
+							"pattern": "^https?://"
+						},
+						"queryPrefix": {
+							"type": "string"
+						},
+						"documentPrefix": {
+							"type": "string"
+						},
+						"timeoutMs": {
+							"type": "integer",
+							"minimum": 1
+						}
+					}
+				}
+			}
+		]
+	},
+	"publishConfig": {
+		"access": "public",
+		"provenance": true
+	},
+	"scripts": {
+		"typecheck": "bun check",
+		"build": "rm -rf dist && bun build ./src/index.ts ./src/ollama.ts ./src/std.ts ./src/bin.ts --outdir ./dist --target node --format esm --splitting --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
+		"test": "bun test"
+	},
+	"devDependencies": {
+		"@types/bun": "^1.4.4",
+		"typebox": "^1.4.3"
+	},
+	"peerDependencies": {
+		"@afora/core": ">=27.2.0-beta.7",
+		"@afora/rag": ">=27.2.0-beta.7",
+		"@huggingface/transformers": "^4.3.2",
+		"typebox": "^1"
+	},
+	"peerDependenciesMeta": {
+		"@huggingface/transformers": {
+			"optional": true
+		}
+	}
+}

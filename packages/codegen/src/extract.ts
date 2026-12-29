@@ -24,12 +24,18 @@ import { describedEncryption } from "./encrypted";
 import { describedPayload } from "./event-payload";
 import { codeAroundOf } from "./formula-around";
 import { installFormulas } from "./formula-packages";
-import { accessInSpec, describedFormulas, ownFormulaOf } from "./formulas";
+import {
+	accessInSpec,
+	describedFormulas,
+	ownFormulaOf,
+	secretOptionOf,
+} from "./formulas";
 import { idempotencySpecOf, ownIdempotencyOf } from "./idempotency";
 import { describedJobs, jobDependencyOf } from "./jobs";
 import type { Field, VariantTarget } from "./model";
 import { withLists } from "./nested-steps";
 import { canonicalField, compactSpec } from "./normalize";
+import { describedNotifications } from "./notifications";
 import { isOAuth } from "./oauth";
 import { isPasswordReset } from "./password-reset";
 import { canonicalPresentation } from "./presentation";
@@ -215,10 +221,16 @@ function logSpec(
 	};
 }
 
+type LocalizedDescription = NonNullable<
+	Extract<FieldDescription, { readonly fields: unknown }>["localized"]
+>;
+
 class Extraction {
 	readonly opaque = new Map<string, string>();
 	readonly declared: Set<string>;
 	readonly generated: Record<string, Json> = {};
+	/** The languages of the localized fields met: the top-level `languages`. */
+	languages: Json | undefined;
 
 	constructor(
 		readonly description: ApplicationDescription,
@@ -363,6 +375,32 @@ class Extraction {
 		}
 	}
 
+	/** A localized field, whose languages are those of the whole spec. */
+	private localized(
+		info: LocalizedDescription,
+		fields: Readonly<Record<string, FieldDescription>>,
+		optional: boolean,
+	): Field {
+		const languages: Json = {
+			default: info.default,
+			others: [...info.others],
+			...(Object.keys(info.fallback).length > 0
+				? { fallback: structuredClone(info.fallback) as Json }
+				: {}),
+		};
+		if (
+			this.languages !== undefined &&
+			JSON.stringify(this.languages) !== JSON.stringify(languages)
+		) {
+			throw new ExtractionError(
+				'The localized fields have two sets of languages, and a spec has one "languages".',
+			);
+		}
+		this.languages = languages;
+		const of = this.field(fields[info.default] as FieldDescription);
+		return { kind: "localized", optional, of };
+	}
+
 	field(field: FieldDescription): Field {
 		if (field.clearable) {
 			const { clearable, ...cleared } = field;
@@ -397,6 +435,9 @@ class Extraction {
 				};
 			}
 			case "blueprint":
+				if ("fields" in field && field.localized !== undefined) {
+					return this.localized(field.localized, field.fields, field.optional);
+				}
 				return "ref" in field
 					? { kind: "type", type: field.ref, optional: field.optional }
 					: {
@@ -492,6 +533,16 @@ class Extraction {
 				...(field.optional ? { optional: true } : {}),
 			};
 		}
+		if (field.kind === "localized") {
+			const { optional: _, list: __, ...of } = canonicalField(field.of);
+			return {
+				localized:
+					typeof of.type === "string" && Object.keys(of).length === 1
+						? of.type
+						: of,
+				...(field.optional ? { optional: true } : {}),
+			};
+		}
 		if (field.kind === "money") {
 			const { money } = canonicalField({ ...field, optional: false }) as {
 				money: Json;
@@ -547,6 +598,55 @@ function importFor(
  * of the catalog and its options. With the catalog given, a `use` it does
  * not list is an `ExtractionError`: the spec would not validate.
  */
+/** `description` without `jobs`, which something else writes. */
+const withoutJobs = (
+	description: ApplicationDescription,
+	jobs: ReadonlySet<string>,
+): ApplicationDescription =>
+	description.jobs === undefined
+		? description
+		: {
+				...description,
+				jobs: Object.fromEntries(
+					Object.entries(description.jobs).filter(([name]) => !jobs.has(name)),
+				),
+			};
+
+/**
+ * `notificationChannels`, as the options its factory was made with give it,
+ * and `recipients`, imported.
+ */
+function notificationServicesOf(
+	description: ApplicationDescription,
+	options: ExtractOptions,
+): Json {
+	const channels = description.services?.notificationChannels;
+	const recipients = description.services?.recipients;
+	if (channels !== undefined && channels.kind !== "catalog") {
+		throw new ExtractionError(
+			'The service "notificationChannels" was written by hand, so it cannot be described: make it by serviceFactoryOf, or write the notifications in TypeScript.',
+		);
+	}
+	return {
+		...(channels === undefined || Object.keys(channels.options).length === 0
+			? {}
+			: {
+					notificationChannels: JSON.parse(JSON.stringify(channels.options)),
+				}),
+		...(recipients === undefined
+			? {}
+			: {
+					recipients: {
+						import: importFor(
+							options.imports,
+							"services.recipients",
+							'The service "recipients" was written by hand, so it',
+						),
+					},
+				}),
+	};
+}
+
 function catalogServiceSpec(
 	key: string,
 	service: { readonly use: string; readonly options: object },
@@ -639,6 +739,29 @@ function describedOperations(
 	};
 }
 
+/** The flags the application declares itself, as the spec writes them. */
+function describedFlags(extraction: Extraction): { flags?: Json } {
+	const { description } = extraction;
+	const own = Object.entries(description.flags ?? {}).filter(
+		([, flag]) => flag.from === description.name,
+	);
+	if (own.length === 0) return {};
+	return {
+		flags: Object.fromEntries(
+			own.map(([name, flag]) => [
+				name,
+				{
+					field: canonicalField(extraction.field(flag.field)),
+					...(flag.default === undefined
+						? {}
+						: { default: structuredClone(flag.default) }),
+					...(flag.visible ? { visible: true } : {}),
+				},
+			]),
+		),
+	};
+}
+
 /**
  * The `afora.json` of an application: the inverse of `generate`. Only the
  * declarations the application registered itself are included; those it
@@ -676,6 +799,7 @@ export function extractSpec(
 	if (typeof keys === "string") throw new ExtractionError(keys);
 	const log = audit && auditSpecOf(description, audit);
 	if (typeof log === "string") throw new ExtractionError(log);
+	const noticed = describedNotifications(description);
 	// What a formula or its resource gives is written as them.
 	const given = resourceUseCasesOf(description);
 	const own = <Value extends { readonly from: string }>(
@@ -808,6 +932,13 @@ export function extractSpec(
 		if (other === undefined) continue;
 		throw new ExtractionError(
 			`"${name}" has the formula "${other.name}", which is not ${other.namedAsStd ? "the one of that name in" : "one of"} @afora/core${other.namedAsStd ? "" : ", nor what a package of the project tells of the one it has of that name"}: a spec cannot name it, so it is not portable. Declare what it gives by hand, or keep this entity in TypeScript.`,
+		);
+	}
+	for (const [name] of own(description.entities)) {
+		const secret = secretOptionOf(app.entities[name]);
+		if (secret === undefined) continue;
+		throw new ExtractionError(
+			`"${name}" gives "${secret.option}" of the formula "${secret.formula}" in code, and it is sensitive: a spec never holds its value. Give it as { env: "NAME" }, the variable of the environment that does.`,
 		);
 	}
 	for (const [name] of own(description.entities)) {
@@ -972,6 +1103,7 @@ export function extractSpec(
 	const routing = (value: {
 		readonly route?: unknown;
 		readonly access?: unknown;
+		readonly flags?: readonly string[];
 		readonly idempotent?: true;
 		readonly limits?: unknown;
 		readonly live?: {
@@ -985,6 +1117,7 @@ export function extractSpec(
 		...(value.access === undefined
 			? {}
 			: { access: structuredClone(value.access) }),
+		...(value.flags === undefined ? {} : { flags: [...value.flags] }),
 		...(value.idempotent ? { idempotent: true } : {}),
 		...(value.limits === undefined
 			? {}
@@ -994,7 +1127,12 @@ export function extractSpec(
 			? {}
 			: { live: { topics: [...value.live.topics] } }),
 	});
-	const described = entries(description.useCases, (value, name) => {
+	const written = Object.fromEntries(
+		Object.entries(description.useCases).filter(
+			([name]) => !noticed.useCases.has(name),
+		),
+	);
+	const described = entries(written, (value, name) => {
 		// A standard use case is given back as it was asked for, not as its steps.
 		// One made by a plugin of another catalog cannot be named in a spec:
 		// it is described by its steps, as a use case written by hand.
@@ -1017,7 +1155,8 @@ export function extractSpec(
 		) {
 			const {
 				name: _name,
-				description: _description,
+				// the one given: a plugin may describe itself when none is
+				description,
 				tags: _tags,
 				deprecated: _deprecated,
 				route: _route,
@@ -1044,9 +1183,7 @@ export function extractSpec(
 				generic: value.generic.name,
 				repository: value.generic.repository,
 				...(Object.keys(generic).length > 0 ? { options: generic } : {}),
-				...(value.description === undefined
-					? {}
-					: { description: value.description }),
+				...(description === undefined ? {} : { description }),
 				...(value.tags.length > 0 ? { tags: [...value.tags] } : {}),
 				...(value.deprecated ? { deprecated: true } : {}),
 				// The class of an email link, or of a provider, has the cookie of the browser in its route
@@ -1111,6 +1248,13 @@ export function extractSpec(
 				: {
 						context: value.refs?.context ?? {
 							fields: extraction.json(value.context),
+						},
+					}),
+			...(value.parts === undefined
+				? {}
+				: {
+						parts: value.refs?.parts ?? {
+							fields: extraction.json(value.parts),
 						},
 					}),
 			...(Object.keys(value.dependencies).length > 0
@@ -1275,6 +1419,12 @@ export function extractSpec(
 	const services = Object.fromEntries(
 		Object.entries(description.services ?? {})
 			.filter(([, { from }]) => from === description.name)
+			// Written back as top-level keys of their own.
+			.filter(
+				([key]) =>
+					noticed.useCases.size === 0 ||
+					(key !== "notificationChannels" && key !== "recipients"),
+			)
 			.map(([key, service]) => [
 				key,
 				service.kind === "catalog"
@@ -1330,7 +1480,7 @@ export function extractSpec(
 		...(keys === undefined ? {} : { idempotency: keys }),
 		...(log === undefined ? {} : { audit: log }),
 		...describedJobs(
-			withQueueBackends(description, (name) =>
+			withQueueBackends(withoutJobs(description, noticed.jobs), (name) =>
 				importFor(
 					options.imports,
 					`queues.${name}.backend`,
@@ -1339,6 +1489,13 @@ export function extractSpec(
 			),
 		),
 		...describedSchedules(description),
+		...(noticed.useCases.size === 0
+			? {}
+			: {
+					notifications: noticed.notifications,
+					...notificationServicesOf(description, options),
+				}),
+		...describedFlags(extraction),
 		...describedTeams(description),
 		...(subscriptions.length > 0
 			? { subscriptions: Object.fromEntries(subscriptions) }
@@ -1358,5 +1515,6 @@ export function extractSpec(
 		...(Object.keys(commands).length > 0 ? { commands } : {}),
 		...(Object.keys(outputs).length > 0 ? { outputs } : {}),
 	};
+	if (extraction.languages !== undefined) spec.languages = extraction.languages;
 	return compactSpec(spec as unknown as Spec);
 }

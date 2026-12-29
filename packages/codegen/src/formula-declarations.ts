@@ -10,6 +10,7 @@ import { eventNamesOf } from "./formula-packages";
 import { entityOfRepository } from "./formula-parts";
 import { expansionOf } from "./formulas";
 import { checkJobs } from "./jobs";
+import { scopeOfRepository } from "./repository-scope";
 import { type Decl, issue, type Scope } from "./scope";
 import { isObject } from "./spec/field";
 import type { SpecIssue } from "./spec/types";
@@ -29,6 +30,16 @@ interface Given {
 	readonly part: string;
 	readonly origin: FormulaOrigin;
 	readonly spec: Json;
+}
+
+/** `settings` with the context of its run in the place of `tenant: true`, as the core fills it. */
+function ofTenant(spec: Json, repository: string, settings: Json): Json {
+	const { tenant, ...rest } = settings;
+	const declared = plain(plain(spec.repositories)[repository]);
+	const scope = scopeOfRepository({ spec: declared });
+	return tenant === true && scope
+		? { ...rest, context: { [scope.context]: `$event.${scope.key}` } }
+		: rest;
 }
 
 /** The parts of `kind` the formulas give `spec`, by the name they have in the application. */
@@ -72,7 +83,7 @@ function givenOf(
 					part,
 					origin,
 					spec: {
-						...settings,
+						...ofTenant(spec as Json, only.repository, settings),
 						...(kind === "subscription"
 							? { on: `${entity}.${String(settings.on)}` }
 							: {}),

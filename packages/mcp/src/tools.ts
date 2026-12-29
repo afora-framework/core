@@ -8,6 +8,7 @@ import { aforaGenerateTool } from "./tools/generate";
 import { aforaProbeTool } from "./tools/probe";
 import { aforaProjectTool } from "./tools/project";
 import { aforaSchemaTool } from "./tools/schema";
+import { aforaSearchTool } from "./tools/search";
 import type { ToolDefinition } from "./tools/shared";
 import { aforaSpecReadTool } from "./tools/spec-read";
 import { aforaSpecRemoveTool } from "./tools/spec-remove";
@@ -39,6 +40,7 @@ export const tools: readonly ToolDefinition[] = [
 	aforaDiffTool,
 	aforaExtractTool,
 	aforaDocsTool,
+	aforaSearchTool,
 ].map((tool) =>
 	tool.readOnly
 		? tool

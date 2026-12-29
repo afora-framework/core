@@ -37,6 +37,7 @@ import {
 } from "@afora/codegen";
 import { Drafts } from "./drafts";
 import { ToolError } from "./extract";
+import type { Retrieval } from "./search-models";
 import { checkCancelled } from "./turns";
 
 const SPEC_FILE = "afora.json";
@@ -58,6 +59,8 @@ export interface Project {
 	readonly formulas?: CodegenOptions["formulas"];
 	/** Whether the `"afora"` fields of the packages of the project are read, on each call (unless `false`). */
 	readonly discover?: boolean;
+	/** What `--embedder` and `--vector-store` name, loaded when a search first needs it. */
+	readonly retrieval?: Retrieval;
 	/** The contracts this server compiled and did not write yet. */
 	readonly drafts?: Drafts;
 	/**

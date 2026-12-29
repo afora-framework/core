@@ -1,0 +1,1188 @@
+{
+	"name": "@afora/ai",
+	"version": "27.2.0-beta.7",
+	"description": "Language models for afora: one contract to call a model from a use case, by an alias of your own, whatever the provider. Experimental.",
+	"keywords": [
+		"afora",
+		"afora-service",
+		"ai",
+		"anthropic",
+		"claude",
+		"llm",
+		"openrouter"
+	],
+	"author": "Alan Reis <alanreisanjo@gmail.com> (https://github.com/Hoyasumii)",
+	"license": "MIT",
+	"homepage": "https://github.com/afora-framework/core/tree/main/packages/ai#readme",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/afora-framework/core.git",
+		"directory": "packages/ai"
+	},
+	"type": "module",
+	"sideEffects": false,
+	"main": "./dist/index.js",
+	"module": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js",
+			"default": "./dist/index.js"
+		},
+		"./testing": {
+			"types": "./dist/testing.d.ts",
+			"import": "./dist/testing.js",
+			"default": "./dist/testing.js"
+		},
+		"./anthropic": {
+			"types": "./dist/anthropic.d.ts",
+			"import": "./dist/anthropic.js",
+			"default": "./dist/anthropic.js"
+		},
+		"./openrouter": {
+			"types": "./dist/openrouter.d.ts",
+			"import": "./dist/openrouter.js",
+			"default": "./dist/openrouter.js"
+		},
+		"./chat": {
+			"types": "./dist/chat.d.ts",
+			"import": "./dist/chat.js",
+			"default": "./dist/chat.js"
+		},
+		"./package.json": "./package.json"
+	},
+	"files": [
+		"dist",
+		"LICENSE"
+	],
+	"engines": {
+		"bun": ">=1.4.4",
+		"node": ">=22"
+	},
+	"afora": {
+		"stages": [
+			{
+				"name": "modelTools",
+				"module": "@afora/ai",
+				"export": "modelTools",
+				"kind": "sink"
+			}
+		],
+		"services": [
+			{
+				"name": "anthropicModel",
+				"module": "@afora/ai/anthropic",
+				"export": "anthropicModelService",
+				"methods": {
+					"generate": 1
+				},
+				"description": "Models of Anthropic by your own aliases, over its Messages API (experimental). The key is read from ANTHROPIC_API_KEY.",
+				"options": {
+					"type": "object",
+					"additionalProperties": false,
+					"required": [
+						"models"
+					],
+					"properties": {
+						"models": {
+							"type": "object",
+							"minProperties": 1,
+							"additionalProperties": {
+								"type": "object",
+								"additionalProperties": false,
+								"required": [
+									"id"
+								],
+								"properties": {
+									"id": {
+										"type": "string",
+										"minLength": 1
+									},
+									"maxTokens": {
+										"type": "integer",
+										"minimum": 1
+									}
+								}
+							}
+						},
+						"limits": {
+							"type": "object",
+							"additionalProperties": false,
+							"properties": {
+								"calls": {
+									"type": "object",
+									"additionalProperties": false,
+									"required": [
+										"max",
+										"per",
+										"window"
+									],
+									"properties": {
+										"max": {
+											"type": "integer",
+											"minimum": 1
+										},
+										"per": {
+											"anyOf": [
+												{
+													"type": "string",
+													"pattern": "^(subject|context\\.[^.]+)$"
+												},
+												{
+													"type": "array",
+													"items": {
+														"type": "string",
+														"pattern": "^(subject|context\\.[^.]+)$"
+													},
+													"minItems": 1
+												}
+											]
+										},
+										"window": {
+											"type": "object",
+											"additionalProperties": false,
+											"properties": {
+												"days": {
+													"type": "integer",
+													"minimum": 1
+												},
+												"hours": {
+													"type": "integer",
+													"minimum": 1
+												},
+												"minutes": {
+													"type": "integer",
+													"minimum": 1
+												},
+												"seconds": {
+													"type": "integer",
+													"minimum": 1
+												}
+											}
+										}
+									}
+								},
+								"tokens": {
+									"type": "object",
+									"additionalProperties": false,
+									"required": [
+										"max",
+										"per",
+										"window"
+									],
+									"properties": {
+										"max": {
+											"type": "integer",
+											"minimum": 1
+										},
+										"per": {
+											"anyOf": [
+												{
+													"type": "string",
+													"pattern": "^(subject|context\\.[^.]+)$"
+												},
+												{
+													"type": "array",
+													"items": {
+														"type": "string",
+														"pattern": "^(subject|context\\.[^.]+)$"
+													},
+													"minItems": 1
+												}
+											]
+										},
+										"window": {
+											"type": "object",
+											"additionalProperties": false,
+											"properties": {
+												"days": {
+													"type": "integer",
+													"minimum": 1
+												},
+												"hours": {
+													"type": "integer",
+													"minimum": 1
+												},
+												"minutes": {
+													"type": "integer",
+													"minimum": 1
+												},
+												"seconds": {
+													"type": "integer",
+													"minimum": 1
+												}
+											}
+										}
+									}
+								}
+							}
+						},
+						"timeoutMs": {
+							"type": "integer",
+							"minimum": 1
+						}
+					}
+				}
+			},
+			{
+				"name": "openRouterModel",
+				"module": "@afora/ai/openrouter",
+				"export": "openRouterModelService",
+				"methods": {
+					"generate": 1
+				},
+				"description": "Models of many providers through OpenRouter, by your own aliases (experimental). Providers that may keep what they receive are denied by default. The key is read from OPENROUTER_API_KEY.",
+				"options": {
+					"type": "object",
+					"additionalProperties": false,
+					"required": [
+						"models"
+					],
+					"properties": {
+						"models": {
+							"type": "object",
+							"minProperties": 1,
+							"additionalProperties": {
+								"type": "object",
+								"additionalProperties": false,
+								"required": [
+									"id"
+								],
+								"properties": {
+									"id": {
+										"type": "string",
+										"minLength": 1
+									},
+									"fallback": {
+										"type": "array",
+										"items": {
+											"type": "string",
+											"minLength": 1
+										}
+									},
+									"maxTokens": {
+										"type": "integer",
+										"minimum": 1
+									}
+								}
+							}
+						},
+						"dataCollection": {
+							"enum": [
+								"allow",
+								"deny"
+							]
+						},
+						"zdr": {
+							"type": "boolean"
+						},
+						"only": {
+							"type": "array",
+							"items": {
+								"type": "string",
+								"minLength": 1
+							}
+						},
+						"ignore": {
+							"type": "array",
+							"items": {
+								"type": "string",
+								"minLength": 1
+							}
+						},
+						"limits": {
+							"type": "object",
+							"additionalProperties": false,
+							"properties": {
+								"calls": {
+									"type": "object",
+									"additionalProperties": false,
+									"required": [
+										"max",
+										"per",
+										"window"
+									],
+									"properties": {
+										"max": {
+											"type": "integer",
+											"minimum": 1
+										},
+										"per": {
+											"anyOf": [
+												{
+													"type": "string",
+													"pattern": "^(subject|context\\.[^.]+)$"
+												},
+												{
+													"type": "array",
+													"items": {
+														"type": "string",
+														"pattern": "^(subject|context\\.[^.]+)$"
+													},
+													"minItems": 1
+												}
+											]
+										},
+										"window": {
+											"type": "object",
+											"additionalProperties": false,
+											"properties": {
+												"days": {
+													"type": "integer",
+													"minimum": 1
+												},
+												"hours": {
+													"type": "integer",
+													"minimum": 1
+												},
+												"minutes": {
+													"type": "integer",
+													"minimum": 1
+												},
+												"seconds": {
+													"type": "integer",
+													"minimum": 1
+												}
+											}
+										}
+									}
+								},
+								"tokens": {
+									"type": "object",
+									"additionalProperties": false,
+									"required": [
+										"max",
+										"per",
+										"window"
+									],
+									"properties": {
+										"max": {
+											"type": "integer",
+											"minimum": 1
+										},
+										"per": {
+											"anyOf": [
+												{
+													"type": "string",
+													"pattern": "^(subject|context\\.[^.]+)$"
+												},
+												{
+													"type": "array",
+													"items": {
+														"type": "string",
+														"pattern": "^(subject|context\\.[^.]+)$"
+													},
+													"minItems": 1
+												}
+											]
+										},
+										"window": {
+											"type": "object",
+											"additionalProperties": false,
+											"properties": {
+												"days": {
+													"type": "integer",
+													"minimum": 1
+												},
+												"hours": {
+													"type": "integer",
+													"minimum": 1
+												},
+												"minutes": {
+													"type": "integer",
+													"minimum": 1
+												},
+												"seconds": {
+													"type": "integer",
+													"minimum": 1
+												}
+											}
+										}
+									}
+								}
+							}
+						},
+						"timeoutMs": {
+							"type": "integer",
+							"minimum": 1
+						}
+					}
+				}
+			}
+		],
+		"formulas": [
+			{
+				"name": "conversation",
+				"module": "@afora/ai/chat",
+				"export": "ChatFormulas",
+				"version": "1.0.0",
+				"description": "A thread of a chat, which belongs to one caller: the standard use cases give and change it for its owner only.",
+				"sensitive": {
+					"owner": "It is what every read and write of a thread is matched by.",
+					"busyUntil": "The mark of the call that holds the thread; no answer has it.",
+					"summary": "A summary of what was said, which the application writes; no answer of the chat has it."
+				},
+				"keeps": {
+					"create": "it is what keeps a thread its owner's",
+					"get": "it is what keeps a thread its owner's",
+					"list": "it is what keeps a thread its owner's",
+					"update": "it is what keeps a thread its owner's",
+					"delete": "it is what keeps a thread its owner's",
+					"restore": "it is what keeps a thread its owner's",
+					"publish": "it is what keeps a thread its owner's",
+					"unpublish": "it is what keeps a thread its owner's",
+					"archive": "it is what keeps a thread its owner's",
+					"unarchive": "it is what keeps a thread its owner's",
+					"tag": "it is what keeps a thread its owner's",
+					"untag": "it is what keeps a thread its owner's",
+					"register": "it is what keeps a thread its owner's",
+					"apiKeyCreate": "it is what keeps a thread its owner's",
+					"apiKeyRevoke": "it is what keeps a thread its owner's",
+					"search": "it is what keeps a thread its owner's"
+				},
+				"recordPlugins": [
+					{
+						"name": "conversation",
+						"version": "1.0.0",
+						"description": "Who the thread belongs to, its title and its last message.",
+						"fields": {
+							"owner": {
+								"type": "string",
+								"with": {
+									"min": 1
+								}
+							},
+							"title": {
+								"type": "string",
+								"optional": true,
+								"with": {
+									"max": 200
+								}
+							},
+							"summary": {
+								"type": "string",
+								"optional": true,
+								"with": {
+									"max": 32000
+								}
+							},
+							"lastMessageAt": "dateTime",
+							"busyUntil": "dateTime"
+						},
+						"sensitive": [
+							"owner",
+							"summary",
+							"busyUntil"
+						],
+						"change": [
+							"title",
+							"summary",
+							"lastMessageAt",
+							"busyUntil"
+						]
+					}
+				],
+				"gives": {
+					"operations": {
+						"create": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							},
+							"omit": [
+								"summary"
+							],
+							"values": {
+								"lastMessageAt": "1970-01-01T00:00:00.000Z",
+								"busyUntil": "1970-01-01T00:00:00.000Z"
+							}
+						},
+						"get": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"list": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"update": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							},
+							"omit": [
+								"summary",
+								"lastMessageAt",
+								"busyUntil"
+							]
+						},
+						"delete": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							},
+							"refused": "it would leave the messages of the thread behind: serve \"threadDelete\", of the formula \"message\", and leave \"delete\" out of the actions"
+						},
+						"restore": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"publish": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"unpublish": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"archive": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"unarchive": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"tag": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"untag": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"register": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"apiKeyCreate": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"apiKeyRevoke": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"search": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						}
+					},
+					"indexes": {
+						"byOwner": {
+							"where": [
+								"owner"
+							],
+							"orderBy": "lastMessageAt"
+						}
+					}
+				}
+			},
+			{
+				"name": "message",
+				"module": "@afora/ai/chat",
+				"export": "ChatFormulas",
+				"version": "1.0.0",
+				"description": "A message of a thread, by the key thread, with the use cases that read and manage the threads of each caller.",
+				"options": {
+					"model": {
+						"type": "value",
+						"field": "string"
+					},
+					"system": {
+						"type": "value",
+						"field": {
+							"name": "SystemPrompt",
+							"schema": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 32000
+							},
+							"sensitive": true
+						},
+						"optional": true
+					},
+					"history": {
+						"type": "value",
+						"field": {
+							"fields": {
+								"last": {
+									"type": "integer",
+									"optional": true,
+									"with": {
+										"min": 1,
+										"max": 200
+									}
+								},
+								"maxCharacters": {
+									"type": "integer",
+									"optional": true,
+									"with": {
+										"min": 1
+									}
+								},
+								"summary": {
+									"type": "boolean",
+									"optional": true
+								}
+							}
+						},
+						"optional": true
+					},
+					"tools": {
+						"type": "value",
+						"field": {
+							"type": "string",
+							"list": true
+						},
+						"optional": true
+					},
+					"maxTokens": {
+						"type": "value",
+						"field": {
+							"type": "integer",
+							"with": {
+								"min": 1
+							}
+						},
+						"optional": true
+					},
+					"maxTurns": {
+						"type": "value",
+						"field": {
+							"type": "integer",
+							"with": {
+								"min": 1,
+								"max": 50
+							}
+						},
+						"optional": true
+					},
+					"limits": {
+						"type": "value",
+						"field": {
+							"fields": {
+								"max": {
+									"type": "integer",
+									"with": {
+										"min": 1
+									}
+								},
+								"window": {
+									"fields": {
+										"days": {
+											"type": "integer",
+											"optional": true,
+											"with": {
+												"min": 0
+											}
+										},
+										"hours": {
+											"type": "integer",
+											"optional": true,
+											"with": {
+												"min": 0
+											}
+										},
+										"minutes": {
+											"type": "integer",
+											"optional": true,
+											"with": {
+												"min": 0
+											}
+										},
+										"seconds": {
+											"type": "integer",
+											"optional": true,
+											"with": {
+												"min": 0
+											}
+										}
+									}
+								}
+							},
+							"list": true
+						},
+						"optional": true
+					}
+				},
+				"requires": {
+					"keys": {
+						"thread": "entity"
+					}
+				},
+				"keeps": {
+					"messageSend": {
+						"reason": "it reads and writes a thread for its owner only",
+						"omittable": true
+					},
+					"threadCreate": {
+						"reason": "it reads and writes a thread for its owner only",
+						"omittable": true
+					},
+					"threadList": {
+						"reason": "it reads and writes a thread for its owner only",
+						"omittable": true
+					},
+					"threadGet": {
+						"reason": "it reads and writes a thread for its owner only",
+						"omittable": true
+					},
+					"threadRename": {
+						"reason": "it reads and writes a thread for its owner only",
+						"omittable": true
+					},
+					"threadDelete": {
+						"reason": "it reads and writes a thread for its owner only",
+						"omittable": true
+					},
+					"threadMessages": {
+						"reason": "it reads and writes a thread for its owner only",
+						"omittable": true
+					}
+				},
+				"recordPlugins": [
+					{
+						"name": "message",
+						"version": "1.0.0",
+						"description": "A message of a thread: its place, who wrote it and its text.",
+						"fields": {
+							"position": {
+								"type": "integer",
+								"with": {
+									"min": 1
+								}
+							},
+							"threadPosition": "string",
+							"role": {
+								"enum": [
+									"user",
+									"assistant"
+								]
+							},
+							"text": {
+								"type": "string",
+								"with": {
+									"max": 32000
+								}
+							},
+							"status": {
+								"enum": [
+									"complete",
+									"incomplete"
+								]
+							},
+							"usage": {
+								"fields": {
+									"inputTokens": {
+										"type": "integer",
+										"with": {
+											"min": 0
+										}
+									},
+									"outputTokens": {
+										"type": "integer",
+										"with": {
+											"min": 0
+										}
+									}
+								},
+								"optional": true
+							},
+							"tools": {
+								"type": "string",
+								"list": true,
+								"optional": true
+							}
+						},
+						"unique": [
+							"threadPosition"
+						]
+					}
+				],
+				"useCasePlugins": [
+					{
+						"name": "messageSend",
+						"version": "1.0.0",
+						"description": "Sends a message to a thread of the caller and answers it with the model, in parts.",
+						"actions": [
+							"findMany",
+							"create"
+						],
+						"plugins": [
+							"message"
+						],
+						"reads": {
+							"repository": [
+								"thread",
+								"position"
+							],
+							"repository.thread": [
+								"owner",
+								"busyUntil"
+							]
+						}
+					},
+					{
+						"name": "threadCreate",
+						"version": "1.0.0",
+						"description": "Makes a thread of the caller.",
+						"plugins": [
+							"message"
+						]
+					},
+					{
+						"name": "threadList",
+						"version": "1.0.0",
+						"description": "A page of the threads of the caller, the last written to first: { items, limit, next }.",
+						"plugins": [
+							"message"
+						],
+						"reads": {
+							"repository.thread": [
+								"owner",
+								"lastMessageAt"
+							]
+						}
+					},
+					{
+						"name": "threadGet",
+						"version": "1.0.0",
+						"description": "The thread of an id, for the caller it belongs to.",
+						"plugins": [
+							"message"
+						],
+						"reads": {
+							"repository.thread": [
+								"owner"
+							]
+						}
+					},
+					{
+						"name": "threadRename",
+						"version": "1.0.0",
+						"description": "Changes the title of a thread of the caller.",
+						"plugins": [
+							"message"
+						],
+						"reads": {
+							"repository.thread": [
+								"owner"
+							]
+						}
+					},
+					{
+						"name": "threadDelete",
+						"version": "1.0.0",
+						"description": "Removes a thread of the caller, with its messages; a 409 while one is being answered.",
+						"actions": [
+							"findMany",
+							"deleteMany"
+						],
+						"plugins": [
+							"message"
+						],
+						"reads": {
+							"repository": [
+								"thread"
+							],
+							"repository.thread": [
+								"owner",
+								"busyUntil"
+							]
+						}
+					},
+					{
+						"name": "threadMessages",
+						"version": "1.0.0",
+						"description": "A page of the messages of a thread of the caller, the newest first: { items, limit, next }.",
+						"actions": [
+							"findCursor"
+						],
+						"plugins": [
+							"message"
+						],
+						"reads": {
+							"repository": [
+								"thread",
+								"position"
+							],
+							"repository.thread": [
+								"owner"
+							]
+						}
+					}
+				],
+				"gives": {
+					"useCases": {
+						"messageSend": {
+							"plugin": "messageSend",
+							"options": {
+								"model": {
+									"$option": "model"
+								},
+								"system": {
+									"$option": "system"
+								},
+								"history": {
+									"$option": "history"
+								},
+								"tools": {
+									"$option": "tools"
+								},
+								"maxTokens": {
+									"$option": "maxTokens"
+								},
+								"maxTurns": {
+									"$option": "maxTurns"
+								},
+								"messages": {
+									"$option": "limits"
+								}
+							},
+							"route": {
+								"method": "post",
+								"path": "/{threadId}/messages"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"threadCreate": {
+							"plugin": "threadCreate",
+							"route": {
+								"method": "post",
+								"path": "",
+								"status": 201
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"threadList": {
+							"plugin": "threadList",
+							"route": {
+								"method": "get",
+								"path": ""
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"threadGet": {
+							"plugin": "threadGet",
+							"route": {
+								"method": "get",
+								"path": "/{threadId}"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"threadRename": {
+							"plugin": "threadRename",
+							"route": {
+								"method": "patch",
+								"path": "/{threadId}"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"threadDelete": {
+							"plugin": "threadDelete",
+							"route": {
+								"method": "delete",
+								"path": "/{threadId}",
+								"status": 204
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"threadMessages": {
+							"plugin": "threadMessages",
+							"route": {
+								"method": "get",
+								"path": "/{threadId}/messages"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						}
+					},
+					"operations": {
+						"create": {
+							"omit": [
+								"position",
+								"threadPosition",
+								"role",
+								"status",
+								"usage",
+								"tools"
+							]
+						},
+						"update": {
+							"omit": [
+								"position",
+								"threadPosition",
+								"role",
+								"status",
+								"usage",
+								"tools"
+							]
+						}
+					},
+					"indexes": {
+						"byThread": {
+							"where": [
+								"thread"
+							],
+							"orderBy": "position"
+						}
+					}
+				}
+			}
+		]
+	},
+	"publishConfig": {
+		"access": "public",
+		"provenance": true
+	},
+	"scripts": {
+		"typecheck": "bun check",
+		"build": "rm -rf dist && bun build ./src/index.ts ./src/testing.ts ./src/anthropic.ts ./src/openrouter.ts ./src/chat.ts --outdir ./dist --target node --format esm --splitting --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
+		"test": "bun test"
+	},
+	"devDependencies": {
+		"@types/bun": "^1.4.4",
+		"typebox": "^1.4.3",
+		"@afora/drizzle": "workspace:*",
+		"drizzle-orm": "0.45.4"
+	},
+	"peerDependencies": {
+		"@afora/core": ">=27.2.0-beta.7",
+		"typebox": "^1"
+	}
+}

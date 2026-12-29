@@ -1,6 +1,6 @@
 # Command line
 
-`afora`, from `@afora/cli`, is the command line of afora: one binary for every command. It parses the arguments and hands each command to the package that owns it, `@afora/codegen` for the spec and the code, `@afora/mcp` for the MCP server; `new package` and `dev` it runs itself. It is published as ESM with a `node` shebang and runs on Node >= 22 or Bun >= 1.4.4. `@afora/core` and TypeBox are peer dependencies, so install them in the project:
+`afora`, from `@afora/cli`, is the command line of afora: one binary for every command. It parses the arguments and hands each command to the package that owns it, `@afora/codegen` for the spec and the code, `@afora/mcp` for the MCP server; `new package`, `models check`, `dev` and `rag index` it runs itself. It is published as ESM with a `node` shebang and runs on Node >= 22 or Bun >= 1.4.4. `@afora/core` and TypeBox are peer dependencies, so install them in the project:
 
 ```bash
 bun add @afora/core typebox
@@ -110,8 +110,10 @@ afora remove <formula> --from <Entity> [afora.json | <file.ts>#App] [--drop-keys
 afora explain <Entity> [afora.json | <file.ts>#App] [--format text|json] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover] [--import key=./file.ts#name]...
 afora diagram [afora.json | <file.ts>#App] [--view entities|operations|events] [--format mermaid|plantuml] [--out file] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover] [--import key=./file.ts#name]...
 afora init [--agent claude|agents|cursor|codex] [--app <file.ts>#App] [--dry-run] [--force] [--no-install]
+afora models check [afora.json]
+afora rag index [afora.json | <file.ts>#App] [--embedder module] [--vector-store module] [--dry-run] [--watch] [--force]
 afora new package <name> --kind provider|sink|service|property|formula [--dir path] [--license]
-afora mcp [--project dir] [--app <file.ts>#App] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover]
+afora mcp [--project dir] [--app <file.ts>#App] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover] [--probe] [--embedder module] [--vector-store module]
 afora --version
 afora --help
 ```
@@ -440,6 +442,26 @@ bunx afora diagram --view operations > docs/operations.mmd
 bunx afora diagram src/domain/application.ts#App --format plantuml --out entities.puml
 ```
 
+### afora rag index
+
+Keeps `.afora/rag/index.json`, an index of the [chunks of the project](rag.md#chunks-of-a-project), in step with it, embedding only what is new or changed. It needs `@afora/rag`, an optional peer, and is experimental, like that package. The format of the file, and what a change re-embeds, are in [The index](rag.md#the-index).
+
+- **Argument.** The spec file, `afora.json` by default, or `<file.ts>#ExportName` to read a built application, which is imported and described in a process of its own. A spec that does not validate changes nothing. The index is written beside the spec, or in the current directory for an application.
+- **`--embedder module`.** A module whose default export, or `embedder`, is an `Embedder`, or a function that gives one. Without it the index has no vectors, which is enough to search by words. An index that has vectors is not replaced by one without them unless you pass `--force`.
+- **`--vector-store module`.** A module whose default export, or `vectorStore`, is a `VectorStore` of your own, or a function that gives one; it needs `--embedder`. The vectors go there and the file keeps the hashes, and says that a store holds them and with which embedder: a run without the store is refused, since the store would be left behind, unless you pass `--force`. An empty store is filled. A store claimed by another embedder, or with ids this index did not write, is refused and left as it is, since it may be that of a running application; `--force` clears it.
+- **`--dry-run`.** Says how many chunks would be embedded, removed and kept. It embeds nothing and writes nothing: the number to know before you spend on a paid model.
+- **`--watch`.** Runs again after each change of a source file under the directory of the project that changes the chunks, until you stop it; the run in progress is finished first. A run that fails says why and the watch goes on: one that had reached the model or the store is tried again at the next change of the chunks. `--force` is for the first run. When the directory can no longer be watched, it says why and exits `1`.
+- **`--force`.** Embeds everything again: also over an index that is broken or of another format.
+- **Output.** One line: what was embedded, removed and kept, after a line that says why when everything was embedded again. With `--json`, one document with `embed`, `remove`, `keep`, `reason`, `vectors`, `dryRun` and `index`. The catalogs of the packages of the project are found, as in [Catalogs](#catalogs); the catalog flags are not taken. Exit `0`, `1` on a failure and `2` on a misuse.
+
+```bash
+bunx afora rag index --embedder ./embedder.ts --dry-run
+bunx afora rag index --embedder ./embedder.ts --watch
+bunx afora rag index src/domain/application.ts#App
+```
+
+Add `.afora/` to your `.gitignore`. One run at a time writes the index, and one that is killed is made good by the next. A `.afora` that is a link to a place outside the project is refused.
+
 ### afora init
 
 Sets up an agent for the project in the current directory: the MCP entry of its client, a short block of instructions, an `afora:check` script, and the packages of afora. `bunx @afora/cli init` (or `npx @afora/cli init`) runs it in a project that has none of them, an empty directory included. It installs from the network unless you pass `--no-install`, and `--dry-run` shows everything first. To start from a tested project instead, use [`create-afora`](#start-a-project-create-afora).
@@ -468,6 +490,21 @@ bunx @afora/cli init                              # the client is told by its fi
 bunx @afora/cli init --agent codex --dry-run
 bunx afora init --agent claude --app src/domain/application.ts#App
 ```
+
+### afora models check
+
+Checks the model ids that the `openRouterModel` services of a spec declare, fallbacks included, against the [list of models](https://openrouter.ai/docs/api_reference/models) of OpenRouter. It runs when you ask for it, never on start.
+
+```bash
+bunx afora models check                # afora.json of this directory
+bunx afora models check desk.json
+```
+
+It reads the spec and what it extends, then makes one request, `GET https://openrouter.ai/api/v1/models`, which needs no key: none is read or sent, and nothing of the spec leaves your machine. A spec with no `openRouterModel` service makes no request.
+
+It reports an id that is not listed (a routing suffix such as `:nitro` or `:floor` is set aside; `:free` is an entry of its own), and, when the spec uses them, an id that does not list `tools` or `structured_outputs`. A step that calls `<service>.generate` or `.stream` with `tools` or `output` asks it of the alias it names; a `modelTools` stage of an output does not name a model, so with one every alias is asked for tools. What only code uses, such as an `output` blueprint of a use case written by hand, is not seen.
+
+It exits `0` when there is no problem, and `1` on one, or when the spec or the list cannot be read. A model declared in code, and not in the spec, is not checked.
 
 ### afora new package
 
@@ -515,6 +552,8 @@ An [MCP](https://modelcontextprotocol.io) server on standard input and output, r
 | `--services`    | The same for the service builders of the top-level `services`: `{ name, module, export, description?, options?, methods? }[]`; none is built in. `methods` gives how many arguments each method takes (`{ "send": 1, "put": [2, 3] }`), which the `service` steps are checked against. `afora_catalog` lists them.         | None                  |
 | `--formulas`    | The same for the formulas of packages an entity may list: what `formulaEntriesOf` gives, each with its `module`; the standard ones are built in. | None                  |
 | `--no-discover` | Reads the catalogs only from the flags.                                                                                                                                    | Found and flags       |
+| `--embedder`    | Experimental. The module `afora rag index --embedder` takes: `afora_search` then ranks by meaning too ([search by meaning](../packages/mcp/README.md#search-by-meaning)). | By words only |
+| `--vector-store` | The same for the vector store of the index of the project; needs `--embedder`. | The index file |
 | `--probe`       | Adds the tool `afora_probe`, which runs the application of `afora.json` in memory. Needs Bun on the `PATH`.                                                                | Off                   |
 | `-h`, `--help`  | Prints the usage and exits `0`.                                                                                                                                            |                       |
 

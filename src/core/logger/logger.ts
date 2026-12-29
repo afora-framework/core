@@ -1,4 +1,5 @@
 import { startedApplication } from "../application/registry";
+import { isAbortedCall } from "../exception/aborted";
 import {
 	Exception,
 	errorMessageOf,
@@ -346,8 +347,10 @@ export function logFailure(
 		logged.add(key);
 	}
 	const unexpected = !exception || exception.origin.name === UNEXPECTED_ERROR;
+	// An aborted call is what its caller asked for.
+	const level = isAbortedCall(error) ? "debug" : unexpected ? "error" : "warn";
 	try {
-		logger[unexpected ? "error" : "warn"](event, {
+		logger[level](event, {
 			...fields,
 			exception: exception
 				? withoutCurrent(exception.toJSON())

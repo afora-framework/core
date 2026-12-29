@@ -20,6 +20,7 @@
 		"packages/codegen": {
 			"entry": [
 				"src/index.ts",
+				"src/chunks.ts",
 				"src/main.ts",
 				"src/cli.ts",
 				"scripts/*.ts",
@@ -121,6 +122,10 @@
 			],
 			"project": ["src/**/*.ts", "tests/**/*.ts"]
 		},
+		"packages/content": {
+			"entry": ["src/index.ts", "tests/**/*.test.ts"],
+			"project": ["src/**/*.ts", "tests/**/*.ts"]
+		},
 		"packages/store": {
 			"entry": ["src/index.ts", "tests/**/*.test.ts"],
 			"project": ["src/**/*.ts", "tests/**/*.ts"]
@@ -135,6 +140,16 @@
 			],
 			"project": ["src/**/*.ts", "tests/**/*.ts"]
 		},
+		"packages/notifications": {
+			"entry": [
+				"src/index.ts",
+				"src/testing.ts",
+				"src/mail.ts",
+				"src/web-push.ts",
+				"tests/**/*.test.ts"
+			],
+			"project": ["src/**/*.ts", "tests/**/*.ts"]
+		},
 		"packages/sqs": {
 			"entry": ["src/index.ts", "tests/**/*.test.ts"],
 			"project": ["src/**/*.ts", "tests/**/*.ts"]
@@ -144,10 +159,27 @@
 				"src/index.ts",
 				"src/testing.ts",
 				"src/std.ts",
+				"src/images.ts",
+				"src/images/sharp.ts",
+				"tests/sharp-node.entry.ts",
 				"tests/**/*.test.ts",
 				"tests/fixtures/**/*.ts"
 			],
 			"project": ["src/**/*.ts", "tests/**/*.ts"]
+		},
+		"packages/ai": {
+			"entry": [
+				"src/index.ts",
+				"src/testing.ts",
+				"src/anthropic.ts",
+				"src/chat.ts",
+				"src/openrouter.ts",
+				"scripts/*.ts",
+				"tests/**/*.test.ts",
+				"tests/workerd/worker.ts",
+				"tests/workerd/openrouter-worker.ts"
+			],
+			"project": ["src/**/*.ts", "scripts/*.ts", "tests/**/*.ts"]
 		},
 		"packages/cache": {
 			"entry": [
@@ -156,6 +188,38 @@
 				"src/std.ts",
 				"tests/**/*.test.ts",
 				"tests/workerd/worker.ts"
+			],
+			"project": ["src/**/*.ts", "tests/**/*.ts"]
+		},
+		"packages/embed-local": {
+			"entry": [
+				"src/index.ts",
+				"src/ollama.ts",
+				"src/std.ts",
+				"tests/**/*.test.ts",
+				"tests/no-runtime.ts"
+			],
+			"project": ["src/**/*.ts", "tests/**/*.ts"]
+		},
+		"packages/vector-sqlite": {
+			"entry": [
+				"src/index.ts",
+				"src/std.ts",
+				"tests/**/*.test.ts",
+				"tests/node-contract.ts",
+				"tests/writer.ts",
+				"scripts/*.mjs"
+			],
+			"project": ["src/**/*.ts", "tests/**/*.ts", "scripts/*.mjs"],
+			"ignoreDependencies": ["better-sqlite3"]
+		},
+		"packages/rag": {
+			"entry": [
+				"src/index.ts",
+				"src/experimental.ts",
+				"src/testing.ts",
+				"src/domain.ts",
+				"tests/**/*.test.ts"
 			],
 			"project": ["src/**/*.ts", "tests/**/*.ts"]
 		}

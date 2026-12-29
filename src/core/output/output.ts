@@ -3,6 +3,7 @@ import { isCommand } from "../command/command";
 import type { AnyCommand } from "../command/types/command.interface";
 import type { CurrentDeliveryInfo } from "../delivery/current";
 import { ExceptionLayers } from "../exception/enums/exception-layers";
+import type { FlagsHeld } from "../flags/key";
 import { resolveLogger } from "../logger/logger";
 import { presentationEntryOf } from "../presentation/presentation";
 import type { UseCasePresentation } from "../presentation/types/presentation.interface";
@@ -25,6 +26,7 @@ import {
 	CallerSpanKey,
 	type CheckedTenant,
 	CurrentDeliveryKey,
+	FlagsKey,
 	OriginKey,
 	StatusKey,
 	TenantScopesKey,
@@ -35,12 +37,18 @@ import { withStatus } from "../use-case/status";
 import { scopeContextKeysOf } from "../use-case/tenant";
 import type { LiveDeclaration } from "../use-case/types/live.interface";
 import type { AnyUseCaseClass } from "../use-case/use-case";
-import { accessGuardOf, guardedInvoke, handedContext } from "./access";
+import {
+	accessGuardOf,
+	flagGateOf,
+	guardedInvoke,
+	handedContext,
+} from "./access";
 import { DuplicateOperation, InvalidOutputStage } from "./exceptions";
+import { OperationUseCaseKey } from "./flag-client";
 import { idempotentRunOf, type KeyedRunOptions } from "./idempotency";
 import { limitGuardOf } from "./limits";
 import { replacedInvoke } from "./problem";
-import { isStage } from "./stage";
+import { checkDeclaredStages, isStage } from "./stage";
 import type {
 	AnyOutput,
 	OperationCallOptions,
@@ -151,7 +159,9 @@ function withOrigin(
 	options: OperationCallOptions | undefined,
 	isAudited: boolean,
 	tenant?: CheckedTenant,
+	flags?: FlagsHeld,
 ): KeyedRunOptions {
+	const held = flags === undefined ? run : { ...run, [FlagsKey]: flags };
 	if (
 		options === undefined ||
 		(options.principal === undefined &&
@@ -159,10 +169,10 @@ function withOrigin(
 			options.idempotencyKey === undefined)
 	) {
 		// The audit log tells a request without a caller from the process itself.
-		return isAudited ? { ...run, [OriginKey]: {} } : run;
+		return isAudited ? { ...held, [OriginKey]: {} } : held;
 	}
 	return {
-		...run,
+		...held,
 		...(options.idempotencyKey === undefined
 			? {}
 			: { idempotencyKey: options.idempotencyKey }),
@@ -189,6 +199,22 @@ function withDeliveryOf(
 	return delivery === undefined
 		? run
 		: ({ ...run, [CurrentDeliveryKey]: delivery } as KeyedRunOptions);
+}
+
+/** `run` with the `onPart` and the `signal` of `options`, when the caller gives them. */
+function withPartsOf(
+	run: KeyedRunOptions,
+	options: OperationCallOptions | undefined,
+): KeyedRunOptions {
+	if (options?.onPart === undefined && options?.signal === undefined)
+		return run;
+	const { onPart, signal, onAbandoned } = options;
+	return {
+		...run,
+		...(onPart === undefined ? {} : { onPart }),
+		...(signal === undefined ? {} : { signal }),
+		...(onAbandoned === undefined ? {} : { onAbandoned }),
+	} as KeyedRunOptions;
 }
 
 /** `run` with the span the command is a child of, when there is one. */
@@ -336,6 +362,7 @@ function operationsOfCommand(
 						UseCase.blueprint,
 						UseCase.dependencies,
 					);
+		const gate = flagGateOf(id, UseCase, command.context);
 		const limits = useCaseLimitsOf(UseCase);
 		const live = useCaseLiveOf(UseCase);
 		const limit =
@@ -382,9 +409,11 @@ function operationsOfCommand(
 			...(limits === undefined ? {} : { limits }),
 			...(live === undefined ? {} : { live }),
 			...(UseCase.idempotent ? { idempotent: true } : {}),
+			...(UseCase.parts === undefined ? {} : { parts: UseCase.parts }),
 			...(isVersionedUseCase(UseCase) ? { versioned: true } : {}),
 			...(useCaseOriginOf(UseCase)?.postOnly ? { postOnly: true } : {}),
 			meta: Object.freeze({}),
+			[OperationUseCaseKey]: UseCase,
 			invoke: tracedInvoke(
 				output,
 				id,
@@ -394,6 +423,15 @@ function operationsOfCommand(
 					? async (input, given, span) => {
 							const options = await withTenantScopes(guard, given);
 							const call = guard.check(input, options);
+							// Only a flag the access asks for is awaited.
+							const flags =
+								gate === undefined
+									? undefined
+									: await gate(
+											options?.principal,
+											call.options?.context,
+											call.tenant,
+										);
 							await limitOf(given)?.({
 								input,
 								context: call.options?.context,
@@ -402,12 +440,21 @@ function operationsOfCommand(
 							return run(
 								name,
 								input,
-								withSpanOf(
-									withDeliveryOf(
-										withOrigin(call.options, options, isAudited, call.tenant),
-										options,
+								withPartsOf(
+									withSpanOf(
+										withDeliveryOf(
+											withOrigin(
+												call.options,
+												options,
+												isAudited,
+												call.tenant,
+												flags,
+											),
+											options,
+										),
+										span,
 									),
-									span,
+									options,
 								),
 							);
 						}
@@ -422,16 +469,19 @@ function operationsOfCommand(
 							return run(
 								name,
 								input,
-								withSpanOf(
-									withDeliveryOf(
-										withOrigin(
-											options && { context: options.context },
+								withPartsOf(
+									withSpanOf(
+										withDeliveryOf(
+											withOrigin(
+												options && { context: options.context },
+												options,
+												isAudited,
+											),
 											options,
-											isAudited,
 										),
-										options,
+										span,
 									),
-									span,
+									options,
 								),
 							);
 						},
@@ -551,9 +601,22 @@ function transformed(
 								input: unknown,
 								options?: OperationCallOptions,
 							) {
+								// What it passes on as a part is masked by `parts` too.
+								const { parts } = operation;
+								const onPart = options?.onPart;
 								return respondedWith(
 									operation.response,
-									await invoke.call(this, input, options),
+									await invoke.call(
+										this,
+										input,
+										parts === undefined || onPart === undefined
+											? options
+											: {
+													...options,
+													onPart: (part: unknown) =>
+														onPart(respondedWith(parts, part)),
+												},
+									),
 								);
 							},
 						});
@@ -732,6 +795,7 @@ function make(
 			const ops = transformed(name, operations, next, context);
 			checkAccess(name, ops, access, declared);
 			if (last?.kind === "sink") {
+				checkDeclaredStages(next, ops);
 				return builtBy(
 					name,
 					last,
@@ -810,6 +874,7 @@ export function outputOf<const Pipe extends readonly Stage[] = readonly []>(
 			.map(({ id }) => id),
 	);
 	checkAccess(name, operations, access, declared);
+	checkDeclaredStages(stages, operations);
 	return make(
 		name,
 		Object.freeze(flat),

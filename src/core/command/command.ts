@@ -19,9 +19,11 @@ import {
 } from "../environment/environment";
 import { eventPolicyTransactionOf } from "../event-policy/event-policy";
 import { resolvePublisher } from "../event-policy/publishers";
+import { isAbortedCall } from "../exception/aborted";
 import { ExceptionLayers } from "../exception/enums/exception-layers";
 import { Exception } from "../exception/exception";
 import { guard } from "../exception/guard";
+import type { FlagsHeld } from "../flags/key";
 import {
 	checkFormulaOperations,
 	checkResourceBatches,
@@ -52,6 +54,7 @@ import {
 	startSpan,
 	traced,
 } from "../tracing/tracing";
+import { partsReachedBy, partsSinkOf } from "../use-case/parts";
 import { keepsWrites } from "../use-case/plugin";
 import { isUseCaseCatalog } from "../use-case/plugin-catalog";
 import {
@@ -60,23 +63,28 @@ import {
 	type CallOrigin,
 	CurrentDeliveryKey,
 	type ExecutionScope,
+	FlagsKey,
 	OriginKey,
+	PartsKey,
 	ScopeKey,
 	SettleKey,
 	StatusKey,
 } from "../use-case/scope";
 import { serviceFactoriesOf } from "../use-case/service";
 import { cannotLock, locksOf } from "../use-case/steps/locks";
+import type { OnPart, PartsCall } from "../use-case/types/parts.interface";
 import type {
 	IUseCaseCatalog,
 	UseCasePluginContext,
 } from "../use-case/types/plugin.interface";
 import {
 	type AnyUseCaseClass,
+	closingOf,
 	executionStatusOf,
 	isUseCaseClass,
 	replacementsOf,
 } from "../use-case/use-case";
+import { trackAftermath } from "./aftermath";
 import {
 	CommandEventFailed,
 	InvalidCommandContext,
@@ -440,6 +448,12 @@ function declareCommand<
 	// At declaration only the providers the repositories declared are checked:
 	// an application binds the others to its provider later. All of them are
 	// checked on the first call, or when an application binds the command.
+	const streamed = transaction ? partsReachedBy(useCases) : undefined;
+	if (streamed !== undefined) {
+		invalid(
+			`${streamed.useCase} answers in parts, and a transaction would be held open for the whole stream: a command with transaction: true cannot hold it, nor a use case that depends on it (operation "${streamed.operation}").`,
+		);
+	}
 	if (transaction) transactionProviderOf(source, useCases, true);
 	const locks = locksOf(Object.values(useCases));
 	const [lock] = locks;
@@ -502,9 +516,11 @@ function declareCommand<
 					env?: unknown;
 					replace?: unknown;
 					[OriginKey]?: CallOrigin;
+					[FlagsKey]?: FlagsHeld;
 					[CallerSpanKey]?: ITraceSpan;
 					[CurrentDeliveryKey]?: CurrentDeliveryInfo;
 					[SettleKey]?: (outcome: CallOutcome) => Promise<void>;
+					[PartsKey]?: PartsCall;
 			  }
 			| undefined,
 		keepSpan: boolean,
@@ -593,6 +609,8 @@ function declareCommand<
 					: subscribed?.hears;
 			// Who calls: for the services, and for the steps that check a scope.
 			const origin = options?.[OriginKey];
+			const flags = options?.[FlagsKey];
+			const signal = options?.[PartsKey]?.signal;
 			const audit = isAuditedCommand(command)
 				? { operation: where }
 				: undefined;
@@ -604,7 +622,9 @@ function declareCommand<
 				!delivery &&
 				!storesEvent &&
 				!origin &&
+				!flags &&
 				!audit &&
+				!signal &&
 				!replacements
 			) {
 				return scope;
@@ -619,7 +639,9 @@ function declareCommand<
 				...(delivery ? { delivery } : {}),
 				...(storesEvent ? { storesEvent } : {}),
 				...(origin ? { origin } : {}),
+				...(flags ? { flags } : {}),
 				...(audit ? { audit } : {}),
+				...(signal ? { signal } : {}),
 				...(services ? { services: new Map(), context: callContext } : {}),
 			};
 		};
@@ -629,10 +651,54 @@ function declareCommand<
 				environments,
 				applicationReplacementsOf(UseCase)?.environments,
 			);
+		// `run` names what the call raised as `events` too.
+		const policy = events;
 		const run = async (declared: ExecutionScope | undefined) => {
 			const scope = withEnvironments(declared);
-			const useCase = new UseCase(input, { context: given, [ScopeKey]: scope });
-			const value = await useCase.execute();
+			const useCase = new UseCase(input, {
+				context: given,
+				[ScopeKey]: scope,
+				[PartsKey]: options?.[PartsKey],
+			});
+			// An abort keeps the writes, so it keeps their events: the caller has
+			// its rejection now, and they follow once the generator closed.
+			const followAbort = async () => {
+				try {
+					await closingOf(useCase);
+					const raised = useCase.pullEvents();
+					if (raised.length === 0) return;
+					await applyPolicy(
+						command as unknown as AnyCommand,
+						policy,
+						onEventError,
+						{
+							operation: op,
+							raised,
+							late: subscriptionsOfCommand(command)?.draftsOf(raised, op) ?? [],
+							context: callContext,
+							env,
+							logger: logger ?? silentLogger,
+							tracer,
+							span,
+						},
+					);
+				} catch (error) {
+					logFailure(logger, "command-failed", { command: where }, error);
+				}
+			};
+			let value: unknown;
+			try {
+				value = await useCase.execute();
+			} catch (error) {
+				if (
+					applies &&
+					options?.[PartsKey]?.signal?.aborted &&
+					isAbortedCall(error)
+				) {
+					trackAftermath(command, followAbort());
+				}
+				throw error;
+			}
 			const events = useCase.pullEvents();
 			if (applies && inTransaction !== undefined) {
 				// Its failure rolls the call back and is passed up as it is.
@@ -756,8 +822,26 @@ function declareCommand<
 		async run(
 			op: string,
 			input: unknown,
-			options?: { context?: unknown; env?: unknown; replace?: unknown },
+			options?: {
+				context?: unknown;
+				env?: unknown;
+				replace?: unknown;
+				onPart?: OnPart;
+				signal?: AbortSignal;
+				onAbandoned?: (closing: Promise<void>) => void;
+			},
 		) {
+			const sink =
+				options?.onPart === undefined && options?.signal === undefined
+					? undefined
+					: partsSinkOf(options.onPart, options.signal, options.onAbandoned);
+			const performed = perform(
+				op,
+				input,
+				sink === undefined ? options : { ...options, [PartsKey]: sink.call },
+				true,
+				true,
+			);
 			const {
 				value,
 				status,
@@ -768,7 +852,9 @@ function declareCommand<
 				logger,
 				tracer,
 				span,
-			} = await perform(op, input, options, true, true);
+			} = await (sink === undefined
+				? performed
+				: performed.catch(sink.rethrow));
 			// The status the use case chose, for the output that asked for it.
 			if (status !== undefined) {
 				(options as { [StatusKey]?: (status: number) => void } | undefined)?.[

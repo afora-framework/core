@@ -25,6 +25,7 @@ import type {
 	MigrationJournal,
 	MigrationJournalEntry,
 } from "./types/schema.interface";
+import { valueAt } from "./value-at";
 
 /**
  * The provider of `inMemoryProvider`: it runs transactions, reads by cursor
@@ -54,6 +55,7 @@ export type InMemoryProvider = IRepositoryProvider & {
 		readonly generatedIds: true;
 		readonly scopes: true;
 		readonly sequences: true;
+		readonly localized: true;
 		readonly operators: readonly string[];
 	};
 };
@@ -272,6 +274,7 @@ function scopeOf(
 			generatedIds: true,
 			scopes: true,
 			sequences: true,
+			localized: true,
 			operators: OPERATORS,
 			// Transactions run one at a time: what one read, no other changes.
 			locks: true,
@@ -423,7 +426,7 @@ function scopeOf(
 					stored !== undefined &&
 					stored.deletedAt == null &&
 					(scope?.value === undefined || stored[scope.key] === scope.value) &&
-					(options.absent ?? []).every((key) => stored[key] == null) &&
+					(options.absent ?? []).every((key) => valueAt(stored, key) == null) &&
 					matchesQuery(
 						stored,
 						{ where: options.where, withDeleted: true, now: options.now },

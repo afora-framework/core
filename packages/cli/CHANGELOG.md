@@ -1,5 +1,10 @@
 # Changelog
 
+## 27.2.0-beta.7 — 2026-12-28
+
+- `afora mcp` takes `--embedder` and `--vector-store`, experimental: `afora_search` of the server then ranks by meaning too (#399).
+- `afora models check` says which model ids declared for `openRouterModel` do not exist, or lack tools or structured output the spec uses, from the public list of models, without a key (#491).
+
 ## 27.2.0-beta.6 — 2026-12-27
 
 - `afora new package --kind formula` writes a package of formulas that passes `formulaContract`, experimental (#654).

@@ -96,6 +96,22 @@ export interface SequenceField {
 	readonly sequence: SequenceOptionsSpec;
 }
 
+/**
+ * A field with one value per language of the spec (`localizedOf`).
+ *
+ * @experimental
+ */
+export interface LocalizedField {
+	/** What each language holds: a type name, or a type, enum or money field. */
+	readonly localized:
+		| string
+		| Omit<TypeField, "optional" | "list" | "clearable">
+		| Omit<EnumField, "optional" | "list" | "clearable">
+		| Omit<MoneyField, "optional" | "list" | "clearable">;
+	readonly optional?: boolean;
+	readonly list?: boolean | ListBounds;
+}
+
 /** A nested object, declared in place. */
 export interface InlineField extends FieldModifiers {
 	readonly fields: Readonly<Record<string, FieldSpec>>;
@@ -128,7 +144,8 @@ export type FieldSpec =
 	| MoneyField
 	| SequenceField
 	| InlineField
-	| VariantField;
+	| VariantField
+	| LocalizedField;
 
 export type FieldsSpec = Readonly<Record<string, FieldSpec>>;
 
@@ -969,11 +986,31 @@ export interface RouteSpec {
 	readonly body?: boolean;
 }
 
+/**
+ * A flag of the application: the `flagOf` of its name.
+ *
+ * @experimental
+ */
+export interface FlagSpec {
+	/** What its value is: any field. */
+	readonly field: FieldSpec;
+	/** Its value when no rule gives one. */
+	readonly default?: unknown;
+	/** Whether a client may be told of it. */
+	readonly visible?: boolean;
+}
+
 /** Who may call a use case: the `access` of `useCaseOf`. */
 export type AccessSpec =
-	| { readonly public: true }
+	| {
+			readonly public: true;
+			/** A boolean flag of `flags` that must be on for the caller. Experimental. */
+			readonly flag?: string;
+	  }
 	| {
 			readonly public?: false;
+			/** A boolean flag of `flags` that must be on for the caller. Experimental. */
+			readonly flag?: string;
 			readonly scopes?: readonly string[];
 			readonly owner?: { readonly input: string; readonly claim?: string };
 			readonly context?: Readonly<Record<string, string>>;
@@ -1017,8 +1054,15 @@ export interface UseCaseSpec {
 	 */
 	readonly response: BlueprintRefSpec | FieldSpec;
 	readonly context?: BlueprintRefSpec;
+	/**
+	 * What each part of an answer given in parts must be, for a hand-written
+	 * `async *execute()`. Experimental.
+	 */
+	readonly parts?: BlueprintRefSpec;
 	/** Key -> name of a use case, repository or environment, of a service (a key of `services`), `"Logger"` or `"CurrentDelivery"`. */
 	readonly dependencies?: Readonly<Record<string, string>>;
+	/** The flags it reads, in `this.flags` or `$flags.<name>`. Experimental. */
+	readonly flags?: readonly string[];
 	/** Declared exceptions or core exceptions (by class name) a caller should expect. */
 	readonly errors?: readonly string[];
 	/**
@@ -1057,6 +1101,7 @@ export interface ProbeUseCaseSpec {
 	readonly input?: undefined;
 	readonly response?: undefined;
 	readonly context?: undefined;
+	readonly parts?: undefined;
 	readonly dependencies?: undefined;
 	readonly errors?: undefined;
 	readonly implementation?: undefined;
@@ -1097,6 +1142,7 @@ export interface GenericUseCaseSpec {
 	readonly input?: undefined;
 	readonly response?: undefined;
 	readonly context?: undefined;
+	readonly parts?: undefined;
 	readonly dependencies?: undefined;
 	readonly errors?: undefined;
 	readonly implementation?: undefined;
@@ -1341,6 +1387,16 @@ export interface Spec {
 	readonly version: 1;
 	/** The name of the generated application. */
 	readonly name?: string;
+	/**
+	 * The languages of the localized fields.
+	 *
+	 * @experimental
+	 */
+	readonly languages?: {
+		readonly default: string;
+		readonly others: readonly string[];
+		readonly fallback?: Readonly<Record<string, readonly string[]>>;
+	};
 	/** Other specs whose declarations this one uses: a relative path or a package. */
 	readonly extends?: readonly string[];
 	readonly output?: { readonly dir: string };
@@ -1360,6 +1416,14 @@ export interface Spec {
 	readonly queues?: Readonly<Record<string, QueueSpec>>;
 	readonly jobs?: Readonly<Record<string, JobSpec>>;
 	readonly schedules?: Readonly<Record<string, ScheduleSpec>>;
+	/** The flags of the application (`applicationOf({ flags })`), by camelCase name. Experimental. */
+	readonly flags?: Readonly<Record<string, FlagSpec>>;
+	/** Notices of `@afora/notifications`, by camelCase name. Experimental. */
+	readonly notifications?: Readonly<Record<string, NotificationSpec>>;
+	/** What delivers each channel of `notifications`. Experimental. */
+	readonly notificationChannels?: NotificationChannelsSpec;
+	/** Where `notifications` reach a receiver: a service with `addressOf`. Experimental. */
+	readonly recipients?: ImportRef;
 	/** The teams that the standard use cases `team*` name, by PascalCase name. */
 	readonly teams?: Readonly<Record<string, TeamSpec>>;
 	/** The operations that run when an event is raised (`applicationOf({ subscriptions })`), by name; they need `delivery`. */
@@ -1513,3 +1577,68 @@ export const KIND_OF: Readonly<Record<CollectionKey, DeclKind>> = {
 };
 
 export const DEFAULT_OUTPUT_DIR = "src/domain";
+
+/**
+ * A notice of `@afora/notifications`: its data and, for each channel, its
+ * strings with `{{key.path}}`.
+ *
+ * @experimental
+ */
+export interface NotificationSpec {
+	/** A declared blueprint: the data. */
+	readonly blueprint: string;
+	readonly channels: {
+		readonly mail?: {
+			readonly subject: string;
+			readonly text: string;
+			readonly html?: string;
+		};
+		readonly inApp?: {
+			readonly title: string;
+			readonly text: string;
+			readonly link?: string;
+		};
+		readonly push?: {
+			readonly title: string;
+			readonly body: string;
+			readonly link?: string;
+		};
+		readonly sms?: { readonly text: string };
+	};
+	/** `false`: the receiver cannot turn it off. */
+	readonly mutable?: boolean;
+	/** Whether each channel is on for who chose nothing. */
+	readonly defaults?: Readonly<Partial<Record<string, boolean>>>;
+	/** A repository of `notificationPreferences`. */
+	readonly preferences?: string;
+	/** For `inApp`: the repository of `inbox`, and the `Command.operation` of `Box<Name>`. */
+	readonly inbox?: { readonly repository: string; readonly operation: string };
+	/** The context key of the tenant, when no repository says it. */
+	readonly tenant?: string;
+}
+
+/** A process variable: a secret is never a literal of the spec. */
+export interface VariableRef {
+	readonly env: string;
+}
+
+/** What delivers each channel of `notifications`. @experimental */
+export interface NotificationChannelsSpec {
+	/** A mail service of `services`. */
+	readonly mail?: {
+		readonly service: string;
+		readonly from?: string;
+	};
+	readonly push?: {
+		readonly vapid: {
+			readonly publicKey: VariableRef;
+			readonly privateKey: VariableRef;
+			readonly subject: string;
+		};
+		/** A repository of `pushSubscriptions`. */
+		readonly subscriptions: string;
+		readonly hosts?: readonly string[];
+	};
+	/** A service of `services` that is a channel of SMS. */
+	readonly sms?: { readonly service: string };
+}

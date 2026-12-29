@@ -1,0 +1,1147 @@
+{
+	"name": "@afora/notifications",
+	"version": "27.2.0-beta.7",
+	"description": "Notifications for afora: one declared notice rendered for mail, the application, push and SMS, without sensitive data. Experimental.",
+	"keywords": [
+		"afora",
+		"afora-formula",
+		"notifications",
+		"email",
+		"inbox",
+		"preferences"
+	],
+	"author": "Alan Reis <alanreisanjo@gmail.com> (https://github.com/Hoyasumii)",
+	"license": "MIT",
+	"homepage": "https://github.com/afora-framework/core/tree/main/packages/notifications#readme",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/afora-framework/core.git",
+		"directory": "packages/notifications"
+	},
+	"type": "module",
+	"sideEffects": false,
+	"main": "./dist/index.js",
+	"module": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js",
+			"default": "./dist/index.js"
+		},
+		"./testing": {
+			"types": "./dist/testing.d.ts",
+			"import": "./dist/testing.js",
+			"default": "./dist/testing.js"
+		},
+		"./mail": {
+			"types": "./dist/mail.d.ts",
+			"import": "./dist/mail.js",
+			"default": "./dist/mail.js"
+		},
+		"./web-push": {
+			"types": "./dist/web-push.d.ts",
+			"import": "./dist/web-push.js",
+			"default": "./dist/web-push.js"
+		},
+		"./package.json": "./package.json"
+	},
+	"files": [
+		"dist",
+		"LICENSE"
+	],
+	"engines": {
+		"bun": ">=1.4.4",
+		"node": ">=22"
+	},
+	"afora": {
+		"formulas": [
+			{
+				"name": "notificationPreferences",
+				"module": "@afora/notifications",
+				"export": "NotificationFormulas",
+				"version": "1.0.0",
+				"description": "Which channels of each notification its owner wants, read and changed by them alone.",
+				"options": {
+					"notifications": {
+						"type": "value",
+						"field": {
+							"type": "string",
+							"list": {
+								"minItems": 1
+							}
+						}
+					}
+				},
+				"keeps": {
+					"create": "it is what keeps a row its owner's",
+					"get": "it is what keeps a row its owner's",
+					"list": "it is what keeps a row its owner's",
+					"update": "it is what keeps a row its owner's",
+					"delete": "it is what keeps a row its owner's",
+					"restore": "it is what keeps a row its owner's",
+					"publish": "it is what keeps a row its owner's",
+					"unpublish": "it is what keeps a row its owner's",
+					"archive": "it is what keeps a row its owner's",
+					"unarchive": "it is what keeps a row its owner's",
+					"tag": "it is what keeps a row its owner's",
+					"untag": "it is what keeps a row its owner's",
+					"register": "it is what keeps a row its owner's",
+					"apiKeyCreate": "it is what keeps a row its owner's",
+					"apiKeyRevoke": "it is what keeps a row its owner's",
+					"search": "it is what keeps a row its owner's"
+				},
+				"recordPlugins": [
+					{
+						"name": "notificationPreference",
+						"version": "1.0.0",
+						"description": "Whether its owner wants a notification over a channel.",
+						"fields": {
+							"owner": "string",
+							"notification": "string",
+							"channel": {
+								"enum": [
+									"mail",
+									"inApp",
+									"push",
+									"sms"
+								]
+							},
+							"enabled": "boolean",
+							"choice": "string"
+						},
+						"unique": [
+							"choice"
+						],
+						"change": [
+							"enabled"
+						]
+					}
+				],
+				"useCasePlugins": [
+					{
+						"name": "preferenceList",
+						"version": "1.0.0",
+						"description": "The notification preferences of the caller.",
+						"actions": [
+							"findMany"
+						],
+						"plugins": [
+							"notificationPreference"
+						]
+					},
+					{
+						"name": "preferenceSet",
+						"version": "1.0.0",
+						"description": "Turns a channel of a notification on or off for the caller, of the notifications that may be chosen.",
+						"actions": [
+							"findByChoice",
+							"create",
+							"update"
+						],
+						"plugins": [
+							"notificationPreference"
+						]
+					}
+				],
+				"gives": {
+					"useCases": {
+						"preferenceList": {
+							"plugin": "preferenceList",
+							"options": {
+								"notifications": {
+									"$option": "notifications"
+								}
+							},
+							"route": {
+								"method": "get",
+								"path": ""
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"preferenceSet": {
+							"plugin": "preferenceSet",
+							"options": {
+								"notifications": {
+									"$option": "notifications"
+								}
+							},
+							"route": {
+								"method": "put",
+								"path": ""
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						}
+					},
+					"operations": {
+						"create": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							},
+							"refused": "preferenceSet makes the preferences, of the notifications that may be chosen: leave \"create\" out of the actions"
+						},
+						"get": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"list": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"update": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							},
+							"refused": "preferenceSet changes the preferences: leave \"update\" out of the actions"
+						},
+						"delete": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"restore": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"publish": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"unpublish": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"archive": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"unarchive": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"tag": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"untag": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"register": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"apiKeyCreate": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"apiKeyRevoke": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"search": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						}
+					},
+					"indexes": {
+						"byOwner": {
+							"where": [
+								"owner"
+							]
+						}
+					}
+				}
+			},
+			{
+				"name": "inbox",
+				"module": "@afora/notifications",
+				"export": "NotificationFormulas",
+				"version": "1.0.0",
+				"description": "A box of notices for each owner, written by the delivery of a notification and read, archived and followed by them alone.",
+				"options": {
+					"topic": {
+						"type": "value",
+						"field": "string",
+						"optional": true
+					}
+				},
+				"keeps": {
+					"create": "it is what keeps a row its owner's",
+					"get": "it is what keeps a row its owner's",
+					"list": "it is what keeps a row its owner's",
+					"update": "it is what keeps a row its owner's",
+					"delete": "it is what keeps a row its owner's",
+					"restore": "it is what keeps a row its owner's",
+					"publish": "it is what keeps a row its owner's",
+					"unpublish": "it is what keeps a row its owner's",
+					"archive": "it is what keeps a row its owner's",
+					"unarchive": "it is what keeps a row its owner's",
+					"tag": "it is what keeps a row its owner's",
+					"untag": "it is what keeps a row its owner's",
+					"register": "it is what keeps a row its owner's",
+					"apiKeyCreate": "it is what keeps a row its owner's",
+					"apiKeyRevoke": "it is what keeps a row its owner's",
+					"search": "it is what keeps a row its owner's"
+				},
+				"recordPlugins": [
+					{
+						"name": "inboxItem",
+						"version": "1.0.0",
+						"description": "A notice of a box: what it says, and whether it was read.",
+						"fields": {
+							"owner": "string",
+							"notification": "string",
+							"title": "string",
+							"text": "string",
+							"link": {
+								"type": "string",
+								"optional": true
+							},
+							"readAt": {
+								"type": "dateTime",
+								"optional": true
+							},
+							"archivedAt": {
+								"type": "dateTime",
+								"optional": true
+							},
+							"unread": "boolean",
+							"archived": "boolean",
+							"delivery": "string"
+						},
+						"unique": [
+							"delivery"
+						],
+						"change": [
+							"readAt",
+							"archivedAt",
+							"unread",
+							"archived"
+						],
+						"members": [
+							"markRead",
+							"putAway"
+						]
+					}
+				],
+				"useCasePlugins": [
+					{
+						"name": "inboxList",
+						"version": "1.0.0",
+						"description": "The notices of the box of the caller, the newest first.",
+						"actions": [
+							"findPage"
+						],
+						"plugins": [
+							"inboxItem"
+						]
+					},
+					{
+						"name": "inboxUnread",
+						"version": "1.0.0",
+						"description": "How many notices of the box of the caller are unread.",
+						"actions": [
+							"count"
+						],
+						"plugins": [
+							"inboxItem"
+						]
+					},
+					{
+						"name": "inboxReadAll",
+						"version": "1.0.0",
+						"description": "Marks the unread notices of the box of the caller as read, 500 at a time.",
+						"actions": [
+							"findMany",
+							"patch"
+						],
+						"plugins": [
+							"inboxItem"
+						]
+					},
+					{
+						"name": "inboxRead",
+						"version": "1.0.0",
+						"description": "Marks a notice of the box of the caller as read.",
+						"actions": [
+							"findById",
+							"patch"
+						],
+						"plugins": [
+							"inboxItem"
+						]
+					},
+					{
+						"name": "inboxArchive",
+						"version": "1.0.0",
+						"description": "Takes a notice out of the box of the caller.",
+						"actions": [
+							"findById",
+							"patch"
+						],
+						"plugins": [
+							"inboxItem"
+						]
+					}
+				],
+				"gives": {
+					"useCases": {
+						"inboxList": {
+							"plugin": "inboxList",
+							"options": {
+								"topic": {
+									"$option": "topic"
+								}
+							},
+							"route": {
+								"method": "get",
+								"path": "/box"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"inboxUnread": {
+							"plugin": "inboxUnread",
+							"options": {
+								"topic": {
+									"$option": "topic"
+								}
+							},
+							"route": {
+								"method": "get",
+								"path": "/unread"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"inboxReadAll": {
+							"plugin": "inboxReadAll",
+							"route": {
+								"method": "post",
+								"path": "/read"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"inboxRead": {
+							"plugin": "inboxRead",
+							"route": {
+								"method": "post",
+								"path": "/{id}/read"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"inboxArchive": {
+							"plugin": "inboxArchive",
+							"route": {
+								"method": "post",
+								"path": "/{id}/archive"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						}
+					},
+					"operations": {
+						"create": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							},
+							"refused": "the job of a notification writes the box: leave \"create\" out of the actions"
+						},
+						"get": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"list": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"update": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							},
+							"refused": "inboxRead and inboxArchive change the box: leave \"update\" out of the actions"
+						},
+						"delete": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"restore": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"publish": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"unpublish": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"archive": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"unarchive": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"tag": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"untag": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"register": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"apiKeyCreate": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"apiKeyRevoke": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"search": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						}
+					},
+					"indexes": {
+						"byBox": {
+							"where": [
+								"owner",
+								"archived"
+							],
+							"orderBy": "createdAt"
+						},
+						"byUnread": {
+							"where": [
+								"owner",
+								"archived",
+								"unread"
+							]
+						}
+					},
+					"events": {
+						"onCreate": [
+							"inboxNotified"
+						],
+						"onUpdate": [
+							"inboxChanged"
+						],
+						"onDelete": [
+							"inboxRemoved"
+						]
+					}
+				}
+			},
+			{
+				"name": "pushSubscriptions",
+				"module": "@afora/notifications",
+				"export": "NotificationFormulas",
+				"version": "1.0.0",
+				"description": "The devices of each owner that take push messages, subscribed and left by them alone.",
+				"options": {
+					"hosts": {
+						"type": "value",
+						"field": {
+							"type": "string",
+							"list": true
+						},
+						"optional": true
+					}
+				},
+				"sensitive": {
+					"endpoint": "the device is found by it, and the message is sent to it",
+					"p256dh": "the message is encrypted to it",
+					"auth": "the message is encrypted with it"
+				},
+				"keeps": {
+					"create": "it is what keeps a row its owner's",
+					"get": "it is what keeps a row its owner's",
+					"list": "it is what keeps a row its owner's",
+					"update": "it is what keeps a row its owner's",
+					"delete": "it is what keeps a row its owner's",
+					"restore": "it is what keeps a row its owner's",
+					"publish": "it is what keeps a row its owner's",
+					"unpublish": "it is what keeps a row its owner's",
+					"archive": "it is what keeps a row its owner's",
+					"unarchive": "it is what keeps a row its owner's",
+					"tag": "it is what keeps a row its owner's",
+					"untag": "it is what keeps a row its owner's",
+					"register": "it is what keeps a row its owner's",
+					"apiKeyCreate": "it is what keeps a row its owner's",
+					"apiKeyRevoke": "it is what keeps a row its owner's",
+					"search": "it is what keeps a row its owner's"
+				},
+				"recordPlugins": [
+					{
+						"name": "pushSubscription",
+						"version": "1.0.0",
+						"description": "A device of its owner that takes push messages.",
+						"fields": {
+							"owner": "string",
+							"endpoint": {
+								"name": "pushEndpoint",
+								"schema": {
+									"type": "string",
+									"minLength": 1,
+									"maxLength": 2048
+								},
+								"sensitive": true
+							},
+							"p256dh": {
+								"name": "pushKey",
+								"schema": {
+									"type": "string",
+									"pattern": "^B[A-Za-z0-9_-]{86}=?$"
+								},
+								"sensitive": true
+							},
+							"auth": {
+								"name": "pushSecret",
+								"schema": {
+									"type": "string",
+									"pattern": "^[A-Za-z0-9_-]{22}(==)?$"
+								},
+								"sensitive": true
+							}
+						},
+						"sensitive": [
+							"endpoint",
+							"p256dh",
+							"auth"
+						],
+						"unique": [
+							"endpoint"
+						]
+					}
+				],
+				"useCasePlugins": [
+					{
+						"name": "pushSubscribe",
+						"version": "1.0.0",
+						"description": "Keeps a device of the caller that takes push messages, at most 20 of them.",
+						"actions": [
+							"findByEndpoint",
+							"findMany",
+							"create",
+							"delete"
+						],
+						"plugins": [
+							"pushSubscription"
+						]
+					},
+					{
+						"name": "pushUnsubscribe",
+						"version": "1.0.0",
+						"description": "Forgets a device of the caller that took push messages.",
+						"actions": [
+							"findByEndpoint",
+							"delete"
+						],
+						"plugins": [
+							"pushSubscription"
+						]
+					}
+				],
+				"gives": {
+					"useCases": {
+						"pushSubscribe": {
+							"plugin": "pushSubscribe",
+							"options": {
+								"hosts": {
+									"$option": "hosts"
+								}
+							},
+							"route": {
+								"method": "put",
+								"path": ""
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"pushUnsubscribe": {
+							"plugin": "pushUnsubscribe",
+							"route": {
+								"method": "post",
+								"path": "/unsubscribe"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						}
+					},
+					"operations": {
+						"create": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							},
+							"refused": "pushSubscribe keeps the devices, on the hosts of push services: leave \"create\" out of the actions"
+						},
+						"get": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"list": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"update": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							},
+							"refused": "pushSubscribe changes the devices: leave \"update\" out of the actions"
+						},
+						"delete": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"restore": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"publish": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"unpublish": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"archive": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"unarchive": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"tag": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"untag": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"register": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"apiKeyCreate": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"apiKeyRevoke": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"search": {
+							"owner": {
+								"key": "owner",
+								"context": "userId"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						}
+					},
+					"indexes": {
+						"byOwner": {
+							"where": [
+								"owner"
+							],
+							"orderBy": "createdAt"
+						}
+					}
+				}
+			}
+		]
+	},
+	"peerDependenciesMeta": {
+		"@afora/mail": {
+			"optional": true
+		}
+	},
+	"publishConfig": {
+		"access": "public",
+		"provenance": true
+	},
+	"scripts": {
+		"typecheck": "bun check",
+		"build": "rm -rf dist && bun build ./src/index.ts ./src/testing.ts ./src/mail.ts ./src/web-push.ts --outdir ./dist --target node --format esm --splitting --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
+		"test": "bun test",
+		"catalog": "bun ../../scripts/afora-fields.ts"
+	},
+	"devDependencies": {
+		"@afora/mail": "workspace:*",
+		"@types/bun": "^1.4.4",
+		"drizzle-orm": "0.45.4",
+		"typebox": "^1.4.3"
+	},
+	"peerDependencies": {
+		"@afora/core": ">=27.2.0-beta.7",
+		"@afora/mail": ">=27.2.0-beta.7",
+		"typebox": "^1"
+	}
+}

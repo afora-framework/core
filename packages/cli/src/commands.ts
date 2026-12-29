@@ -207,6 +207,26 @@ export const COMMANDS: readonly Command[] = [
 		args: [0, 0],
 	},
 	{
+		name: "models",
+		owner: "cli",
+		flags: {},
+		args: [1, 2],
+		sub: ["check"],
+	},
+	{
+		name: "rag",
+		owner: "cli",
+		flags: {
+			embedder: string,
+			"vector-store": string,
+			"dry-run": boolean,
+			watch: boolean,
+			force: boolean,
+		},
+		args: [1, 2],
+		sub: ["index"],
+	},
+	{
 		name: "new",
 		owner: "cli",
 		flags: { kind: string, dir: string, license: boolean },
@@ -216,7 +236,14 @@ export const COMMANDS: readonly Command[] = [
 	{
 		name: "mcp",
 		owner: "mcp",
-		flags: { ...CATALOG, project: string, app: string, probe: boolean },
+		flags: {
+			...CATALOG,
+			project: string,
+			app: string,
+			probe: boolean,
+			embedder: string,
+			"vector-store": string,
+		},
 		args: [0, 0],
 	},
 ];

@@ -47,6 +47,13 @@ import {
 } from "../exception/exception";
 import { guard } from "../exception/guard";
 import {
+	ApplicationFlagsKey,
+	engineOf,
+	type FlagsHeld,
+	type FlagsHolder,
+} from "../flags/key";
+import type { AnyFlag, FlagValues } from "../flags/types/flags.interface";
+import {
 	clock,
 	elapsed,
 	type ILogger,
@@ -131,6 +138,14 @@ import { limitsDeclarationOf, setUseCaseLimits } from "./limits";
 import { setUseCaseLive } from "./live";
 import { liveInputOf } from "./live-input";
 import {
+	callAborted,
+	generatorIssue,
+	type PartsHost,
+	partsAnswerOf,
+	refuseGenerator,
+} from "./parts";
+import { partsDeclarationOf } from "./parts-declaration";
+import {
 	type AnyUseCaseResponse,
 	isUseCaseResponse,
 	parseResponse,
@@ -143,7 +158,9 @@ import {
 import { routeDeclarationOf } from "./route";
 import {
 	applicationReplacementsOf,
+	CallerKey,
 	type ExecutionScope,
+	PartsKey,
 	ScopeKey,
 	withApplicationReplacements,
 } from "./scope";
@@ -153,9 +170,10 @@ import {
 	requestIdOf,
 	type ServiceDeclaration,
 	type ServiceScope,
+	ServiceTraceKey,
 	serviceFactoriesOf,
+	type TracedServiceDeclaration,
 } from "./service";
-import { tracedService } from "./service-trace";
 import { takeStatus } from "./status";
 import type { Step } from "./steps/actions";
 import {
@@ -169,10 +187,15 @@ import { executeSteps } from "./steps/run";
 import type { CheckedSteps } from "./steps/types/check.interface";
 import type { UseCaseStep } from "./steps/types/steps.interface";
 import { validateSteps } from "./steps/validate";
-import { missingScopeContext, tenantAccessIssue } from "./tenant";
+import {
+	missingScopeContext,
+	scopeContextKeysOf,
+	tenantAccessIssue,
+} from "./tenant";
 import type { AccessDeclaration } from "./types/access.interface";
 import type { UseCaseLimit } from "./types/limits.interface";
 import type { LiveDeclaration } from "./types/live.interface";
+import type { PartsCall } from "./types/parts.interface";
 import type { RouteDeclaration, RouteSettings } from "./types/route.interface";
 
 /** A concrete UseCase declaration, usable as a dependency. */
@@ -193,13 +216,17 @@ export interface AnyUseCaseClass {
 	readonly access: AccessDeclaration | undefined;
 	/** Whether a call repeated with the same key is answered once. */
 	readonly idempotent: boolean;
+	/** What each part it yields must be, if it answers in parts. @experimental */
+	readonly parts: AnyBlueprint | undefined;
+	/** The flags it reads in `this.flags`, if it declares some. @experimental */
+	readonly flags?: readonly AnyFlag[] | undefined;
 	new (
 		// biome-ignore lint/suspicious/noExplicitAny: heterogeneous concrete UseCase constructors
 		input: any,
 		// biome-ignore lint/suspicious/noExplicitAny: with or without a context
 		...options: any[]
 	): {
-		execute(): Promise<unknown>;
+		execute(): Promise<unknown> | AsyncGenerator<unknown, unknown, unknown>;
 		pullEvents(): EntityEvent[];
 	};
 }
@@ -401,13 +428,16 @@ export type UseCaseRunArgs<
  * What {@link useCaseOf} takes: the `name`, the `blueprint` of the input, the
  * `response` blueprint, the `dependencies` and the `context`, with the
  * documentation of the operation (`description`, `tags`, `deprecated`,
- * `errors`) and where it is served and who may call it (`route`, `access`).
+ * `errors`) and where it is served and who may call it (`route`, `access`),
+ * and what it answers in while it runs (`parts`).
  */
 export interface UseCaseSettings<
 	Input extends IBlueprintCollection,
 	Output extends UseCaseOutput,
 	Dependencies extends UseCaseCollection,
 	Context extends IBlueprintCollection | undefined = undefined,
+	Parts extends IBlueprintCollection | undefined = undefined,
+	Flags extends readonly AnyFlag[] = readonly AnyFlag[],
 > {
 	readonly name: string;
 	readonly blueprint: IBlueprint<Input>;
@@ -475,6 +505,23 @@ export interface UseCaseSettings<
 	 * @experimental
 	 */
 	readonly live?: LiveDeclaration;
+	/**
+	 * What each part of an answer given in parts must be: with it, `execute`
+	 * may be `async *execute()`, which yields the parts and returns the
+	 * response. Not with `steps`, `idempotent`, `live` or a route that sets
+	 * cookies, and not in a command with `transaction: true`.
+	 *
+	 * @experimental
+	 */
+	readonly parts?: IBlueprint<Exclude<Parts, undefined>>;
+	/**
+	 * The flags it reads, made by `flagOf`: each is evaluated for the caller
+	 * before `execute`, once per call, and read as `this.flags.<name>`, or
+	 * `$flags.<name>` in a step.
+	 *
+	 * @experimental
+	 */
+	readonly flags?: Flags;
 }
 
 /** `UseCaseSettings` with the `steps` that are its `execute`. */
@@ -504,7 +551,9 @@ export interface UseCaseDeclaration<
 	Context extends IBlueprintCollection | undefined = undefined,
 	Steps extends readonly UseCaseStep<Dependencies>[] | undefined = undefined,
 	Strict extends boolean = false,
-> extends UseCaseSettings<Input, Output, Dependencies, Context> {
+	Parts extends IBlueprintCollection | undefined = undefined,
+	Flags extends readonly AnyFlag[] = readonly [],
+> extends UseCaseSettings<Input, Output, Dependencies, Context, Parts, Flags> {
 	/**
 	 * What the use case does, as data (see `UseCaseStep`), which makes the
 	 * class concrete: validated here, interpreted by its `execute`, and
@@ -519,7 +568,8 @@ export interface UseCaseDeclaration<
 				NoInfer<Input>,
 				NoInfer<Context>,
 				NoInfer<Dependencies>,
-				NoInfer<Output>
+				NoInfer<Output>,
+				NoInfer<Flags>
 			>
 		: Steps;
 	/**
@@ -545,8 +595,11 @@ export interface UseCaseImplementation<
 	Context extends IBlueprintCollection | undefined = undefined,
 	Steps extends readonly UseCaseStep<Dependencies>[] | undefined = undefined,
 	Strict extends boolean = false,
+	Flags extends readonly AnyFlag[] = readonly [],
 > {
 	readonly dependencies?: Dependencies;
+	/** The flags it reads, as the `flags` setting of `useCaseOf`. @experimental */
+	readonly flags?: Flags;
 	/** What the caller supplies with each call, e.g. the user and the request; validated by this blueprint. */
 	readonly context?: IBlueprint<Exclude<Context, undefined>>;
 	/** Who may call the use case through an output, as the `access` setting of `useCaseOf`. */
@@ -564,7 +617,8 @@ export interface UseCaseImplementation<
 				NoInfer<Input>,
 				NoInfer<Context>,
 				NoInfer<Dependencies>,
-				NoInfer<Output>
+				NoInfer<Output>,
+				NoInfer<Flags>
 			>
 		: Steps;
 	/** Checks the steps at compile time, as the `strictSteps` setting of `useCaseOf`. */
@@ -579,6 +633,7 @@ const CONTRACT_SETTINGS = [
 	"route",
 	"idempotent",
 	"live",
+	"parts",
 	"versioned",
 	"description",
 	"tags",
@@ -605,11 +660,21 @@ export const InvalidUseCaseDependencies = exceptionOf({
 });
 
 interface RuntimeDeclaration extends Declaration {
+	readonly flags?: readonly AnyFlag[] | undefined;
+	readonly parts?: AnyBlueprint | undefined;
 	readonly useCaseName: string;
 	readonly context: AnyBlueprint | undefined;
 	readonly steps?: unknown;
 }
 interface ExecutionState {
+	/** The values of the flags it declares, once `execute` read them. */
+	flags?: Readonly<Record<string, unknown>>;
+	/** The execution that called this one as a dependency. */
+	caller?: ExecutionState;
+	/** The signal of the outermost execution, when the call gave none. */
+	idle?: AbortSignal;
+	/** A generator of parts left running by an abort, resolved once closed. */
+	closing?: Promise<void>;
 	readonly context: object | undefined;
 	/** Given by the caller; `execute` adds the services of the call, if it needs them. */
 	scope: ExecutionScope | undefined;
@@ -794,7 +859,7 @@ export function issuesSummaryOf(issues: readonly Issue[]): string {
 	return `: ${path === "" ? "" : `"${path}" `}${first.message}${more}.`;
 }
 
-/** Throws what an invalid input, context or response of `source` is. @internal */
+/** Throws what an invalid input, context, part or response of `source` is. @internal */
 export function invalidUseCaseValue(
 	issues: readonly Issue[],
 	source: string,
@@ -807,7 +872,9 @@ export function invalidUseCaseValue(
 				? "InvalidUseCaseInput"
 				: phase === "context"
 					? "InvalidUseCaseContext"
-					: "InvalidUseCaseResponse",
+					: phase === "part"
+						? "InvalidUseCasePart"
+						: "InvalidUseCaseResponse",
 		source,
 		message: `Invalid UseCase ${phase}${issuesSummaryOf(issues)}`,
 		details: { issues },
@@ -909,6 +976,44 @@ function takeEvents(
 		});
 	}
 	state.events.push(...pulled);
+}
+
+/**
+ * The signal of the execution `state`: that of its call, else one of the
+ * outermost use case of it, made when first read.
+ */
+function signalOf(state: ExecutionState): AbortSignal {
+	if (state.scope?.signal !== undefined) return state.scope.signal;
+	if (state.caller !== undefined) return signalOf(state.caller);
+	state.idle ??= new AbortController().signal;
+	return state.idle;
+}
+
+/**
+ * Resolves once the generator an abort left running in `useCase` has closed,
+ * after which `pullEvents` gives all it raised. @internal
+ */
+export const closingOf = (useCase: object): Promise<void> | undefined =>
+	states.get(useCase)?.closing;
+
+/** The `PartsHost` of an execution of the use case `source`, whose events go to `state`. */
+function partsHostOf(
+	source: string,
+	parts: AnyBlueprint,
+	state: ExecutionState,
+	call: PartsCall | undefined,
+): PartsHost {
+	return {
+		source,
+		onPart: call?.onPart,
+		signal: call?.signal,
+		abandon: (closing) => {
+			state.closing = closing;
+			call?.onAbandoned?.(closing);
+		},
+		collect: (part) => collectEvents(parts, part, state),
+		invalid: (issues) => invalidUseCaseValue(issues, source, "part"),
+	};
 }
 
 /** Drains entities by their declared shape. */
@@ -1360,15 +1465,68 @@ function serviceOfCall(
 			principal: scope.origin?.principal,
 			native: scope.origin?.native,
 			logger: loggerOfCall(state) ?? silentLogger,
+			// Made only if it is read.
+			get signal() {
+				return signalOf(state);
+			},
 			environment: (environment) =>
 				(scope.environments?.get(environment) ?? environment.load()) as never,
 		};
+		const startSpan = (service as TracedServiceDeclaration)[
+			ServiceTraceKey
+		]?.startSpanOf(made, () => state);
+		if (startSpan) Object.assign(serviceScope, { startSpan });
 		value = Promise.resolve().then(() => factory(serviceScope));
 		// Awaited by the use cases that read it; never an unhandled rejection.
 		value.catch(() => {});
 		made.set(service.name, value);
 	}
 	return value;
+}
+
+/**
+ * Gives the call the flags it evaluates, once: those an `access.flag` already
+ * read, else its own, from the provider of the application. Every use case the call
+ * runs reads them, so a flag has one value in it.
+ */
+function holdFlags(state: ExecutionState, declaration: RuntimeDeclaration) {
+	if (state.scope?.flags !== undefined) return;
+	const application = (state.owner as FlagsHolder)[ApplicationFlagsKey];
+	const engine = engineOf(
+		declaration.flags?.[0] ??
+			(application && Object.values(application.flags)[0]),
+	);
+	if (engine === undefined) return;
+	const origin = state.scope?.origin;
+	const [key, ...others] = scopeContextKeysOf(declaration.dependencies);
+	state.scope = {
+		...state.scope,
+		providers: state.scope?.providers ?? new Map(),
+		flags: engine.hold(application?.provider, {
+			principal: origin?.principal,
+			tenant:
+				origin?.tenant?.value ??
+				(key !== undefined && others.length === 0
+					? (state.context as Record<string, unknown> | undefined)?.[key]
+					: undefined),
+		}),
+	};
+}
+
+/** The value of each of `flags` for the call of `state`, by name. */
+async function flagValuesOf(
+	state: ExecutionState,
+	flags: readonly AnyFlag[],
+): Promise<Readonly<Record<string, unknown>>> {
+	const held = state.scope?.flags as FlagsHeld;
+	const values = await Promise.all(
+		flags.map((flag) => held.read(flag, loggerOfCall(state))),
+	);
+	return Object.freeze(
+		Object.fromEntries(
+			flags.map((flag, index) => [flag.name, values[index]?.value]),
+		),
+	);
 }
 
 /** Whether `value` can replace `dependency` in `execute`. */
@@ -1589,7 +1747,12 @@ export abstract class AbstractUseCase<
 		if (parsed.issues) invalidUseCaseValue(parsed.issues, source, "input");
 		this.input = parsed.value as BlueprintValue<Input>;
 		const options = args[0] as
-			| { context?: unknown; [ScopeKey]?: ExecutionScope }
+			| {
+					context?: unknown;
+					[ScopeKey]?: ExecutionScope;
+					[PartsKey]?: PartsCall;
+					[CallerKey]?: ExecutionState;
+			  }
 			| undefined;
 		// Bound by an application made by `app.with`: its replacements reach
 		// every use case of the call, under those of the call itself.
@@ -1623,11 +1786,25 @@ export abstract class AbstractUseCase<
 			configurable: false,
 		});
 
+		if (declaration.flags !== undefined) {
+			Object.defineProperty(this, "flags", {
+				get: () => states.get(this)?.flags,
+				enumerable: true,
+			});
+		}
+
 		const implementation = this.execute;
 		if (typeof implementation !== "function") {
 			throw new InvalidUseCaseDeclaration({
 				source,
 				details: { reason: "Implement execute as a prototype method." },
+			});
+		}
+		const generator = generatorIssue(implementation, declaration.parts);
+		if (generator !== undefined) {
+			throw new InvalidUseCaseDeclaration({
+				source,
+				details: { reason: generator },
 			});
 		}
 		rememberCaller(this, scope?.origin?.principal);
@@ -1639,6 +1816,9 @@ export abstract class AbstractUseCase<
 			events: [],
 			dependencies: Object.create(null),
 			owner: this.constructor,
+			...(options?.[CallerKey] === undefined
+				? {}
+				: { caller: options[CallerKey] }),
 		};
 		states.set(this, state);
 		for (const [key, dependency] of Object.entries(declaration.dependencies)) {
@@ -1709,6 +1889,7 @@ export abstract class AbstractUseCase<
 				const child = new Child(value, {
 					context: narrowedContext(Child, state.context),
 					[ScopeKey]: state.childScope ?? state.scope,
+					[CallerKey]: state,
 				});
 				try {
 					return await child.execute();
@@ -1735,6 +1916,15 @@ export abstract class AbstractUseCase<
 					context: state.scope?.context ?? state.context,
 				};
 			}
+			holdFlags(state, declaration);
+			// The outermost use case of a call ends the spans its services
+			// left open: it marks the values of the services under `""`.
+			const made = state.scope?.services as Map<string, unknown> | undefined;
+			const outermost = made?.has("") === false;
+			if (outermost) made?.set("", undefined);
+			const endServiceSpans = () => {
+				if (outermost) (made?.get("") as (() => void) | undefined)?.();
+			};
 			// Its span starts before the dependencies are resolved, so that
 			// their failures show.
 			const tracer = resolveTracer(state.scope?.tracer, state.owner);
@@ -1745,6 +1935,11 @@ export abstract class AbstractUseCase<
 			let substituted: Map<string, unknown> | undefined;
 			const services: [string, Promise<unknown>][] = [];
 			try {
+				// Before anything of a use case that answers in parts is made.
+				const signal = options?.[PartsKey]?.signal;
+				if (declaration.parts !== undefined && signal?.aborted) {
+					throw callAborted(source, signal);
+				}
 				if (
 					typeof overrides !== "object" ||
 					overrides === null ||
@@ -1841,7 +2036,18 @@ export abstract class AbstractUseCase<
 							invalidUseCaseValue(input.issues, childSource, "input");
 						const given = await guard(
 							{ layer: ExceptionLayers.UseCase, source: childSource },
-							() => (substitute as (input: unknown) => unknown)(input.value),
+							() => {
+								const answer = (substitute as (input: unknown) => unknown)(
+									input.value,
+								);
+								return Child.parts === undefined
+									? answer
+									: partsAnswerOf(
+											answer,
+											Child.parts,
+											partsHostOf(childSource, Child.parts, state, undefined),
+										);
+							},
 						);
 						// A child gives its body only, whatever status it chose.
 						const output = parseResponse(
@@ -1857,6 +2063,7 @@ export abstract class AbstractUseCase<
 				resolved = dependencies;
 			} catch (error) {
 				if (tracer !== undefined) {
+					endServiceSpans();
 					failSpan(span, error, ExceptionLayers.UseCase);
 					untrace(state);
 				}
@@ -1871,14 +2078,19 @@ export abstract class AbstractUseCase<
 					(resolved as Record<string, unknown>)[key] =
 						span === undefined
 							? made
-							: tracedService(
+							: ((declaration.dependencies[key] as TracedServiceDeclaration)[
+									ServiceTraceKey
+								]?.view(
 									made,
 									(declaration.dependencies[key] as AnyService).name,
 									source,
 									() => (state.active ? state : undefined),
-								);
+								) ?? made);
 				}
 				state.resolved = Object.freeze(resolved);
+				if (declaration.flags !== undefined) {
+					state.flags = await flagValuesOf(state, declaration.flags);
+				}
 				if (declaration.steps !== undefined) {
 					setAtomic(state.resolved as object, (key) => {
 						return atomicFor(
@@ -1904,10 +2116,22 @@ export abstract class AbstractUseCase<
 								: (...step) => tracedStep(state, ...step),
 					});
 				}
-				return implementation.call(
+				const returned = implementation.call(
 					this,
 					state.resolved as DependencyOverrides<Dependencies>,
 				);
+				return declaration.parts === undefined
+					? returned
+					: partsAnswerOf(
+							returned,
+							declaration.parts,
+							partsHostOf(
+								source,
+								declaration.parts,
+								state,
+								options?.[PartsKey],
+							),
+						);
 			};
 			try {
 				const returned = await guard(
@@ -1920,6 +2144,9 @@ export abstract class AbstractUseCase<
 					keepConflictFrame(error);
 					throw error;
 				});
+				if (declaration.parts === undefined) {
+					refuseGenerator(returned, source);
+				}
 				// The view `withStatus` made carries the status of this call.
 				const { status, body } = takeStatus(returned);
 				const parsed = parseResponse(declaration.response, body);
@@ -1931,6 +2158,7 @@ export abstract class AbstractUseCase<
 					outcome: "ok",
 					ms: elapsed(started),
 				});
+				endServiceSpans();
 				endSpan(span);
 				// Read by the command that runs it for an output; `execute`
 				// gives the body only.
@@ -1943,12 +2171,18 @@ export abstract class AbstractUseCase<
 					{ useCase: source, ms: elapsed(started) },
 					error,
 				);
+				endServiceSpans();
 				failSpan(span, error, ExceptionLayers.UseCase);
 				throw error;
 			} finally {
-				state.active = false;
-				state.resolved = undefined;
-				if (tracer !== undefined) untrace(state);
+				const release = () => {
+					state.active = false;
+					state.resolved = undefined;
+					if (tracer !== undefined) untrace(state);
+				};
+				// A generator an abort left running cleans up with what it had.
+				if (state.closing === undefined) release();
+				else state.closing.then(release);
 			}
 		};
 		// Bound by an application with a `runtime`: the call runs with its services.
@@ -1982,6 +2216,19 @@ export abstract class AbstractUseCase<
 	}
 
 	/**
+	 * The `signal` of the call, that of its caller and of its services: the
+	 * one given to `command.run`, else one that never aborts. It asks, and
+	 * does not undo: give it to what can stop (a request to a model), and what
+	 * was already done stays done. A use case without `parts`, and a
+	 * dependency with them, is not interrupted by it: read it to stop.
+	 *
+	 * @experimental
+	 */
+	get signal(): AbortSignal {
+		return signalOf(states.get(this) as ExecutionState);
+	}
+
+	/**
 	 * Runs the operation and gives its response. `dependencies` replace the
 	 * declared ones for this call: a function for a use case, some methods of a
 	 * repository, the variables of an environment. An implementation may
@@ -2001,12 +2248,39 @@ export abstract class AbstractUseCase<
 	}
 }
 
+/**
+ * An instance of a use case that declares `parts`: as any other, and its
+ * `execute` may be `async *execute()`, yielding parts and returning the
+ * response. A type only: no class of this name exists at run time.
+ *
+ * @experimental
+ */
+export declare abstract class AbstractPartsUseCase<
+	Input extends IBlueprintCollection,
+	Output extends UseCaseOutput,
+	Dependencies extends UseCaseCollection,
+	Parts extends IBlueprintCollection,
+> {
+	readonly input: Readonly<BlueprintValue<Input>>;
+	get dependencies(): DependencyFunctions<Dependencies>;
+	/** The `signal` of the call, else one that never aborts. */
+	get signal(): AbortSignal;
+	/** Immediately drains collected events; never executes their handlers. */
+	pullEvents(): EntityEvent[];
+	abstract execute(
+		dependencies?: DependencyOverrides<Dependencies>,
+	):
+		| Promise<ResponseValue<Output>>
+		| AsyncGenerator<BlueprintInput<Parts>, ResponseValue<Output>, unknown>;
+}
+
 /** What every use case class carries, abstract or not. */
 type UseCaseStatics<
 	Input extends IBlueprintCollection,
 	Output extends UseCaseOutput,
 	Dependencies extends UseCaseCollection,
 	Context extends IBlueprintCollection | undefined,
+	Parts extends IBlueprintCollection | undefined = undefined,
 > = {
 	readonly [Kind]: "use-case";
 	readonly useCaseName: string;
@@ -2028,6 +2302,10 @@ type UseCaseStatics<
 	readonly access: AccessDeclaration | undefined;
 	/** Whether a call repeated with the same key is answered once, from the `idempotent` setting. */
 	readonly idempotent: boolean;
+	/** What each part of its answer must be, from the `parts` setting. @experimental */
+	readonly parts: Parts extends IBlueprintCollection
+		? IBlueprint<Parts>
+		: undefined;
 	/**
 	 * Runs a new instance and gives its response:
 	 * `new UseCase(input, { context }).execute(dependencies)`, with every
@@ -2073,6 +2351,25 @@ export type UseCaseConstructor<
 	UseCaseStatics<Input, Output, Dependencies, Context>;
 
 /**
+ * What `useCaseOf` gives with `parts`: an abstract class to extend,
+ * implementing `execute` as an `async *` generator or as an async method.
+ *
+ * @experimental
+ */
+export type PartsUseCaseConstructor<
+	Input extends IBlueprintCollection,
+	Output extends UseCaseOutput,
+	Dependencies extends UseCaseCollection,
+	Context extends IBlueprintCollection | undefined,
+	Parts extends IBlueprintCollection,
+> = (abstract new (
+	input: BlueprintInput<Input>,
+	...options: OptionsArgs<Context>
+) => AbstractPartsUseCase<Input, Output, Dependencies, Parts> &
+	UseCaseInstanceContext<Context>) &
+	UseCaseStatics<Input, Output, Dependencies, Context, Parts>;
+
+/**
  * What `useCaseOf` gives with `steps`: concrete, its `execute` interprets the
  * steps. A subclass may still override `execute`.
  */
@@ -2091,6 +2388,21 @@ export type StepsUseCaseConstructor<
 		): Promise<ResponseValue<Output>>;
 	}) &
 	UseCaseStatics<Input, Output, Dependencies, Context>;
+
+/** `Class` whose instances have `this.flags`, when the use case declares flags. */
+export type WithFlags<Class, Flags extends readonly AnyFlag[]> = [
+	Flags,
+] extends [readonly []]
+	? Class
+	: Class &
+			// A mixin takes `any[]`, so that its instance type joins that of the class.
+			(abstract new (
+				// biome-ignore lint/suspicious/noExplicitAny: the signature of a mixin
+				...args: any[]
+			) => {
+				/** The flags of the call, evaluated before `execute`. */
+				readonly flags: FlagValues<Flags>;
+			});
 
 /**
  * Declares an operation. With `steps` the class is concrete: its `execute`
@@ -2125,6 +2437,8 @@ export function useCaseOf<
 		| readonly UseCaseStep<NoInfer<Dependencies>>[]
 		| undefined = undefined,
 	Strict extends boolean = false,
+	Parts extends IBlueprintCollection | undefined = undefined,
+	const Flags extends readonly AnyFlag[] = readonly [],
 >(
 	settings: UseCaseDeclaration<
 		Input,
@@ -2132,11 +2446,18 @@ export function useCaseOf<
 		Dependencies,
 		Context,
 		Steps,
-		Strict
+		Strict,
+		Parts,
+		Flags
 	>,
-): [Steps] extends [undefined]
-	? UseCaseConstructor<Input, Output, Dependencies, Context>
-	: StepsUseCaseConstructor<Input, Output, Dependencies, Context>;
+): WithFlags<
+	[Steps] extends [undefined]
+		? [Parts] extends [IBlueprintCollection]
+			? PartsUseCaseConstructor<Input, Output, Dependencies, Context, Parts>
+			: UseCaseConstructor<Input, Output, Dependencies, Context>
+		: StepsUseCaseConstructor<Input, Output, Dependencies, Context>,
+	Flags
+>;
 export function useCaseOf(
 	settings: Parameters<typeof declareUseCase>[0],
 ): unknown {
@@ -2174,12 +2495,39 @@ export function useCaseOf(
 export function implementationOf<
 	Input extends IBlueprintCollection,
 	Output extends UseCaseOutput,
+	Parts extends IBlueprintCollection,
+	const Dependencies extends UseCaseCollection = Record<never, never>,
+	Context extends IBlueprintCollection | undefined = undefined,
+	const Flags extends readonly AnyFlag[] = readonly [],
+>(
+	contract: UseCaseContract<Input, Output, RouteDeclaration | undefined> & {
+		readonly parts: IBlueprint<Parts>;
+	},
+	settings?: UseCaseImplementation<
+		Input,
+		Output,
+		Dependencies,
+		Context,
+		undefined,
+		false,
+		Flags
+	> & {
+		readonly steps?: undefined;
+	},
+): WithFlags<
+	PartsUseCaseConstructor<Input, Output, Dependencies, Context, Parts>,
+	Flags
+>;
+export function implementationOf<
+	Input extends IBlueprintCollection,
+	Output extends UseCaseOutput,
 	const Dependencies extends UseCaseCollection = Record<never, never>,
 	Context extends IBlueprintCollection | undefined = undefined,
 	const Steps extends
 		| readonly UseCaseStep<NoInfer<Dependencies>>[]
 		| undefined = undefined,
 	Strict extends boolean = false,
+	const Flags extends readonly AnyFlag[] = readonly [],
 >(
 	contract: UseCaseContract<Input, Output, RouteDeclaration | undefined>,
 	settings?: UseCaseImplementation<
@@ -2188,11 +2536,15 @@ export function implementationOf<
 		Dependencies,
 		Context,
 		Steps,
-		Strict
+		Strict,
+		Flags
 	>,
-): [Steps] extends [undefined]
-	? UseCaseConstructor<Input, Output, Dependencies, Context>
-	: StepsUseCaseConstructor<Input, Output, Dependencies, Context>;
+): WithFlags<
+	[Steps] extends [undefined]
+		? UseCaseConstructor<Input, Output, Dependencies, Context>
+		: StepsUseCaseConstructor<Input, Output, Dependencies, Context>,
+	Flags
+>;
 export function implementationOf(
 	contract: unknown,
 	settings: unknown = {},
@@ -2246,6 +2598,7 @@ function settingsOfContract(
 	}
 	const { name, blueprint, response, route } = contract;
 	const { description, tags, deprecated, errors, idempotent, live } = contract;
+	const { parts } = contract as { readonly parts?: AnyBlueprint };
 	const presentation = declaredPresentationOf(contract);
 	return {
 		...(presentation === undefined ? {} : { presentation }),
@@ -2260,6 +2613,7 @@ function settingsOfContract(
 		errors,
 		idempotent,
 		...(live === undefined ? {} : { live }),
+		...(parts === undefined ? {} : { parts }),
 	};
 }
 
@@ -2269,6 +2623,7 @@ function declareUseCase(
 		IBlueprintCollection,
 		UseCaseOutput,
 		UseCaseCollection,
+		IBlueprintCollection | undefined,
 		IBlueprintCollection | undefined
 	> & { readonly steps?: unknown; readonly strictSteps?: unknown },
 ): unknown {
@@ -2346,12 +2701,27 @@ function declareUseCase(
 		const declared = routeDeclarationOf(settings.route, blueprint, response);
 		route = typeof declared === "string" ? invalidSetting(declared) : declared;
 	}
+	const { flags } = settings;
+	if (
+		flags !== undefined &&
+		(!Array.isArray(flags) ||
+			!flags.every((flag) => engineOf(flag) !== undefined) ||
+			new Set(flags.map((flag) => flag.name)).size !== flags.length)
+	) {
+		invalidSetting(
+			"Expected flags to be a list of flags made by flagOf, each name once.",
+		);
+	}
 	let access: AccessDeclaration | undefined;
 	if (settings.access !== undefined) {
 		const declared = accessDeclarationOf(settings.access, blueprint);
 		access = typeof declared === "string" ? invalidSetting(declared) : declared;
 		const tenant = tenantAccessIssue(access, dependencies);
 		if (tenant !== undefined) invalidSetting(tenant);
+		const asked = flags?.find((flag) => flag.name === access?.flag);
+		if (asked && typeof asked.default !== "boolean") {
+			invalidSetting("Expected access.flag to name a boolean flag.");
+		}
 	}
 	let limits: readonly UseCaseLimit[] | undefined;
 	if (settings.limits !== undefined) {
@@ -2376,9 +2746,19 @@ function declareUseCase(
 		});
 		live = typeof declared === "string" ? invalidSetting(declared) : declared;
 	}
+	const declaredParts = partsDeclarationOf(settings.parts, {
+		steps: settings.steps,
+		idempotent,
+		live,
+		route,
+	});
+	const parts =
+		typeof declaredParts === "string"
+			? invalidSetting(declaredParts)
+			: declaredParts;
 	if (settings.steps !== undefined) {
 		validateSteps(
-			{ name, blueprint, context, dependencies, errors, access },
+			{ name, blueprint, context, dependencies, errors, access, flags },
 			settings.steps,
 		);
 	}
@@ -2406,6 +2786,8 @@ function declareUseCase(
 		static readonly route = route;
 		static readonly access = access;
 		static readonly idempotent = idempotent;
+		static readonly parts = parts;
+		static readonly flags = flags && Object.freeze([...flags]);
 		static run(input: unknown = {}, options?: unknown): Promise<unknown> {
 			// biome-ignore lint/complexity/noThisInStatic: the class it is called on, a subclass
 			return runUseCase(this as unknown as AnyUseCaseClass, input, options);

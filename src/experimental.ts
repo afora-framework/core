@@ -11,8 +11,6 @@
 export { checkedUseCase } from "./core/application/checked";
 // promote when: with `jobOf`, what a tool checks an `every` or a `cron` by.
 export { scheduleProblemOf } from "./core/application/schedules";
-// promote when: with `AuditEntry`, the `audit` of an application and how
-// `describe` gives it.
 // promote when: with `outboxEvents`, the `delivery` of an application and how
 // `describe` gives it.
 // promote when: with the `delivery` of an application, once the declared
@@ -266,6 +264,11 @@ export {
 	IdempotencyKeyReused,
 	InvalidIdempotencyKey,
 } from "./core/output/exceptions";
+// promote when: with `AuditEntry`, the `audit` of an application and how
+// `describe` gives it.
+// promote when: once an application has served a sitemap and a
+// feed from these for one minor release; then they go to `@afora/core`.
+export { feed } from "./core/output/feed";
 // promote when: an application has read a queue of another system with it for
 // one minor release without a change to its options.
 export {
@@ -276,8 +279,29 @@ export {
 	type MessageToHandle,
 	messages,
 } from "./core/output/messages";
+// promote when: `mcpTools` and `modelTools` of `@afora/ai` have served the
+// same tools for one minor release without a change to their options.
+export {
+	type OperationTool,
+	type OperationToolCall,
+	type OperationToolResult,
+	type OperationTools,
+	type OperationToolsOptions,
+	operationToolsOf,
+} from "./core/output/operation-tools";
 // promote when: with `LiveLink`, for a sink that reads a query again.
 export { uncountedCallOf } from "./core/output/output";
+// promote when: with `feed`.
+export { sitemap } from "./core/output/sitemap";
+// promote when: with `sitemap` and `feed`.
+export type {
+	FeedOptions,
+	FeedValue,
+	SiteDocument,
+	SitemapEntry,
+	SitemapOptions,
+	SiteRow,
+} from "./core/output/types/site.interface";
 // promote when: with `sse` of `@afora/ws`, what the `stream` of a stage takes
 // and gives.
 export type {
@@ -296,6 +320,9 @@ export type {
 } from "./core/property/types/property-options.interface";
 // promote when: with `LiveLink`, for a sink that sends what a blueprint describes.
 export { sensitivePathOf } from "./core/record/sensitive";
+// promote when: with `sensitivePathOf`, for a formula that copies the values of
+// an entity and so cannot take one that holds another inside.
+export { entityClassesOf } from "./core/repository/references";
 // promote when: the use cases of a team are promoted, once a second application
 // has run on them (#643).
 export {
@@ -373,6 +400,15 @@ export type {
 // examples, the packages and the docs, and covered by a stable export. See
 // "Moved before 27.0" in `docs/api-tiers.md`.
 
+// promote when: with `flagOf`, how `describe` gives a flag.
+export type { FlagDescription } from "./core/application/types/application.interface";
+// promote when: with `localizedPluginOf`, for a formula that reads stored values
+// of localized fields, as one that publishes the languages one by one.
+export { localizedFieldsOf } from "./core/blueprint/has-localized";
+// promote when: with `localizedFieldsOf`.
+export { inLanguage, mapLocalized } from "./core/blueprint/in-language";
+// promote when: with `localizedPluginOf`, the client of contracts that answer localized fields.
+export type { LocalizedClientOf } from "./core/client/types/client.interface";
 // promote when: with `Delivery`, what the engine raises and reads.
 export { InvalidDeliveryRequest } from "./core/delivery/engine-exceptions";
 // promote when: with `Delivery`, what the engine raises and reads.
@@ -407,6 +443,39 @@ export type {
 // still change; `app.describe()` is the stable read of `versioned` and `expires`.
 // promote when: a stable signature needs to name it.
 export type { EntityStorageSettings } from "./core/entity/types/entity.interface";
+// promote when: with the `flags` of an application, how a flag is declared and
+// its rules are checked have not changed for one minor release.
+// promote when: with `flagOf`, what rules that do not pass a flag are refused with.
+export {
+	InvalidFlagDeclaration,
+	InvalidFlagRules,
+} from "./core/flags/exceptions";
+// promote when: with `InvalidFlagDeclaration`, what `flags` of an application takes.
+export { flagOf } from "./core/flags/flag";
+// promote when: with `FlagProvider`, once an application has kept its rules
+// through one for one minor release.
+export { inMemoryFlags, repositoryFlags } from "./core/flags/providers";
+// promote when: with `flagOf`, the shape of a rule set.
+export { ruleSetOf } from "./core/flags/rules";
+// promote when: with `flagOf`.
+// promote when: with `inMemoryFlags`.
+export type {
+	AnyFlag,
+	Flag,
+	FlagClaimValue,
+	FlagCondition,
+	FlagInputOf,
+	FlagProvider,
+	FlagRule,
+	FlagRuleSet,
+	FlagRulesRepository,
+	FlagStore,
+	FlagValueOf,
+	FlagValues,
+} from "./core/flags/types/flags.interface";
+// promote when: with `access.flag`, what a call is refused with when its flag
+// cannot be read.
+export { FlagUnavailable } from "./core/output/exceptions";
 // promote when: with `presentationIssuesOf`, the keys it checks against.
 export type {
 	PresentationIssue,
@@ -466,7 +535,9 @@ export type {
 // with `RepositoryOf<typeof Entity, [...]>` instead. The values these methods
 // take and give (`RepositoryPage`, `RepositoryCursorQuery`...) stay stable.
 // promote when: a stable signature or the docs name one of them.
+// promote when: with `localizedPluginOf`, the keys a query reads in one language.
 export type {
+	LocalizedPathOf,
 	RepositoryExists,
 	RepositoryExplain,
 	RepositoryFindCursor,
@@ -506,6 +577,11 @@ export {
 	type AccessChange,
 	accessChangesOf,
 } from "./core/use-case/access-change";
+// promote when: with `declareAs`, the shape of what it takes.
+export type { UseCaseDeclared } from "./core/use-case/declared";
+// promote when: a second package declares its use cases with it, and what
+// `describe` gives has not changed for one minor release.
+export { declareAs } from "./core/use-case/declared";
 // promote when: an application has kept its log for one minor release without a
 // change to the stored shape.
 export {
@@ -525,6 +601,10 @@ export {
 	TracedDelivery,
 	tracedDeliveriesOf,
 } from "./std/delivery";
+// promote when: the localized fields of #677 (reading, update, queries,
+// contracts and `afora.json`) have gone one minor release without a change of
+// shape.
+export { InvalidLanguages } from "./std/exceptions";
 // promote when: with `formulaEntriesOf`.
 export {
 	type FormulaVersionChange,
@@ -545,6 +625,18 @@ export {
 // promote when: two instances on a Postgres server have run it in CI for one
 // minor release without a change to the stored shape.
 export { IdempotencyKey, idempotencyKeysOf } from "./std/idempotency";
+// promote when: the localized fields of #677 (reading, update, queries,
+// contracts and `afora.json`) have gone one minor release without a change of
+// shape.
+export { localizedPluginOf } from "./std/localized";
+// promote when: with `localizedPluginOf`, what it takes and gives.
+export type {
+	LocalizedFactories,
+	LocalizedFactory,
+	LocalizedPlugin,
+	LocalizedPluginOptions,
+	LocalizedProperties,
+} from "./std/types/localized.interface";
 // promote when: with `export` and `import`, what their `storage` and their
 // report are.
 export type { TransferIssue, TransferStorage } from "./std/use-cases/transfer";

@@ -197,6 +197,39 @@ export function unreadText(): string {
 	return ` Not read, as they are not installed or are linked from outside the project: ${unread.slice(0, 5).join(", ")}${more > 0 ? ` and ${more} more` : ""}. Give the formulas of one with --formulas.`;
 }
 
+/** Whether the field of the option `key` of `formula` is sensitive. */
+const isSecret = (formula: AnyFormula, key: string): boolean =>
+	(
+		formula.options[key] as {
+			readonly field?: { readonly type?: { readonly sensitive?: boolean } };
+		}
+	)?.field?.type?.sensitive === true;
+
+const isEnvironmentName = (value: unknown): boolean =>
+	isObject(value) &&
+	Object.keys(value).join() === "env" &&
+	typeof value.env === "string" &&
+	value.env !== "";
+
+/**
+ * The first sensitive option a formula of `Entity` was given in code, which
+ * `describe()` does not show and a spec cannot hold.
+ */
+export function secretOptionOf(
+	Entity: unknown,
+): { readonly formula: string; readonly option: string } | undefined {
+	for (const descriptor of formulasOf(Entity)) {
+		const [held] =
+			Object.entries(descriptor.options ?? {}).find(
+				([, value]) => typeof value === "function",
+			) ?? [];
+		if (held !== undefined) {
+			return { formula: descriptor.name, option: held };
+		}
+	}
+	return undefined;
+}
+
 /** The entry of `formulas` that `value` writes; its mistakes go to `issues`. */
 function entryOf(
 	value: unknown,
@@ -223,7 +256,9 @@ function entryOf(
 			issue(
 				path,
 				"unknown_formula",
-				`"${name}" is not a formula. Available: ${formulaNames(catalog).join(", ")}.${unreadText()}`,
+				name === "illustrated"
+					? '"illustrated" of @afora/storage/images is declared in TypeScript: an afora.json cannot say it yet. Keep the entity, and what serves it, in TypeScript.'
+					: `"${name}" is not a formula. Available: ${formulaNames(catalog).join(", ")}.${unreadText()}`,
 				{ name, among: formulaNames(catalog) },
 			),
 		);
@@ -256,6 +291,16 @@ function entryOf(
 			),
 		);
 		return undefined;
+	}
+	const literal = Object.keys(options).find(
+		(key) => isSecret(formula, key) && !isEnvironmentName(options[key]),
+	);
+	if (literal !== undefined) {
+		return refuse(
+			[...path, literal],
+			"invalid_formula_option",
+			`"${literal}" of the formula "${name}" is sensitive: a spec never holds its value. Give { "env": "NAME" }, the variable of the environment that does.`,
+		);
 	}
 	const make = (catalog.context as Readonly<Record<string, unknown>>)[name];
 	const use =
@@ -727,7 +772,7 @@ class Expander {
 				issue(
 					["useCases", name],
 					"formula_conflict",
-					`The formula "${part.origin.formula}" of "${entity}" adds options to "${part.name}", which "${name}" would lose: serve it with "resources" of a command, or leave the options out of the entity with { "use": "${part.origin.formula}", "without": ["${part.name}"] }.`,
+					`The formula "${part.origin.formula}" of "${entity}" adds options to "${part.name}", which "${name}" would lose: serve it with "resources" of a command${part.kept ? "" : `, or leave the options out of the entity with { "use": "${part.origin.formula}", "without": ["${part.name}"] }`}.`,
 				),
 			);
 		}
@@ -1591,7 +1636,22 @@ const saidIn = (entry: object): string => {
 		package: _package,
 		...said
 	} = entry as Json;
-	return textOf(said);
+	// a package may tell plugins an afora.json names that no formula uses
+	const { useCasePlugins, gives } = said as {
+		useCasePlugins?: readonly { name: string }[];
+		gives?: { useCases?: Record<string, { plugin: string }> };
+	};
+	const used = new Set(
+		Object.values(gives?.useCases ?? {}).map(({ plugin }) => plugin),
+	);
+	return textOf({
+		...said,
+		...(useCasePlugins === undefined
+			? {}
+			: {
+					useCasePlugins: useCasePlugins.filter(({ name }) => used.has(name)),
+				}),
+	});
 };
 
 /** Whether a spec can list the formula of `descriptor`: a standard one, by itself and not by its name, or one of a package that says of itself what the package tells. */

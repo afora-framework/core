@@ -19,6 +19,7 @@ import type {
 	TextCondition,
 } from "@afora/core/adapters";
 import {
+	localizedPathOf,
 	matchesQuery,
 	parseWhere,
 	prefixRangeOf,
@@ -26,6 +27,7 @@ import {
 	selectRows,
 	sequenceCounterOf,
 	sequenceNumberOf,
+	valueAt,
 } from "@afora/core/adapters";
 import { type DynamoDBClient, GetItemCommand } from "@aws-sdk/client-dynamodb";
 import {
@@ -158,6 +160,8 @@ export type DynamoDbProvider = IRepositoryProvider & {
 		readonly sequences: true;
 		/** `true` unless the option `indexes` is `false`. */
 		readonly indexes: boolean;
+		/** Queries and indexes over one language of a localized field. */
+		readonly localized: true;
 		/**
 		 * The operators of `where` it serves: on the `orderBy` of the declared
 		 * index that serves the query, or beside `id` or a unique key.
@@ -902,7 +906,10 @@ export function dynamoDbProvider(
 		const layout = Object.freeze(
 			entries.map(([name, index], position) => {
 				// The sort key holds the value: a sensitive one cannot order it.
-				if (index.orderBy !== undefined && sensitive.includes(index.orderBy))
+				// One language of a localized field is as sensitive as the field.
+				const isSensitive = (key: string): boolean =>
+					sensitive.includes(localizedPathOf(context.entity, key)?.base ?? key);
+				if (index.orderBy !== undefined && isSensitive(index.orderBy))
 					invalid(
 						`The index "${name}" of "${context.name}" orders by a sensitive key.`,
 					);
@@ -921,7 +928,7 @@ export function dynamoDbProvider(
 					...(index.startsWith === undefined
 						? {}
 						: { startsWith: index.startsWith }),
-					hashed: index.where.some((key) => sensitive.includes(key)),
+					hashed: index.where.some(isSensitive),
 				};
 			}),
 		);
@@ -963,10 +970,10 @@ export function dynamoDbProvider(
 	): string {
 		const order =
 			index.startsWith !== undefined
-				? foldedOrderOf(data[index.startsWith])
+				? foldedOrderOf(valueAt(data, index.startsWith))
 				: index.orderBy === undefined
 					? undefined
-					: (data[index.orderBy] ?? null);
+					: (valueAt(data, index.orderBy) ?? null);
 		const sk = indexSortKeyOf(order, id);
 		if (byteLength(sk) > MAX_SORT_KEY_BYTES)
 			throw tooLong(context, "sort key", MAX_SORT_KEY_BYTES);
@@ -988,7 +995,7 @@ export function dynamoDbProvider(
 		const id = data.id;
 		if (typeof id !== "string") return attributes;
 		for (const index of layoutOf(context)) {
-			const values = index.where.map((key) => data[key]);
+			const values = index.where.map((key) => valueAt(data, key));
 			if (!values.every(isPresent)) continue;
 			const { pk, sk } = gsiAttributes(index.gsi);
 			attributes[pk] = indexPk(context, index, values);
@@ -1041,22 +1048,26 @@ export function dynamoDbProvider(
 			]),
 		);
 		[...keys].forEach((key, index) => {
-			const value = data[key];
+			const value = valueAt(data, key);
+			// One language of a localized field is read inside its map.
+			const path = localizedPathOf(context.entity, key);
+			const at = `#data.#k${index}${path ? `.#l${index}` : ""}`;
 			const name = () => {
 				names["#data"] = "data";
-				names[`#k${index}`] = key;
+				names[`#k${index}`] = path?.base ?? key;
+				if (path) names[`#l${index}`] = path.language;
 			};
 			if (!isPresent(value)) {
 				name();
 				values[":null"] = "NULL";
 				conditions.push(
-					`(attribute_not_exists(#data.#k${index}) OR attribute_type(#data.#k${index}, :null))`,
+					`(attribute_not_exists(${at}) OR attribute_type(${at}, :null))`,
 				);
 			} else if (["string", "number", "boolean"].includes(typeof value)) {
 				// Other values (objects) are not compared: the race is narrow.
 				name();
 				values[`:k${index}`] = value;
-				conditions.push(`#data.#k${index} = :k${index}`);
+				conditions.push(`${at} = :k${index}`);
 			}
 		});
 		try {
@@ -2407,9 +2418,9 @@ export function dynamoDbProvider(
 		assertIndexable(context, set, id) {
 			for (const index of layoutOf(context)) {
 				const sorted = index.startsWith ?? index.orderBy;
-				if (sorted !== undefined && isPresent(set[sorted]))
+				if (sorted !== undefined && isPresent(valueAt(set, sorted)))
 					indexSk(context, index, set, id);
-				const values = index.where.map((key) => set[key]);
+				const values = index.where.map((key) => valueAt(set, key));
 				if (values.every(isPresent)) indexPk(context, index, values);
 			}
 		},
@@ -2442,6 +2453,7 @@ export function dynamoDbProvider(
 			expiry: true,
 			scopes: true,
 			sequences: true,
+			localized: true,
 			indexes: gsis !== false,
 			operators: OPERATORS,
 			indexedOperators: true,

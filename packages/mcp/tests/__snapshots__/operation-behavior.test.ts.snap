@@ -1,0 +1,529 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`what mcpTools gives for each kind of operation its definitions (#370) 1`] = `
+[
+  {
+    "description": "The profile of a person. Requires an authenticated caller.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "owner": {
+          "type": "string",
+        },
+      },
+      "required": [
+        "owner",
+      ],
+      "type": "object",
+    },
+    "name": "p.behavior_profile",
+    "operation": "Behavior.profile",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "owner": {
+          "type": "string",
+        },
+      },
+      "required": [
+        "owner",
+      ],
+      "type": "object",
+    },
+  },
+  {
+    "description": "Behavior.verified Requires an authenticated caller with a verified email and the scopes: a, b.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object",
+    },
+    "name": "p.behavior_verified",
+    "operation": "Behavior.verified",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "by": {
+          "type": "string",
+        },
+      },
+      "required": [
+        "by",
+      ],
+      "type": "object",
+    },
+  },
+  {
+    "description": "Behavior.open Deprecated.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "size": {
+          "type": "number",
+        },
+      },
+      "type": "object",
+    },
+    "name": "p.behavior_open",
+    "operation": "Behavior.open",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+              },
+              "secret": {
+                "const": "********",
+                "type": "string",
+                "writeOnly": true,
+              },
+              "token": {
+                "const": "********",
+                "type": "string",
+                "writeOnly": true,
+              },
+            },
+            "required": [
+              "name",
+              "secret",
+            ],
+            "type": "object",
+          },
+          "type": "array",
+        },
+      },
+      "required": [
+        "items",
+      ],
+      "type": "object",
+    },
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Behavior.shapes",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "file": {
+          "format": "binary",
+          "type": "string",
+        },
+        "shape": {
+          "discriminator": {
+            "propertyName": "kind",
+          },
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "circle",
+                },
+                "radius": {
+                  "type": "number",
+                },
+              },
+              "required": [
+                "kind",
+                "radius",
+              ],
+              "type": "object",
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "square",
+                },
+                "side": {
+                  "type": "number",
+                },
+              },
+              "required": [
+                "kind",
+                "side",
+              ],
+              "type": "object",
+            },
+          ],
+        },
+      },
+      "required": [
+        "shape",
+      ],
+      "type": "object",
+    },
+    "name": "p.behavior_shapes",
+    "operation": "Behavior.shapes",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "nested": {
+          "additionalProperties": false,
+          "properties": {
+            "tags": {
+              "items": {
+                "type": "string",
+              },
+              "type": "array",
+            },
+          },
+          "required": [
+            "tags",
+          ],
+          "type": "object",
+        },
+        "password": {
+          "const": "********",
+          "type": "string",
+          "writeOnly": true,
+        },
+      },
+      "required": [
+        "password",
+        "nested",
+      ],
+      "type": "object",
+    },
+  },
+  {
+    "description": "Behavior.fails",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "how": {
+          "type": "string",
+        },
+      },
+      "required": [
+        "how",
+      ],
+      "type": "object",
+    },
+    "name": "p.behavior_fails",
+    "operation": "Behavior.fails",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "ok": {
+          "type": "boolean",
+        },
+      },
+      "required": [
+        "ok",
+      ],
+      "type": "object",
+    },
+  },
+]
+`;
+
+exports[`what mcpTools gives for each kind of operation its definitions (#370) 2`] = `
+[
+  {
+    "description": "Behavior.fails",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "how": {
+          "type": "string",
+        },
+      },
+      "required": [
+        "how",
+      ],
+      "type": "object",
+    },
+    "name": "behavior_fails",
+    "operation": "Behavior.fails",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "ok": {
+          "type": "boolean",
+        },
+      },
+      "required": [
+        "ok",
+      ],
+      "type": "object",
+    },
+  },
+]
+`;
+
+exports[`what mcpTools gives for each kind of operation its results and problems (#370) 1`] = `
+{
+  "again": {
+    "content": [
+      {
+        "text": "{"password":"********","nested":{"tags":["x"]}}",
+        "type": "text",
+      },
+    ],
+    "structuredContent": {
+      "nested": {
+        "tags": [
+          "x",
+        ],
+      },
+      "password": "********",
+    },
+  },
+  "anonymous": {
+    "content": [
+      {
+        "text": "{"type":"urn:afora:exception:Unauthenticated","title":"Unauthenticated","status":401,"detail":"Authentication is required.","layer":"output"}",
+        "type": "text",
+      },
+    ],
+    "isError": true,
+  },
+  "crash": {
+    "content": [
+      {
+        "text": "{"type":"urn:afora:exception:UnexpectedError","title":"UnexpectedError","status":500,"detail":"Internal error.","layer":"use-case"}",
+        "type": "text",
+      },
+    ],
+    "isError": true,
+  },
+  "declared": {
+    "content": [
+      {
+        "text": "{"type":"urn:afora:exception:Gone","title":"Gone","status":410,"detail":"It is gone.","layer":"use-case"}",
+        "type": "text",
+      },
+    ],
+    "isError": true,
+  },
+  "file": {
+    "content": [
+      {
+        "text": "{"type":"urn:afora:exception:InvalidUseCaseInput","title":"InvalidUseCaseInput","status":400,"detail":"Invalid UseCase input: \\"file\\" Expected a file (and 1 more).","layer":"use-case","issues":[{"path":["file"],"code":"invalid_value","message":"Expected a file"},{"path":["shape","kind"],"code":"invalid_value","message":"must be equal to one of the allowed values"}]}",
+        "type": "text",
+      },
+    ],
+    "isError": true,
+  },
+  "first": {
+    "content": [
+      {
+        "text": "{"ok":true}",
+        "type": "text",
+      },
+    ],
+    "structuredContent": {
+      "ok": true,
+    },
+  },
+  "invalid": {
+    "content": [
+      {
+        "text": "{"type":"urn:afora:exception:InvalidUseCaseInput","title":"InvalidUseCaseInput","status":400,"detail":"Invalid UseCase input: \\"other\\" is not declared (and 1 more).","layer":"use-case","issues":[{"path":["other"],"code":"undeclared_key","message":"is not declared"},{"path":["size"],"code":"invalid_value","message":"must be number"}]}",
+        "type": "text",
+      },
+    ],
+    "isError": true,
+  },
+  "limited": {
+    "content": [
+      {
+        "text": "{"type":"urn:afora:exception:UseCaseLimitReached","title":"UseCaseLimitReached","status":429,"detail":"Too many calls: try again later.","layer":"use-case","code":"limit_reached","retryAfter":60}",
+        "type": "text",
+      },
+    ],
+    "isError": true,
+  },
+  "noScope": {
+    "content": [
+      {
+        "text": "{"type":"urn:afora:exception:Forbidden","title":"Forbidden","status":403,"detail":"The caller may not do this.","layer":"output"}",
+        "type": "text",
+      },
+    ],
+    "isError": true,
+  },
+  "notOwner": {
+    "content": [
+      {
+        "text": "{"type":"urn:afora:exception:Forbidden","title":"Forbidden","status":403,"detail":"The caller may not do this.","layer":"output"}",
+        "type": "text",
+      },
+    ],
+    "isError": true,
+  },
+  "nullPrincipal": {
+    "content": [
+      {
+        "text": "{"type":"urn:afora:exception:Unauthenticated","title":"Unauthenticated","status":401,"detail":"Authentication is required.","layer":"output"}",
+        "type": "text",
+      },
+    ],
+    "isError": true,
+  },
+  "ok": {
+    "content": [
+      {
+        "text": "{"ok":true}",
+        "type": "text",
+      },
+    ],
+    "structuredContent": {
+      "ok": true,
+    },
+  },
+  "open": {
+    "content": [
+      {
+        "text": "[{"name":"size undefined limit 3","secret":"********"}]",
+        "type": "text",
+      },
+    ],
+    "structuredContent": {
+      "items": [
+        {
+          "name": "size undefined limit 3",
+          "secret": "********",
+        },
+      ],
+    },
+  },
+  "owner": {
+    "content": [
+      {
+        "text": "{"owner":"u1"}",
+        "type": "text",
+      },
+    ],
+    "structuredContent": {
+      "owner": "u1",
+    },
+  },
+  "second": {
+    "content": [
+      {
+        "text": "{"ok":true}",
+        "type": "text",
+      },
+    ],
+    "structuredContent": {
+      "ok": true,
+    },
+  },
+  "shapes": {
+    "content": [
+      {
+        "text": "{"password":"********","nested":{"tags":["x"]}}",
+        "type": "text",
+      },
+    ],
+    "structuredContent": {
+      "nested": {
+        "tags": [
+          "x",
+        ],
+      },
+      "password": "********",
+    },
+  },
+  "unknown": {
+    "content": [
+      {
+        "text": "{"type":"urn:afora:exception:NotFound","title":"NotFound","status":404,"detail":"Unknown tool \\"nope\\"."}",
+        "type": "text",
+      },
+    ],
+    "isError": true,
+  },
+  "unverified": {
+    "content": [
+      {
+        "text": "{"type":"urn:afora:exception:EmailNotVerified","title":"EmailNotVerified","status":403,"detail":"The email of this account is not verified.","layer":"use-case"}",
+        "type": "text",
+      },
+    ],
+    "isError": true,
+  },
+  "verified": {
+    "content": [
+      {
+        "text": "{"by":"u1"}",
+        "type": "text",
+      },
+    ],
+    "structuredContent": {
+      "by": "u1",
+    },
+  },
+}
+`;
+
+exports[`what mcpTools gives for each kind of operation its results and problems (#370) 2`] = `
+[
+  {
+    "principal": {
+      "emailVerified": true,
+      "scopes": [
+        "a",
+        "b",
+      ],
+      "subject": "u1",
+    },
+  },
+  {
+    "context": {
+      "userId": "u1",
+    },
+    "principal": {
+      "emailVerified": true,
+      "scopes": [
+        "a",
+        "b",
+      ],
+      "subject": "u1",
+    },
+  },
+  {
+    "context": {
+      "limit": 3,
+    },
+  },
+]
+`;
+
+exports[`what mcpTools gives for each kind of operation what its authenticator is asked, and how it fails (#370) 1`] = `
+{
+  "content": [
+    {
+      "text": "{"type":"urn:afora:exception:UnexpectedError","title":"UnexpectedError","status":500,"detail":"Internal error."}",
+      "type": "text",
+    },
+  ],
+  "isError": true,
+}
+`;
+
+exports[`what mcpTools gives for each kind of operation what its authenticator is asked, and how it fails (#370) 2`] = `
+[
+  [
+    "Behavior.profile",
+    "u1",
+    undefined,
+    true,
+  ],
+  [
+    "Behavior.profile",
+    "throw",
+    undefined,
+    false,
+  ],
+]
+`;

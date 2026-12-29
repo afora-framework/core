@@ -1,5 +1,9 @@
 # Changelog
 
+## 27.2.0-beta.7 — 2026-12-28
+
+- `where`, `orderBy` and declared indexes on one language of a localized field, `title.pt` (#677).
+
 ## 27.2.0-beta.6 — 2026-12-27
 
 - A repository with an index with `search` is refused when it is declared: DynamoDB finds no word inside a text (#662).

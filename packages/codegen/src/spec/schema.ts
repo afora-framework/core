@@ -188,6 +188,11 @@ export const fieldDefinition = Type.Union(
 					'A number create assigns, 1, 2, 3... (ctx.sequence), only in an entity: counted inside each value of the key "per", or in the whole repository with {}, and in each tenant of a scope. No input takes it, and it never changes.',
 			},
 		),
+		Type.Unsafe<object>({
+			type: "object",
+			required: ["localized"],
+			description: 'One per language: { "localized": "text" }.',
+		}),
 		Type.Object(
 			{ fields: FieldsOf, ...Modifiers },
 			{
@@ -1883,6 +1888,7 @@ const UseCaseRoute = Type.Object(
 					"Scalar response keys sent as cookies instead of in the body. An empty text removes the cookie.",
 			}),
 		),
+		cache: Type.Optional(Type.Literal("no-store")),
 		body: Type.Optional(
 			Type.Boolean({
 				default: false,
@@ -1898,15 +1904,23 @@ const UseCaseRoute = Type.Object(
 	},
 );
 
+const AccessFlag = Type.Optional(
+	Type.String({
+		description:
+			"A boolean flag of flags that must be on for the caller: off is a 403. Experimental.",
+	}),
+);
+
 const UseCaseAccess = Type.Union(
 	[
 		Type.Object(
-			{ public: Type.Literal(true) },
+			{ public: Type.Literal(true), flag: AccessFlag },
 			{ additionalProperties: false, description: "Anyone may call." },
 		),
 		Type.Object(
 			{
 				public: Type.Optional(Type.Literal(false)),
+				flag: AccessFlag,
 				scopes: Type.Optional(
 					StringList("Scopes the caller must have, all of them."),
 				),
@@ -2034,6 +2048,11 @@ const GenericUseCaseDeclaration = Type.Object(
 	},
 );
 
+const UseCaseParts = Type.Union(BlueprintRef.anyOf, {
+	description:
+		"What each part of an answer given in parts must be, yielded by async *execute() (docs/parts.md). Experimental.",
+});
+
 const WrittenUseCaseDeclaration = Type.Object(
 	{
 		description: Type.Optional(Type.String()),
@@ -2045,6 +2064,11 @@ const WrittenUseCaseDeclaration = Type.Object(
 		limits: Type.Optional(UseCaseLimits),
 		live: Type.Optional(UseCaseLive),
 		presentation: Presentation,
+		flags: Type.Optional(
+			StringList(
+				"The flags it reads, in this.flags or $flags.<name>. Experimental.",
+			),
+		),
 		versioned: Type.Optional(
 			Type.Boolean({
 				default: false,
@@ -2058,6 +2082,7 @@ const WrittenUseCaseDeclaration = Type.Object(
 				'A blueprint, or a list written as a field: "Article[]", { "type": "Article", "list": { "maxItems": 50 } } or { "fields": {...}, "list": true }. The use case then answers an array.',
 		}),
 		context: Type.Optional(BlueprintRef),
+		parts: Type.Optional(UseCaseParts),
 		dependencies: Type.Optional(
 			Type.Record(Type.String({ pattern: KEY }), Type.String(), {
 				description:
@@ -2211,6 +2236,64 @@ const MessagesOptions = Type.Object(
 	{ additionalProperties: false },
 );
 
+const SiteOptions = {
+	origin: Type.String({ description: '"https://site.example".' }),
+	maxAge: Type.Optional(Type.Integer({ minimum: 0, maximum: 3600 })),
+};
+const SiteInput = Type.Optional(Type.Record(Type.String(), Type.Unknown()));
+
+/** The options of the `sitemap` sink; `validateSpec` checks what they mean. */
+const SitemapOptions = Type.Object(
+	{
+		...SiteOptions,
+		path: Type.Optional(Type.String()),
+		entries: Type.Array(
+			Type.Object(
+				{
+					from: Type.String({ description: 'A public listing: "Site.pages".' }),
+					page: Type.String({ description: '"/posts/{slug}", of a row.' }),
+					lastmod: Type.Optional(Type.String()),
+					input: SiteInput,
+					languages: Type.Optional(Type.Array(Type.String(), { minItems: 1 })),
+				},
+				{ additionalProperties: false },
+			),
+		),
+		static: Type.Optional(Type.Array(Type.String())),
+	},
+	{ additionalProperties: false },
+);
+
+const Key = Type.String();
+
+/** The options of the `feed` sink; `validateSpec` checks what they mean. */
+const FeedOptions = Type.Object(
+	{
+		...SiteOptions,
+		path: Type.String(),
+		format: Type.Union([Type.Literal("atom"), Type.Literal("json")]),
+		from: Type.String({ description: 'A public listing: "Site.posts".' }),
+		title: Type.String(),
+		id: Type.Optional(Key),
+		limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
+		input: SiteInput,
+		map: Type.Object(
+			{
+				title: Key,
+				link: Key,
+				updated: Key,
+				id: Type.Optional(Key),
+				summary: Type.Optional(Key),
+				content: Type.Optional(Key),
+				published: Type.Optional(Key),
+				author: Type.Optional(Key),
+			},
+			{ additionalProperties: false, description: "Keys of the row." },
+		),
+	},
+	{ additionalProperties: false },
+);
+
 const PipeEntry = Type.Union(
 	[
 		Type.Object(
@@ -2219,6 +2302,20 @@ const PipeEntry = Type.Union(
 					description: "Runs the messages another system puts in a queue.",
 				}),
 				options: MessagesOptions,
+			},
+			{ additionalProperties: false },
+		),
+		Type.Object(
+			{
+				sink: Type.Literal("sitemap"),
+				options: SitemapOptions,
+			},
+			{ additionalProperties: false },
+		),
+		Type.Object(
+			{
+				sink: Type.Literal("feed"),
+				options: FeedOptions,
 			},
 			{ additionalProperties: false },
 		),
@@ -2286,10 +2383,89 @@ const OutputDeclaration = Type.Object(
 );
 
 /** The JSON Schema of `afora.json`, version 1. */
+const closed = { additionalProperties: false } as const;
+const text = () => Type.String();
+const optionalText = () => Type.Optional(Type.String());
+const Variable = Type.Object({ env: Type.String() }, closed);
+
+const Notifications = Type.Record(
+	Type.String({ pattern: "^[a-z][A-Za-z0-9]*$" }),
+	Type.Object(
+		{
+			blueprint: Type.String({ pattern: NAME }),
+			channels: Type.Object(
+				{
+					mail: Type.Optional(
+						Type.Object(
+							{ subject: text(), text: text(), html: optionalText() },
+							closed,
+						),
+					),
+					inApp: Type.Optional(
+						Type.Object(
+							{ title: text(), text: text(), link: optionalText() },
+							closed,
+						),
+					),
+					push: Type.Optional(
+						Type.Object(
+							{ title: text(), body: text(), link: optionalText() },
+							closed,
+						),
+					),
+					sms: Type.Optional(Type.Object({ text: text() }, closed)),
+				},
+				closed,
+			),
+			mutable: Type.Optional(Type.Boolean()),
+			defaults: Type.Optional(Type.Record(Type.String(), Type.Boolean())),
+			preferences: optionalText(),
+			inbox: Type.Optional(
+				Type.Object(
+					{ repository: text(), operation: text() },
+					{ ...closed, description: 'operation: "Command.op" of Box<Name>.' },
+				),
+			),
+			tenant: optionalText(),
+		},
+		closed,
+	),
+	{
+		description:
+			"Notices by name, strings with {{key}}; Notify<Name> is a dependency. Experimental.",
+	},
+);
+
+const NotificationChannels = Type.Object(
+	{
+		mail: Type.Optional(
+			Type.Object({ service: text(), from: optionalText() }, closed),
+		),
+		push: Type.Optional(
+			Type.Object(
+				{
+					vapid: Type.Object(
+						{ publicKey: Variable, privateKey: Variable, subject: text() },
+						closed,
+					),
+					subscriptions: text(),
+					hosts: Type.Optional(Type.Array(Type.String())),
+				},
+				closed,
+			),
+		),
+		sms: Type.Optional(Type.Object({ service: text() }, closed)),
+	},
+	{ ...closed, description: "What delivers each channel; keys only by env." },
+);
+
 export const specSchema = Type.Object(
 	{
 		$schema: Type.Optional(Type.String()),
 		version: Type.Literal(1),
+		languages: Type.Optional(
+			Type.Unsafe<object>({ description: '{ "default", "others": [] }' }),
+		),
 		name: Type.Optional(
 			Type.String({ description: "The name of the generated application." }),
 		),
@@ -2330,6 +2506,26 @@ export const specSchema = Type.Object(
 		queues: Type.Optional(Queues),
 		jobs: Type.Optional(Jobs),
 		schedules: Type.Optional(Schedules),
+		flags: Type.Optional(
+			Type.Record(
+				Type.String({ pattern: KEY }),
+				Type.Object(
+					{
+						field: FieldRef,
+						default: Type.Optional(Type.Unknown()),
+						visible: Type.Optional(Type.Boolean({ default: false })),
+					},
+					{ additionalProperties: false },
+				),
+				{
+					description:
+						'Flags by name: { "newCheckout": { "field": "boolean", "default": false, "visible": true } }. A visible flag is told to clients. Experimental.',
+				},
+			),
+		),
+		notifications: Type.Optional(Notifications),
+		notificationChannels: Type.Optional(NotificationChannels),
+		recipients: Type.Optional(ImportRef),
 		teams: Type.Optional(Teams),
 		subscriptions: Type.Optional(Subscriptions),
 		services: Type.Optional(Services),

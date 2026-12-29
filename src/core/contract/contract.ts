@@ -2,12 +2,14 @@ import { isBlueprint } from "../blueprint/is-blueprint";
 import { isBlueprintList } from "../blueprint/list";
 import type {
 	AnyBlueprint,
+	IBlueprint,
 	IBlueprintCollection,
 } from "../blueprint/types/blueprint.interface";
 import { isDeclaredException } from "../exception/exception";
 import { Kind } from "../symbols/kind";
 import { idempotentSettingOf } from "../use-case/idempotent";
 import { liveDeclarationOf } from "../use-case/live";
+import { partsDeclarationOf } from "../use-case/parts-declaration";
 import type { AnyUseCaseResponse, UseCaseOutput } from "../use-case/response";
 import { routeDeclarationOf } from "../use-case/route";
 import type { LiveDeclaration } from "../use-case/types/live.interface";
@@ -54,10 +56,14 @@ export function contractOf<
 	Output extends UseCaseOutput,
 	const Route extends RouteSettings | undefined = undefined,
 	const Live extends LiveDeclaration | undefined = undefined,
+	Parts extends IBlueprintCollection | undefined = undefined,
 >(
-	settings: ContractSettings<Input, Output, Route, Live>,
+	settings: ContractSettings<Input, Output, Route, Live, Parts>,
 ): UseCaseContract<Input, Output, ContractRouteOf<Route>> &
-	(Live extends LiveDeclaration ? { readonly live: Live } : unknown) {
+	(Live extends LiveDeclaration ? { readonly live: Live } : unknown) &
+	([Parts] extends [IBlueprintCollection]
+		? { readonly parts: IBlueprint<Parts> }
+		: unknown) {
 	if (typeof settings !== "object" || settings === null) {
 		throw new InvalidContractDeclaration({
 			source: "contractOf",
@@ -149,6 +155,13 @@ export function contractOf<
 		});
 		live = typeof declared === "string" ? invalid(declared) : declared;
 	}
+	const parts = partsDeclarationOf(settings.parts, {
+		steps: undefined,
+		idempotent: idempotent as boolean,
+		live,
+		route: route as RouteDeclaration | undefined,
+	});
+	if (typeof parts === "string") invalid(parts);
 	const contract = {
 		name,
 		blueprint,
@@ -160,6 +173,7 @@ export function contractOf<
 		idempotent,
 		versioned,
 		...(live === undefined ? {} : { live }),
+		...(parts === undefined ? {} : { parts }),
 		errors: Object.freeze([...errors]),
 	};
 	// Not enumerable: a copy (`{ ...contract }`) is the inline settings of
@@ -181,6 +195,7 @@ const SETTINGS = [
 	"idempotent",
 	"versioned",
 	"live",
+	"parts",
 	"errors",
 ];
 

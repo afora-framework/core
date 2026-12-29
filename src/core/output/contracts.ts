@@ -2,12 +2,14 @@ import { fieldOf } from "../blueprint/callable";
 import { clearedFieldOf } from "../blueprint/cleared";
 import { isBlueprint } from "../blueprint/is-blueprint";
 import { isBlueprintList } from "../blueprint/list";
+import { localizedInfoOf } from "../blueprint/localized-info";
 import { recordFieldOf } from "../blueprint/record-field";
 import type {
 	AnyBlueprint,
 	AnyRecordClass,
 	IBlueprintCollection,
 } from "../blueprint/types/blueprint.interface";
+import type { LocalizedInfo } from "../blueprint/types/localized.interface";
 import { isBlueprintVariant } from "../blueprint/variant";
 import {
 	EntityIdStrategy,
@@ -28,6 +30,7 @@ import { recordNameOf } from "../record/name";
 import { rawTypeOf } from "../schema/schema";
 import type { ISchema } from "../schema/types/schema.interface";
 import { InvalidOutputStage } from "./exceptions";
+import { visibleFlagsOf } from "./flag-client";
 import { type OperationRoute, operationRoutes } from "./openapi-sink";
 import type { HttpOptions } from "./types/http.interface";
 import type { OperationDescriptor } from "./types/output.interface";
@@ -64,6 +67,9 @@ const STANDARD = new Set([
 	"file",
 ]);
 
+/** The use case of the document that reads the visible flags. */
+const FLAGS_USE_CASE = "Flags";
+
 /** The id strategies a spec can name, by the name of the property of the strategy. */
 const ID_SPECS: Readonly<Record<string, string>> = {
 	uuid: "uuid",
@@ -77,7 +83,7 @@ const ID_SPECS: Readonly<Record<string, string>> = {
  * (`reservedDeclarationNames` of the codegen catalog, kept equal by a test).
  */
 export const RESERVED_NAMES: ReadonlySet<string> = new Set(
-	"Access App ApplicationAlreadyStarted ApplicationConflict ApplicationNotStarted Archivable Authenticatable BooleanProperty CommandEventFailed ContractCallFailed CreatedAt DateProperty DateTime DeletedAt DeletedEntity DuplicateApplicationDeclaration DuplicateOperation Email EntityHoldsFile EntityIdStrategy EntitySettings EntityUniqueKeys EntityVersion EventDefinition Exception ExceptionLayers ExpiresAt FileProperty Forbidden Id ImmutableEntityKey IncompatibleRecordPlugin IncompatibleUseCasePlugin Integer InvalidApplicationDeclaration InvalidApplicationEnvironment InvalidBlueprintValue InvalidBlueprintVariant InvalidClientDeclaration InvalidCommandContext InvalidCommandDeclaration InvalidCommandEnvironment InvalidContractDeclaration InvalidEntityExpiry InvalidEntitySchemaVersion InvalidEnvironment InvalidEventPayload InvalidEventPolicy InvalidFile InvalidFileOptions InvalidIdStrategy InvalidJsonData InvalidJsonSchema InvalidLogDeclaration InvalidMoneyAmount InvalidMoneyOptions InvalidOpenAPIModel InvalidOutputStage InvalidPropertyValue InvalidRecordDeclaration InvalidRecordJson InvalidRecordPlugin InvalidRecordValue InvalidRepositoryCursor InvalidRepositoryData InvalidRepositoryDeclaration InvalidRepositoryEntity InvalidRepositoryIncrement InvalidRepositoryPatch InvalidRepositoryQuery InvalidSchemaMigration InvalidSequence InvalidStoredSchemaVersion InvalidTraceDeclaration InvalidUrlOptions InvalidUseCaseDeclaration InvalidUseCaseDependencies InvalidUseCasePlugin InvalidUseCaseStep InvalidViewDeclaration InvalidViewValue InvalidWebhookSignature Ip JsonProperty Key LogLevels Logger MASK Meta NumberProperty Ownable OwnerId Password PasswordHasherRequired Phone PlainPassword PropertyInput PropertyRequired ProviderNotBound Providers Publishable PublisherNotBound RandomSourceRequired RecordPluginConflict RepositoryConcurrencyConflict RepositoryDeadlock RepositoryDeleteRestricted RepositoryEntityNotFound RepositoryIsFrozen RepositoryLimitExceeded RepositoryOf RepositoryScopeRequired RepositoryUniqueViolation RepositoryUsedOutsideApplication RepositoryWrittenOutsideApplication ReservedBlueprintKey ReservedEntityKey ReservedRecordKey Route SchemaLockMismatch SchemaProperty Serial SerialKey ServiceNotBound ServiceOf ServiceOutsideExecution Slug State Std StdEventPolicies StdRecordPlugins StdStages StdUseCases StringProperty SyncVerifyUnsupported Taggable TenantMismatch Text TextKey Unauthenticated UndeclaredBlueprintProperty UndeclaredRecordProperty UndeclaredStatus UnknownCommandOperation UnknownRecordPlugin UnknownUseCasePlugin UnregisteredApplicationReference UnregisteredRepositoryDependency UnregisteredUseCaseDependency UnstoredEntity UnsupportedIdentity UnsupportedSequence UnusedUseCaseReplacement UpdatedAt Url UseCaseAlreadyExecuted UseCaseEntityConflict UseCaseEntityNotFound UseCaseInvalidCredentials UseCaseLimitReached UseCaseUnavailable Uuid UuidKey WebhookSecretMissing".split(
+	"Access App ApplicationAlreadyStarted ApplicationConflict ApplicationNotStarted Archivable Authenticatable BooleanProperty CallAborted CommandEventFailed ContractCallFailed CreatedAt DateProperty DateTime DeletedAt DeletedEntity DuplicateApplicationDeclaration DuplicateOperation Email EntityHoldsFile EntityIdStrategy EntitySettings EntityUniqueKeys EntityVersion EventDefinition Exception ExceptionLayers ExpiresAt FileProperty Forbidden Id ImmutableEntityKey IncompatibleRecordPlugin IncompatibleUseCasePlugin Integer InvalidApplicationDeclaration InvalidApplicationEnvironment InvalidBlueprintValue InvalidBlueprintVariant InvalidClientDeclaration InvalidCommandContext InvalidCommandDeclaration InvalidCommandEnvironment InvalidContractDeclaration InvalidEntityExpiry InvalidEntitySchemaVersion InvalidEnvironment InvalidEventPayload InvalidEventPolicy InvalidFile InvalidFileOptions InvalidIdStrategy InvalidJsonData InvalidJsonSchema InvalidLogDeclaration InvalidMoneyAmount InvalidMoneyOptions InvalidOpenAPIModel InvalidOutputStage InvalidPropertyValue InvalidRecordDeclaration InvalidRecordJson InvalidRecordPlugin InvalidRecordValue InvalidRepositoryCursor InvalidRepositoryData InvalidRepositoryDeclaration InvalidRepositoryEntity InvalidRepositoryIncrement InvalidRepositoryPatch InvalidRepositoryQuery InvalidSchemaMigration InvalidSequence InvalidStoredSchemaVersion InvalidTraceDeclaration InvalidUrlOptions InvalidUseCaseDeclaration InvalidUseCaseDependencies InvalidUseCasePlugin InvalidUseCaseStep InvalidViewDeclaration InvalidViewValue InvalidWebhookSignature Ip JsonProperty Key LogLevels Logger MASK Meta NumberProperty Ownable OwnerId Password PasswordHasherRequired Phone PlainPassword PropertyInput PropertyRequired ProviderNotBound Providers Publishable PublisherNotBound RandomSourceRequired RecordPluginConflict RepositoryConcurrencyConflict RepositoryDeadlock RepositoryDeleteRestricted RepositoryEntityNotFound RepositoryIsFrozen RepositoryLimitExceeded RepositoryOf RepositoryScopeRequired RepositoryUniqueViolation RepositoryUsedOutsideApplication RepositoryWrittenOutsideApplication ReservedBlueprintKey ReservedEntityKey ReservedRecordKey Route SchemaLockMismatch SchemaProperty Serial SerialKey ServiceNotBound ServiceOf ServiceOutsideExecution Slug State Std StdEventPolicies StdRecordPlugins StdStages StdUseCases StringProperty SyncVerifyUnsupported Taggable TenantMismatch Text TextKey Unauthenticated UndeclaredBlueprintProperty UndeclaredRecordProperty UndeclaredStatus UnknownCommandOperation UnknownRecordPlugin UnknownUseCasePlugin UnregisteredApplicationReference UnregisteredRepositoryDependency UnregisteredUseCaseDependency UnstoredEntity UnsupportedIdentity UnsupportedSequence UnusedUseCaseReplacement UpdatedAt Url UseCaseAlreadyExecuted UseCaseEntityConflict UseCaseEntityNotFound UseCaseInvalidCredentials UseCaseLimitReached UseCaseUnavailable Uuid UuidKey WebhookSecretMissing".split(
 		" ",
 	),
 );
@@ -433,6 +439,34 @@ class ContractsWriter {
 		);
 	}
 
+	/** The `languages` of the document, those of the localized fields met. */
+	languages: Json | undefined;
+
+	/** A localized field: what each language holds, and the languages kept. */
+	private localized(field: AnyBlueprint, info: LocalizedInfo): JsonValue {
+		const languages: Json = {
+			default: info.default,
+			others: [...info.others],
+			...(Object.keys(info.fallback).length > 0
+				? { fallback: jsonOf(info.fallback) as Json }
+				: {}),
+		};
+		if (
+			this.languages !== undefined &&
+			JSON.stringify(this.languages) !== JSON.stringify(languages)
+		) {
+			this.problems.add(
+				'the localized fields have two sets of languages, and a spec has one "languages"',
+			);
+		}
+		this.languages = languages;
+		const one = this.field(field.properties[info.default]) as JsonValue;
+		return {
+			localized: one,
+			...(field.optional ? { optional: true } : {}),
+		};
+	}
+
 	/** A field of a blueprint, a record or a list, as the spec writes it. */
 	field(field: unknown): JsonValue {
 		const cleared = clearedFieldOf(field);
@@ -471,6 +505,8 @@ class ContractsWriter {
 			});
 		}
 		if (isBlueprint(field)) {
+			const localized = localizedInfoOf(field);
+			if (localized !== undefined) return this.localized(field, localized);
 			return {
 				fields: this.fields(field.properties as IBlueprintCollection),
 				...(field.optional ? { optional: true } : {}),
@@ -626,6 +662,15 @@ export function contractsDocumentFrom(
 			...(operation.live === undefined
 				? {}
 				: { live: { topics: [...operation.live.topics] } }),
+			...(operation.parts === undefined
+				? {}
+				: {
+						parts: {
+							fields: writer.fields(
+								operation.parts.properties as IBlueprintCollection,
+							),
+						},
+					}),
 			route: routeOf(route),
 			input: {
 				fields: writer.fields(
@@ -641,6 +686,33 @@ export function contractsDocumentFrom(
 						),
 					},
 			...(errors.length > 0 ? { errors } : {}),
+		};
+	}
+	// The visible flags, as the operation that reads them: the name of any other
+	// is told nowhere.
+	const flags = visibleFlagsOf(operations).flatMap((among) => among.flags);
+	if (flags.length > 0) {
+		writer.open = true;
+		if (Object.hasOwn(useCases, FLAGS_USE_CASE)) {
+			throw fail(
+				`${source}.contracts cannot serve both the use case "${FLAGS_USE_CASE}" and the one of that name that reads the visible flags: rename your use case, or declare no flag visible.`,
+			);
+		}
+		writer.claim(FLAGS_USE_CASE, "use case", FLAGS_USE_CASE);
+		useCases[FLAGS_USE_CASE] = {
+			route: {
+				method: "get",
+				path: `${(contracts.path ?? DEFAULT_CONTRACTS_PATH).replace(/\/$/, "")}/flags`,
+			},
+			input: { fields: {} },
+			response: {
+				fields: Object.fromEntries(
+					flags.map(({ name, field }) => {
+						writer.key(name);
+						return [name, writer.field(field)];
+					}),
+				),
+			},
 		};
 	}
 	for (const [name, Entity] of writer.shown) {
@@ -660,6 +732,7 @@ export function contractsDocumentFrom(
 	};
 	return {
 		version: 1,
+		...(writer.languages === undefined ? {} : { languages: writer.languages }),
 		...Object.fromEntries(
 			Object.entries(sections).filter(
 				([, section]) => Object.keys(section).length > 0,

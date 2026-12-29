@@ -1,5 +1,19 @@
 # Changelog
 
+## 27.2.0-beta.7 — 2026-12-28
+
+- A formula of a package that takes options, listed by its name alone, is generated as a call (`name({})`): it was generated as the bare factory, which threw `InvalidFormula` when the application loaded (#372).
+- `notifications`, `notificationChannels` and `recipients`, experimental: validated (`invalid_notification`, `literal_secret`), generated (`notifications.ts`) and extracted back (#372).
+- `init` suggests `.afora/` for `.gitignore`, and leaves the file as it is (#399).
+- The sinks `sitemap` and `feed`, experimental: in the schema, validated (their options, listings anyone may call, a source that answers one item, a mapped key that is sensitive), generated and extracted back (#679). Also as the `sitemap` and `feed` options of the sinks that serve HTTP, generated as the calls of the stages.
+- A sensitive option of a formula is `{ "env": "NAME" }` in a spec: a literal is refused, `afora env` lists the variable, and extraction refuses a value given in code (#676).
+- A route takes `cache: "no-store"`; formulas over an entity with localized fields are read, and one with options is called though none are given (#657).
+- `validateSpec` reports what `@afora/content` refuses as the application loads: a sensitive or encrypted key on an entry with revisions, its hard delete, and a tree that is not `versioned` (#657).
+- The formula `retrievable` and the use case `retrieve` of `@afora/rag` are validated, generated and extracted back; a subscription of a formula that runs in a tenant gets its context, and the `description` of a use case of a package is extracted only when the spec gave it (#402).
+- `useCases.<Name>.parts`, experimental: validated, generated, extracted back and written to the client (#675).
+- `languages` and `{ "localized": ... }`, experimental: validated, generated (`localized.ts`), extracted back and written into the client; an index may name a path as `title.pt` (#677).
+- `flags`, `access.flag` and `useCases.<Name>.flags`, experimental: validated (`invalid_flag`, `flag_conflict`, `unknown_flag`), generated (`flags.ts`), read by steps as `$flags.<name>`, and extracted back (#373).
+
 ## 27.2.0-beta.6 — 2026-12-27
 
 - `export`, `exportRun`, `import`, `importRun` and `transferStatus`, experimental: validated, generated and extracted back, with `storage` as a key of `services` (#665).

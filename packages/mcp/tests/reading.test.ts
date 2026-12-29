@@ -164,8 +164,9 @@ describe("afora_schema answers an outline (#466)", () => {
 		// Raised from 1_500: `access.tenant` (#363), `idempotent` and `versioned` (#371) and enqueue (#486), then for expressions (#358), cases (#359), each (#360), catch and retry (#361), computed values (#609), increment (#605), `limits` (#276), lock (#606), the change of several keys (#357), patch (#608), `include` (#355), try (#607) and service (#356).
 		// Raised from 2_400 with the three steps that write many rows (#664).
 		expect(await tokensOf("afora_schema", { kind: "useCase" })).toBeLessThan(
-			// Raised with access.verified (#667), and from 2_600 with `presentation` (#368).
-			2_700,
+			// Raised with access.verified (#667), from 2_600 with `presentation` (#368),
+			// and from 2_700 with `flags` and `access.flag` (#373).
+			2_750,
 		);
 		// Raised from 825 with `clearable` (#418), which every field holds.
 		// Raised from 840 with `derive` (#416), and from 880 with the `payload` of an event (#417).
@@ -203,8 +204,10 @@ describe("afora_schema answers an outline (#466)", () => {
 			expect(data.text).toContain(`\n  ${collection}?: { [name]: ${kind} }\n`);
 		}
 		// Per key, so that a new one brings its own budget.
+		// Raised from 32 with `notifications` and `notificationChannels`, whose
+		// shapes the outline writes out (#372).
 		expect(await tokensOf("afora_schema", {})).toBeLessThan(
-			32 * Object.keys(specSchema.properties).length,
+			33 * Object.keys(specSchema.properties).length,
 		);
 	});
 
@@ -326,7 +329,8 @@ describe("afora_catalog answers the names (#466)", () => {
 		// Raised from 1_480 with the messages of a queue (#489) and the audit log (#367).
 		// Raised with the sink of the messages of a queue (#489).
 		// Raised with the five use cases of files and their options (#665).
-		expect(await tokensOf("afora_catalog", {})).toBeLessThan(1_670);
+		// Raised from 1_670 with the stages `sitemap` and `feed` (#679).
+		expect(await tokensOf("afora_catalog", {})).toBeLessThan(1_680);
 	});
 
 	test('section "all" gives what {} gave, and takes no name (#466)', async () => {

@@ -34,7 +34,9 @@ export type FormulaChange =
 	| "untag"
 	| "register"
 	| "apiKeyCreate"
-	| "apiKeyRevoke";
+	| "apiKeyRevoke"
+	/** Reads rather than changes: the search of `searchable`. */
+	| "search";
 
 /** A use case a formula gives: a use case plugin, made for the repository of the entity. @experimental */
 export interface FormulaUseCase {
@@ -77,8 +79,14 @@ export interface FormulaParts {
 	readonly jobs?: Readonly<
 		Record<string, Omit<JobSettings, "run"> & { readonly run: string }>
 	>;
-	/** The subscriptions of those applications; `on` names an event of the entity, `run` a use case of the formula. */
-	readonly subscriptions?: Readonly<Record<string, SubscriptionSettings>>;
+	/**
+	 * The subscriptions of those applications; `on` names an event of the
+	 * entity, `run` a use case of the formula. With `tenant`, the context of
+	 * the run is given the tenant of the row, for a repository with a `scope`.
+	 */
+	readonly subscriptions?: Readonly<
+		Record<string, SubscriptionSettings & { readonly tenant?: true }>
+	>;
 	/** The views of those applications, given the entity, by name. */
 	readonly views?: Readonly<
 		Record<string, (entity: FormulaEntity) => AnyBlueprint>
@@ -183,7 +191,10 @@ type OptionValue<Spec> = Spec extends {
 	? BlueprintInput<{ readonly value: Field }> extends {
 			readonly value: infer Value;
 		}
-		? Value
+		? // A sensitive one may be read from a variable of the environment.
+			Field extends { readonly type: { readonly sensitive: true } }
+			? Value | { readonly env: string }
+			: Value
 		: never
 	: Spec extends { readonly type: "keys" }
 		? readonly string[]
@@ -281,6 +292,17 @@ export interface FormulaSettings<
 	/** The options it takes. One that has some is always called: `ctx.searchable({ ... })`. */
 	readonly options?: Options;
 	/**
+	 * Says that the formula holds the owner itself, on an entity with the
+	 * formula `ownable`: each use case, job, subscription and view it gives
+	 * changes and reads a row only as its owner may, or is one the owner is not
+	 * asked of, as an index kept by the application. Without it, `ownable`
+	 * refuses them. afora does not check it: a formula that says so wrongly
+	 * gives others the rows.
+	 *
+	 * @experimental
+	 */
+	readonly carriesOwner?: true;
+	/**
 	 * Its parts that its guarantees rest on: a list of those that `without` may
 	 * not drop nor `replace` change, or why for each, which who tries is told.
 	 */
@@ -329,6 +351,8 @@ export interface IFormula<
 	readonly description?: string;
 	readonly plugins: Plugins;
 	readonly options: Options;
+	/** Present only when it holds the owner of `ownable` itself. */
+	readonly carriesOwner?: true;
 	/** The parts that `without` may not drop. */
 	readonly keeps: readonly string[];
 	/** Why each part that cannot be replaced cannot; present only when it says so. */

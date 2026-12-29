@@ -262,6 +262,8 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `SubscriptionDescription` | type | experimental | `@afora/core/experimental` | How `app.describe()` gives a subscription. |
 | `Delivery` | value | experimental | `@afora/core/experimental` | What an application has to deliver: an entity, one row per destination. |
 | `DeliveryIndexes` | value | experimental | `@afora/core/experimental` | The index the engine reads `Delivery` by, for `drizzleTableOf`. |
+| `declareAs` | value | experimental | `@afora/core/experimental` | Says what a package declared a use case as, for `describe()`. |
+| `UseCaseDeclared` | type | experimental | `@afora/core/experimental` | What `declareAs` takes: a kind, a name and data. |
 | `deliveriesOf` | value | experimental | `@afora/core/experimental` | The repository of `Delivery`. |
 | `EVENT_STREAM_MEDIA_TYPE` | value | experimental | `@afora/core/experimental` | `text/event-stream`. |
 | `eventStreamFrame` | value | experimental | `@afora/core/experimental` | Writes one server-sent event. |
@@ -273,6 +275,10 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `LiveLinkRequest` | type | experimental | `@afora/core/experimental` | What a `LiveLink` is asked to follow. |
 | `liveTopicsOf` | value | experimental | `@afora/core/experimental` | The topics of a live query for an input. |
 | `sensitivePathOf` | value | experimental | `@afora/core/experimental` | The path of the first sensitive or encrypted key of a blueprint, at any depth. |
+| `entityClassesOf` | value | experimental | `@afora/core/experimental` | The entity classes the properties of a blueprint hold, at any depth. |
+| `inLanguage` | value | experimental | `@afora/core/experimental` | A value of a field read in one language. |
+| `localizedFieldsOf` | value | experimental | `@afora/core/experimental` | The languages of each localized field of a field, at any depth. |
+| `mapLocalized` | value | experimental | `@afora/core/experimental` | A value with each localized one in it replaced. |
 | `StreamOperation` | type | experimental | `@afora/core/experimental` | An operation as the caller of a stream may read it. |
 | `StageStream` | type | experimental | `@afora/core/experimental` | What the `stream` of a transform gives. |
 | `StreamCaller` | type | experimental | `@afora/core/experimental` | Who asked for a stream. |
@@ -373,6 +379,14 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `MessageMapping` | type | experimental | `@afora/core/experimental` | Input or context keys taken from a message. |
 | `MessagesHooks` | type | experimental | `@afora/core/experimental` | The function `messages` takes to make the input. |
 | `MessageEndpoint` | type | experimental | `@afora/core/experimental` | What the `messages` sink builds. |
+| `sitemap` | value | experimental | `@afora/core/experimental` | The sink that builds the sitemap of a site from public listings. |
+| `feed` | value | experimental | `@afora/core/experimental` | The sink that builds an Atom or JSON Feed of a public listing. |
+| `SitemapOptions` | type | experimental | `@afora/core/experimental` | Options of `sitemap`. |
+| `SitemapEntry` | type | experimental | `@afora/core/experimental` | A listing whose rows are pages. |
+| `FeedOptions` | type | experimental | `@afora/core/experimental` | Options of `feed`. |
+| `FeedValue` | type | experimental | `@afora/core/experimental` | Where a value of a feed item comes from. |
+| `SiteDocument` | type | experimental | `@afora/core/experimental` | What `sitemap` and `feed` build. |
+| `SiteRow` | type | experimental | `@afora/core/experimental` | A row as the functions of these sinks read it. |
 | `MessageToHandle` | type | experimental | `@afora/core/experimental` | A message given to `handle`. |
 | `queueContract` | value | experimental | `@afora/core/experimental` | Contract kit of the jobs over the database or a backend. |
 | `QueueContractOptions` | type | experimental | `@afora/core/experimental` | Options of `queueContract`. |
@@ -682,6 +696,7 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `MissingRecordPlugin`              | type  | stable       | `@afora/core`              | Type on the reader path: [Use cases](use-cases.md).                                                                    |
 | `MissingRepositoryAction`          | type  | stable       | `@afora/core`              | Type on the reader path: [Use cases](use-cases.md).                                                                    |
 | `UseCaseCompilation`               | type  | stable       | `@afora/core`              | Type on the reader path: [Use cases](use-cases.md).                                                                    |
+| `UseCasePartsCompilation`          | type  | experimental | `@afora/core`              | Reader path: [Use cases](use-cases.md#plugins).                                                                        |
 | `UseCaseContextOf`                 | type  | internal     | none                       | Marked `@internal`.                                                                                                    |
 | `UseCaseFieldPlan`                 | type  | stable       | `@afora/core`              | Type on the reader path: [Use cases](use-cases.md).                                                                    |
 | `UseCaseMaker`                     | type  | stable       | `@afora/core`              | Type on the reader path: [Use cases](use-cases.md).                                                                    |
@@ -864,6 +879,14 @@ Since 27.2.0-beta.5 (#669), the sessions of `login`, `refresh` and `logout` foll
 
 It does not cover `attempts`, `verified`, `device` and `factors` of `login`, `sessions` of `changePassword`, `passwordResetFinish` and `emailLinkFinish`, the plugin `sessionDevice`, `sessionList`, `sessionRevoke` and `sessionRevokeAll`, nor `auth.check`: all of them are experimental.
 
+## Answers in parts
+
+Since 27.2.0-beta.7 (#675), the `parts` of a use case and of a contract, `onPart` and `signal` of a call, `CallAborted`, `InvalidUseCasePart`, the types `CommandPartsOption`, `AbstractPartsUseCase` and `PartsUseCaseConstructor`, and `api.Name.parts` of a client are **experimental**, although they come from the stable entries. See [Answers in parts](parts.md).
+
+## Images
+
+Since 27.2.0-beta.7 (#678), the whole of `@afora/storage/images` and `@afora/storage/images/sharp`, and `memoryImageProcessor` and `imageProcessorContract` of `@afora/storage/testing`, are **experimental**. See [Images](images.md).
+
 ## `@afora/core/experimental`
 
 Every export of the entry (#305), with the condition its `// promote when:` comment states in `src/experimental.ts`. None is covered by the compatibility policy.
@@ -891,6 +914,8 @@ Every export of the entry (#305), with the condition its `// promote when:` comm
 | `SubscriptionDescription` | type | How `app.describe()` gives a subscription. | With `SubscriptionSettings`. |
 | `Delivery` | value | What an application has to deliver: an entity, one row per destination. | The outbox, jobs and schedules run on it, and two instances against a Postgres server have run in CI for a minor release without a change to the stored shape. |
 | `DeliveryIndexes` | value | The index the engine reads `Delivery` by, for `drizzleTableOf`. | With `Delivery`. |
+| `declareAs` | value | Says what a package declared a use case as, for `describe()`. | A second package declares its use cases with it. |
+| `UseCaseDeclared` | type | What `declareAs` takes: a kind, a name and data. | With `declareAs`. |
 | `deliveriesOf` | value | The repository of `Delivery`. | With `Delivery`. |
 | `EVENT_STREAM_MEDIA_TYPE` | value | `text/event-stream`. | With `eventStreamFrame`. |
 | `AuditEntry` | value | A write of an audited repository, as it is kept: an entity. See [Audit log](audit.md). | An application has kept its log for one minor release without a change to the stored shape. |
@@ -912,6 +937,10 @@ Every export of the entry (#305), with the condition its `// promote when:` comm
 | `LiveLinkRequest` | type | What a `LiveLink` is asked to follow. | With `LiveLink`. |
 | `liveTopicsOf` | value | The topics of a live query for an input. | With `LiveLink`. |
 | `sensitivePathOf` | value | The path of the first sensitive or encrypted key of a blueprint, at any depth. | With `LiveLink`, for a sink that sends what a blueprint describes. |
+| `entityClassesOf` | value | The entity classes the properties of a blueprint hold, at any depth. | With `sensitivePathOf`, for a formula that copies the values of an entity. |
+| `inLanguage` | value | A value of a field read in one language. | With `localizedPluginOf`, for a package that reads localized values. |
+| `localizedFieldsOf` | value | The languages of each localized field of a field, at any depth. | With `localizedPluginOf`, for a package that reads localized values. |
+| `mapLocalized` | value | A value with each localized one in it replaced. | With `localizedPluginOf`, for a package that reads localized values. |
 | `uncountedCallOf` | value | The options of a call that does not count in the `limits` of its use case. | With `LiveLink`, for a sink that reads a query again. |
 | `StreamOperation` | type | An operation as the caller of a stream may read it. | With `sse` of `@afora/ws`. |
 | `StageStream` | type | What the `stream` of a transform gives. | With `sse` of `@afora/ws`. |
@@ -985,6 +1014,14 @@ Every export of the entry (#305), with the condition its `// promote when:` comm
 | `MessagesOptions` | type | Options of `messages`. | With `messages`. |
 | `MessageMapping` | type | Input or context keys taken from a message. | With `messages`. |
 | `MessagesHooks` | type | The function `messages` takes to make the input. | With `messages`. |
+| `sitemap` | value | The sink that builds the sitemap of a site from public listings. | Once an application has served a sitemap and a feed from these for one minor release. |
+| `feed` | value | The sink that builds an Atom or JSON Feed of a public listing. | With `sitemap`. |
+| `SitemapOptions` | type | Options of `sitemap`. | With `sitemap`. |
+| `SitemapEntry` | type | A listing whose rows are pages. | With `sitemap`. |
+| `FeedOptions` | type | Options of `feed`. | With `sitemap`. |
+| `FeedValue` | type | Where a value of a feed item comes from. | With `sitemap`. |
+| `SiteDocument` | type | What `sitemap` and `feed` build. | With `sitemap`. |
+| `SiteRow` | type | A row as the functions of these sinks read it. | With `sitemap`. |
 | `MessageEndpoint` | type | What the `messages` sink builds. | With `messages`. |
 | `MessageToHandle` | type | A message given to `handle`. | With `messages`. |
 | `queueContract` | value | Contract kit of the jobs over the database or a backend. | With `queueBackendOf`, to `@afora/core/testing`. |
@@ -1015,6 +1052,20 @@ Every export of the entry (#305), with the condition its `// promote when:` comm
 | `RepositoryRestore`        | type  | Moved before 27.0: name the repository with `RepositoryOf` ([why](#moved-before-270)).                                | A stable signature or the docs name it.                                                                                           |
 | `RepositoryUpdate`         | type  | Moved before 27.0: name the repository with `RepositoryOf` ([why](#moved-before-270)).                                | A stable signature or the docs name it.                                                                                           |
 | `checkedUseCase` | value | Compares a use case written by hand with the declaration of its spec, for generated code. | What it compares has not changed for one minor release; then to `@afora/core/adapters`, as only generated code calls it. |
+| `localizedPluginOf` | value | The plugin of localized fields, `ctx.localizedOf` ([Localized fields](localized.md)). | A minor release without a change to what it declares, reads or queries. |
+| `LocalizedPlugin` | type | Type of `localizedPluginOf`. | With `localizedPluginOf`. |
+| `LocalizedPluginOptions` | type | Its languages. | With `localizedPluginOf`. |
+| `LocalizedFactories` | type | The `ctx` it adds. | With `localizedPluginOf`. |
+| `LocalizedFactory` | type | Type of `ctx.localizedOf`. | With `localizedPluginOf`. |
+| `LocalizedProperties` | type | The keys of a localized field. | With `localizedPluginOf`. |
+| `LocalizedPathOf` | type | The keys a query reads in one language, `title.pt`. | With `localizedPluginOf`. |
+| `LocalizedClientOf` | type | What `clientOf` returns: `ClientOf`, with `lang` on the calls that answer localized fields. | With `localizedPluginOf`. |
+| `operationToolsOf` | value | The operations as tools, for a sink for models and agents. | `mcpTools` and `modelTools` of `@afora/ai` have served the same tools for one minor release without a change to their options. |
+| `OperationTool` | type | One operation as a tool. | With `operationToolsOf`. |
+| `OperationToolCall` | type | What one call of a tool is made with. | With `operationToolsOf`. |
+| `OperationToolResult` | type | What a call of a tool gives. | With `operationToolsOf`. |
+| `OperationTools` | type | What `operationToolsOf` gives. | With `operationToolsOf`. |
+| `OperationToolsOptions` | type | Options of `operationToolsOf`. | With `operationToolsOf`. |
 
 ## `@afora/core/steps`
 

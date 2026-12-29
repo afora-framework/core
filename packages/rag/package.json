@@ -1,0 +1,204 @@
+{
+	"name": "@afora/rag",
+	"version": "27.2.0-beta.7",
+	"description": "Retrieval for afora: ports for an embedder, a vector store and a reranker, an in-memory vector store, a retriever that fuses a lexical and a vector ranking, and a fake embedder for tests. Experimental.",
+	"keywords": [
+		"afora",
+		"afora-tool",
+		"rag",
+		"retrieval",
+		"search",
+		"embeddings"
+	],
+	"author": "Alan Reis <alanreisanjo@gmail.com> (https://github.com/Hoyasumii)",
+	"license": "MIT",
+	"homepage": "https://github.com/afora-framework/core/tree/main/packages/rag#readme",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/afora-framework/core.git",
+		"directory": "packages/rag"
+	},
+	"type": "module",
+	"sideEffects": false,
+	"main": "./dist/index.js",
+	"module": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js",
+			"default": "./dist/index.js"
+		},
+		"./experimental": {
+			"types": "./dist/experimental.d.ts",
+			"import": "./dist/experimental.js",
+			"default": "./dist/experimental.js"
+		},
+		"./domain": {
+			"types": "./dist/domain.d.ts",
+			"import": "./dist/domain.js",
+			"default": "./dist/domain.js"
+		},
+		"./testing": {
+			"types": "./dist/testing.d.ts",
+			"import": "./dist/testing.js",
+			"default": "./dist/testing.js"
+		},
+		"./package.json": "./package.json"
+	},
+	"files": [
+		"dist",
+		"LICENSE"
+	],
+	"engines": {
+		"bun": ">=1.4.4",
+		"node": ">=22"
+	},
+	"afora": {
+		"services": [
+			{
+				"name": "retrievalSearch",
+				"module": "@afora/rag/domain",
+				"export": "retrievalSearch",
+				"description": "Who calls, for retrieve: name the service retrieval."
+			}
+		],
+		"formulas": [
+			{
+				"name": "retrievable",
+				"module": "@afora/rag/domain",
+				"export": "RagFormulas",
+				"version": "1.0.0",
+				"description": "Keeps the texts of an entity in a vector store, in step with its rows, to be found by meaning. Experimental.",
+				"options": {
+					"text": {
+						"type": "keys",
+						"kinds": [
+							"text"
+						]
+					},
+					"filters": {
+						"type": "keys",
+						"kinds": [
+							"text",
+							"boolean",
+							"integer"
+						],
+						"optional": true
+					}
+				},
+				"carriesOwner": true,
+				"useCasePlugins": [
+					{
+						"name": "retrievableReindex",
+						"version": "1.0.0",
+						"description": "Makes the vector store hold what a row of the entity is now, or nothing when it is gone: the run of the subscriptions of retrievable, refused when called otherwise. Experimental.",
+						"actions": [
+							"findById"
+						]
+					},
+					{
+						"name": "retrievableRebuild",
+						"version": "1.0.0",
+						"description": "Indexes every row of the entity again, a page of 100 in each call: give the next it answers as after until there is none. The last page removes the chunks of rows that are gone. Experimental.",
+						"actions": [
+							"findById",
+							"findCursor"
+						]
+					},
+					{
+						"name": "retrieve",
+						"version": "1.0.0",
+						"description": "Gives the entities of retrievable closest to a query that the caller may read, the best first: { items: [{ entity, score }] }. Experimental.",
+						"actions": [
+							"findById"
+						]
+					}
+				],
+				"gives": {
+					"useCases": {
+						"reindex": {
+							"plugin": "retrievableReindex",
+							"options": {
+								"text": {
+									"$option": "text"
+								},
+								"filters": {
+									"$option": "filters"
+								}
+							},
+							"access": {
+								"public": true
+							}
+						},
+						"rebuild": {
+							"plugin": "retrievableRebuild",
+							"options": {
+								"text": {
+									"$option": "text"
+								},
+								"filters": {
+									"$option": "filters"
+								}
+							}
+						}
+					},
+					"subscriptions": {
+						"indexOnCreated": {
+							"on": "retrievableCreated",
+							"run": "reindex",
+							"input": {
+								"id": "$event.id"
+							},
+							"tenant": true
+						},
+						"indexOnUpdated": {
+							"on": "retrievableUpdated",
+							"run": "reindex",
+							"input": {
+								"id": "$event.id"
+							},
+							"tenant": true
+						},
+						"indexOnDeleted": {
+							"on": "retrievableDeleted",
+							"run": "reindex",
+							"input": {
+								"id": "$event.id"
+							},
+							"tenant": true
+						}
+					},
+					"events": {
+						"onCreate": [
+							"retrievableCreated"
+						],
+						"onUpdate": [
+							"retrievableUpdated"
+						],
+						"onDelete": [
+							"retrievableDeleted"
+						]
+					}
+				}
+			}
+		]
+	},
+	"publishConfig": {
+		"access": "public",
+		"provenance": true
+	},
+	"scripts": {
+		"typecheck": "bun check",
+		"build": "rm -rf dist && bun build ./src/index.ts ./src/experimental.ts ./src/testing.ts ./src/domain.ts --outdir ./dist --target node --format esm --splitting --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
+		"test": "bun test"
+	},
+	"devDependencies": {
+		"@types/bun": "^1.4.4",
+		"typebox": "^1.4.3"
+	},
+	"peerDependencies": {
+		"@afora/core": ">=27.2.0-beta.7",
+		"typebox": "^1"
+	}
+}

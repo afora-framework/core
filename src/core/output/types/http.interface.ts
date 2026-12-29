@@ -6,7 +6,8 @@ import type {
 	RouteOptions,
 } from "../openapi-sink";
 import type { WebhookOptions } from "../webhook";
-import type { OperationDescriptor } from "./output.interface";
+import type { OperationDescriptor, SinkStage } from "./output.interface";
+import type { SiteDocument } from "./site.interface";
 
 /**
  * The options every sink that serves HTTP takes. JSON, so the stage can live
@@ -41,6 +42,16 @@ export interface HttpOptions extends RouteOptions {
 		readonly path?: string;
 		readonly access?: "public" | "all";
 		readonly include?: readonly string[];
+	};
+	/**
+	 * How an operation whose response has a localized field (`localizedOf`)
+	 * picks a language. `?lang=` asks for one always; `negotiate` reads
+	 * `Accept-Language` too, which browsers always send, and answers with
+	 * `Vary: Accept-Language`. Experimental.
+	 */
+	readonly languages?: {
+		/** @default false */
+		readonly negotiate?: boolean;
 	};
 	/**
 	 * Adds the `trace` to problems and the real `detail` to 5xx ones.
@@ -155,6 +166,16 @@ export interface HttpOptions extends RouteOptions {
 	 * on a sink whose requests have no `bytes`. See {@link WebhookOptions}.
 	 */
 	readonly webhooks?: { readonly [operationId: string]: WebhookOptions };
+	/**
+	 * The sitemap of the site, served with the routes: the stage `sitemap({ … })`
+	 * of `@afora/core/experimental`. Experimental.
+	 */
+	readonly sitemap?: SinkStage<SiteDocument>;
+	/**
+	 * A feed, or several, served with the routes: stages `feed({ … })` of
+	 * `@afora/core/experimental`. Experimental.
+	 */
+	readonly feed?: SinkStage<SiteDocument> | readonly SinkStage<SiteDocument>[];
 }
 
 /**
@@ -196,8 +217,16 @@ export interface HttpRequest {
 	/** A value a middleware of the server set for this request, by name. */
 	variable?(name: string): unknown;
 	/**
+	 * Whether the sink sends the `stream` of a result of an ordinary route, as
+	 * it comes, and cancels it when the client goes away: an operation with
+	 * `parts` then answers a request that accepts `text/event-stream` with
+	 * one. Without it, the answer is the final value. Experimental.
+	 */
+	readonly takesStream?: true;
+	/**
 	 * Aborted when the client goes away, for a stream that is not open yet: a
-	 * sink without it opens the stream, and then finds nobody to read it.
+	 * sink without it opens the stream, and then finds nobody to read it. It
+	 * aborts a call that answers in parts.
 	 */
 	readonly signal?: AbortSignal | undefined;
 	/** The request of the server itself, for an authenticator that needs it. */
@@ -214,8 +243,9 @@ export interface HttpResult {
 	/** The body, already serialized (sensitive values masked), or `null` for none. */
 	readonly body: string | null;
 	/**
-	 * The body of a route of `RouteTable.streams`, in place of `body`: sent as
-	 * it comes, and cancelled when the client goes away. Experimental.
+	 * The body of a route of `RouteTable.streams`, or of an operation that
+	 * answers in parts to a request that `takesStream`, in place of `body`:
+	 * sent as it comes, and cancelled when the client goes away. Experimental.
 	 */
 	readonly stream?: ReadableStream<Uint8Array>;
 }
@@ -268,12 +298,30 @@ export interface RouteTable {
 		handle(request?: Pick<HttpRequest, "header">): HttpResult;
 	};
 	/**
+	 * The route of the values of the visible flags for who asks, a `GET` of
+	 * `<contracts path>/flags`, when `contracts` is set and the application
+	 * declares a visible flag. Experimental.
+	 */
+	readonly flags?: {
+		readonly path: string;
+		/** Never rejects: an error is a problem result. */
+		handle(request: HttpRequest): Promise<HttpResult>;
+	};
+	/**
 	 * The streams of the stages of the output, each a `GET` of `path`, for a
 	 * sink that gives `streams` to `compileRoutes`. Experimental.
 	 */
 	readonly streams?: readonly {
 		readonly path: string;
 		/** Never rejects: an error is a problem result. */
+		handle(request: HttpRequest): Promise<HttpResult>;
+	}[];
+	/**
+	 * The documents of `sitemap` and `feed`, one entry for each path, routed
+	 * as a `get`. Absent without them. Experimental.
+	 */
+	readonly documents?: readonly {
+		readonly path: string;
 		handle(request: HttpRequest): Promise<HttpResult>;
 	}[];
 	/** The 404 problem for a request no route serves. */

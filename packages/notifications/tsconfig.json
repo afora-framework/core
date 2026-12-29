@@ -1,0 +1,20 @@
+{
+	"extends": "../../tsconfig.json",
+	"compilerOptions": {
+		"paths": {
+			"@afora/core": ["../../src/index.ts"],
+			"@afora/core/client": ["../../src/client.ts"],
+			"@afora/core/adapters": ["../../src/adapters.ts"],
+			"@afora/core/experimental": ["../../src/experimental.ts"],
+			"@afora/core/testing": ["../../src/testing/index.ts"],
+			"@afora/mail": ["../mail/src/index.ts"],
+			"@afora/mail/testing": ["../mail/src/testing.ts"],
+			"@afora/notifications": ["./src/index.ts"],
+			"@afora/notifications/mail": ["./src/mail.ts"],
+			"@afora/notifications/testing": ["./src/testing.ts"],
+			"@afora/notifications/web-push": ["./src/web-push.ts"]
+		}
+	},
+	"include": ["src", "tests"],
+	"exclude": ["node_modules", "dist"]
+}

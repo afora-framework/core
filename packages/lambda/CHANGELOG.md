@@ -1,5 +1,9 @@
 # Changelog
 
+## 27.2.0-beta.7 — 2026-12-28
+
+- A use case that answers in parts gives its response alone (#675).
+
 ## 27.2.0-beta.6 — 2026-12-27
 
 - A response of `text/event-stream` is answered with a 501 problem, `StreamNotSupported`, in place of holding the invocation until it times out (#674).

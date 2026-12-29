@@ -26,12 +26,17 @@ import {
 } from "../use-case/route";
 import type { RouteCookie } from "../use-case/types/route.interface";
 import { etagKeyOf } from "./etag";
+import { EVENT_STREAM_MEDIA_TYPE } from "./event-stream";
 import { InvalidOutputStage } from "./exceptions";
 import { fileKeysOf } from "./form";
+import { operationLanguagesOf } from "./openapi-language";
 import { PROBLEM_MEDIA_TYPE } from "./problem";
 import { sinkOf } from "./stage";
 import { statusOf } from "./status";
-import type { OperationDescriptor } from "./types/output.interface";
+import type {
+	OperationDescriptor,
+	StageContext,
+} from "./types/output.interface";
 
 const METHODS = ["get", "post", "put", "patch", "delete"] as const;
 /** An HTTP method an operation can be routed to. */
@@ -586,6 +591,18 @@ export interface OperationRoute {
 	readonly setCookies: { readonly [responseKey: string]: RouteCookie };
 }
 
+/** The static headers of a success: a route that says `no-store` keeps it. */
+function headersOf(
+	given: Readonly<Record<string, string>>,
+	cache: "no-store" | undefined,
+): Record<string, string> {
+	if (cache === undefined) return { ...given };
+	const others = Object.entries(given).filter(
+		([name]) => name.toLowerCase() !== "cache-control",
+	);
+	return { ...Object.fromEntries(others), "cache-control": cache };
+}
+
 /** Whether `name` is an input key that is a scalar property (no object, no list). */
 function isScalarKey(operation: OperationDescriptor, name: string): boolean {
 	return isScalarInputKey(operation.input, name);
@@ -714,7 +731,10 @@ export function operationRoutes(
 			parameters,
 			status,
 			statuses,
-			headers: { ...(responses[operation.id]?.headers ?? {}) },
+			headers: headersOf(
+				responses[operation.id]?.headers ?? {},
+				declared?.cache,
+			),
 			body,
 			query,
 			requestHeaders,
@@ -879,6 +899,7 @@ function responsesOf(
 	response: OpenAPISchema,
 	route: OperationRoute,
 	requestIdHeader: string | undefined,
+	languageHeaders: Readonly<Obj>,
 ): Obj {
 	const names = new Map<number, string[]>([
 		[400, []],
@@ -890,6 +911,11 @@ function responsesOf(
 		names.set(401, []);
 		if ((access.scopes?.length ?? 0) > 0 || access.owner) names.set(403, []);
 		if (access.verified) names.set(403, ["EmailNotVerified"]);
+	}
+	// The flag is never named: it may be one no client is told of.
+	if (access?.flag !== undefined) {
+		if (!names.has(403)) names.set(403, []);
+		names.set(503, []);
 	}
 	if (limitsForbid(operation) && !names.has(403)) names.set(403, []);
 	if (operation.versioned) names.set(409, []);
@@ -918,7 +944,7 @@ function responsesOf(
 				},
 			}
 		: {};
-	const successHeaders: Obj = { ...idHeaders };
+	const successHeaders: Obj = { ...idHeaders, ...languageHeaders };
 	// A route that sends its own ETag documents that one.
 	if (
 		etagKeyOf(operation.response) !== undefined &&
@@ -984,6 +1010,32 @@ function responsesOf(
 				};
 	}
 	return responses;
+}
+
+const PARTS_DESCRIPTION =
+	"Sent to a request whose Accept names text/event-stream: a `part` event for each part (its data is JSON, as x-afora-parts says), then one `result` event (the response, as JSON) or one `problem` event (a Problem), always last. The status of this answer is 200.";
+
+/** `responses`, with the stream of parts beside the JSON of the answer with status 200. */
+function withParts(responses: Obj, part: OpenAPISchema | undefined): Obj {
+	if (part === undefined) return responses;
+	const given = responses["200"] as
+		| { readonly content?: Obj }
+		| undefined
+		| { readonly description: string; readonly content?: Obj };
+	return {
+		...responses,
+		"200": {
+			description: "The parts of the answer, then the answer.",
+			...given,
+			content: {
+				...given?.content,
+				[EVENT_STREAM_MEDIA_TYPE]: {
+					schema: { type: "string", description: PARTS_DESCRIPTION },
+					"x-afora-parts": part,
+				},
+			},
+		},
+	};
 }
 
 /** The parameter `name` of an input key (its schema in `property`): in the path, the query, a header or a cookie. */
@@ -1100,203 +1152,234 @@ function requirementOf(requirement: SecurityRequirement): {
 export const openapi = sinkOf<OpenAPIDocument, OpenAPISinkOptions>({
 	name: "openapi",
 	validate,
-	build: (operations, options, { output }) => {
-		const routes = operationRoutes(operations, options);
-		const requestIdHeader = requestIdHeaderOf(options);
-		const security = options.security;
+	build: (operations, options, { output }) =>
+		openapiDocumentOf(operations, options, output, false),
+});
 
-		const records = new Set<AnyRecordClass>();
-		for (const operation of operations) {
-			collectRecords(operation.input.properties, records);
-			// A list response is collected from its item.
-			collectRecords(
-				responsePropertiesOf(operation.response) ?? {
-					"": operation.response,
-				},
-				records,
-			);
-		}
-		const models: Record<string, BlueprintField> = {};
-		const classes = new Map<string, AnyRecordClass>();
-		for (const record of records) {
-			const name = recordNameOf(record);
-			if (!COMPONENT_NAME.test(name) || name === "Problem") {
-				invalid(
-					`The record class "${name}" cannot be a component name; give the class a name that is not "Problem".`,
-				);
-			}
-			if (classes.has(name)) {
-				invalid(`Two record classes are named "${name}"; rename one.`);
-			}
-			classes.set(name, record);
-			models[name] = record;
-		}
-		for (const operation of operations) {
-			models[`${operation.id}#input`] = operation.input;
-			models[`${operation.id}#response`] = operation.response;
-		}
-		// A response is sent masked (`maskValueOf`), and described so.
-		const { schemas } = componentsOf(
-			models,
-			"#/components/schemas/",
-			(name) => name.endsWith("#response"),
-			(name) => name.endsWith("#input"),
-		) as {
-			schemas: Record<string, OpenAPISchema>;
-		};
+/**
+ * The document of the `openapi` sink; with `negotiate`, that of an HTTP output
+ * with `languages.negotiate`, which the sink alone cannot know of.
+ * @internal
+ */
+export function openapiDocumentOf(
+	operations: readonly OperationDescriptor[],
+	options: OpenAPISinkOptions,
+	output: StageContext["output"],
+	negotiate: boolean,
+): OpenAPIDocument {
+	const routes = operationRoutes(operations, options);
+	const requestIdHeader = requestIdHeaderOf(options);
+	const security = options.security;
 
-		const paths: Record<string, Record<string, unknown>> = {};
-		const operationIds = new Set<string>();
-		const components: Record<string, OpenAPISchema> = {};
-		for (const name of classes.keys())
-			components[name] = schemas[name] as OpenAPISchema;
-		components.Problem = problemSchema(
-			operations.some((operation) => operation.versioned === true),
-			operations.some(({ errors }) =>
-				errors.some(({ name }) => name === LIMIT),
-			),
+	const records = new Set<AnyRecordClass>();
+	for (const operation of operations) {
+		collectRecords(operation.input.properties, records);
+		if (operation.parts !== undefined) {
+			collectRecords(operation.parts.properties, records);
+		}
+		// A list response is collected from its item.
+		collectRecords(
+			responsePropertiesOf(operation.response) ?? {
+				"": operation.response,
+			},
+			records,
 		);
-
-		for (const operation of operations) {
-			const route = routes.get(operation.id) as OperationRoute;
-			const { method, path } = route;
-			const operationId = operation.id.replaceAll(".", "_");
-			if (operationIds.has(operationId)) {
-				invalid(`The operationId "${operationId}" is produced twice.`);
-			}
-			operationIds.add(operationId);
-			const slot = paths[path] ?? {};
-			paths[path] = slot;
-
-			const full = schemas[`${operation.id}#input`] as OpenAPISchema;
-			const required = new Set(full.required ?? []);
-			const hasBody = route.body;
-			// What is left for the body, or for the query of a get or delete.
-			const input = withoutKeys(full, [
-				...route.parameters,
-				...(hasBody ? route.query : []),
-				...Object.keys(route.requestHeaders),
-				...Object.keys(route.cookies),
-			]);
-			const response = withoutKeys(
-				schemas[`${operation.id}#response`] as OpenAPISchema,
-				Object.keys(route.setCookies),
+	}
+	const models: Record<string, BlueprintField> = {};
+	const classes = new Map<string, AnyRecordClass>();
+	for (const record of records) {
+		const name = recordNameOf(record);
+		if (!COMPONENT_NAME.test(name) || name === "Problem") {
+			invalid(
+				`The record class "${name}" cannot be a component name; give the class a name that is not "Problem".`,
 			);
-			const hasInput = Object.keys(input.properties ?? {}).length > 0;
-			const placed = (
-				keys: Readonly<Record<string, string>>,
-				where: "header" | "cookie",
-			) =>
-				Object.entries(keys).map(([key, name]) =>
-					parameterOf(
-						name,
-						full.properties?.[key] as OpenAPISchema,
-						where,
-						required.has(key),
-					),
-				);
-			const parameters = [
-				...route.parameters.map((name) =>
-					parameterOf(
-						name,
-						full.properties?.[name] as OpenAPISchema,
-						"path",
-						true,
-					),
+		}
+		if (classes.has(name)) {
+			invalid(`Two record classes are named "${name}"; rename one.`);
+		}
+		classes.set(name, record);
+		models[name] = record;
+	}
+	const languages = new Map(
+		operations.map((operation) => [
+			operation.id,
+			operationLanguagesOf(operation, negotiate),
+		]),
+	);
+	for (const operation of operations) {
+		models[`${operation.id}#input`] = operation.input;
+		models[`${operation.id}#response`] = operation.response;
+		// A part is sent masked, as a response.
+		if (operation.parts !== undefined) {
+			models[`${operation.id}#parts#response`] = operation.parts;
+		}
+	}
+	// A response is sent masked (`maskValueOf`), and described so.
+	const { schemas } = componentsOf(
+		models,
+		"#/components/schemas/",
+		(name) => name.endsWith("#response"),
+		(name) => name.endsWith("#input"),
+		(name) =>
+			name.endsWith("#response") &&
+			languages.get(name.slice(0, -"#response".length))?.oneLanguage === true,
+	) as {
+		schemas: Record<string, OpenAPISchema>;
+	};
+
+	const paths: Record<string, Record<string, unknown>> = {};
+	const operationIds = new Set<string>();
+	const components: Record<string, OpenAPISchema> = {};
+	for (const name of classes.keys())
+		components[name] = schemas[name] as OpenAPISchema;
+	components.Problem = problemSchema(
+		operations.some((operation) => operation.versioned === true),
+		operations.some(({ errors }) => errors.some(({ name }) => name === LIMIT)),
+	);
+
+	for (const operation of operations) {
+		const route = routes.get(operation.id) as OperationRoute;
+		const { method, path } = route;
+		const operationId = operation.id.replaceAll(".", "_");
+		if (operationIds.has(operationId)) {
+			invalid(`The operationId "${operationId}" is produced twice.`);
+		}
+		operationIds.add(operationId);
+		const slot = paths[path] ?? {};
+		paths[path] = slot;
+
+		const full = schemas[`${operation.id}#input`] as OpenAPISchema;
+		const required = new Set(full.required ?? []);
+		const hasBody = route.body;
+		// What is left for the body, or for the query of a get or delete.
+		const input = withoutKeys(full, [
+			...route.parameters,
+			...(hasBody ? route.query : []),
+			...Object.keys(route.requestHeaders),
+			...Object.keys(route.cookies),
+		]);
+		const response = withoutKeys(
+			schemas[`${operation.id}#response`] as OpenAPISchema,
+			Object.keys(route.setCookies),
+		);
+		const hasInput = Object.keys(input.properties ?? {}).length > 0;
+		const placed = (
+			keys: Readonly<Record<string, string>>,
+			where: "header" | "cookie",
+		) =>
+			Object.entries(keys).map(([key, name]) =>
+				parameterOf(
+					name,
+					full.properties?.[key] as OpenAPISchema,
+					where,
+					required.has(key),
 				),
-				...(hasBody
-					? route.query.map((name) =>
-							parameterOf(
-								name,
-								full.properties?.[name] as OpenAPISchema,
-								"query",
-								required.has(name),
-							),
-						)
-					: queryParametersOf(operation, input)),
-				...placed(route.requestHeaders, "header"),
-				...(operation.idempotent ? [IDEMPOTENCY_PARAMETER] : []),
-				// A route that reads If-Match into an input key documents it there.
-				...(operation.versioned &&
-				!Object.values(route.requestHeaders).some(
-					(name) => name.toLowerCase() === "if-match",
-				)
-					? [IF_MATCH_PARAMETER]
-					: []),
-				...placed(route.cookies, "cookie"),
-			];
-			const explicit = security?.operations?.[operation.id];
-			const access = operation.access;
-			const guarded = access !== undefined && access.public !== true;
-			if (guarded && explicit === false) {
-				invalid(
-					`openapi.security.operations["${operation.id}"] is false, but ${operation.useCase} declares an access that the output enforces.`,
-				);
-			}
-			// The scheme the declared access is documented under: the default
-			// one, else the only one.
-			const schemeNames = Object.keys(security?.schemes ?? {});
-			const scheme =
-				security?.default?.scheme ??
-				(schemeNames.length === 1 ? schemeNames[0] : undefined);
-			const requirement =
-				explicit !== undefined
-					? explicit
-					: guarded && scheme !== undefined
-						? { scheme, scopes: access.scopes ?? [] }
-						: access?.public === true && security?.default
-							? false
-							: undefined;
-			slot[method] = {
-				operationId,
-				summary: operation.id,
-				...(operation.description
-					? { description: operation.description }
-					: {}),
-				...(operation.tags.length > 0 ? { tags: [...operation.tags] } : {}),
-				...(operation.deprecated ? { deprecated: true } : {}),
-				...(!hasBody || parameters.length > 0 ? { parameters } : {}),
-				...(hasBody && hasInput
-					? {
-							requestBody: {
-								// A delete may send no body when nothing in it is required.
-								required:
-									method !== "delete" || (input.required ?? []).length > 0,
-								// A file is sent in a multipart body, as its binary string.
-								content: {
-									[hasFile(input) ? "multipart/form-data" : "application/json"]:
-										{ schema: input },
+			);
+		const parameters = [
+			...route.parameters.map((name) =>
+				parameterOf(
+					name,
+					full.properties?.[name] as OpenAPISchema,
+					"path",
+					true,
+				),
+			),
+			...(hasBody
+				? route.query.map((name) =>
+						parameterOf(
+							name,
+							full.properties?.[name] as OpenAPISchema,
+							"query",
+							required.has(name),
+						),
+					)
+				: queryParametersOf(operation, input)),
+			...placed(route.requestHeaders, "header"),
+			...(operation.idempotent ? [IDEMPOTENCY_PARAMETER] : []),
+			// A route that reads If-Match into an input key documents it there.
+			...(operation.versioned &&
+			!Object.values(route.requestHeaders).some(
+				(name) => name.toLowerCase() === "if-match",
+			)
+				? [IF_MATCH_PARAMETER]
+				: []),
+			...placed(route.cookies, "cookie"),
+			...(languages.get(operation.id)?.parameters ?? []),
+		];
+		const explicit = security?.operations?.[operation.id];
+		const access = operation.access;
+		const guarded = access !== undefined && access.public !== true;
+		if (guarded && explicit === false) {
+			invalid(
+				`openapi.security.operations["${operation.id}"] is false, but ${operation.useCase} declares an access that the output enforces.`,
+			);
+		}
+		// The scheme the declared access is documented under: the default
+		// one, else the only one.
+		const schemeNames = Object.keys(security?.schemes ?? {});
+		const scheme =
+			security?.default?.scheme ??
+			(schemeNames.length === 1 ? schemeNames[0] : undefined);
+		const requirement =
+			explicit !== undefined
+				? explicit
+				: guarded && scheme !== undefined
+					? { scheme, scopes: access.scopes ?? [] }
+					: access?.public === true && security?.default
+						? false
+						: undefined;
+		slot[method] = {
+			operationId,
+			summary: operation.id,
+			...(operation.description ? { description: operation.description } : {}),
+			...(operation.tags.length > 0 ? { tags: [...operation.tags] } : {}),
+			...(operation.deprecated ? { deprecated: true } : {}),
+			...(!hasBody || parameters.length > 0 ? { parameters } : {}),
+			...(hasBody && hasInput
+				? {
+						requestBody: {
+							// A delete may send no body when nothing in it is required.
+							required:
+								method !== "delete" || (input.required ?? []).length > 0,
+							// A file is sent in a multipart body, as its binary string.
+							content: {
+								[hasFile(input) ? "multipart/form-data" : "application/json"]: {
+									schema: input,
 								},
 							},
-						}
-					: {}),
-				responses: responsesOf(
+						},
+					}
+				: {}),
+			responses: withParts(
+				responsesOf(
 					operation,
 					output.statuses,
 					response,
 					route,
 					requestIdHeader,
+					languages.get(operation.id)?.headers ?? {},
 				),
-				...(requirement === false
-					? { security: [] }
-					: requirement
-						? { security: [requirementOf(requirement)] }
-						: {}),
-			};
-		}
-
-		return {
-			openapi: "3.1.0",
-			info: options.info,
-			...(options.servers ? { servers: options.servers } : {}),
-			...(security?.default
-				? { security: [requirementOf(security.default)] }
-				: {}),
-			paths,
-			components: {
-				schemas: components,
-				...(security ? { securitySchemes: security.schemes } : {}),
-			},
+				schemas[`${operation.id}#parts#response`],
+			),
+			...(requirement === false
+				? { security: [] }
+				: requirement
+					? { security: [requirementOf(requirement)] }
+					: {}),
 		};
-	},
-});
+	}
+
+	return {
+		openapi: "3.1.0",
+		info: options.info,
+		...(options.servers ? { servers: options.servers } : {}),
+		...(security?.default
+			? { security: [requirementOf(security.default)] }
+			: {}),
+		paths,
+		components: {
+			schemas: components,
+			...(security ? { securitySchemes: security.schemes } : {}),
+		},
+	};
+}

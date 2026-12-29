@@ -33,6 +33,16 @@
 					"type": "guide"
 				},
 				{
+					"title": "Localized fields",
+					"path": "docs/localized.md",
+					"type": "guide"
+				},
+				{
+					"title": "Sitemap and feed",
+					"path": "docs/feeds.md",
+					"type": "guide"
+				},
+				{
 					"title": "Presentation",
 					"path": "docs/presentation.md",
 					"type": "guide"
@@ -63,6 +73,11 @@
 					"type": "guide"
 				},
 				{
+					"title": "Answers in parts",
+					"path": "docs/parts.md",
+					"type": "guide"
+				},
+				{
 					"title": "Views over contracts",
 					"path": "docs/views.md",
 					"type": "guide"
@@ -78,6 +93,11 @@
 					"type": "guide"
 				},
 				{
+					"title": "Content",
+					"path": "docs/content.md",
+					"type": "guide"
+				},
+				{
 					"title": "Plans, seats and meters",
 					"path": "docs/plans-and-seats.md",
 					"type": "guide"
@@ -88,13 +108,38 @@
 					"type": "guide"
 				},
 				{
+					"title": "Notifications",
+					"path": "docs/notifications.md",
+					"type": "guide"
+				},
+				{
 					"title": "File storage",
 					"path": "docs/storage.md",
 					"type": "guide"
 				},
 				{
+					"title": "Images",
+					"path": "docs/images.md",
+					"type": "guide"
+				},
+				{
 					"title": "Cache",
 					"path": "docs/cache.md",
+					"type": "guide"
+				},
+				{
+					"title": "Language models",
+					"path": "docs/ai.md",
+					"type": "guide"
+				},
+				{
+					"title": "Threads and messages",
+					"path": "docs/chat.md",
+					"type": "guide"
+				},
+				{
+					"title": "Retrieval",
+					"path": "docs/rag.md",
 					"type": "guide"
 				},
 				{
@@ -227,6 +272,11 @@
 					"title": "Schedules",
 					"path": "docs/schedules.md",
 					"type": "concept"
+				},
+				{
+					"title": "Feature flags",
+					"path": "docs/flags.md",
+					"type": "guide"
 				},
 				{ "title": "Logging", "path": "docs/logging.md", "type": "concept" },
 				{ "title": "Tracing", "path": "docs/tracing.md", "type": "concept" },
@@ -392,6 +442,11 @@
 					"type": "reference"
 				},
 				{
+					"title": "@afora/content",
+					"path": "packages/content/README.md",
+					"type": "reference"
+				},
+				{
 					"title": "@afora/mail",
 					"path": "packages/mail/README.md",
 					"type": "reference"
@@ -409,6 +464,26 @@
 				{
 					"title": "@afora/cache",
 					"path": "packages/cache/README.md",
+					"type": "reference"
+				},
+				{
+					"title": "@afora/ai",
+					"path": "packages/ai/README.md",
+					"type": "reference"
+				},
+				{
+					"title": "@afora/rag",
+					"path": "packages/rag/README.md",
+					"type": "reference"
+				},
+				{
+					"title": "@afora/embed-local",
+					"path": "packages/embed-local/README.md",
+					"type": "reference"
+				},
+				{
+					"title": "@afora/vector-sqlite",
+					"path": "packages/vector-sqlite/README.md",
 					"type": "reference"
 				},
 				{

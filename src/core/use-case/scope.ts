@@ -1,6 +1,7 @@
 import type { AuditedCall } from "../audit/types/audit.interface";
 import type { CurrentDeliveryInfo } from "../delivery/current";
 import type { EntityEvent } from "../entity/event";
+import type { FlagsHeld } from "../flags/key";
 import type { ILogger } from "../logger/logger";
 import type { IRepositoryProvider } from "../repository/types/repository.interface";
 import type { ITracer, ITraceSpan } from "../tracing/tracing";
@@ -50,8 +51,12 @@ export interface ExecutionScope {
 	 * shared by every use case the call runs.
 	 */
 	readonly services?: Map<string, Promise<unknown>>;
+	/** The flags of the call, shared by every use case it runs. */
+	readonly flags?: FlagsHeld;
 	/** The context of the call (that of the command), for the factories of services. */
 	readonly context?: unknown;
+	/** The `signal` the caller of the command gave, read by every use case and service. */
+	readonly signal?: AbortSignal;
 	/** Who calls and the native request, when an output runs the command. */
 	readonly origin?: CallOrigin;
 	/** The delivery the call runs for, read by the `CurrentDelivery` dependency. */
@@ -113,6 +118,13 @@ export const TenantScopesKey: unique symbol = Symbol(
 export const UncountedKey: unique symbol = Symbol("afora.call.uncounted");
 
 /**
+ * Key of the options of `command.run` that carries the flags an `access.flag`
+ * already read for the call, so that its use cases see the same values. Not
+ * exported by the package.
+ */
+export const FlagsKey: unique symbol = Symbol("afora.call.flags");
+
+/**
  * Key of the options of `command.run` that carries the delivery the call
  * runs for. Not exported by the package: only the engine of an application
  * gives it.
@@ -125,6 +137,19 @@ export const CurrentDeliveryKey: unique symbol = Symbol("afora.call.delivery");
  * output learns it. Not exported by the package.
  */
 export const StatusKey: unique symbol = Symbol("afora.call.status");
+
+/**
+ * Key of the options of the constructor of the use case a command runs that
+ * takes its `PartsCall`. Not part of the scope: a use case it calls gets none.
+ */
+export const PartsKey: unique symbol = Symbol("afora.call.parts");
+
+/**
+ * Key of the options of the constructor of a use case run as a dependency,
+ * that holds the execution of who calls it: where its `signal` comes from
+ * when the call gave none.
+ */
+export const CallerKey: unique symbol = Symbol("afora.use-case.caller");
 
 /**
  * Key of the options of `command.run` that takes a function to call with

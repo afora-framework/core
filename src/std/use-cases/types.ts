@@ -76,6 +76,7 @@ import type {
 	Text,
 } from "../properties/primitives";
 import type { DateTime } from "../properties/time";
+import type { LocalizedDefault } from "../types/localized.interface";
 import type { AuditLogMaker, AuditOfMaker } from "./audit.types";
 import type { TransferStorage } from "./transfer";
 
@@ -723,7 +724,17 @@ type SensitiveKey<Repository> =
 				readonly type: { readonly sensitive: true };
 			}
 				? Key
-				: never;
+				: Props<Repository>[Key] extends {
+							readonly properties: infer Properties;
+						}
+					? // A localized field of a sensitive property.
+						Extract<
+							Properties[keyof Properties],
+							LocalizedDefault & { readonly type: { readonly sensitive: true } }
+						> extends never
+						? never
+						: Key
+					: never;
 	  }[KeyOf<Repository>];
 
 /** Whether an entity may have no value for `Field`. */
@@ -738,17 +749,39 @@ type MayBeAbsent<Field> = Field extends { readonly optional: true }
 			: false
 		: false;
 
+/** A localized field as `update` takes it: any of its languages, `null` removing one. */
+type SomeLanguages<Field> = Field extends {
+	readonly properties: infer Properties extends IBlueprintCollection;
+}
+	? {
+			[Language in keyof Properties]: Properties[Language] extends LocalizedDefault &
+				AnyPropertyConstructor
+				? OptionalProperty<Properties[Language]>
+				: ClearableField<Properties[Language]>;
+		}
+	: never;
+
 /** `Field` as `update` takes it: absent to stay as it is, and `null` to clear an optional one. */
 type Changed<Field extends BlueprintField> =
+	// Only an object field can be localized: a property costs this one test.
+	Field extends { readonly properties: infer Properties }
+		? Extract<Properties[keyof Properties], LocalizedDefault> extends never
+			? ChangedWhole<Field>
+			: MayBeAbsent<Field> extends true
+				? ClearableField<IBlueprint<SomeLanguages<Field>>>
+				: IBlueprint<SomeLanguages<Field>, true>
+		: ChangedWhole<Field>;
+
+type ChangedWhole<Field extends BlueprintField> =
 	MayBeAbsent<Field> extends true ? ClearableField<Field> : Optional<Field>;
 
 /** The input of `update`: the id, and each change key that is not sensitive, optional; `null` clears one the entity may lack. */
-type UpdateInput<Repository> = {
+type UpdateInput<Repository, Omitted = never> = {
 	readonly [Key in
 		| "id"
 		| Exclude<
 				ChangeKey<Repository>,
-				SensitiveKey<Repository>
+				SensitiveKey<Repository> | Omitted
 		  > as Key extends "id"
 		? Key
 		: HoldsEntity<Props<Repository>[Key]> extends true
@@ -919,6 +952,7 @@ export type UpdateMaker = <
 	Repository extends AnyRepository,
 	const Options extends StdEntityOptions<Repository> &
 		Pick<StdCreateOptions<Repository>, "relations"> = None,
+	const Omitted extends KeyOf<Repository> = never,
 	const Owner = undefined,
 	const Dependencies extends UseCaseCollection = None,
 >(
@@ -926,8 +960,8 @@ export type UpdateMaker = <
 	options?: Options &
 		Hookable<
 			Repository,
-			Expected<Repository, UpdateInput<Repository>>,
-			never,
+			Expected<Repository, UpdateInput<Repository, Omitted>>,
+			Omitted,
 			None,
 			Owner,
 			Dependencies,
@@ -936,7 +970,7 @@ export type UpdateMaker = <
 ) => EntityUseCase<
 	Repository,
 	Options,
-	Expected<Repository, UpdateInput<Repository>>,
+	Expected<Repository, UpdateInput<Repository, Omitted>>,
 	Dependencies
 >;
 

@@ -19,6 +19,7 @@ import type {
 	IEventPublisher,
 } from "../../event-policy/types/event-policy.interface";
 import type { ExceptionLayers } from "../../exception/enums/exception-layers";
+import type { AnyFlag, FlagProvider } from "../../flags/types/flags.interface";
 import type {
 	FormulaDescriptor,
 	FormulaOrigin,
@@ -200,6 +201,23 @@ export interface ApplicationSettings<
 	 * last extended application that has one; none by default.
 	 */
 	readonly trace?: ITracer;
+	/**
+	 * The flags of the application, each under its name: every flag a use case
+	 * declares in `flags` is one of them. An application that extends it
+	 * inherits them.
+	 *
+	 * @experimental
+	 */
+	readonly flags?: Readonly<Record<string, AnyFlag>>;
+	/**
+	 * Where the rules of the flags are read from: `inMemoryFlags()`,
+	 * `repositoryFlags(repository)` or your own `FlagProvider`. Without one,
+	 * every flag has its default. A repository it reads that is registered in
+	 * `repositories` is bound as the others are.
+	 *
+	 * @experimental
+	 */
+	readonly flagProvider?: FlagProvider;
 	/**
 	 * The runtime services of everything it runs: its use cases, commands and
 	 * outputs, the entities they build, its repositories. Each service given
@@ -843,6 +861,12 @@ export type FieldDescription =
 			readonly optional: boolean;
 			readonly clearable?: true;
 			readonly fields: Readonly<Record<string, FieldDescription>>;
+			/** The languages of a localized field (`localizedOf`), one key of `fields` each. */
+			readonly localized?: {
+				readonly default: string;
+				readonly others: readonly string[];
+				readonly fallback: Readonly<Record<string, readonly string[]>>;
+			};
 	  }
 	| {
 			readonly kind: "record" | "entity";
@@ -984,6 +1008,18 @@ export interface UseCaseDependencyDescription {
 	readonly ref: string;
 }
 
+/** A flag of an application, as `describe()` gives it. @experimental */
+export interface FlagDescription {
+	/** The application that declares it. */
+	readonly from: string;
+	/** What its value is. */
+	readonly field: FieldDescription;
+	/** Absent for an optional flag that has no value without a rule. */
+	readonly default?: unknown;
+	/** Present when a client may be told of it. */
+	readonly visible?: true;
+}
+
 /** A use case: its metadata, fields and what it depends on. */
 export interface UseCaseDescription {
 	readonly from: string;
@@ -998,6 +1034,8 @@ export interface UseCaseDescription {
 	readonly presentation?: UseCasePresentation;
 	/** Who may call it, from the `access` setting or `@Access`. */
 	readonly access?: AccessDeclaration;
+	/** The names of the flags it reads, from the `flags` setting. @experimental */
+	readonly flags?: readonly string[];
 	/** How many times it may be called, from the `limits` setting. */
 	readonly limits?: readonly UseCaseLimit[];
 	/**
@@ -1018,15 +1056,18 @@ export interface UseCaseDescription {
 	/** The response, when it is a list made by `listOf` rather than a blueprint. */
 	readonly responseList?: Extract<FieldDescription, { readonly kind: "list" }>;
 	readonly context?: FieldsDescription;
+	/** What each part of its answer holds, when it declares `parts`. @experimental */
+	readonly parts?: FieldsDescription;
 	/**
-	 * The names of the registered blueprints that are the `input`, `response`
-	 * or `context` (their fields stay described above). Absent for the ones
+	 * The names of the registered blueprints that are the `input`, `response`,
+	 * `context` or `parts` (their fields stay described above). Absent for the ones
 	 * that are not registered.
 	 */
 	readonly refs?: {
 		readonly input?: string;
 		readonly response?: string;
 		readonly context?: string;
+		readonly parts?: string;
 	};
 	/** A registered exception, or one exported by the package, by name. */
 	readonly errors: readonly (
@@ -1056,6 +1097,12 @@ export interface UseCaseDescription {
 		readonly options: Readonly<Record<string, unknown>>;
 		/** The declared index of the repository that serves what it reads, when it says one does. */
 		readonly index?: string;
+	};
+	/** What a package declared it as, with `declareAs`: data a tool reads back. @experimental */
+	readonly declared?: {
+		readonly kind: string;
+		readonly name: string;
+		readonly value: unknown;
 	};
 	/** For a probe of `healthCheckOf` or `readinessCheckOf`: which one, and the time limit of readiness. */
 	readonly probe?: {
@@ -1217,6 +1264,13 @@ export interface ApplicationDescription {
 	readonly jobs?: Readonly<Record<string, JobDescription>>;
 	/** Its schedules (inherited ones included), by name; present only when it has some. */
 	readonly schedules?: Readonly<Record<string, ScheduleDescription>>;
+	/**
+	 * Its flags (inherited ones included), by name; present only when it has
+	 * some.
+	 *
+	 * @experimental
+	 */
+	readonly flags?: Readonly<Record<string, FlagDescription>>;
 	/**
 	 * The teams of its standard use cases (inherited ones included), by name;
 	 * present only when it has some.

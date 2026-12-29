@@ -53,7 +53,8 @@ export type TimedCase = { scenario: string; kind: Kind; runs: Timed[] };
  * of a case take turns in every round, in the order given, so that whatever
  * slows the machine down for a moment slows them all; the guard divides the
  * times of a round by that of its reference, timed next to them, and takes
- * the median of these ratios (`pairedRatio`).
+ * the median of these ratios (`pairedRatio`). With `swap`, they take their
+ * turns backwards on every other round, so that none is always first.
  */
 export function timeCases(
 	cases: Array<{
@@ -61,6 +62,7 @@ export function timeCases(
 		kind: Kind;
 		contenders: Contender[];
 	}>,
+	{ rounds = ROUNDS, swap = false } = {},
 ): TimedCase[] {
 	const timed = cases.map(({ scenario, kind, contenders }) => ({
 		scenario: scenario.id,
@@ -81,9 +83,9 @@ export function timeCases(
 			};
 		}),
 	}));
-	for (let round = 0; round < ROUNDS; round++) {
+	for (let round = 0; round < rounds; round++) {
 		for (const { runs } of timed) {
-			for (const run of runs) {
+			for (const run of swap && round % 2 ? runs.toReversed() : runs) {
 				// Before its first timing, a contender runs long enough for the
 				// engine to optimize it (see `warmUp`): sampled too early, a
 				// function can stay unoptimized, and slow, for every round.

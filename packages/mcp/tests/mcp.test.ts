@@ -93,6 +93,7 @@ describe("the server", () => {
 			"afora_generate",
 			"afora_project",
 			"afora_schema",
+			"afora_search",
 			"afora_spec_read",
 			"afora_spec_remove",
 			"afora_spec_upsert",
@@ -1198,9 +1199,11 @@ export const label = transformOf({
 		const { client } = await withStages();
 		const catalog = await client.call("afora_catalog", { section: "all" });
 		expect(catalog.data.stages.map((s: { name: string }) => s.name)).toEqual([
+			"feed",
 			"messages",
 			"openapi",
 			"select",
+			"sitemap",
 			"label",
 		]);
 		const guide = (

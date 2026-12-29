@@ -18,6 +18,7 @@ import type {
 	IUseCasePlugin,
 	UseCaseCompilation,
 	UseCaseMaker,
+	UseCasePartsCompilation,
 	UseCasePluginSettings,
 	UseCaseTargetInfo,
 } from "./types/plugin.interface";
@@ -40,7 +41,10 @@ const formulaMakers = new WeakMap<
 export interface UseCaseAround {
 	/** What tells it from another: the class is made once for each. */
 	readonly key: Readonly<Record<string, unknown>>;
-	/** The compilation with it; `keeps` when what it writes stands though it throws. */
+	/**
+	 * The compilation with it; `keeps` when what it writes stands though it
+	 * throws. It refuses one without steps.
+	 */
 	readonly apply: (
 		compiled: UseCaseCompilation,
 		keeps: boolean,
@@ -98,6 +102,41 @@ export function isUseCasePlugin(value: unknown): value is AnyUseCasePlugin {
 	);
 }
 
+/** The `execute` that runs the `stream` of a plugin. */
+const streaming = new WeakSet<object>();
+
+/**
+ * What `UseCase` runs of what a plugin compiled: its steps, or the `execute`
+ * of its `stream`; `undefined` when its `execute` is hand-written. @internal
+ */
+export function compiledRunOf(UseCase: unknown): object | undefined {
+	const { execute } = (UseCase as { readonly prototype: { execute?: object } })
+		.prototype;
+	return execute !== undefined && streaming.has(execute)
+		? execute
+		: interpretedStepsOf(UseCase);
+}
+
+/** The `execute` of a use case that answers with what `stream` gives. */
+function executeStream(stream: UseCasePartsCompilation["stream"]) {
+	async function* execute(
+		this: {
+			readonly input: unknown;
+			readonly context: unknown;
+			readonly signal: AbortSignal;
+		},
+		dependencies: unknown,
+	) {
+		return yield* stream(this.input, {
+			dependencies,
+			context: this.context,
+			signal: this.signal,
+		});
+	}
+	streaming.add(execute);
+	return execute;
+}
+
 /** Whether `UseCase` still runs what the plugin that made it, or a class it extends, compiled. @internal */
 export function isAsMade(UseCase: AnyUseCaseClass): boolean {
 	let made: unknown = UseCase;
@@ -105,8 +144,8 @@ export function isAsMade(UseCase: AnyUseCaseClass): boolean {
 		made = Object.getPrototypeOf(made);
 	}
 	if (typeof made !== "function") return false;
-	const steps = interpretedStepsOf(UseCase);
-	return steps !== undefined && steps === interpretedStepsOf(made);
+	const run = compiledRunOf(UseCase);
+	return run !== undefined && run === compiledRunOf(made);
 }
 
 /**
@@ -158,7 +197,8 @@ export function onceMade(target: UseCaseTargetInfo, record: () => void): void {
 /**
  * A use case that is made for a repository. `settings.compile` gets what is
  * known of the repository and its entity (`UseCaseTargetInfo`) and the
- * options of the call, and gives the settings of `useCaseOf` with `steps`;
+ * options of the call, and gives the settings of `useCaseOf` with `steps`,
+ * or with `parts` and a `stream` that yields them (experimental);
  * `settings.requires` lists the actions and record plugins it cannot do
  * without. The plugin's `make(repository, options)` gives the class, the
  * same for the same repository and equal options.
@@ -168,7 +208,8 @@ export function onceMade(target: UseCaseTargetInfo, record: () => void): void {
  * repository is accepted and the class is `AnyUseCaseClass`.
  *
  * Throws `InvalidUseCasePlugin` for a name that is not an identifier, a
- * version that is not semantic or a `compile` that is not a function.
+ * version that is not semantic or a `compile` that is not a function, and
+ * `make` for a compilation with both `steps` and `stream`, or neither.
  */
 export function useCasePluginOf<
 	const Name extends string,
@@ -285,7 +326,21 @@ export function useCasePluginOf<
 		}
 		assertStoredKeys(target, options, requires);
 		const compiled = compile(target, options);
-		const { index, versioned, postOnly, ...own } = compiled;
+		const { index, versioned, postOnly, stream, ...own } =
+			compiled as UseCaseCompilation & {
+				readonly stream?: UseCasePartsCompilation["stream"];
+			};
+		if ((own.steps === undefined) === (stream === undefined)) {
+			return invalid("compile gives either steps or parts and stream");
+		}
+		if (
+			stream !== undefined &&
+			(own.parts === undefined ||
+				Object.prototype.toString.call(stream) !==
+					"[object AsyncGeneratorFunction]")
+		) {
+			return invalid("stream is an async generator function, and needs parts");
+		}
 		// Fields of the entity, taken one by one: the blueprint of the input
 		// does not say which the entity declares sensitive.
 		const input = own.blueprint;
@@ -309,6 +364,13 @@ export function useCasePluginOf<
 			...settings,
 			...(context === undefined ? {} : { context }),
 		} as never) as unknown as AnyUseCaseClass;
+		if (stream !== undefined) {
+			Object.defineProperty(UseCase.prototype, "execute", {
+				value: executeStream(stream),
+				writable: true,
+				configurable: true,
+			});
+		}
 		Object.defineProperty(UseCase, UseCaseOrigin, {
 			value: Object.freeze({
 				plugin,

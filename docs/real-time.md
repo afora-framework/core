@@ -9,6 +9,8 @@ bun add @afora/core @afora/ws typebox
 # or: npm install @afora/core @afora/ws typebox
 ```
 
+A call may also answer while it runs, part by part, over HTTP or the same socket: see [Answers in parts](parts.md).
+
 ## 1. The domain and its events
 
 An entity declares the events it queues ([Entities](entities.md)), and a command publishes the events of its calls with the `publishEvents` policy ([Commands](commands.md#event-policies)). Here every created or updated task goes to the topic `tasks`:

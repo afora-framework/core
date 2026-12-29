@@ -15,6 +15,8 @@ bun add @afora/core @afora/storage
 | `@afora/storage/testing` | `memoryStorage()` and the contract test kit `storageContract`.                                          | stable       |
 | `@afora/storage/std`     | `localStorage` (a directory) and `s3Storage` (S3 and compatible services), with their catalog builders. | experimental |
 
+For the image of an entity, with variants made after the upload, see [Images](images.md).
+
 ## A use case that stores a file
 
 `Storage` is the service `serviceOf<StorageService>("storage")`. A use case declares it among its dependencies, the application gives a backend in `services.storage`, and a test gives one in memory:

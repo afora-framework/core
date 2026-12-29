@@ -9,6 +9,18 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 
 - **`presentation` is data, not access,** and its default labels and plurals are English. A standard use case takes its `label` alone in `afora.json`, records take none, and a filter is checked one key at a time. See [Presentation](presentation.md).
 
+## Localized fields
+
+See [Localized fields](localized.md).
+
+- **Without `versioned`, two updates of different languages of one value at once may lose one:** the standard update reads the value, merges and stores it whole. Declare the entity `versioned`. See [Localized fields](localized.md).
+- **Code of your own and the steps `update` and `patch` replace the value,** every language included. Only the standard `update` merges. See [Localized fields](localized.md).
+- **Only `?lang=`, `Accept-Language` and `clientOf` give one language.** Server-sent streams, answers in parts sent as a stream, WebSocket and MCP give every language. See [Localized fields](localized.md).
+- **A query reads one language by a path only in `where`, `orderBy` and `indexes`,** with no fallback. The `where` and `orderBy` of a standard use case and of a step, `findManyBy<Key>`, the keys of `aggregate` and full-text search take keys. See [Localized fields](localized.md).
+- **`startsWith` and `contains` on a path take `exact: true`.** See [Localized fields](localized.md#query).
+- **`app.migrate` adds no index on a language to a table that exists,** as it adds no other index there. See [Localized fields](localized.md#query).
+- **MySQL is not one of the dialects of `@afora/drizzle`,** so there is no localized query there. See [Localized fields](localized.md#query).
+
 ## Queries and repositories
 
 - **`where` has no condition for "has no value".** A missing value matches nothing, under `not` too. Filter for it in your code. See [Or and not](repositories.md#or-and-not).
@@ -53,6 +65,28 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 - **No writes over many rows on D1 and `neon-http`,** which cannot undo a statement. See [the package](../packages/drizzle/README.md).
 - **A call that waits for its own SQLite transaction is refused after 5 seconds, not at once,** and on `inMemoryProvider` it still waits. In a use case, use `this.dependencies`, not `app.repositories`. See [Transactions](../packages/drizzle/README.md#transactions).
 
+## `@afora/rag`
+
+- **The local adapters are two:** `localEmbedder` takes mean pooling only, runs one text at a time and cuts a text past 512 tokens. `ollamaEmbedder` was tested against a fake server, not against Ollama, and with `HTTP_PROXY` set Bun sends it, texts included, through the proxy even to `127.0.0.1`: set `NO_PROXY`. See [`@afora/embed-local`](../packages/embed-local/README.md).
+- **`sqliteVectorStore` searches every row that passes the filter,** with no approximate index: 40 to 60 ms at 50,000 rows of 384 numbers, and about a tenth of a second at 100,000. Its calls hold the thread, the file must be on a local disk, and Bun on macOS needs a SQLite that loads extensions. Windows was not run. See [`@afora/vector-sqlite`](../packages/vector-sqlite/README.md).
+- **The contract kits check the port, not the service:** nothing of speed, of what is kept after a restart, of calls at once or of the meaning a model finds. See [Checking your own store or embedder](rag.md#checking-your-own-store-or-embedder).
+- **No model ships with it.** Give your own `Embedder`; `fakeEmbedder` is for tests and knows nothing of meaning. See [Retrieval](rag.md).
+- **The retriever does not read the index.** `afora rag index` writes it; give its chunks and vectors to a store and a retriever yourself, and make a new retriever for new chunks. See [The index](rag.md#the-index).
+- **The index is one JSON file** read and written whole, the file again after each batch of 64. **Rows removed from a store are not noticed** unless it is empty; `--force` fills it again. Ids of another's are looked for among 1,000 rows only. See [The index](rag.md#the-index).
+- **`inMemoryVectorStore` compares every item and keeps nothing** when the process stops. See [Retrieval](rag.md).
+- **Chunks hold what is written as prose or as a name:** descriptions, messages of exceptions, tags, route paths, roles, scopes, names and enum members that are not sensitive. Records and environments have no chunk, and from a spec a standard use case or a view says less than from the code. See [Chunks of a project](rag.md#chunks-of-a-project).
+- **The lexical index is large in memory:** 50,000 chunks of 100 words take about 500 MB and a couple of seconds to index. Queries stay fast. See [Retrieval](rag.md).
+- **The vector ranking has no threshold,** so it gives the nearest chunks even when none answers the query. See [Retrieval](rag.md).
+- **A filter is equality only.** See [Filters](rag.md#filters).
+- **A store is asked for 1,000 hits at most,** so past a `limit` of 200 the vector ranking is shorter than the lexical one. Only the 1,000 nearest rows count: rows with no chunk, old metadata or a filter on a key the store lacks can leave a chunk out. See [The hybrid retriever](rag.md#the-hybrid-retriever).
+- **Words are matched whole,** with no stemming and no typos, and a language written without spaces is not split into words. See [The hybrid retriever](rag.md#the-hybrid-retriever).
+- **Ranking by meaning was not shown to help.** Over 40 questions about the documentation, `afora_search` with the local model found the answering page among the first five for 29, against 33 by words alone, so by words is the default. Vectors alone found 23. A small set, in English, over the docs only, with one small local model, and waiting for the maintainer's review. See [Search from an agent](rag.md#search-from-an-agent).
+- **The `search` of `afora_docs` looks for its term as written,** so give it a word: it matches a whole question as literal text, so none of those 40, sent whole, found a page, which says little of a search by a word. See [`afora_search`](../packages/mcp/README.md#search-by-meaning).
+- **The index of `retrievable` follows the events of the entity** (`create`, `update`, `patch`, `increment`, `delete`). `restore` raises none, so a restored row comes back at the next `rebuild` ([#913](https://github.com/afora-framework/core/issues/913)); `patchMany`, `incrementMany` and `deleteMany` are refused for such an entity; a row written outside the repositories is not seen. See [Retrieval](rag.md).
+- **The retriever looks at the 1,000 best hits of the store:** when rows of many chunks, or hits dropped on reading, fill them, it gives fewer than `limit` even if more rows could be read. See [Retrieval](rag.md).
+- **Of a row, 64 chunks of 2,000 characters** are indexed. With a store that has no `ids`, `rebuild` finds the chunks of rows that are gone among 1,000 only. See [Retrieval](rag.md).
+- **The index is embedded while its command waits:** a delivery holds the writes of its command open for as long as the model takes. A use case that depends on `retrieverOf` of a repository that writes may raise the events of the entity, so give it one that only has `findById`. See [Retrieval](rag.md).
+
 ## Commands, events and delivery
 
 - **`transaction` applies to a whole command,** reads included, and every repository it reaches must share one provider. Put the use cases that write to several aggregates in a command of their own. See [Commands](commands.md).
@@ -90,10 +124,48 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 - **No `access` asks for a second factor, and there are no passkeys.** The second factor is asked at sign-in. See [A second factor](auth.md#a-second-factor).
 - **`mcpTools` has no `auth.check`, `auth.team` or idempotency key.** Check the token and give the `tenants` in an `authenticator`. See [Checking the token on each request](auth.md#checking-the-token-on-each-request) and [Teams](teams.md).
 
+## Answers in parts
+
+- **AWS Lambda gives the whole answer.** `@afora/lambda` sends no part: the client gets the response once the use case returns. See [Answers in parts](parts.md).
+- **An abandoned generator runs to its next yield.** After an abort the call rejects at once, but what is being awaited is not cut: pass `this.signal` to it. See [Stop a call](parts.md#stop-a-call).
+- **The events of an aborted call wait for its generator.** They are delivered once it settles, so one that never settles never delivers them, and a process that ends before loses them. A subscription to an event such a command declares it may raise is refused. See [Stop a call](parts.md#stop-a-call).
+- **On Workers a WebSocket has no backpressure,** since the socket does not say how much it still holds. See [`@afora/ws`](../packages/ws/README.md).
+- **`new X().execute()` is typed as a generator** for a use case written as one, but resolves with the response. See [Declare it](parts.md#declare-it).
+- **A stream is not resumed.** A client that loses it calls again, which runs the use case again. `parts` cannot be `idempotent`. See [Over HTTP](parts.md#over-http).
+
+## Threads and messages
+
+- **No formula of your own reaches a thread or a message:** one that gives a use case, job, subscription or view over either is refused. See [Threads and messages](chat.md#the-standard-operations).
+- **The chat takes no soft deletion,** for threads or messages: its repositories delete for good. See [Threads and messages](chat.md#who-may-reach-a-thread).
+- **The tools act on the application `chatToolsOf` names,** not on the copy `testApplicationOf` makes of it. See [Threads and messages](chat.md#tools).
+- **An answer cut by a failure keeps no `usage`,** and one whose process died is not stored at all. See [Threads and messages](chat.md).
+- **The history sent to the model has no tool call of earlier answers,** only their text. See [Threads and messages](chat.md).
+- **A thread written to while `threadList` is paged** moves to the front, and a later page does not have it. See [Threads and messages](chat.md).
+- **The standard operations of the entity of the messages go around the owner:** serve its repository with `actions: []`. See [Threads and messages](chat.md).
+
 ## Outputs, clients and tools
 
 - **A property with code of its own has no client validator.** With a `preHandle`, `afterHandle` or `parse` written by hand, the server alone validates it. A client validator does not check `unique` either. See [Validators for a client](client-validators.md).
 - **`afora diff` does not follow code.** What a hand-written `execute` or stage does, enqueues or writes, and what a delete cascades to, are not compared: review those yourself. See [afora diff](cli.md#afora-diff).
+- **`afora_search` builds its index inside the searches,** about 30 seconds in each, so the first ones rank by words; `afora rag index` builds the index of the project beforehand, not that of the docs. A batch of 64 texts is not stopped halfway. See [Search by meaning](../packages/mcp/README.md#search-by-meaning).
+- **It reads the whole index on each call** and ranks it in memory, and with a local model the server takes about 1 GB. See [Search by meaning](../packages/mcp/README.md#search-by-meaning).
+- **The docs indexes of older versions stay** in `.afora/rag` until you delete them. See [Search by meaning](../packages/mcp/README.md#search-by-meaning).
+- **The hits of the project name the file, not the line,** and a section of the docs longer than the model reads is matched by meaning from its start only. See [Search by meaning](../packages/mcp/README.md#search-by-meaning).
+
+
+## Sitemap and feed
+
+Experimental. See [Sitemap and feed](feeds.md).
+
+- **A stage catalog does not build them from JSON** in the options of an HTTP sink: `afora.json` generates the calls. See [Serve them](feeds.md#serve-them).
+- **A sitemap is held in memory while it is built and kept,** about 1 kB of the process for each address, so about 200 MB for 200,000. See [Caching](feeds.md#caching).
+- **A build ends at 60 seconds or 50,000 calls,** so a listing too slow or too small in its pages cannot be read whole. See [Caching](feeds.md#caching).
+- **A listing is read with no context,** so one that needs a context, a tenant included, cannot be built: the answer is a `500`. See [What is shown](feeds.md#what-is-shown).
+- **A document is kept in the memory of each process** for `maxAge`, so a row removed or made private may stay in it that long, and each instance builds its own. See [Caching](feeds.md#caching).
+- **`Last-Modified` is the newest date of the rows listed,** which a removed row does not move forward. The `ETag` does change. See [Caching](feeds.md#caching).
+- **A feed has no languages,** and its `content` is plain text, not HTML. A localized value is read by a function of your own. See [Feed](feeds.md#feed).
+- **A feed reads at most 1,000 rows** to find the ones it can show. See [Feed](feeds.md#feed).
+- **A function is not looked into:** one that reads a sensitive key shows its mask, not its value. See [What is shown](feeds.md#what-is-shown).
 
 ## Formulas
 
@@ -101,6 +173,7 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 - **`list` cannot hold back what is not published, nor ask for one tag.** Write a use case of your own for the listing. See [`publishable`, `archivable` and `taggable`](formulas.md#publishable-archivable-and-taggable).
 - **`create` takes `tags`** though not `publishedAt` or `archivedAt`. When tags decide who sees something, write `create` by hand with `omit: ["tags"]`. See [`publishable`, `archivable` and `taggable`](formulas.md#publishable-archivable-and-taggable).
 - **`ownable` guards changes, not reads.** `get` and `list` stay open to whoever may call them: give them an access of their own when reads are private. See [`ownable`](formulas.md#ownable).
+- **`ownable` takes no formula that does not carry the owner,** among them `sellable`, `stocked`, `cart` and `orderable` of `@afora/store`, `revisioned` of `@afora/content`, and `billable` and `metered` of `@afora/payments`. `carriesOwner` is the word of the formula, which afora does not check. See [`ownable`](formulas.md#ownable).
 - **A formula of a package is data for an `afora.json`.** One made with `give`, or with an option that is a function, works in TypeScript only. The options of a use case plugin of a package are not checked by `afora check`, only when the application loads. What its use cases do is the word of the package: the access it tells is written in your code, and the rest is code to read. See [A package of formulas](writing-a-package.md#a-package-of-formulas).
 - **Two packages cannot give a formula, or a plugin, of one name** to the same `afora.json`. See [Catalogs](cli.md#catalogs).
 - **What replaces a part of a formula is compared by what it declares.** Route, access, input and answer are held to those of the part; what its code does is yours to review. The types of the operation in TypeScript stay those of the part. `afora check` does not read an imported class: the application refuses it as it loads. See [Replacing a part](formulas.md#replacing-a-part).
@@ -123,6 +196,21 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 - **Composite unique constraints of the database are not checked ahead** by an `all` import that has to check its rows first. See [Import](std-use-cases.md#import).
 - **Expired files nobody asks about stay in the storage** until a lifecycle rule removes them. See [Who reads a transfer](std-use-cases.md#who-reads-a-transfer-and-what-it-holds).
 
+Of [images](images.md):
+
+- **A row that expires or is purged in the database leaves its objects in the storage.** The core raises nothing then. A soft-deleted row keeps them on purpose. See [Removal](images.md#removal).
+- **The job holds a connection of the database while it processes,** about 1.5 s for a 12 MP JPEG in WebP and JPEG and 11 s with AVIF, with three variants. See [The job](images.md#the-job-and-the-states).
+- **GIF and SVG are refused,** and of an animated WebP or AVIF only the first frame is kept. See [Images](images.md).
+- **The check before storing reads the header alone:** the first 1 MiB (the EXIF of a WebP apart), and of an AVIF not its tracks. What it cannot see is refused by the pixel limit of the processor, in the job. See [Images](images.md).
+- **A row soft-deleted before its job ran stays `pending`** when restored more than about 85 minutes later, until its dead delivery is retried or the image is sent again. See [Removal](images.md#removal).
+- **A job that stops on its last attempt leaves the image `pending`,** and a write undone after the upload was stored leaves an object under `uploads/`. See [Images](images.md).
+- **Writes through a repository outside a command remove nothing,** as they raise no delivery. See [Removal](images.md#removal).
+- **A delete that overlaps a replace can leave the new images.** A delete that read the row, then waits while the replacement is made and finished, removes only what it read. The job cannot see a delete that is not committed. See [Removal](images.md#removal).
+- **A decoded image takes memory:** up to about 1 GB of peak for one upload of 24 million pixels. See [Memory](images.md#memory).
+- **New variants are not made for old images.** See [Declaring an image](images.md#declaring-an-image).
+- **The job use cases of `illustrated` and `retrievable` appear as routes** (`makeImageVariants`, `discardImage` and `reindex`): they are served as any operation is, and answer 404 to every call that is not a delivery. See [Images](images.md) and [Retrieval](rag.md).
+- **The formula is TypeScript only:** an `afora.json` cannot say it. See [Images](images.md).
+
 ## The store
 
 Of [`@afora/store`](store.md):
@@ -137,6 +225,22 @@ Of [`@afora/store`](store.md):
 - **A product deleted softly gets no stock back.** An order cancelled while its product is deleted leaves that stock as it was: correct it when you restore the product. See [`stocked`](store.md#stocked).
 - **Deleting an order gives no stock back:** cancel it before. See [The status](store.md#the-status).
 - **An update of a product sold at that moment is a 409,** since both change one row. Repeat it. See [`stocked`](store.md#stocked).
+
+## Content
+
+Of [`@afora/content`](content.md):
+
+- **It needs a provider that holds rows while it writes:** memory and `@afora/drizzle`, not `@afora/dynamodb`. See [Content](content.md).
+- **A plain `update` of an entry stores no revision.** Only `revise` and `revert` do. See [Revisions](content.md#revisions).
+- **A revision has the keys the entry declares, not those its formulas add,** such as tags. See [Revisions](content.md#revisions).
+- **A key a formula alone writes has one version,** the image of `illustrated` included: replacing it changes the published page at once. See [Revisions](content.md#revisions).
+- **A tree and revisions are not of one entity.** See [A tree of pages](content.md#a-tree-of-pages).
+- **Publishing an older revision answers the languages that revision was published with.** See [Languages](content.md#languages).
+- **An entry that has revisions is not deleted for good,** and an `ownable` one, or one with a sensitive key or that `expires`, takes no revisions. See [Revisions](content.md#revisions).
+- **A preview link cannot be taken back before it ends,** changing its secret ends all of them, and the token is in the URL. See [Preview links](content.md#preview-links).
+- **A move rewrites at most 1,000 pages below the one it moves,** and a reorder places at most 1,000. See [A tree of pages](content.md#a-tree-of-pages).
+- **A tree has no public reading of its own:** `children` and `byPath` answer pages as they are edited. A path is at most 1,024 characters. See [A tree of pages](content.md#a-tree-of-pages).
+- **Only the resource keeps a delete from leaving pages without a parent:** `repository.delete` called by code of yours does not check it. See [A tree of pages](content.md#a-tree-of-pages).
 
 ## Plans and seats
 
@@ -153,6 +257,14 @@ Of [`@afora/payments/plans`](plans-and-seats.md):
 - **Rows of past periods stay.** Purge them with a [schedule](schedules.md) of yours.
 - **An event the gateway never delivers changes nothing.** Repeat it there: it is safe to send any event again. See [What the gateway says](plans-and-seats.md#what-the-gateway-says).
 
+## Feature flags
+
+- **A provider that never answers is not timed out.** Give it a timeout of its own. See [Feature flags](flags.md#providers).
+- **No principal, no match:** jobs, schedules and `public: true` operations over HTTP, WebSocket and MCP have none, so `subjects`, `scopes`, `claims` and `percent` rules never match them. See [A flag that opens an operation](flags.md#a-flag-that-opens-an-operation).
+- **Calls in the process and subscriptions skip `access.flag`,** as they skip scopes, and a stage output that streams refuses it. See [A flag that opens an operation](flags.md#a-flag-that-opens-an-operation).
+- **The values for a client take the tenant from the claims only,** and only the Hono, Express, Fastify and Elysia sinks mount their path. See [The client](flags.md#the-client).
+- **An `afora.json` has no key for the provider:** give `flagProvider` in code. See [In an afora.json](flags.md#in-an-aforajson).
+
 ## Running it
 
 - **`/ready` asks the providers of the data only,** not queues, publishers or remote services. See [Health and readiness](recipes/container.md#health-and-readiness).
@@ -160,11 +272,17 @@ Of [`@afora/payments/plans`](plans-and-seats.md):
 - **`afora env` lists what the spec declares,** not what hand-written code reads from `process.env`. See [Variables](recipes/container.md#variables).
 - **An upload straight to the storage is one request of at most 5 GiB,** with no parts and no resuming, and nothing checks that the bytes are of the type announced. See [Uploads from the browser](storage.md#uploads-from-the-browser).
 - **`@afora/cache` shares nothing between processes beyond the store.** Each process may call `produce` for the same miss, a `delete` in one does not stop a value another is producing, and there is no invalidation by tag or pattern and no limit on the size of a value it stores. The HTTP form of Redis is not tested against Upstash itself. See [Cache](cache.md).
+- **The adapters of `@afora/ai`,** for Anthropic and OpenRouter, were tested against exchanges written from the documentation of each API and never against the service. That of Anthropic sends no `thinking`, effort, cache breakpoints, images or documents, gives no `cost`, and sends without `strict` a tool whose schema it cannot reduce. That of OpenRouter sends no sampling or `reasoning` parameters, images or documents, sends tools without `strict`, and sends the schema of an output as it is, `oneOf` aside: a provider may refuse one with optional fields or keys that are not declared. Without a stream, the `fetch` of Node and Bun gives up on an answer at about 5 minutes, whatever `timeoutMs` says. See [Anthropic](ai.md#anthropic) and [OpenRouter](ai.md#openrouter). And a step of `afora.json` cannot give a model an `output` blueprint: write that use case by hand. See [Language models](ai.md#in-aforajson).
+- **`afora models check` reads only the spec.** It does not see the models of code written by hand, nor what such code asks of them, and it does not say whether a provider allowed by `dataCollection`, `zdr`, `only` or `ignore` serves a model. Its check of structured output reads the `output` of a step, which a spec cannot give a blueprint, so in practice it reports nothing. See [`afora models check`](cli.md#afora-models-check).
+- **The span of a call to a model is a child of the use case that asked for the service first,** not of a use case nested in it that calls later. See [Traces and errors](ai.md#traces-and-errors).
+- **A limit per caller of `@afora/ai` is held by one process** unless the instances share a `budget`, and no shared store ships: several instances each count on their own. See [Limits per caller](ai.md#limits-per-caller).
+- **A limit of tokens smaller than what one request reserves,** its estimated input plus `maxTokens`, refuses every call. See [Limits per caller](ai.md#limits-per-caller).
+- **`per: "subject"` alone is one count for a person in all their tenants.** Add the context key of the tenant to `per`. See [Limits per caller](ai.md#limits-per-caller).
 - **`@afora/lambda` covers HTTP events and batches of SQS only,** with no response streaming. See [Not covered](recipes/lambda.md#not-covered).
 
 ## Stability
 
 An experimental part may change in any release, outside [the compatibility policy](../VERSIONING.md#what-is-not-the-contract). Pin the version if you depend on one. [API tiers](api-tiers.md) lists the tier of every export.
 
-- **Experimental in the core:** [formulas](formulas.md), [teams](teams.md), [full-text search](repositories.md#full-text-search), [`aggregate`](repositories.md#aggregate), [writes over many rows](repositories.md#writes-over-many-rows), jobs, schedules, deliveries, subscriptions and idempotency ([#670](https://github.com/afora-framework/core/issues/670), [tiers](api-tiers.md)), outgoing webhooks, the newer [accounts features](auth.md) (password reset, verified email, the sessions of a caller, the second factor, API keys, sign-in with an identity provider), [encrypted keys](entities.md#encrypted-keys), the [audit log](audit.md), [export and import](std-use-cases.md#files-export-and-import), [queues with a backend](jobs.md#a-queue-outside-the-database), [messages from another system](queue-messages.md), [presentation](presentation.md), `limits` and `attempts`, views and `include`, and the newer [forms of steps](use-cases.md).
-- **Experimental in the packages:** the Stripe, API Pix and SMTP adapters ([#671](https://github.com/afora-framework/core/issues/671), [payments](payments.md), [mail](mail.md)), `@afora/sqs` ([jobs](jobs.md#a-queue-outside-the-database)), the storage backends ([#485](https://github.com/afora-framework/core/issues/485), [storage](storage.md)), `uploadUrl` and `stat` of a storage, [`@afora/payments/plans`](plans-and-seats.md), [`@afora/store`](store.md), the `redisHub`, `sse`, live queries and rooms of [`@afora/ws`](real-time.md), the whole of [`@afora/cache`](cache.md), [`@afora/lambda`](recipes/lambda.md) and [code mode](building-with-an-agent.md) of the MCP server.
+- **Experimental in the core:** [feature flags](flags.md), [formulas](formulas.md), [teams](teams.md), [full-text search](repositories.md#full-text-search), [`aggregate`](repositories.md#aggregate), [writes over many rows](repositories.md#writes-over-many-rows), jobs, schedules, deliveries, subscriptions and idempotency ([#670](https://github.com/afora-framework/core/issues/670), [tiers](api-tiers.md)), outgoing webhooks, the newer [accounts features](auth.md) (password reset, verified email, the sessions of a caller, the second factor, API keys, sign-in with an identity provider), [encrypted keys](entities.md#encrypted-keys), the [audit log](audit.md), [export and import](std-use-cases.md#files-export-and-import), [queues with a backend](jobs.md#a-queue-outside-the-database), [messages from another system](queue-messages.md), [presentation](presentation.md), `limits` and `attempts`, views and `include`, and the newer [forms of steps](use-cases.md).
+- **Experimental in the packages:** the Stripe, API Pix and SMTP adapters ([#671](https://github.com/afora-framework/core/issues/671), [payments](payments.md), [mail](mail.md)), `@afora/sqs` ([jobs](jobs.md#a-queue-outside-the-database)), the storage backends ([#485](https://github.com/afora-framework/core/issues/485), [storage](storage.md)), `uploadUrl` and `stat` of a storage, [`@afora/payments/plans`](plans-and-seats.md), [`@afora/store`](store.md), the `redisHub`, `sse`, live queries and rooms of [`@afora/ws`](real-time.md), the whole of [`@afora/cache`](cache.md), of [`@afora/notifications`](notifications.md#limits), of [`@afora/ai`](ai.md) and of [`@afora/rag`](rag.md), [`@afora/lambda`](recipes/lambda.md) and [code mode](building-with-an-agent.md) of the MCP server.

@@ -9,6 +9,7 @@ import {
 	parentRepositoriesOf,
 	rootOf,
 } from "./graph";
+import { localizedFields } from "./languages";
 import { type Field, parseFields } from "./model";
 import { everyStepOf, isStepOf } from "./nested-steps";
 import { isOptional, unhandedContextKeys } from "./repository-scope";
@@ -227,6 +228,10 @@ function placesIn(
 	switch (field.kind) {
 		case "inline":
 			return placeIn(field.fields, segment, scope);
+		case "localized":
+			return scope.languages === undefined
+				? []
+				: placeIn(localizedFields(field.of, scope.languages), segment, scope);
 		case "variant":
 			// Which variant a value is, is only known when it arrives.
 			return segment === field.key
@@ -300,6 +305,8 @@ function holdsMasked(
 	switch (field?.kind) {
 		case "inline":
 			return inFields(field.fields);
+		case "localized":
+			return flagOf(field.of, "sensitive", scope);
 		case "variant":
 			return Object.values(field.variants).some((target) =>
 				"fields" in target ? inFields(target.fields) : inType(target.type),

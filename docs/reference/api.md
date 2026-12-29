@@ -6,7 +6,15 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 677 exports.
+Tier: stable. 682 exports.
+
+### AbstractPartsUseCase
+
+*class* · tier: stable · `import { AbstractPartsUseCase } from "@afora/core"`
+
+An instance of a use case that declares `parts`: as any other, and its
+`execute` may be `async *execute()`, yielding parts and returning the
+response. A type only: no class of this name exists at run time.
 
 ### Access
 
@@ -396,6 +404,14 @@ The variants of a variant field, by the value its key has for each: blueprints, 
 
 A boolean.
 
+### CallAborted
+
+*const* · tier: stable · `import { CallAborted } from "@afora/core"`
+
+The `signal` of a call was aborted before a use case that answers in parts
+started, or while it was yielding them; `cause` is the reason of the
+signal. It asks: what the use case already did is not undone.
+
 ### CallableProperty
 
 *type* · tier: stable · `import type { CallableProperty } from "@afora/core"`
@@ -518,6 +534,13 @@ The names of the operations of a command.
 The options of a call: `{ context }` of the command when it declares one,
 otherwise those of the use case; the `env` of the call, and `replace`
 (see `UseCaseReplacements`).
+
+### CommandPartsOption
+
+*interface* · tier: stable · `import type { CommandPartsOption } from "@afora/core"`
+
+What `command.run` takes besides: the parts of a use case that answers in
+parts, and the signal of the call.
 
 ### CommandReplaceOption
 
@@ -1368,7 +1391,7 @@ from, as `(ctx) => ({ create: ctx.create(Posts) })`. Made by
 *interface* · tier: stable · `import type { IUseCasePlugin } from "@afora/core"`
 
 A use case that is made for a repository: its blueprints, dependencies and
-steps follow the entity, the actions and the plugins. Made by
+what it runs follow the entity, the actions and the plugins. Made by
 `useCasePluginOf`.
 
 ### Id
@@ -2079,7 +2102,8 @@ declares, and `principal` is who calls, as the sink authenticated it
 checks the principal before it runs. `native` is the native request of the
 sink (e.g. the Hono context), given to the factories of services.
 `idempotencyKey` is the key the caller sent, which only an `idempotent`
-operation reads.
+operation reads. `onPart` takes the parts of an operation with `parts`, and
+`signal` asks the call to stop (see `command.run`).
 
 ### OperationPatch
 
@@ -2170,6 +2194,13 @@ positive integer.
 
 The result of a parse, in the shape of a Standard Schema result: the value,
 handled by its fields, or every issue found, never both.
+
+### PartsUseCaseConstructor
+
+*type* · tier: stable · `import type { PartsUseCaseConstructor } from "@afora/core"`
+
+What `useCaseOf` gives with `parts`: an abstract class to extend,
+implementing `execute` as an `async *` generator or as an async method.
 
 ### Password
 
@@ -3909,6 +3940,13 @@ required when the use case declares a context, not accepted otherwise.
 What the `response` of a use case says it gives: the fields of an object
 blueprint, or a list made by `listOf` (e.g. `listOf(Article)`).
 
+### UseCasePartsCompilation
+
+*interface* · tier: stable · `import type { UseCasePartsCompilation } from "@afora/core"`
+
+The declaration of a plugin that answers in parts: what `useCaseOf` takes,
+with `parts`, and the `stream` that is its `execute` in place of `steps`.
+
 ### UseCasePluginDescriptor
 
 *interface* · tier: stable · `import type { UseCasePluginDescriptor } from "@afora/core"`
@@ -3972,7 +4010,8 @@ events with the response.
 What {@link useCaseOf} takes: the `name`, the `blueprint` of the input, the
 `response` blueprint, the `dependencies` and the `context`, with the
 documentation of the operation (`description`, `tags`, `deprecated`,
-`errors`) and where it is served and who may call it (`route`, `access`).
+`errors`) and where it is served and who may call it (`route`, `access`),
+and what it answers in while it runs (`parts`).
 
 ### UseCaseStep
 
@@ -4244,6 +4283,12 @@ blueprint (or list). Nothing unchecked is returned.
   raised as that class, with the `detail` of the problem as its message
   and its `issues` in `details.issues`; any other answer, and a transport
   that fails, is a `ContractCallFailed` with the `status` and the `problem`.
+- The function of a contract with `parts` also has `parts(input, { signal })`:
+  an async iterable of the parts, each checked by the `parts` blueprint,
+  and `result`, the response. An error the server tells midway is raised as
+  above; a stream that ends before the result is a `ContractCallFailed`.
+  Leaving the loop aborts the call, and nothing reconnects. A server that
+  does not stream gives the result and no part. Experimental.
 
 It imports no module only a server runs: a client bundle that calls the
 API takes the contracts and this function.
@@ -5525,7 +5570,8 @@ const { message } = await new Greet({ name: "Ana" }).execute();
 
 A use case that is made for a repository. `settings.compile` gets what is
 known of the repository and its entity (`UseCaseTargetInfo`) and the
-options of the call, and gives the settings of `useCaseOf` with `steps`;
+options of the call, and gives the settings of `useCaseOf` with `steps`,
+or with `parts` and a `stream` that yields them (experimental);
 `settings.requires` lists the actions and record plugins it cannot do
 without. The plugin's `make(repository, options)` gives the class, the
 same for the same repository and equal options.
@@ -5535,7 +5581,8 @@ same for the same repository and equal options.
 repository is accepted and the class is `AnyUseCaseClass`.
 
 Throws `InvalidUseCasePlugin` for a name that is not an identifier, a
-version that is not semantic or a `compile` that is not a function.
+version that is not semantic or a `compile` that is not a function, and
+`make` for a compilation with both `steps` and `stream`, or neither.
 
 ### variantOf
 
@@ -6004,6 +6051,12 @@ blueprint (or list). Nothing unchecked is returned.
   raised as that class, with the `detail` of the problem as its message
   and its `issues` in `details.issues`; any other answer, and a transport
   that fails, is a `ContractCallFailed` with the `status` and the `problem`.
+- The function of a contract with `parts` also has `parts(input, { signal })`:
+  an async iterable of the parts, each checked by the `parts` blueprint,
+  and `result`, the response. An error the server tells midway is raised as
+  above; a stream that ends before the result is a `ContractCallFailed`.
+  Leaving the loop aborts the call, and nothing reconnects. A server that
+  does not stream gives the result and no part. Experimental.
 
 It imports no module only a server runs: a client bundle that calls the
 API takes the contracts and this function.
@@ -6244,7 +6297,7 @@ stored.
 
 ## @afora/core/adapters
 
-Tier: adapters. 144 exports.
+Tier: adapters. 147 exports.
 
 ### ApplicationDescription
 
@@ -6433,6 +6486,12 @@ What changes for one token.
 *const* · tier: adapters · `import { Kind } from "@afora/core/adapters"`
 
 Brands blueprints, lists, variants and records, so none is told apart by its shape.
+
+### LocalizedPath
+
+*interface* · tier: adapters · `import type { LocalizedPath } from "@afora/core/adapters"`
+
+A key split in the localized field and the language it reads.
 
 ### LogDescription
 
@@ -6980,6 +7039,14 @@ only reads, coerces and runs:
   (the output `statuses` first), and `Retry-After` when a limit was
   reached. `requestId` puts the request id on every
   result, `notFound` and `failure` included.
+- An operation with `parts` answers a request that `takesStream` and whose
+  `Accept` names `text/event-stream`, with no lower q than it gives
+  `application/json`, with a stream: a `part` event for
+  each part, masked as a response, then one `result` or `problem` event.
+  What fails before the first part is answered as for any request; after
+  it, the status is 200 and a status of `withStatus` is checked and not
+  sent. Any other request gets the final value. Both have `Vary: Accept`.
+  A client that leaves aborts the call. Experimental.
 - `docs.path` serves the `openapi` document of the same operations, and
   `contracts.path` their contracts (`contractsDocumentOf`).
 
@@ -7114,6 +7181,12 @@ it cannot use, and when the secret of `{ env }` is missing or shorter than
 
 The first key of `bounds` whose value in `row` leaves them, for a provider with `writeMany`.
 
+### localizedPathOf
+
+*function* · tier: adapters · `import { localizedPathOf } from "@afora/core/adapters"`
+
+The field and language `key` reads, when the language was declared.
+
 ### matchesQuery
 
 *function* · tier: adapters · `import { matchesQuery } from "@afora/core/adapters"`
@@ -7210,7 +7283,8 @@ unless `debug` is set. `current` is the stored entity, masked, when the
 standard update, delete or restore the operation invokes expected another
 version of it (not one of its dependencies, nor a repository call written
 by hand), unless a transform replaced the `invoke` of `operation`. `code`
-and `retryAfter` are those of a `UseCaseLimitReached`.
+and `retryAfter` are those of a `UseCaseLimitReached`, and `retryAfter`
+that of the `ModelLimitReached` of `@afora/ai`.
 
 ### propertyLineageOf
 
@@ -7387,13 +7461,22 @@ sinks, without calling it; `undefined` for any other function.
 The HTTP-style status of an error, in this order: `statuses` by exception
 name; 400 for invalid input or context (and any exception whose
 `details.issues` is a list, except the internal ones, such as
-`InvalidUseCaseResponse`, `InvalidUseCaseStep` and
+`InvalidUseCaseResponse`, `InvalidUseCasePart`, `InvalidUseCaseStep` and
 `InvalidCommandEnvironment`, a 500); 404 for a missing entity or operation; 409 for
 a unique violation, a concurrency conflict, an entity that already exists
 a delete its children restrict or an idempotency key in use; 401 for
-`UseCaseInvalidCredentials` and `Unauthenticated`; 403 for `Forbidden` and `EmailNotVerified`; 429 for `UseCaseLimitReached`; 502 for `IdentityProviderFailed`; 422 for `IdempotencyKeyReused` and a class in `operation.errors`; 500 for the
+`UseCaseInvalidCredentials` and `Unauthenticated`; 403 for `Forbidden` and `EmailNotVerified`; 429 for `UseCaseLimitReached` and the
+`ModelLimitReached` of `@afora/ai`; 502 for `IdentityProviderFailed`; 503 for `FlagUnavailable`; 422 for `IdempotencyKeyReused` and a class in `operation.errors`; 499 for `CallAborted`; 500 for the
 rest, errors that are not exceptions included. Exceptions match by name,
 or by class for `operation.errors`.
+
+### valueAt
+
+*function* · tier: adapters · `import { valueAt } from "@afora/core/adapters"`
+
+The value `row` holds for `key`, or for one language of it (`"title.pt"`);
+`undefined` when it has none. Apart from `localized-path.ts`, for a provider
+that reads rows without their entity.
 
 ### verifyWebhook
 
@@ -7424,7 +7507,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 322 exports.
+Tier: experimental (may change in any release). 371 exports.
 
 ### AbstractProperty
 
@@ -7490,6 +7573,12 @@ of a key every entity holds, only without `by`, where there may be no entity.
 What `aggregate` gives of each group: how many entities it has (`"count"`),
 or the sum, the average, the smallest, the largest or the number of
 distinct values of a key.
+
+### AnyFlag
+
+*interface* · tier: experimental · `import type { AnyFlag } from "@afora/core/experimental"`
+
+Any flag made by `flagOf`, its value untyped.
 
 ### AnyFormula
 
@@ -7811,11 +7900,108 @@ What `entityOf` stores under `EntitySettings`.
 
 One event of a `text/event-stream`.
 
+### FeedOptions
+
+*interface* · tier: experimental · `import type { FeedOptions } from "@afora/core/experimental"`
+
+What `feed` takes.
+
+### FeedValue
+
+*type* · tier: experimental · `import type { FeedValue } from "@afora/core/experimental"`
+
+Where a value of an item of a feed comes from: a key of the row, or a function of it.
+
 ### FieldPresentation
 
 *interface* · tier: experimental · `import type { FieldPresentation } from "@afora/core/experimental"`
 
 How one key is shown.
+
+### Flag
+
+*interface* · tier: experimental · `import type { Flag } from "@afora/core/experimental"`
+
+A flag, made by `flagOf`: a name, what its value must be and the value it
+has when no rule gives one.
+
+### FlagClaimValue
+
+*type* · tier: experimental · `import type { FlagClaimValue } from "@afora/core/experimental"`
+
+A value a claim is compared with.
+
+### FlagCondition
+
+*interface* · tier: experimental · `import type { FlagCondition } from "@afora/core/experimental"`
+
+Who a rule is for. Every condition given must hold; within one, any of its
+values is enough.
+
+### FlagDescription
+
+*interface* · tier: experimental · `import type { FlagDescription } from "@afora/core/experimental"`
+
+A flag of an application, as `describe()` gives it.
+
+### FlagInputOf
+
+*type* · tier: experimental · `import type { FlagInputOf } from "@afora/core/experimental"`
+
+What the default of a flag of `Field` is written as.
+
+### FlagProvider
+
+*interface* · tier: experimental · `import type { FlagProvider } from "@afora/core/experimental"`
+
+Where the rules of the flags are read from.
+
+### FlagRule
+
+*interface* · tier: experimental · `import type { FlagRule } from "@afora/core/experimental"`
+
+One rule: who it is for, and the value they get.
+
+### FlagRuleSet
+
+*interface* · tier: experimental · `import type { FlagRuleSet } from "@afora/core/experimental"`
+
+The rules of a flag, as data: the first that matches gives the value,
+else the default of the flag.
+
+### FlagRulesRepository
+
+*interface* · tier: experimental · `import type { FlagRulesRepository } from "@afora/core/experimental"`
+
+What `repositoryFlags` asks of a repository: `findMany`, `create` and
+`update` of an entity with a unique text `key` and a JSON `rules`, which it
+can change.
+
+### FlagStore
+
+*interface* · tier: experimental · `import type { FlagStore } from "@afora/core/experimental"`
+
+A provider that also keeps the rules: it refuses a bad rule.
+
+### FlagUnavailable
+
+*const* · tier: experimental · `import { FlagUnavailable } from "@afora/core/experimental"`
+
+The flag that the `access` of an operation asks for could not be read, so
+the call is refused. A 503: it can be sent again later. The message never
+says which flag.
+
+### FlagValueOf
+
+*type* · tier: experimental · `import type { FlagValueOf } from "@afora/core/experimental"`
+
+The value a flag of `Field` gives.
+
+### FlagValues
+
+*type* · tier: experimental · `import type { FlagValues } from "@afora/core/experimental"`
+
+What `this.flags` gives for the flags a use case declares.
 
 ### FormulaCatalogEntry
 
@@ -8176,6 +8362,18 @@ entity). `source` is the entity name.
 
 The encryption keys, or the cipher, are not usable. The reason never holds a key.
 
+### InvalidFlagDeclaration
+
+*const* · tier: experimental · `import { InvalidFlagDeclaration } from "@afora/core/experimental"`
+
+A flag that cannot be declared: its name, field or default.
+
+### InvalidFlagRules
+
+*const* · tier: experimental · `import { InvalidFlagRules } from "@afora/core/experimental"`
+
+Rules that do not pass their flag, refused when they are saved. A 400.
+
 ### InvalidFormula
 
 *const* · tier: experimental · `import { InvalidFormula } from "@afora/core/experimental"`
@@ -8196,6 +8394,15 @@ An entity gives a formula an option it does not take, leaves out one it needs, o
 *const* · tier: experimental · `import { InvalidIdempotencyKey } from "@afora/core/experimental"`
 
 An idempotency key that cannot be one: empty, too long, or too short for a caller nobody authenticated. A 400.
+
+### InvalidLanguages
+
+*const* · tier: experimental · `import { InvalidLanguages } from "@afora/core/experimental"`
+
+A declaration of localized fields that cannot be made: `localizedPluginOf`
+got a tag that is not a BCP 47 one in its canonical case, a language twice,
+or a fallback that names an undeclared language or makes a cycle, or
+`localizedOf` got what is not a property of one value. `reason` says which.
 
 ### InvalidTeamDeclaration
 
@@ -8301,6 +8508,52 @@ of `clientOf`.
 
 What `clientOf` asks of a {@link LiveLink}: to follow one live query.
 
+### LocalizedClientOf
+
+*type* · tier: experimental · `import type { LocalizedClientOf } from "@afora/core/experimental"`
+
+What `clientOf` returns: {@link ClientOf} and, when a contract answers
+localized fields, a call of it that takes `lang` and answers in one
+language. Apart from `ClientOf`, so that code generic over a contract is
+not made invariant in it.
+
+### LocalizedFactories
+
+*type* · tier: experimental · `import type { LocalizedFactories } from "@afora/core/experimental"`
+
+The factories of the plugin `localizedPluginOf` makes.
+
+### LocalizedFactory
+
+*type* · tier: experimental · `import type { LocalizedFactory } from "@afora/core/experimental"`
+
+`ctx.localizedOf`: a field of one value of `Property` per language.
+
+### LocalizedPathOf
+
+*type* · tier: experimental · `import type { LocalizedPathOf } from "@afora/core/experimental"`
+
+The keys that read one language of a localized field of `Entity`, as
+`"title.pt"`, for `where`, `orderBy` and the indexes.
+
+### LocalizedPlugin
+
+*interface* · tier: experimental · `import type { LocalizedPlugin } from "@afora/core/experimental"`
+
+The plugin `localizedPluginOf` makes: it adds `ctx.localizedOf`.
+
+### LocalizedPluginOptions
+
+*interface* · tier: experimental · `import type { LocalizedPluginOptions } from "@afora/core/experimental"`
+
+What `localizedPluginOf` takes: the languages of the localized fields.
+
+### LocalizedProperties
+
+*type* · tier: experimental · `import type { LocalizedProperties } from "@afora/core/experimental"`
+
+One key for each language: the default required, the others optional.
+
 ### MemoryCounterOptions
 
 *interface* · tier: experimental · `import type { MemoryCounterOptions } from "@afora/core/experimental"`
@@ -8356,6 +8609,36 @@ The options of the `messages` sink. JSON, so the stage can live in an `afora.jso
 A formula reads the kind of a key that is not known, that of an opaque
 property of a spec: what it gives could differ from what the application
 has. `source` is the entity.
+
+### OperationTool
+
+*interface* · tier: experimental · `import type { OperationTool } from "@afora/core/experimental"`
+
+One operation as a tool a model or a client can call.
+
+### OperationToolCall
+
+*interface* · tier: experimental · `import type { OperationToolCall } from "@afora/core/experimental"`
+
+What one call of a tool is made with: nothing of it is kept.
+
+### OperationToolResult
+
+*type* · tier: experimental · `import type { OperationToolResult } from "@afora/core/experimental"`
+
+The response as sent (sensitive values masked), or the problem of the call.
+
+### OperationTools
+
+*interface* · tier: experimental · `import type { OperationTools } from "@afora/core/experimental"`
+
+The tools of a list of operations.
+
+### OperationToolsOptions
+
+*interface* · tier: experimental · `import type { OperationToolsOptions } from "@afora/core/experimental"`
+
+What {@link operationToolsOf} takes besides the operations.
 
 ### OutboxEventsOptions
 
@@ -8795,6 +9078,31 @@ words: Postgres finds a word by its stem, and leaves out those too common to
 tell texts apart. SQLite and the memory compare the words as they are
 written, whatever it says.
 
+### SiteDocument
+
+*interface* · tier: experimental · `import type { SiteDocument } from "@afora/core/experimental"`
+
+What the sinks `sitemap` and `feed` build: documents a server sends as they
+are, with their validators.
+
+### SiteRow
+
+*type* · tier: experimental · `import type { SiteRow } from "@afora/core/experimental"`
+
+A row of a listing as an anonymous caller reads it: JSON, sensitive values masked.
+
+### SitemapEntry
+
+*interface* · tier: experimental · `import type { SitemapEntry } from "@afora/core/experimental"`
+
+A listing whose rows are pages of a site.
+
+### SitemapOptions
+
+*interface* · tier: experimental · `import type { SitemapOptions } from "@afora/core/experimental"`
+
+What `sitemap` takes.
+
 ### SliceMask
 
 *type* · tier: experimental · `import type { SliceMask } from "@afora/core/experimental"`
@@ -9083,6 +9391,12 @@ A row of the file that was refused.
 
 What the option `storage` needs of a service, as `Storage` of `@afora/storage` has.
 
+### UseCaseDeclared
+
+*interface* · tier: experimental · `import type { UseCaseDeclared } from "@afora/core/experimental"`
+
+What made a use case, as data.
+
 ### UseCaseLimit
 
 *interface* · tier: experimental · `import type { UseCaseLimit } from "@afora/core/experimental"`
@@ -9273,7 +9587,7 @@ Refuses the repository `source` of an entity whose formulas, those of
 
 `UseCase`, a class written by hand, once it is known to declare what
 `declaration` does: the same `route`, `access`, `input`, `response`,
-`context`, `errors`, `idempotent`, `limits` and `live`. The application `@afora/codegen` generates calls it
+`context`, `errors`, `idempotent`, `parts`, `limits` and `live`. The application `@afora/codegen` generates calls it
 for each use case whose `implementation` is an `import`, with the
 `<Name>Base` of the spec.
 
@@ -9286,6 +9600,14 @@ same class.
 
 Throws {@link InvalidApplicationDeclaration }, naming the use case and the
 keys that differ.
+
+### declareAs
+
+*function* · tier: experimental · `import { declareAs } from "@afora/core/experimental"`
+
+Says what `UseCase` was declared as, for `describe()` to tell: how a tool
+reads back what a package made. `value` is data only, and holds no secret.
+A class that extends it with an `execute` of its own is not it.
 
 ### declaredPresentationOf
 
@@ -9312,6 +9634,14 @@ worker that stops halfway. Pass the `describe`, `it` and `expect` of your
 runner and a factory of fresh, empty providers (called once per case),
 which store the entity `Delivery`. Time is a `manualClock`: nothing waits.
 
+### entityClassesOf
+
+*function* · tier: experimental · `import { entityClassesOf } from "@afora/core/experimental"`
+
+The entity classes `properties` hold, at any depth: through blueprints,
+lists, optional records and records that are not entities, stopping at each
+entity, whose own entities are the concern of its repository.
+
 ### eventPolicyDescriptionOf
 
 *function* · tier: experimental · `import { eventPolicyDescriptionOf } from "@afora/core/experimental"`
@@ -9333,6 +9663,23 @@ An event as `text/event-stream` writes it. `data` is given back whole, each
 of its lines in a field of its own (`\r` and `\r\n` arrive as `\n`), so no
 value can end the event and start another; `id` and `event` lose their line
 breaks. For anything that writes such a stream.
+
+### feed
+
+*const* · tier: experimental · `import { feed } from "@afora/core/experimental"`
+
+A sink that builds the Atom or JSON Feed of a listing of the output, read as
+a caller with no principal, in its order. Only a listing anyone may call is
+taken. Experimental.
+
+### flagOf
+
+*function* · tier: experimental · `import { flagOf } from "@afora/core/experimental"`
+
+Declares a flag: a value of any field or blueprint, so a setting per
+tenant is a flag too.
+
+**Throws** {
 
 ### formulaCatalogOf
 
@@ -9504,6 +9851,25 @@ it in `idempotency`:
 `applicationOf({ entities: { IdempotencyKey }, repositories: { IdempotencyKeys }, idempotency: { repository: IdempotencyKeys } })`.
 Without `provider`, it reads and writes through the one of the application.
 
+### inLanguage
+
+*function* · tier: experimental · `import { inLanguage } from "@afora/core/experimental"`
+
+`value`, of `field` (a blueprint, a list or any other field), with every
+localized field, at any depth, replaced by its value in `lang` or in the
+first language of its chain that has one: the fallback of the language, then
+the default. A tag is matched by the lookup of RFC 4647; of a list of them,
+the preferred first, the first that matches counts. `used` lists the
+languages that were read, those of a masked field left out. A record is read
+by its `toJSON`, and `value` is not changed.
+
+### inMemoryFlags
+
+*function* · tier: experimental · `import { inMemoryFlags } from "@afora/core/experimental"`
+
+The rules of the flags kept in memory: for tests, and for a single process
+whose rules it sets itself.
+
 ### jobOf
 
 *function* · tier: experimental · `import { jobOf } from "@afora/core/experimental"`
@@ -9566,6 +9932,49 @@ team on each call. Gives the plugin back. Experimental.
 The topics of a live operation for `input`: its `live.topics`, with the
 values the use case would get. An invalid input throws as the call does.
 
+### localizedFieldsOf
+
+*function* · tier: experimental · `import { localizedFieldsOf } from "@afora/core/experimental"`
+
+The languages of every localized field a value of `field` can hold, at any depth.
+
+### localizedPluginOf
+
+*function* · tier: experimental · `import { localizedPluginOf } from "@afora/core/experimental"`
+
+A plugin whose `ctx.localizedOf(property)` makes a field with one value per
+language: an object with the key of the default language, required, and one
+key for each of the others, optional. Each value passes the rules of
+`property`, a language that is not declared is refused at its path, and a
+`sensitive` property is masked in every language. `property` holds one
+string, number or boolean, and is neither optional nor unique.
+
+**Throws** {
+
+**Example**
+
+```ts
+import { blueprintBuilderOf, Std } from "@afora/core";
+import { localizedPluginOf } from "@afora/core/experimental";
+
+const I18n = localizedPluginOf({ default: "pt", others: ["en"] });
+const blueprintOf = blueprintBuilderOf(Std, I18n);
+const Post = blueprintOf((ctx) => ({ title: ctx.localizedOf(ctx.text) }));
+
+Post.safeParse({ title: { pt: "Olá", en: "Hello" } });
+```
+
+### mapLocalized
+
+*function* · tier: experimental · `import { mapLocalized } from "@afora/core/experimental"`
+
+`value`, of `field`, with what `visit` gives in the place of every localized
+value, at any depth: it is told the languages of the field, the value by
+language and the keys that lead to it, as `seo.title` (the items of a list
+share the path of the list). With `absent`, `visit` is told of the declared
+localized fields that have no value at all too, with no language; what it
+gives for them is left out. `value` is not changed.
+
 ### memoryCounter
 
 *function* · tier: experimental · `import { memoryCounter } from "@afora/core/experimental"`
@@ -9615,6 +10024,18 @@ could differ from what the application has.
 The operation a command has for each of `operations`, those a resource
 gives: itself, or what `names` calls it. A name for none of them, one that
 is not an identifier, and one of two operations are refused with `invalid`.
+
+### operationToolsOf
+
+*function* · tier: experimental · `import { operationToolsOf } from "@afora/core/experimental"`
+
+The operations as tools: what a sink for models and agents serves, such as
+`mcpTools`. A call runs `operation.invoke`, so its input is validated, its
+`access` and limits are checked and its response is masked
+(`outputValueOf`) as over HTTP. An error is its `problemOf`, with the
+status of `statusOf`.
+
+**Throws** {
 
 ### outboxEvents
 
@@ -9735,6 +10156,27 @@ const tracer = recentTracer({ onRequest: (request) => console.error(`${request}`
 const App = applicationOf({ name: "blog", trace: tracer });
 ```
 
+### repositoryFlags
+
+*function* · tier: experimental · `import { repositoryFlags } from "@afora/core/experimental"`
+
+The rules of the flags kept in a repository of yours, whose entity has a
+unique text `key` and a JSON `rules`. What is read is kept for `cacheFor`
+(30 seconds by default), so a change made by another instance takes that
+long to hold here. An application that registers the repository reads it
+bound to its own provider, through a provider of its own: save its rules
+with `repositoryFlags(app.repositories.<Name>)`.
+
+**Throws** {
+
+### ruleSetOf
+
+*function* · tier: experimental · `import { ruleSetOf } from "@afora/core/experimental"`
+
+The parser of the rule sets of `flag`: `safeParse` checks each rule and each
+value by the field of the flag, and never throws. A provider calls it when
+rules are saved.
+
 ### scheduleProblemOf
 
 *function* · tier: experimental · `import { scheduleProblemOf } from "@afora/core/experimental"`
@@ -9751,6 +10193,14 @@ The path of the first sensitive key of `blueprint`, at any depth of
 blueprints, lists, variants and records; `undefined` when it has none.
 Sensitive is what a record or a response of it would mask, and what the
 input of a standard use case takes as a secret. With `only`, looks below those keys of `blueprint` alone.
+
+### sitemap
+
+*const* · tier: experimental · `import { sitemap } from "@afora/core/experimental"`
+
+A sink that builds the sitemap of a site from listings of the output: each
+entry reads one as a caller with no principal and gives an address for each
+row. Only a listing anyone may call is taken. Experimental.
 
 ### sliceOf
 
@@ -9917,7 +10367,7 @@ const { name } = await Greet.run({ name: "Ana" });
 
 ## @afora/core/testing
 
-Tier: testing. 57 exports.
+Tier: testing. 58 exports.
 
 ### ClockSpan
 
@@ -10288,6 +10738,17 @@ await happened;
 await notesOver(store).count(); // 1
 ```
 
+### flagProviderContract
+
+*function* · tier: testing · `import { flagProviderContract } from "@afora/core/testing"`
+
+Registers the behavior of a `FlagProvider`: what it gives for a flag with
+no rules, that it gives the rules as they were saved, and whose rules a
+tenant gets. Pass the `describe`, `it` and `expect` of your runner and a
+factory of providers, which may share a store: every case uses flags of its
+own. For a service whose rules are kept elsewhere, give a `save` that puts
+them there.
+
 ### formulaContract
 
 *function* · tier: testing · `import { formulaContract } from "@afora/core/testing"`
@@ -10398,7 +10859,10 @@ The cases every sink that serves HTTP must pass, whatever its server: the
 routes use cases declare, where each input key is read from, the context,
 access, statuses, problems, cookies, the request id and the document. A
 sink built on `compileRoutes` passes when it routes each method and path
-to `handle` and sends the result as is.
+to `handle` and sends the result as is. With `streams`, it also has to send
+the parts of an answer as they are made and tell when the client leaves:
+a request that sets `takesStream` and gives a `signal`, and a `stream` sent
+without being held back and cancelled with the connection.
 
 ```ts
 import { describe, expect, it } from "bun:test";

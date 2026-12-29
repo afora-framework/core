@@ -9,6 +9,7 @@ import {
 import { checkNotClearable } from "./clearable";
 import { checkCommand } from "./command";
 import { type CompleteSpec, completeSpec, issuesOnRaw } from "./complete";
+import { checkContent } from "./content";
 import { checkDelivery } from "./delivery";
 import { whyNoActions } from "./derive";
 import {
@@ -19,6 +20,7 @@ import {
 import { checkEntityEvents } from "./entity-events";
 import { checkEntityExpires } from "./entity-expires";
 import { checkEntitySchema } from "./entity-schema";
+import { checkFlags } from "./flags";
 import { checkDeliveries } from "./formula-declarations";
 import { installedFormulas, resumeFormulasOf } from "./formula-installed";
 import { withFormulaIssues } from "./formulas";
@@ -34,6 +36,8 @@ import {
 import { checkIdempotency } from "./idempotency";
 import { numericChangeKeysOf } from "./increment";
 import { keeperOf } from "./kept-keys";
+import { checkLanguages } from "./languages";
+import { checkLocalized, localizedPath } from "./localized-check";
 import { isManyKind } from "./many-kinds";
 import { checkManyAction } from "./many-step";
 import { checkMessages } from "./messages";
@@ -46,7 +50,9 @@ import {
 	parseFields,
 	targetOf,
 } from "./model";
+import { checkNotifications } from "./notifications";
 import { checkOutput, checkStageCatalog, stageEntries } from "./output";
+import { checkPartsTransaction } from "./parts";
 import { checkPatchAction } from "./patch-step";
 import {
 	checkPolicyCatalog,
@@ -69,6 +75,7 @@ import { checkQueueBackends, checkQueueCatalog } from "./queue-backend";
 import { checkRecordDerive } from "./record-derive";
 import { checkRemotes } from "./remotes";
 import { checkRepositoryScope } from "./repository-scope";
+import { checkRetrieval } from "./retrieval";
 import { checkRetriesInTransactions } from "./retry";
 import { isRooted } from "./rooted";
 import { checkSchedules } from "./schedules";
@@ -92,6 +99,7 @@ import {
 	misplacedSequence,
 } from "./sequence";
 import { checkServiceCalls } from "./service-step";
+import { checkSites } from "./site";
 import { isIdentifier, isObject } from "./spec/field";
 import {
 	COLLECTIONS,
@@ -125,6 +133,7 @@ const TOP_LEVEL_KEYS = [
 	"$schema",
 	"version",
 	"name",
+	"languages",
 	"extends",
 	"output",
 	"provider",
@@ -138,7 +147,11 @@ const TOP_LEVEL_KEYS = [
 	"queues",
 	"jobs",
 	"schedules",
+	"flags",
 	"teams",
+	"notifications",
+	"notificationChannels",
+	"recipients",
 	"subscriptions",
 	"services",
 	"remotes",
@@ -323,6 +336,10 @@ function checkField(
 				),
 			);
 		}
+		return;
+	}
+	if (field.kind === "localized") {
+		checkLocalized(field.of, path, scope, owner, issues);
 		return;
 	}
 	if (field.kind === "inline") {
@@ -1151,7 +1168,12 @@ function checkIndexes(
 				: [[[...here, "startsWith"], startsWith] as [Path, string]]),
 		];
 		for (const [at, key] of named) {
-			if (keys && !keys.has(key)) {
+			// One language of a localized field, as "title.pt".
+			const path = localizedPath(key, fields, scope);
+			if (path?.refusal !== undefined) {
+				issues.push(issue(at, "unknown_index_key", path.refusal));
+				valid = false;
+			} else if (keys && !keys.has(path?.base ?? key)) {
 				issues.push(
 					issue(
 						at,
@@ -1160,7 +1182,7 @@ function checkIndexes(
 					),
 				);
 				valid = false;
-			} else if (at.at(-1) === "orderBy" && sensitive.has(key)) {
+			} else if (at.at(-1) === "orderBy" && sensitive.has(path?.base ?? key)) {
 				issues.push(
 					issue(
 						at,
@@ -1828,6 +1850,7 @@ function check(
 		}
 	}
 
+	checkLanguages(input.languages, issues);
 	const scope = scopeOf(input, extended, issues);
 	checkServices(
 		input.services,
@@ -1843,6 +1866,7 @@ function check(
 		checkQueueBackends(kind, all, over, queues, found),
 	);
 	checkMessages(input, scope, issues);
+	checkSites(scope, issues);
 	checkSchedules(input, scope, issues);
 	checkTeams(input, scope, catalog().reservedDeclarationNames, issues);
 	checkRetriesInTransactions(scope, issues);
@@ -1875,6 +1899,10 @@ function check(
 		return fields;
 	};
 	checkPresentations(own, scope, issues);
+	checkFlags(input, scope, checkInline, issues);
+	checkNotifications(input, scope, issues);
+	checkRetrieval(own, scope, issues);
+	checkContent(own, scope, issues);
 	for (const decl of own) {
 		switch (decl.kind) {
 			case "property":
@@ -1912,6 +1940,7 @@ function check(
 				break;
 			case "command":
 				checkCommand(decl, scope, checkInline, issues, policyMap);
+				checkPartsTransaction(decl, scope, issues);
 				break;
 			case "output":
 				checkOutput(decl, scope, stageMap, issues);

@@ -1,5 +1,9 @@
 # Changelog
 
+## 27.2.0-beta.7 — 2026-12-28
+
+A candidate of 27.2.0, with no changes since 27.2.0-beta.6. See the [root CHANGELOG](../../CHANGELOG.md).
+
 ## 27.2.0-beta.6 — 2026-12-27
 
 - `@afora/payments/plans`, experimental: the formulas `planned`, `seated`, `billable` and `metered`, and the use cases `subscribe`, `changePlan`, `manageBilling`, `billingEvent`, `meterUse` and `usageGet`. See [Plans, seats and meters](../../docs/plans-and-seats.md) (#658).

@@ -53,7 +53,8 @@ export function toOpenAPI(
 /**
  * `toOpenAPI(models)`, the models `masked` tells described as sent masked,
  * as a use case response is (see `Scope.masked`), and those `input` tells as
- * what is given (see `Scope.input`).
+ * what is given (see `Scope.input`), and `oneLanguage` those that may be sent
+ * in one language (see `Scope.oneLanguage`).
  * @internal
  */
 export function componentsOf(
@@ -61,6 +62,7 @@ export function componentsOf(
 	refPrefix: string,
 	masked: (name: string) => boolean = () => false,
 	input: (name: string) => boolean = () => false,
+	oneLanguage: (name: string) => boolean = () => false,
 ): OpenAPIComponents {
 	if (typeof modelOrModels !== "object" || modelOrModels === null) {
 		throw new InvalidOpenAPIModel({
@@ -84,16 +86,17 @@ export function componentsOf(
 	for (const [name, model] of Object.entries(modelOrModels)) {
 		const record = recordFieldOf(model);
 		// A model is described in full, not as a reference to itself.
+		const own = masked(name)
+			? maskedScope
+			: input(name)
+				? { ...scope, input: true }
+				: scope;
 		schemas[name] =
 			record && names.get(record.record) === name
 				? recordSchemaOf(record.record, scope)
 				: schemaOf(
 						model,
-						masked(name)
-							? maskedScope
-							: input(name)
-								? { ...scope, input: true }
-								: scope,
+						oneLanguage(name) ? { ...own, oneLanguage: true } : own,
 					);
 	}
 	return { schemas };

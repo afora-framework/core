@@ -101,9 +101,15 @@ function send(result: HttpResult): Response {
 	return new Response(body, { status: result.status, headers });
 }
 
+/** Set on a `Request` by what sends a response only once it is whole, as `@afora/lambda`. */
+const WHOLE_RESPONSE = Symbol.for("afora.wholeResponse");
+
 /** A Hono request, as the route table reads it. A class, so a request costs one object and no closures. */
 class HonoRequest implements HttpRequest {
 	constructor(readonly native: Context) {}
+	get takesStream() {
+		return WHOLE_RESPONSE in this.native.req.raw ? undefined : (true as const);
+	}
 	get signal() {
 		return this.native.req.raw.signal;
 	}
@@ -237,6 +243,16 @@ export const hono = sinkOf<Hono, HonoOptions, HonoHooks>({
 		for (const served of [table.docs, table.contracts]) {
 			if (served)
 				app.get(served.path, (c) => send(served.handle(requestOf(c))));
+		}
+
+		// The sitemap and the feeds of the options, `HEAD` included.
+		for (const { path, handle } of table.documents ?? []) {
+			app.get(path, (c) => handle(requestOf(c)).then(send));
+		}
+
+		const { flags } = table;
+		if (flags) {
+			app.get(flags.path, (c) => flags.handle(requestOf(c)).then(send));
 		}
 
 		// The streams of the stages before this one, such as `sse`.

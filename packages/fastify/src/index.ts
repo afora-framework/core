@@ -76,11 +76,17 @@ function all(value: unknown): string[] {
 
 /** A Fastify request, as the route table reads it: one object per request, no closures. */
 class FastifyHttpRequest implements HttpRequest {
-	constructor(readonly native: FastifyRequest) {}
+	readonly takesStream = true as const;
+	constructor(
+		readonly native: FastifyRequest,
+		private readonly reply: FastifyReply,
+	) {}
 	get signal() {
 		const gone = new AbortController();
-		// Absent for a request of `inject`.
-		this.native.raw.socket?.once?.("close", () => gone.abort());
+		// The response, not the socket, which many requests share.
+		const { raw } = this.reply;
+		if (raw.destroyed) gone.abort();
+		else raw.once("close", () => gone.abort());
 		return gone.signal;
 	}
 	param(name: string) {
@@ -137,8 +143,8 @@ class FastifyHttpRequest implements HttpRequest {
 	}
 }
 
-const requestOf = (request: FastifyRequest): HttpRequest =>
-	new FastifyHttpRequest(request);
+const requestOf = (request: FastifyRequest, reply: FastifyReply): HttpRequest =>
+	new FastifyHttpRequest(request, reply);
 
 /** The body is larger than the `bodyLimit` of the instance. */
 const RequestBodyTooLarge = exceptionOf({
@@ -195,7 +201,13 @@ function refusalOf(error: unknown): {
 
 /** Sends a result of the route table, as is. */
 function send(reply: FastifyReply, result: HttpResult): FastifyReply {
+	// What a plugin already varies on, `@fastify/cors` say, stays.
+	const varied = reply.getHeader("vary");
 	reply.code(result.status).headers(result.headers);
+	const vary = result.headers.vary ?? result.headers.Vary;
+	if (varied !== undefined && vary !== undefined) {
+		reply.header("vary", `${[varied].flat().join(", ")}, ${vary}`);
+	}
 	if (result.cookies.length > 0) reply.header("set-cookie", result.cookies);
 	if (result.stream) return reply.send(result.stream);
 	return result.body === null ? reply.send() : reply.send(result.body);
@@ -236,13 +248,16 @@ export const fastify = sinkOf<FastifyInstance, FastifyOptions, FastifyHooks>({
 		const app = hooks?.app ?? Fastify();
 		if (!hooks?.app) {
 			app.setNotFoundHandler((request, reply) =>
-				send(reply, table.notFound(requestOf(request))),
+				send(reply, table.notFound(requestOf(request, reply))),
 			);
 			app.setErrorHandler((given, request, reply) => {
 				const { error, ...status } = refusalOf(given);
 				return send(
 					reply,
-					table.failure(error, { ...status, request: requestOf(request) }),
+					table.failure(error, {
+						...status,
+						request: requestOf(request, reply),
+					}),
 				);
 			});
 		}
@@ -274,7 +289,7 @@ export const fastify = sinkOf<FastifyInstance, FastifyOptions, FastifyHooks>({
 					method: route.method.toUpperCase() as "GET",
 					url: fastifyPath(route.path),
 					handler: async (request, reply) =>
-						send(reply, await route.handle(requestOf(request))),
+						send(reply, await route.handle(requestOf(request, reply))),
 				});
 			}
 			// The routes of `webhooks` verify the bytes as sent: whatever the
@@ -292,7 +307,7 @@ export const fastify = sinkOf<FastifyInstance, FastifyOptions, FastifyHooks>({
 							method: route.method.toUpperCase() as "GET",
 							url: fastifyPath(route.path),
 							handler: async (request, reply) =>
-								send(reply, await route.handle(requestOf(request))),
+								send(reply, await route.handle(requestOf(request, reply))),
 						});
 					}
 				});
@@ -301,13 +316,28 @@ export const fastify = sinkOf<FastifyInstance, FastifyOptions, FastifyHooks>({
 			for (const served of [table.docs, table.contracts]) {
 				if (!served) continue;
 				scope.get(served.path, (request, reply) =>
-					send(reply, served.handle(requestOf(request))),
+					send(reply, served.handle(requestOf(request, reply))),
+				);
+			}
+			const { flags } = table;
+			if (flags) {
+				scope.get(flags.path, async (request, reply) =>
+					send(reply, await flags.handle(requestOf(request, reply))),
 				);
 			}
 			// The streams of the stages before this one, such as `sse`.
+			// The sitemap and the feeds of the options, `HEAD` included.
+			for (const { path, handle } of table.documents ?? []) {
+				scope.get(path, (request, reply) =>
+					handle(requestOf(request, reply)).then((result) =>
+						send(reply, result),
+					),
+				);
+			}
+
 			for (const stream of table.streams ?? []) {
 				scope.get(stream.path, async (request, reply) =>
-					send(reply, await stream.handle(requestOf(request))),
+					send(reply, await stream.handle(requestOf(request, reply))),
 				);
 			}
 		});

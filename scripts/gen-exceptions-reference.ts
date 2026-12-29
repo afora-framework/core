@@ -46,6 +46,11 @@ const BUG =
 
 /** How to handle each exported exception, by name. */
 const HANDLING: Record<string, string> = {
+	FlagUnavailable:
+		"An operation behind `access.flag` could not read its flag: check the `flagProvider` and try again.",
+	InvalidFlagDeclaration: DECLARATION,
+	InvalidFlagRules:
+		"Fix the rules before saving them: the issues say which rule and which value do not pass the flag.",
 	ApplicationAlreadyStarted:
 		"Start one application per process, stop the started one first, or pass `start({ replace: true })` (in tests).",
 	ApplicationConflict: DECLARATION,
@@ -130,6 +135,7 @@ const HANDLING: Record<string, string> = {
 		"Fix the schema; for a schema loaded at runtime, check it when it is saved, not when it is used.",
 	InvalidJwtOptions: `${DECLARATION} Set the secret in the environment.`,
 	InvalidLogDeclaration: DECLARATION,
+	InvalidLanguages: DECLARATION,
 	InvalidMoneyAmount:
 		"Check the string or the amount before the call (a plain decimal of the currency's decimals, no exponent or separator); a string from a caller is `invalid_value` input to refuse, not to round.",
 	InvalidMoneyOptions: DECLARATION,
@@ -228,6 +234,8 @@ const HANDLING: Record<string, string> = {
 	UnusedUseCaseReplacement: `${BUG} Replace only what a use case of the call declares; a renamed or removed dependency is listed in \`details.replacements\`.`,
 	WebhookSecretMissing:
 		"None of the variables named by `secret.env` of a webhook is set: an HTTP sink answers a masked 500 to every request of that route. Set the variable (or the binding) where the server runs.",
+	CallAborted:
+		"Whoever called asked to stop, so it is logged at `debug` and its span does not fail. What the use case had already done stays done.",
 	UseCaseAlreadyExecuted: `${BUG} Create a new instance for each call (\`app.run\` and commands do).`,
 	UseCaseEntityConflict:
 		"An output answers 409. Pass your own error in the use case's options to name it in your domain.",
@@ -279,6 +287,14 @@ const UNNAMED: {
 		when: "What a use case returns does not fit its response blueprint.",
 		handling:
 			"A mistake in the use case: fix what it returns. An output answers a 500 whose detail is masked and that has no `issues`, even when `statuses` maps it, unless `debug` is set; in your own code, read `details.issues`.",
+		issues: true,
+	},
+	{
+		name: "InvalidUseCasePart",
+		layer: ExceptionLayers.UseCase,
+		when: "A part a use case yields does not fit its `parts` blueprint; the part is not sent.",
+		handling:
+			"A mistake in the use case: fix what it yields. Masked as `InvalidUseCaseResponse` is; in your own code, read `details.issues`.",
 		issues: true,
 	},
 	{

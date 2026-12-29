@@ -19,6 +19,7 @@ const ROUTE_KEYS = [
 	"cookie",
 	"setCookie",
 	"body",
+	"cache",
 ];
 const COOKIE_KEYS = [
 	"name",
@@ -63,7 +64,7 @@ export function checkRoute(
 	if (!isObject(route)) {
 		bad(
 			path,
-			'"route" is { "method", "path"?, "status"?, "statuses"?, "query"?, "headers"?, "cookie"?, "setCookie"?, "body"? }.',
+			'"route" is { "method", "path"?, "status"?, "statuses"?, "query"?, "headers"?, "cookie"?, "setCookie"?, "body"?, "cache"? }.',
 		);
 		return;
 	}
@@ -84,6 +85,9 @@ export function checkRoute(
 		!METHODS.includes(route.method.toLowerCase())
 	) {
 		bad([...path, "method"], `"method" is one of ${METHODS.join(", ")}.`);
+	}
+	if (route.cache !== undefined && route.cache !== "no-store") {
+		bad([...path, "cache"], '"cache" is "no-store".');
 	}
 	if (route.body !== undefined) {
 		const method =
@@ -267,6 +271,7 @@ const ACCESS_KEYS = [
 	"context",
 	"tenant",
 	"verified",
+	"flag",
 ];
 
 /**
@@ -285,7 +290,7 @@ export function checkAccess(
 	if (!isObject(access)) {
 		bad(
 			path,
-			'"access" is { "public": true } or { "scopes"?, "owner"?, "context"?, "tenant"?, "verified"? }.',
+			'"access" is { "public": true } or { "scopes"?, "owner"?, "context"?, "tenant"?, "verified"? }, with "flag"? in either.',
 		);
 		return;
 	}
@@ -305,10 +310,10 @@ export function checkAccess(
 		bad([...path, "public"], '"public" must be a boolean.');
 	}
 	if (access.public === true) {
-		if (Object.keys(access).length > 1) {
+		if (Object.keys(access).some((key) => key !== "public" && key !== "flag")) {
 			bad(
 				path,
-				'"public": true takes no other option: anyone may call the use case.',
+				'"public": true takes no other option but "flag": anyone may call the use case.',
 			);
 		}
 		return;

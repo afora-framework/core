@@ -31,7 +31,8 @@ export const replacedInvoke = new WeakSet<object>();
  * standard update, delete or restore the operation invokes expected another
  * version of it (not one of its dependencies, nor a repository call written
  * by hand), unless a transform replaced the `invoke` of `operation`. `code`
- * and `retryAfter` are those of a `UseCaseLimitReached`.
+ * and `retryAfter` are those of a `UseCaseLimitReached`, and `retryAfter`
+ * that of the `ModelLimitReached` of `@afora/ai`.
  */
 export function problemOf(error: unknown, options: ProblemOptions): Problem {
 	const { status, debug = false, statuses, operation } = options;
@@ -59,8 +60,9 @@ export function problemOf(error: unknown, options: ProblemOptions): Problem {
 			? currentOf(exception, raised)
 			: undefined;
 	const limit =
-		raised?.name === "UseCaseLimitReached"
-			? (raised.details as { code: string; retryAfter: number } | undefined)
+		raised?.name === "UseCaseLimitReached" ||
+		raised?.name === "ModelLimitReached"
+			? (raised.details as { code?: string; retryAfter?: number } | undefined)
 			: undefined;
 	return {
 		type: `urn:afora:exception:${title}`,
@@ -74,7 +76,10 @@ export function problemOf(error: unknown, options: ProblemOptions): Problem {
 		...(raised ? { layer: raised.layer } : {}),
 		...(issues ? { issues } : {}),
 		...(current ? { current: outputValueOf(current) } : {}),
-		...(limit ? { code: limit.code, retryAfter: limit.retryAfter } : {}),
+		...(limit?.code === undefined ? {} : { code: limit.code }),
+		...(limit?.retryAfter === undefined
+			? {}
+			: { retryAfter: limit.retryAfter }),
 		...(debug
 			? {
 					trace: exception

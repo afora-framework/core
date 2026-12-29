@@ -634,6 +634,10 @@ export function lambdaHandler(
 		await started();
 		const bindings: LambdaBindings = Object.freeze({ event, context, source });
 		made.add(bindings);
+		// An app that could stream an answer gives the final value instead.
+		Object.defineProperty(request, Symbol.for("afora.wholeResponse"), {
+			value: true,
+		});
 		const response = await app.fetch(request, bindings);
 		return resultOf(response, source, event, request.method);
 	};

@@ -220,8 +220,9 @@ export function joinedFormulaOptions(
 		readonly name: string;
 		readonly value: unknown;
 		readonly origin: { readonly formula: string };
+		readonly kept?: boolean;
 	}[],
-	operation: "create" | "list",
+	operation: "create" | "update" | "list",
 	given: Readonly<Record<string, unknown>>,
 	takes: readonly string[],
 ): {
@@ -229,11 +230,11 @@ export function joinedFormulaOptions(
 	readonly problem?: string;
 } {
 	const options: Record<string, unknown> = { ...given };
-	for (const { kind, name, value, origin } of parts) {
+	for (const { kind, name, value, origin, kept } of parts) {
 		if (kind !== "operation" || name !== operation) continue;
 		const refused = (reason: string) => ({
 			options,
-			problem: `the formula "${origin.formula}" ${reason} (or leave the options out of the entity with { use: "${origin.formula}", without: ["${operation}"] })`,
+			problem: `the formula "${origin.formula}" ${reason}${kept ? "" : ` (or leave the options out of the entity with { use: "${origin.formula}", without: ["${operation}"] })`}`,
 		});
 		const differs = (option: string) =>
 			refused(
@@ -307,7 +308,9 @@ export function checkFormulaOperations(
 				formula: part.origin.formula,
 				part: "options of the operation",
 				name: part.name,
-				owner: `the command, written by hand (serve it with resourceOf, or leave the options out of the entity with { use, without: ["${part.name}"] }),`,
+				// What the formula keeps cannot be left out.
+				owner: `the command, written by hand (serve it with resourceOf${part.kept ? "" : `, or leave the options out of the entity with { use, without: ["${part.name}"] }`}),`,
+				...whyOf(repository, part.name),
 			},
 		});
 	}
@@ -336,6 +339,20 @@ function standsFor(
 				name !== operation || keepsFormulaOptions(value, origin.options),
 		)
 	);
+}
+
+/** What the formulas of the entity say of a standard operation, such as what to serve instead. */
+function whyOf(
+	repository: AnyRepository,
+	operation: string,
+): { readonly why?: string } {
+	const why = formulaPartsOf(repository.entity, "operation")
+		.filter(({ name }) => name === operation)
+		.map(({ value }) => (value as { description?: unknown }).description)
+		.filter((text) => typeof text === "string")
+		.map((text) => ` ${text}`)
+		.join("");
+	return why === "" ? {} : { why };
 }
 
 /** Who gives `UseCase`, for a message. */
@@ -421,6 +438,7 @@ export function checkResourceBatches(
 						part: "route",
 						name: `${useCase.route?.method.toUpperCase()} ${useCase.route?.path}`,
 						owner: `the operation "${other}"`,
+						...whyOf(batch.repository, other),
 					},
 				});
 			}

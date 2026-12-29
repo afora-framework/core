@@ -10,6 +10,7 @@ import {
 } from "@afora/codegen";
 import { deriveViewOf } from "./derive-view";
 import { encryptedViewOf } from "./encrypted-view";
+import { localizedViewOf } from "./localized-view";
 import {
 	type MessagesView,
 	messagesCallerOf,
@@ -17,6 +18,7 @@ import {
 } from "./messages-view";
 import { payloadsViewOf } from "./payloads-view";
 import { sequencesViewOf } from "./sequence-view";
+import { type SiteView, siteViewOf } from "./site-view";
 import {
 	type LiveView,
 	liveViewOf,
@@ -45,7 +47,11 @@ interface UseCaseFacts {
 	readonly idempotent?: true;
 	readonly limits?: readonly unknown[];
 	readonly live?: LiveView;
+	/** The flags it reads. */
+	readonly flags?: readonly unknown[];
 	readonly input?: readonly string[];
+	/** The keys of each part of an answer given in parts. */
+	readonly parts?: readonly string[];
 	readonly ids?: UseCaseIds;
 	/** Hand-written, depends on no repository, use case or service, and on an environment. */
 	readonly wrapsClient?: true;
@@ -80,7 +86,7 @@ function idViewOf(strategy: IdStrategy): EntityIdView {
 interface ProjectFacts {
 	readonly namedViews: Pick<
 		ProjectView,
-		"queues" | "jobs" | "schedules" | "teams"
+		"queues" | "jobs" | "schedules" | "flags" | "teams" | "notifications"
 	>;
 	readonly name?: string;
 	readonly entities: Readonly<Record<string, Json>>;
@@ -163,6 +169,8 @@ export interface ProjectView {
 		readonly fields: readonly string[];
 		/** The numbers `create` assigns, by key, with the key each is counted by (`null` for none). */
 		readonly sequences?: Readonly<Record<string, string | null>>;
+		/** The keys with one value per language (`localizedOf`). */
+		readonly localized?: readonly string[];
 		/** How it is shown, as declared: for interfaces only. */
 		readonly presentation?: Json;
 		/** The keys stored encrypted, which are masked too, and those that may still be stored in clear. */
@@ -199,8 +207,12 @@ export interface ProjectView {
 	readonly jobs?: readonly NamedView[];
 	/** What enqueues its jobs by itself, and when; left out when it declares none. */
 	readonly schedules?: readonly NamedView[];
+	/** The flags, their default and whether a client may be told of them; left out when it declares none. */
+	readonly flags?: readonly NamedView[];
 	/** Who is in a tenant and with which role; left out when it declares none. */
 	readonly teams?: readonly NamedView[];
+	/** Its notices, with the names of the channels of each; left out when it declares none. */
+	readonly notifications?: readonly NamedView[];
 	readonly operations: readonly {
 		readonly id: string;
 		readonly command: string;
@@ -208,6 +220,8 @@ export interface ProjectView {
 		readonly implementation: string;
 		readonly description?: string;
 		readonly input?: readonly string[];
+		/** For a use case that answers in parts: the keys of each one. */
+		readonly parts?: readonly string[];
 		/**
 		 * The ids of its input and response by path (`item.id`, `items[].id`,
 		 * `authorId`), each `"string"` or `"integer"`: the `id` of an entity
@@ -219,6 +233,8 @@ export interface ProjectView {
 		readonly access?: Json;
 		readonly idempotent?: true;
 		readonly limits?: readonly unknown[];
+		/** The flags it reads. */
+		readonly flags?: readonly unknown[];
 		/** For a use case of a formula: what replaces it or runs around it; what it lets through that the formula would not is in `notes`. */
 		readonly around?: readonly string[];
 		readonly live?: LiveView;
@@ -232,6 +248,10 @@ export interface ProjectView {
 		readonly authentication: string;
 		/** The queue it reads and what each message runs; only with the `messages` sink, which has no routes. */
 		readonly messages?: MessagesView;
+		/** What a `sitemap` or `feed` sink serves and the listings it reads; it has no routes. */
+		readonly site?: SiteView;
+		/** The sitemap and the feeds an HTTP sink serves by the options `sitemap` and `feed`. */
+		readonly documents?: readonly SiteView[];
 		readonly streams?: readonly StreamView[];
 		/** The sink was given hooks in code (an authenticator, middlewares): read from an application only. */
 		readonly hooks?: true;
@@ -298,9 +318,14 @@ export function kebab(text: string): string {
 	);
 }
 
+/** Whether `accessText` says anyone may call, behind a flag or not. */
+const isPublicText = (access: string): boolean =>
+	access === "public" || access.startsWith("public; ");
+
 function accessText(access: Json | undefined): string {
 	if (!access) return "open";
-	if (access.public === true) return "public";
+	const flag = typeof access.flag === "string" ? [`flag: ${access.flag}`] : [];
+	if (access.public === true) return ["public", ...flag].join("; ");
 	const scopes = Array.isArray(access.scopes) ? access.scopes : [];
 	const parts = [
 		scopes.length > 0 ? `scopes: ${scopes.join(", ")}` : "authenticated",
@@ -310,7 +335,7 @@ function accessText(access: Json | undefined): string {
 	if (isObject(access.owner))
 		parts.push(`owner: ${String(access.owner.input)}`);
 	if (access.verified === true) parts.push("verified email");
-	return parts.join("; ");
+	return [...parts, ...flag].join("; ");
 }
 
 /** The backend of a queue, the same from a spec and from a description: one of the catalog with its options, or written by hand. */
@@ -320,7 +345,52 @@ function backendViewOf({ use, options, opaque }: Json): unknown {
 	return { use, ...(given ? { options } : {}) };
 }
 
-/** The `queues`, `jobs`, `schedules` and `teams` of a spec or a description, when there are any. */
+/**
+ * The `notifications` of a spec, or those the use cases of a description were
+ * declared as: the names of their channels, never their templates.
+ */
+function notificationViewsOf(source: Json): NamedView[] {
+	const view = (
+		name: string,
+		{ blueprint, channels, mutable }: Json,
+		operation: unknown,
+	): NamedView => ({
+		name,
+		...(typeof blueprint === "string" ? { blueprint } : {}),
+		channels: Object.keys(isObject(channels) ? channels : {}).sort(),
+		...(mutable === false ? { mutable } : {}),
+		...(typeof operation === "string" ? { inbox: operation } : {}),
+	});
+	if (isObject(source.notifications)) {
+		return Object.entries(source.notifications).map(([name, entry]) => {
+			const declared = isObject(entry) ? entry : {};
+			const inbox = isObject(declared.inbox) ? declared.inbox : {};
+			return view(name, declared, inbox.operation);
+		});
+	}
+	const jobs = isObject(source.jobs) ? source.jobs : {};
+	return Object.values(
+		isObject(source.useCases) ? source.useCases : {},
+	).flatMap((useCase) => {
+		if (!isObject(useCase) || !isObject(useCase.declared)) return [];
+		const { kind, name, value } = useCase.declared;
+		if (kind !== "notification" || !isObject(value) || value.role !== "send") {
+			return [];
+		}
+		const input = isObject(useCase.input) ? useCase.input : {};
+		const data = isObject(input.data) ? input.data : {};
+		const inbox = jobs[`${name}Inbox`];
+		return [
+			view(
+				String(name),
+				{ ...value, blueprint: data.ref },
+				isObject(inbox) ? inbox.run : undefined,
+			),
+		];
+	});
+}
+
+/** The `queues`, `jobs`, `schedules`, `flags`, `teams` and `notifications` of a spec or a description, when there are any. */
 function namedViewsOf(source: Json): ProjectFacts["namedViews"] {
 	const views = (declared: unknown): NamedView[] =>
 		Object.entries(isObject(declared) ? declared : {}).map(
@@ -337,8 +407,13 @@ function namedViewsOf(source: Json): ProjectFacts["namedViews"] {
 	);
 	const jobs = views(source.jobs);
 	const schedules = views(source.schedules);
+	// What its value is reads differently in a spec and in a description.
+	const flags = views(source.flags).map(({ field: _, ...flag }) => flag);
 	const teams = views(source.teams);
+	const notifications = notificationViewsOf(source);
 	return {
+		...(notifications.length > 0 ? { notifications } : {}),
+		...(flags.length > 0 ? { flags } : {}),
 		...(queues.length > 0 ? { queues } : {}),
 		...(jobs.length > 0 ? { jobs } : {}),
 		...(schedules.length > 0 ? { schedules } : {}),
@@ -503,9 +578,11 @@ function viewOf(facts: ProjectFacts): ProjectView {
 				implementation: known?.implementation ?? "unknown",
 				...(known?.description ? { description: known.description } : {}),
 				...(known?.input ? { input: known.input } : {}),
+				...(known?.parts ? { parts: known.parts } : {}),
 				ids: known?.ids ?? { input: {}, response: {} },
 				...(known?.route ? { route: known.route } : {}),
 				...(known?.access ? { access: known.access } : {}),
+				...(known?.flags ? { flags: known.flags } : {}),
 				...(known?.idempotent ? { idempotent: true as const } : {}),
 				...(known?.limits ? { limits: known.limits } : {}),
 				...(around ? { around: around.around } : {}),
@@ -557,7 +634,7 @@ function viewOf(facts: ProjectFacts): ProjectView {
 		}
 		if (http || sink?.name === "mcpTools" || sink?.name === "websocket") {
 			const guarded = routes.filter(
-				(route) => route.access !== "open" && route.access !== "public",
+				(route) => route.access !== "open" && !isPublicText(route.access),
 			);
 			if (guarded.length > 0 && !hasAuth && sink?.name !== "openapi") {
 				notes.push(
@@ -592,6 +669,27 @@ function viewOf(facts: ProjectFacts): ProjectView {
 				);
 			}
 		}
+		const siteOf = (kind: "sitemap" | "feed", given: Json): SiteView => {
+			const site = siteViewOf(kind, given);
+			for (const from of site.from) {
+				if (routes.some((r) => r.operation === from && r.access === "open")) {
+					notes.push(
+						`Output "${name}": ${from} declares no access, so the ${kind} shows it to anyone; say { "public": true } where that is meant.`,
+					);
+				}
+			}
+			return site;
+		};
+		if (sink?.name === "sitemap" || sink?.name === "feed") {
+			const site = siteOf(sink.name, options);
+			return {
+				name,
+				sink: sink.name,
+				authentication: "none: it reads as a caller with no principal",
+				site,
+				routes: [],
+			};
+		}
 		if (sink?.name === "messages") {
 			return {
 				name,
@@ -601,9 +699,18 @@ function viewOf(facts: ProjectFacts): ProjectView {
 				routes: [],
 			};
 		}
+		const documents = http
+			? (["sitemap", "feed"] as const).flatMap((kind) =>
+					[options[kind]]
+						.flat()
+						.filter(isObject)
+						.map((given) => siteOf(kind, given as Json)),
+				)
+			: [];
 		return {
 			name,
 			...(sink?.name ? { sink: sink.name } : {}),
+			...(documents.length > 0 ? { documents } : {}),
 			...(basePath ? { basePath } : {}),
 			...(isObject(options.docs) && typeof options.docs.path === "string"
 				? { docs: options.docs.path }
@@ -635,6 +742,7 @@ function viewOf(facts: ProjectFacts): ProjectView {
 			name,
 			fields: Object.keys(isObject(entity.fields) ? entity.fields : {}),
 			...sequencesViewOf(entity.fields),
+			...localizedViewOf(entity.fields),
 			...encryptedViewOf(entity),
 			...deriveViewOf(entity.derive),
 			...payloadsViewOf(entity.events),
@@ -722,6 +830,15 @@ export function projectViewOfSpec(
 			isObject(value.input) && isObject(value.input.fields)
 				? Object.keys(value.input.fields)
 				: undefined;
+		// Parts name a blueprint or declare it in place.
+		const delta =
+			typeof value.parts === "string"
+				? collection("blueprints")[value.parts]
+				: value.parts;
+		const partFields =
+			isObject(delta) && isObject(delta.fields)
+				? Object.keys(delta.fields)
+				: undefined;
 		const dependencies = isObject(value.dependencies)
 			? Object.values(value.dependencies)
 			: [];
@@ -746,10 +863,12 @@ export function projectViewOfSpec(
 				: {}),
 			...(isObject(value.route) ? { route: value.route } : {}),
 			...(isObject(value.access) ? { access: value.access } : {}),
+			...(Array.isArray(value.flags) ? { flags: value.flags } : {}),
 			...(value.idempotent === true ? { idempotent: true as const } : {}),
 			...(Array.isArray(value.limits) ? { limits: value.limits } : {}),
 			...liveViewOf(value),
 			...(fields ? { input: fields } : {}),
+			...(partFields ? { parts: partFields } : {}),
 			ids: useCaseIdsOf(spec, name),
 		};
 	}
@@ -1023,10 +1142,12 @@ export function projectViewOfDescription(description: unknown): ProjectView {
 				: {}),
 			...(isObject(value.route) ? { route: value.route } : {}),
 			...(isObject(value.access) ? { access: value.access } : {}),
+			...(Array.isArray(value.flags) ? { flags: value.flags } : {}),
 			...(value.idempotent === true ? { idempotent: true as const } : {}),
 			...(Array.isArray(value.limits) ? { limits: value.limits } : {}),
 			...liveViewOf(value),
 			...(isObject(value.input) ? { input: Object.keys(value.input) } : {}),
+			...(isObject(value.parts) ? { parts: Object.keys(value.parts) } : {}),
 			ids: describedUseCaseIdsOf(source, value),
 		};
 	}
@@ -1233,16 +1354,25 @@ export function projectDifferences(
 			);
 		}
 	}
+	// The jobs of a notification are made by the package: a file says them as it.
+	const made = (file.notifications ?? []).flatMap(({ name }) => [
+		`${name}Delivery`,
+		`${name}Inbox`,
+	]);
 	for (const [kind, key] of [
+		["notification", "notifications"],
 		["queue", "queues"],
 		["job", "jobs"],
 		["schedule", "schedules"],
+		["flag", "flags"],
 		["team", "teams"],
 		["subscription", "subscriptions"],
 	] as const) {
 		for (const [inApp, inFile] of names<{ readonly name: string }>(
 			kind,
-			application[key] ?? [],
+			(application[key] ?? []).filter(
+				(item) => key !== "jobs" || !made.includes(item.name),
+			),
 			file[key] ?? [],
 		)) {
 			if (canonical(inApp) === canonical(inFile)) continue;
@@ -1266,6 +1396,7 @@ export function projectDifferences(
 			"idempotent",
 			"limits",
 			"live",
+			"flags",
 		] as const) {
 			// Topics an application derives are not in its file.
 			if (key === "live" && inApp.live?.derived) continue;

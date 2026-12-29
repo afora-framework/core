@@ -228,13 +228,16 @@ function rawBytesOf(request: Request): Uint8Array | Promise<Uint8Array> {
 
 /** An Express request, as the route table reads it: one object per request, no closures. */
 class ExpressHttpRequest implements HttpRequest {
+	readonly takesStream = true as const;
 	constructor(
 		readonly native: Request,
 		private readonly response: Response,
 	) {}
 	get signal() {
 		const gone = new AbortController();
-		this.response.once("close", () => gone.abort());
+		// A client that left before this is read closed the response already.
+		if (this.response.destroyed) gone.abort();
+		else this.response.once("close", () => gone.abort());
 		return gone.signal;
 	}
 	param(name: string) {
@@ -279,7 +282,9 @@ const requestOf = (request: Request, response: Response): HttpRequest =>
 function send(response: Response, result: HttpResult): void {
 	response.status(result.status);
 	for (const [name, value] of Object.entries(result.headers)) {
-		response.setHeader(name, value);
+		// What a middleware already varies on, `cors` say, stays.
+		if (name.toLowerCase() === "vary") response.vary(value);
+		else response.setHeader(name, value);
 	}
 	if (result.cookies.length > 0) {
 		response.setHeader("set-cookie", [...result.cookies]);
@@ -371,7 +376,22 @@ export const express = sinkOf<Express, ExpressOptions, ExpressHooks>({
 				send(response, served.handle(requestOf(request, response)));
 			});
 		}
+		const { flags } = table;
+		if (flags) {
+			app.get(flags.path, ...middlewares, async (request, response) => {
+				send(response, await flags.handle(requestOf(request, response)));
+			});
+		}
 		// The streams of the stages before this one, such as `sse`.
+		// The sitemap and the feeds of the options, `HEAD` included.
+		for (const { path, handle } of table.documents ?? []) {
+			app.get(path, ...middlewares, (request, response, next) => {
+				handle(requestOf(request, response))
+					.then((result) => send(response, result))
+					.catch(next);
+			});
+		}
+
 		for (const stream of table.streams ?? []) {
 			app.get(stream.path, ...middlewares, async (request, response) => {
 				let left = false;

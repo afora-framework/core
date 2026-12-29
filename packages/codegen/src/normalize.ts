@@ -6,6 +6,7 @@ import { canonicalEncrypted, encryptedKeysOf } from "./encrypted";
 import { eventListsOf } from "./entity-events";
 import { canonicalExpires } from "./entity-expires";
 import { canonicalEntitySchema } from "./entity-schema";
+import { canonicalFlags } from "./flags";
 import {
 	canonicalFormulas,
 	canonicalResources,
@@ -18,6 +19,7 @@ import { canonicalJobs } from "./jobs";
 import { canonicalLimits } from "./limits";
 import { type Field, parseField } from "./model";
 import { everyStepOf, withLists } from "./nested-steps";
+import { canonicalNotifications } from "./notifications";
 import { canonicalPresentation } from "./presentation";
 import { canonicalProbe, isProbeKind } from "./probes";
 import { canonicalDerive } from "./record-derive";
@@ -67,9 +69,12 @@ export function canonicalField(field: Field): Json {
 							? { money: canonicalMoney(field) }
 							: field.kind === "sequence"
 								? { sequence: canonicalSequence(field) }
-								: { fields: canonicalFields(field.fields) };
+								: field.kind === "localized"
+									? { localized: canonicalLocalized(field.of) }
+									: { fields: canonicalFields(field.fields) };
 	const evolution =
 		field.kind === "inline" ||
+		field.kind === "localized" ||
 		field.kind === "variant" ||
 		field.kind === "file" ||
 		field.kind === "money" ||
@@ -88,6 +93,15 @@ export function canonicalField(field: Field): Json {
 		...(field.list ? { list: { ...field.list } } : {}),
 		...(field.clearable ? { clearable: true } : {}),
 	};
+}
+
+/** What a localized field holds: its type by name when that says all. */
+function canonicalLocalized(of: Field): Json | string {
+	const canonical = canonicalField(of);
+	return typeof canonical.type === "string" &&
+		Object.keys(canonical).length === 1
+		? canonical.type
+		: canonical;
 }
 
 /** The options of a file, in their order: only those given. */
@@ -458,13 +472,16 @@ function canonicalRouting(value: Json): Json {
 			...(route.cookie === undefined ? {} : { cookie: route.cookie }),
 			...(route.setCookie === undefined ? {} : { setCookie: route.setCookie }),
 			...(route.body === undefined ? {} : { body: route.body }),
+			...(route.cache === undefined ? {} : { cache: route.cache }),
 		};
 	} else if (route !== undefined) out.route = route;
 	if (isObject(access)) {
+		const flag = access.flag === undefined ? {} : { flag: access.flag };
 		out.access =
 			access.public === true
-				? { public: true }
+				? { public: true, ...flag }
 				: {
+						...flag,
 						...(access.scopes === undefined ? {} : { scopes: access.scopes }),
 						...(access.owner === undefined ? {} : { owner: access.owner }),
 						...(access.context === undefined
@@ -528,7 +545,11 @@ function canonicalUseCase(value: Json): Json {
 		...(value.context === undefined
 			? {}
 			: { context: canonicalBlueprintRef(value.context) }),
+		...(value.parts === undefined
+			? {}
+			: { parts: canonicalBlueprintRef(value.parts) }),
 		...dependencies,
+		...(Array.isArray(value.flags) ? { flags: [...value.flags] } : {}),
 		...(errors ? { errors } : {}),
 		implementation,
 	};
@@ -638,6 +659,7 @@ export function normalizeComplete(
 	const scope = scopeOf(spec, extended, sink);
 	const out: Json = { version: 1 };
 	if (typeof spec.name === "string") out.name = spec.name;
+	if (isObject(spec.languages)) out.languages = spec.languages;
 	if (Array.isArray(spec.extends) && spec.extends.length > 0) {
 		out.extends = [...spec.extends];
 	}
@@ -686,6 +708,8 @@ export function normalizeComplete(
 		out,
 		canonicalJobs(spec),
 		canonicalSchedules(spec),
+		canonicalFlags(spec),
+		canonicalNotifications(spec),
 		canonicalTeams(spec),
 	);
 	const subscriptions = canonicalSubscriptions(spec.subscriptions);
@@ -905,7 +929,7 @@ export function compactSpec(normalized: Spec): Spec {
 	if (isObject(spec.useCases)) {
 		for (const value of Object.values(spec.useCases)) {
 			if (!isObject(value)) continue;
-			for (const key of ["input", "response", "context"]) {
+			for (const key of ["input", "response", "context", "parts"]) {
 				const ref = value[key];
 				if (key === "response" && isListResponseSpec(ref)) {
 					value[key] = compactField(ref as Json) as unknown as Json;

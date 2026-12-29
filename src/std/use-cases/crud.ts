@@ -1,7 +1,15 @@
 import { clearableOf } from "../../core/blueprint/clearable";
 import { listOf } from "../../core/blueprint/list";
+import { localizedInfoOf } from "../../core/blueprint/localized-info";
+import {
+	localizedChangeOf,
+	mergeLocalized,
+} from "../../core/blueprint/localized-update";
 import { optionalOf } from "../../core/blueprint/optional";
-import type { BlueprintField } from "../../core/blueprint/types/blueprint.interface";
+import type {
+	AnyBlueprint,
+	BlueprintField,
+} from "../../core/blueprint/types/blueprint.interface";
 import {
 	generatesIds,
 	isVersionedEntityClass,
@@ -28,6 +36,7 @@ import type {
 	AnyExceptionClass,
 	UseCaseDependency,
 } from "../../core/use-case/use-case";
+import { invalidUseCaseValue } from "../../core/use-case/use-case";
 import { Integer } from "../properties/primitives";
 import { builtFrom } from "./derived";
 import { heldChecks, ownerReferenceOf } from "./held";
@@ -713,6 +722,41 @@ export const list = useCasePluginOf<"list", ListMaker>("list", {
 	},
 });
 
+/** The languages of the key of `plan`, when it is a localized field. */
+function localizedOfPlan(plan: UseCaseFieldPlan) {
+	return plan.kind === "blueprint"
+		? localizedInfoOf(plan.input.field as AnyBlueprint)
+		: undefined;
+}
+
+/**
+ * `change` over `current`, and the issue of a value that would be left without
+ * its default language: that of an absent key, started with another one.
+ */
+function localizedOver(
+	current: unknown,
+	change: unknown,
+	main: string,
+	[useCase, key]: readonly [string, string],
+): unknown {
+	const merged = mergeLocalized(current, change);
+	if (merged && !Object.hasOwn(merged as object, main)) {
+		invalidUseCaseValue(
+			[
+				{
+					code: "required",
+					message: "is required",
+					path: [key, main],
+					source: key,
+				},
+			],
+			useCase,
+			"input",
+		);
+	}
+	return merged;
+}
+
 /** `convert`, for a key `null` clears: that is no value to convert. */
 const clearing =
 	(convert: (value: unknown) => unknown) =>
@@ -725,7 +769,14 @@ export const update = useCasePluginOf<"update", UpdateMaker>("update", {
 		"Changes the change keys the input gives, leaving the others as they are, and stores the entity.",
 	requires: { actions: ["findById", "update"] },
 	compile: (target, options) => {
-		checkOptions(target, options, ["as", "owner", "relations", ...HOOKS]);
+		checkOptions(target, options, [
+			"as",
+			"owner",
+			"omit",
+			"relations",
+			...HOOKS,
+		]);
+		const omitted = keysOf(target, options, "omit");
 		const owner = ownerOf(target, options);
 		const hooks = hooksOf(target, options);
 		const notFound = errorOf(
@@ -740,7 +791,8 @@ export const update = useCasePluginOf<"update", UpdateMaker>("update", {
 			// An entity never moves to another tenant.
 			.filter((plan) => plan.key !== target.scope?.key)
 			// An entity is changed by a use case that loads it, written by hand.
-			.filter((plan) => plan.kind !== "entity" && plan.kind !== "entity-list");
+			.filter((plan) => plan.kind !== "entity" && plan.kind !== "entity-list")
+			.filter((plan) => !omitted.includes(plan));
 		// A sensitive key (a password) is changed only with a proof, such as
 		// the current password of `changePassword`, never from a plain input.
 		const plans = changeable.filter((plan) => !plan.sensitive);
@@ -760,6 +812,7 @@ export const update = useCasePluginOf<"update", UpdateMaker>("update", {
 				`"${owner.plan.key}" holds the owner, so with owner it cannot be a change key: the caller could give the entity away`,
 			);
 		}
+		const meta = metaOf(target, options, "Update");
 		const steps: Step[] = [];
 		for (const plan of plans) {
 			const given = `${hooks.input}.${plan.input.key}`;
@@ -772,6 +825,22 @@ export const update = useCasePluginOf<"update", UpdateMaker>("update", {
 					as: `${plan.key}Converted`,
 				});
 				value = `$${plan.key}Converted`;
+			}
+			// Some languages of a localized key: over those the entity holds.
+			const info = localizedOfPlan(plan);
+			if (info) {
+				const { key } = plan;
+				steps.push({
+					run: `merge${capitalize(key)}`,
+					fn: (item: Readonly<Record<string, unknown>>, change: unknown) =>
+						localizedOver(item[key], change, info.default, [
+							String(meta.name),
+							plan.input.key,
+						]),
+					args: ["$item", value],
+					as: `${key}Merged`,
+				});
+				value = `$${key}Merged`;
 			}
 			steps.push({
 				change: "$item",
@@ -786,7 +855,6 @@ export const update = useCasePluginOf<"update", UpdateMaker>("update", {
 		const keys = plans.map((plan) => plan.key);
 		steps.unshift(...held.before("$item", keys));
 		steps.push(...held.after("$item", keys, "$heldBefore"));
-		const meta = metaOf(target, options, "Update");
 		const version = versionOf(target);
 		return {
 			...meta,
@@ -794,12 +862,16 @@ export const update = useCasePluginOf<"update", UpdateMaker>("update", {
 			blueprint: fields(() => ({
 				id: idOf(target),
 				...Object.fromEntries(
-					plans.map((plan) => [
-						plan.input.key,
-						plan.optional
-							? clearableOf(plan.input.field)
-							: optionalOf(plan.input.field),
-					]),
+					plans.map((plan) => {
+						const info = localizedOfPlan(plan);
+						const field = info
+							? localizedChangeOf(plan.input.field as AnyBlueprint, info)
+							: plan.input.field;
+						return [
+							plan.input.key,
+							plan.optional ? clearableOf(field) : optionalOf(field),
+						];
+					}),
 				),
 				...version.input,
 			})),
@@ -831,8 +903,10 @@ const remove = useCasePluginOf<"delete", DeleteMaker>("delete", {
 	description:
 		"Deletes the entity of an id, hard or soft as the repository declares, and gives it.",
 	requires: { actions: ["findById", "delete"] },
-	compile: (target, options) =>
-		entityUseCase(
+	compile: (target, { refused, ...options }) => {
+		// A formula of the entity that removes it its own way says why here.
+		if (typeof refused === "string") target.unavailable(refused);
+		return entityUseCase(
 			target,
 			options,
 			"Delete",
@@ -854,7 +928,8 @@ const remove = useCasePluginOf<"delete", DeleteMaker>("delete", {
 			}),
 			true,
 			true,
-		),
+		);
+	},
 });
 
 /** Deletes `entity` with the repository of the call, at `version` when one is given. */
