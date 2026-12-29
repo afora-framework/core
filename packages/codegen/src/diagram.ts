@@ -234,6 +234,7 @@ function accessLabelOf(access: unknown): string | undefined {
 	}
 	if (access.owner !== undefined) parts.push("owner");
 	if (access.verified === true) parts.push("verified email");
+	if (access.secondFactor === true) parts.push("second factor");
 	return parts.length > 0 ? parts.join(", ") : "authenticated";
 }
 

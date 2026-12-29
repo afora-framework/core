@@ -12,6 +12,7 @@ import {
 	useCaseOf,
 } from "../../index";
 import { Delivery, deliveriesOf } from "../../std/delivery";
+import { accessChangesOf } from "../use-case/access-change";
 import { openapi } from "./openapi-sink";
 import { operationToolsOf } from "./operation-tools";
 
@@ -236,5 +237,19 @@ describe("access.secondFactor", () => {
 		expect(declare({ subject: "erp", secondFactor: true })).toThrow(
 			"Expected messages.principal",
 		);
+	});
+
+	test("losing secondFactor is a weaker access (#668)", () => {
+		const scopes = ["a"];
+		const strong = { scopes, secondFactor: true };
+		expect(accessChangesOf(strong, { scopes })).toEqual([
+			{ effect: "weaker", detail: "lost the second factor requirement true" },
+		]);
+		expect(accessChangesOf({ scopes }, strong)).toEqual([
+			{
+				effect: "stronger",
+				detail: "gained the second factor requirement true",
+			},
+		]);
 	});
 });
