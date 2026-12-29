@@ -52,8 +52,7 @@
 				"tests/**/*.test.ts",
 				"tests/publisher-process.ts",
 				"tests/recipes/durable/worker.ts",
-				"tests/workerd/worker.ts",
-				"tests/workerd/elysia.ts"
+				"tests/workerd/worker.ts"
 			],
 			"project": ["src/**/*.ts", "tests/**/*.ts"],
 			"ignoreDependencies": ["@hono/bun", "hono"]
@@ -197,8 +196,7 @@
 				"src/testing.ts",
 				"src/std.ts",
 				"tests/**/*.test.ts",
-				"tests/workerd/worker.ts",
-				"tests/workerd/elysia.ts"
+				"tests/workerd/worker.ts"
 			],
 			"project": ["src/**/*.ts", "tests/**/*.ts"]
 		},
