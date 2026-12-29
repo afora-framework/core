@@ -164,14 +164,10 @@ describe("teamCreate (#643)", () => {
 		});
 		const boss = await person();
 		await join("acme", boss, "boss");
+		// The types of `setup` are those of a team with generated ids.
+		const input = { id: "acme", title: "One" };
 		expect(
-			await refusal(
-				Crews.run(
-					"create",
-					{ id: "acme", title: "One" },
-					{ context: { userId: boss } },
-				),
-			),
+			await refusal(Crews.run("create", input, { context: { userId: boss } })),
 		).toEqual(["UseCaseEntityConflict"]);
 	});
 
