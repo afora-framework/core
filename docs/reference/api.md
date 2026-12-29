@@ -7510,7 +7510,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 374 exports.
+Tier: experimental (may change in any release). 371 exports.
 
 ### AbstractProperty
 
@@ -7802,12 +7802,6 @@ own: `drizzleTableOf(Delivery, { dialect, indexes: DeliveryIndexes })`.
 *type* · tier: experimental · `import type { DeliveryKind } from "@afora/core/experimental"`
 
 What a delivery does when its turn comes.
-
-### DeliveryQueueSettings
-
-*interface* · tier: experimental · `import type { DeliveryQueueSettings } from "@afora/core/experimental"`
-
-How many deliveries of a queue run at once, in one process.
 
 ### DeliveryReceipt
 
@@ -9390,17 +9384,6 @@ What `teamOf` takes.
 
 The indexes of a log with a `tenant`, as `AuditIndexes`.
 
-### TracedDelivery
-
-*class* · tier: experimental · `import { TracedDelivery } from "@afora/core/experimental"`
-
-`Delivery` with one more key, `trace`: the span that stored it, which the
-span of each attempt then links to. A table made for `Delivery` needs the
-column before, from a statement of your own (`app.migrate` does not add it);
-until then, keep `Delivery`. Register it in the
-place of `Delivery`, with the repository `tracedDeliveriesOf` makes:
-`entities: { Delivery: TracedDelivery }`.
-
 ### TransferIssue
 
 *interface* · tier: experimental · `import type { TransferIssue } from "@afora/core/experimental"`
@@ -10295,12 +10278,6 @@ with one.
 Throws `InvalidTeamDeclaration` for a repository or an entity the use cases
 cannot rely on, for an owner that lacks a scope of another role or
 `manage`, and for a second team over the same entity of members.
-
-### tracedDeliveriesOf
-
-*function* · tier: experimental · `import { tracedDeliveriesOf } from "@afora/core/experimental"`
-
-The repository of `TracedDelivery`, used as the one `deliveriesOf` makes.
 
 ### uncountedCallOf
 

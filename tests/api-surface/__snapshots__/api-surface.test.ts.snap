@@ -421,7 +421,7 @@ exports[`exports of the package and their declarations 1`] = `
     "DeletedAt_base: DateTimeClass<true>",
   ],
   "(internal) DeliveryDescription": [
-    "export interface DeliveryDescription { readonly from: string; readonly repository: string; readonly retention?: EntityDuration; readonly queues?: DeliverySettings["queues"]; }",
+    "export interface DeliveryDescription { readonly from: string; readonly repository: string; readonly retention?: EntityDuration; }",
   ],
   "(internal) DeliveryDraft": [
     "export interface DeliveryDraft { readonly kind: DeliveryKind; readonly queue: string; readonly target: string; readonly payload: JsonValue; readonly dueAt?: string; readonly key?: string; readonly chain?: string; }",
@@ -442,7 +442,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export interface DeliveryReport { readonly done: number; readonly failed: number; readonly dead: number; readonly lost: number; readonly removed: number; readonly more: boolean; }",
   ],
   "(internal) DeliverySettings": [
-    "export interface DeliverySettings { readonly repository: AnyRepository; readonly retention?: EntityDuration; readonly queues?: { readonly [name: string]: { readonly concurrency?: number; }; }; }",
+    "export interface DeliverySettings { readonly repository: AnyRepository; readonly retention?: EntityDuration; }",
   ],
   "(internal) DeliveryStartOptions": [
     "export interface DeliveryStartOptions { readonly queues?: readonly string[]; readonly every?: number; }",
@@ -5386,13 +5386,10 @@ exports[`adapters entry (contract) 1`] = `
     "export type DeclaredServiceMethods<Value = unknown> = unknown extends Value ? Readonly<Record<string, ArgumentCount>> : [ keyof NonNullable<Value> & string ] extends [ never ] ? Readonly<Record<string, never>> : { readonly [Method in keyof NonNullable<Value> & string]?: NonNullable<NonNullable<Value>[Method]> extends (...args: never[]) => unknown ? ArgumentCount : never; };",
   ],
   "(internal) DeliveryDescription": [
-    "export interface DeliveryDescription { readonly from: string; readonly repository: string; readonly retention?: EntityDuration; readonly queues?: DeliverySettings["queues"]; }",
+    "export interface DeliveryDescription { readonly from: string; readonly repository: string; readonly retention?: EntityDuration; }",
   ],
   "(internal) DeliveryReceipt": [
     "export interface DeliveryReceipt { readonly id: string; readonly stored: boolean; }",
-  ],
-  "(internal) DeliverySettings": [
-    "export interface DeliverySettings { readonly repository: AnyRepository; readonly retention?: EntityDuration; readonly queues?: { readonly [name: string]: { readonly concurrency?: number; }; }; }",
   ],
   "(internal) DependencyOf": [
     "export type DependencyOf<Dependency> = Dependency extends AnyUseCaseClass ? (input: UseCaseInput<Dependency>) => Promise<UseCaseResponse<Dependency>> : Dependency extends AnyEnvironment ? EnvironmentValue<Dependency> : Dependency extends LoggerDeclaration ? ILogger : Dependency extends CurrentDeliveryDeclaration ? CurrentDeliveryInfo | undefined : Dependency extends JobReference<infer UseCase> ? JobHandleOf<UseCase> : Dependency extends ServiceDeclaration<infer Value> ? Value : Dependency;",
@@ -6971,7 +6968,7 @@ exports[`experimental entry (not contract) 1`] = `
     "DeletedAt_base: DateTimeClass<true>",
   ],
   "(internal) Delivery_base": [
-    "Delivery_base: import("../index.js").EntityConstructor<import("../experimental.js").StoredFields<{ id: typeof import("../index.js").Id; createdAt: typeof import("../index.js").CreatedAt; updatedAt: typeof import("../index.js").UpdatedAt; deletedAt: typeof import("../index.js").DeletedAt; }> & import("../index.js").IEntityVersion, import("../experimental.js").StoredFields<{ kind: import("../index.js").EnumClass<[ "publish", "subscription", "job" ], false>; queue: import("../index.js").CallableProperty<import("../index.js").PropertyClass<import("typebox").TString, string>>; target: import("../index.js").CallableProperty<import("../index.js").PropertyClass<import("typebox").TString, string>>; status: import("../index.js").EnumClass<[ "pending", "held", "done", "dead" ], false>; dueAt: import("../index.js").CallableProperty<typeof import("../index.js").DateTime>; attempts: import("../index.js").CallableProperty<import("../index.js").PropertyClass<import("typebox").TInteger, number>>; payload: import("../index.js").CallableProperty<import("../index.js").PropertyClass<import("typebox").TUnsafe<import("../index.js").JsonValue>, import("../index.js").JsonValue>>; key: Omit<import("../index.js").CallableProperty<import("../index.js").PropertyClass<import("typebox").TString, string>>, "prototype" | "safeParse" | "type" | "~standard" | typeof import("../experimental.js").Callable> & { new (value: string | undefined): import("../experimental.js").AbstractProperty<import("typebox").TOptional<import("typebox").TString>, string> & Omit<import("../index.js").DeclaredProperty<import("typebox").TString, string>, keyof import("../experimental.js").AbstractProperty<import("typebox").TSchema, unknown>>; readonly type: import("../index.js").IPropertyType<import("typebox").TOptional<import("typebox").TString>, string>; safeParse(value: unknown): import("../index.js").ParseResult<string | undefined>; readonly "~standard": import("../index.js").StandardSchemaV1.Props<string | undefined, string | undefined>; }; next: Omit<import("../index.js").CallableProperty<typeof import("../index.js").Id>, "prototype" | "safeParse" | "type" | "~standard" | typeof import("../experimental.js").Callable> & { new (value: string | undefined): import("../experimental.js").AbstractProperty<import("typebox").TOptional<import("typebox").TString>, string> & Omit<import("../index.js").Id, keyof import("../experimental.js").AbstractProperty<import("typebox").TSchema, unknown>>; readonly type: import("../index.js").IPropertyType<import("typebox").TOptional<import("typebox").TString>, string>; safeParse(value: unknown): import("../index.js").ParseResult<string | undefined>; readonly "~standard": import("../index.js").StandardSchemaV1.Props<string | undefined, string | undefined>; }; claimedBy: Omit<import("../index.js").CallableProperty<import("../index.js").PropertyClass<import("typebox").TString, string>>, "prototype" | "safeParse" | "type" | "~standard" | typeof import("../experimental.js").Callable> & { new (value: string | undefined): import("../experimental.js").AbstractProperty<import("typebox").TOptional<import("typebox").TString>, string> & Omit<import("../index.js").DeclaredProperty<import("typebox").TString, string>, keyof import("../experimental.js").AbstractProperty<import("typebox").TSchema, unknown>>; readonly type: import("../index.js").IPropertyType<import("typebox").TOptional<import("typebox").TString>, string>; safeParse(value: unknown): import("../index.js").ParseResult<string | undefined>; readonly "~standard": import("../index.js").StandardSchemaV1.Props<string | undefined, string | undefined>; }; lastError: Omit<import("../index.js").CallableProperty<import("../index.js").PropertyClass<import("typebox").TString, string>>, "prototype" | "safeParse" | "type" | "~standard" | typeof import("../experimental.js").Callable> & { new (value: string | undefined): import("../experimental.js").AbstractProperty<import("typebox").TOptional<import("typebox").TString>, string> & Omit<import("../index.js").DeclaredProperty<import("typebox").TString, string>, keyof import("../experimental.js").AbstractProperty<import("typebox").TSchema, unknown>>; readonly type: import("../index.js").IPropertyType<import("typebox").TOptional<import("typebox").TString>, string>; safeParse(value: unknown): import("../index.js").ParseResult<string | undefined>; readonly "~standard": import("../index.js").StandardSchemaV1.Props<string | undefined, string | undefined>; }; }>, readonly [ "status", "dueAt", "attempts", "claimedBy", "lastError" ], readonly "key"[], unknown, never, never>",
+    "Delivery_base: import("../index.js").EntityConstructor<import("../experimental.js").StoredFields<{ id: typeof import("../index.js").Id; createdAt: typeof import("../index.js").CreatedAt; updatedAt: typeof import("../index.js").UpdatedAt; deletedAt: typeof import("../index.js").DeletedAt; }> & import("../index.js").IEntityVersion, import("../experimental.js").StoredFields<{ kind: import("../index.js").EnumClass<[ "publish", "subscription", "job" ], false>; queue: import("../index.js").CallableProperty<import("../index.js").PropertyClass<import("typebox").TString, string>>; target: import("../index.js").CallableProperty<import("../index.js").PropertyClass<import("typebox").TString, string>>; status: import("../index.js").EnumClass<[ "pending", "held", "done", "dead" ], false>; dueAt: import("../index.js").CallableProperty<typeof import("../index.js").DateTime>; attempts: import("../index.js").CallableProperty<import("../index.js").PropertyClass<import("typebox").TInteger, number>>; payload: import("../index.js").CallableProperty<import("../index.js").PropertyClass<import("typebox").TUnsafe<import("../index.js").JsonValue>, import("../index.js").JsonValue>>; key: Omit<import("../index.js").CallableProperty<import("../index.js").PropertyClass<import("typebox").TString, string>>, "prototype" | "safeParse" | "type" | "~standard" | typeof import("../experimental.js").Callable> & { new (value: string | undefined): import("../experimental.js").AbstractProperty<import("typebox").TOptional<import("typebox").TString>, string> & Omit<import("../index.js").DeclaredProperty<import("typebox").TString, string>, keyof import("../experimental.js").AbstractProperty<import("typebox").TSchema, unknown>>; readonly type: import("../index.js").IPropertyType<import("typebox").TOptional<import("typebox").TString>, string>; safeParse(value: unknown): import("../index.js").ParseResult<string | undefined>; readonly "~standard": import("../index.js").StandardSchemaV1.Props<string | undefined, string | undefined>; }; next: Omit<import("../index.js").CallableProperty<typeof import("../index.js").Id>, "prototype" | "safeParse" | "type" | "~standard" | typeof import("../experimental.js").Callable> & { new (value: string | undefined): import("../experimental.js").AbstractProperty<import("typebox").TOptional<import("typebox").TString>, string> & Omit<import("../index.js").Id, keyof import("../experimental.js").AbstractProperty<import("typebox").TSchema, unknown>>; readonly type: import("../index.js").IPropertyType<import("typebox").TOptional<import("typebox").TString>, string>; safeParse(value: unknown): import("../index.js").ParseResult<string | undefined>; readonly "~standard": import("../index.js").StandardSchemaV1.Props<string | undefined, string | undefined>; }; claimedBy: Omit<import("../index.js").CallableProperty<import("../index.js").PropertyClass<import("typebox").TString, string>>, "prototype" | "safeParse" | "type" | "~standard" | typeof import("../experimental.js").Callable> & { new (value: string | undefined): import("../experimental.js").AbstractProperty<import("typebox").TOptional<import("typebox").TString>, string> & Omit<import("../index.js").DeclaredProperty<import("typebox").TString, string>, keyof import("../experimental.js").AbstractProperty<import("typebox").TSchema, unknown>>; readonly type: import("../index.js").IPropertyType<import("typebox").TOptional<import("typebox").TString>, string>; safeParse(value: unknown): import("../index.js").ParseResult<string | undefined>; readonly "~standard": import("../index.js").StandardSchemaV1.Props<string | undefined, string | undefined>; }; lastError: Omit<import("../index.js").CallableProperty<import("../index.js").PropertyClass<import("typebox").TString, string>>, "prototype" | "safeParse" | "type" | "~standard" | typeof import("../experimental.js").Callable> & { new (value: string | undefined): import("../experimental.js").AbstractProperty<import("typebox").TOptional<import("typebox").TString>, string> & Omit<import("../index.js").DeclaredProperty<import("typebox").TString, string>, keyof import("../experimental.js").AbstractProperty<import("typebox").TSchema, unknown>>; readonly type: import("../index.js").IPropertyType<import("typebox").TOptional<import("typebox").TString>, string>; safeParse(value: unknown): import("../index.js").ParseResult<string | undefined>; readonly "~standard": import("../index.js").StandardSchemaV1.Props<string | undefined, string | undefined>; }; trace: Omit<import("../index.js").CallableProperty<import("../index.js").PropertyClass<import("typebox").TString, string>>, "prototype" | "safeParse" | "type" | "~standard" | typeof import("../experimental.js").Callable> & { new (value: string | undefined): import("../experimental.js").AbstractProperty<import("typebox").TOptional<import("typebox").TString>, string> & Omit<import("../index.js").DeclaredProperty<import("typebox").TString, string>, keyof import("../experimental.js").AbstractProperty<import("typebox").TSchema, unknown>>; readonly type: import("../index.js").IPropertyType<import("typebox").TOptional<import("typebox").TString>, string>; safeParse(value: unknown): import("../index.js").ParseResult<string | undefined>; readonly "~standard": import("../index.js").StandardSchemaV1.Props<string | undefined, string | undefined>; }; }>, readonly [ "status", "dueAt", "attempts", "claimedBy", "lastError" ], readonly "key"[], unknown, never, never>",
   ],
   "(internal) Demo": [
     "Demo: unique symbol",
@@ -8070,9 +8067,6 @@ exports[`experimental entry (not contract) 1`] = `
   "(internal) TraceStatus": [
     "export type TraceStatus = "ok" | "error";",
   ],
-  "(internal) TracedDelivery_base": [
-    "TracedDelivery_base: import("../index.js").EntityConstructor<import("../experimental.js").StoredFields<{ id: typeof import("../index.js").Id; createdAt: typeof import("../index.js").CreatedAt; updatedAt: typeof import("../index.js").UpdatedAt; deletedAt: typeof import("../index.js").DeletedAt; }> & import("../index.js").IEntityVersion, { attempts: import("../index.js").PropertyClass<import("typebox").TInteger, number>; claimedBy: Omit<import("../index.js").CallableProperty<import("../index.js").PropertyClass<import("typebox").TString, string>>, "prototype" | "safeParse" | "type" | "~standard" | typeof import("../experimental.js").Callable> & { new (value: string | undefined): import("../experimental.js").AbstractProperty<import("typebox").TOptional<import("typebox").TString>, string> & Omit<import("../index.js").DeclaredProperty<import("typebox").TString, string>, keyof import("../experimental.js").AbstractProperty<import("typebox").TSchema, unknown>>; readonly type: import("../index.js").IPropertyType<import("typebox").TOptional<import("typebox").TString>, string>; safeParse(value: unknown): import("../index.js").ParseResult<string | undefined>; readonly "~standard": import("../index.js").StandardSchemaV1.Props<string | undefined, string | undefined>; }; dueAt: typeof import("../index.js").DateTime; key: Omit<import("../index.js").CallableProperty<import("../index.js").PropertyClass<import("typebox").TString, string>>, "prototype" | "safeParse" | "type" | "~standard" | typeof import("../experimental.js").Callable> & { new (value: string | undefined): import("../experimental.js").AbstractProperty<import("typebox").TOptional<import("typebox").TString>, string> & Omit<import("../index.js").DeclaredProperty<import("typebox").TString, string>, keyof import("../experimental.js").AbstractProperty<import("typebox").TSchema, unknown>>; readonly type: import("../index.js").IPropertyType<import("typebox").TOptional<import("typebox").TString>, string>; safeParse(value: unknown): import("../index.js").ParseResult<string | undefined>; readonly "~standard": import("../index.js").StandardSchemaV1.Props<string | undefined, string | undefined>; }; kind: import("../index.js").EnumClass<[ "publish", "subscription", "job" ], false>; lastError: Omit<import("../index.js").CallableProperty<import("../index.js").PropertyClass<import("typebox").TString, string>>, "prototype" | "safeParse" | "type" | "~standard" | typeof import("../experimental.js").Callable> & { new (value: string | undefined): import("../experimental.js").AbstractProperty<import("typebox").TOptional<import("typebox").TString>, string> & Omit<import("../index.js").DeclaredProperty<import("typebox").TString, string>, keyof import("../experimental.js").AbstractProperty<import("typebox").TSchema, unknown>>; readonly type: import("../index.js").IPropertyType<import("typebox").TOptional<import("typebox").TString>, string>; safeParse(value: unknown): import("../index.js").ParseResult<string | undefined>; readonly "~standard": import("../index.js").StandardSchemaV1.Props<string | undefined, string | undefined>; }; next: Omit<import("../index.js").CallableProperty<typeof import("../index.js").Id>, "prototype" | "safeParse" | "type" | "~standard" | typeof import("../experimental.js").Callable> & { new (value: string | undefined): import("../experimental.js").AbstractProperty<import("typebox").TOptional<import("typebox").TString>, string> & Omit<import("../index.js").Id, keyof import("../experimental.js").AbstractProperty<import("typebox").TSchema, unknown>>; readonly type: import("../index.js").IPropertyType<import("typebox").TOptional<import("typebox").TString>, string>; safeParse(value: unknown): import("../index.js").ParseResult<string | undefined>; readonly "~standard": import("../index.js").StandardSchemaV1.Props<string | undefined, string | undefined>; }; payload: import("../index.js").PropertyClass<import("typebox").TUnsafe<import("../index.js").JsonValue>, import("../index.js").JsonValue>; queue: import("../index.js").PropertyClass<import("typebox").TString, string>; status: import("../index.js").EnumClass<[ "pending", "held", "done", "dead" ], false>; target: import("../index.js").PropertyClass<import("typebox").TString, string>; trace: Omit<import("../index.js").CallableProperty<import("../index.js").PropertyClass<import("typebox").TString, string>>, "prototype" | "safeParse" | "type" | "~standard" | typeof import("../experimental.js").Callable> & { new (value: string | undefined): import("../experimental.js").AbstractProperty<import("typebox").TOptional<import("typebox").TString>, string> & Omit<import("../index.js").DeclaredProperty<import("typebox").TString, string>, keyof import("../experimental.js").AbstractProperty<import("typebox").TSchema, unknown>>; readonly type: import("../index.js").IPropertyType<import("typebox").TOptional<import("typebox").TString>, string>; safeParse(value: unknown): import("../index.js").ParseResult<string | undefined>; readonly "~standard": import("../index.js").StandardSchemaV1.Props<string | undefined, string | undefined>; }; }, readonly [ "status", "dueAt", "attempts", "claimedBy", "lastError" ], readonly "key"[], unknown, never, never>",
-  ],
   "(internal) TransferFileOptions": [
     "interface TransferFileOptions { readonly format?: "csv" | "jsonl"; readonly delimiter?: "," | ";" | "\\t" | "|"; }",
   ],
@@ -8351,7 +8345,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export interface DeliveryContractOptions { readonly transactions?: boolean; readonly rows?: number; }",
   ],
   "DeliveryDescription": [
-    "export interface DeliveryDescription { readonly from: string; readonly repository: string; readonly retention?: EntityDuration; readonly queues?: DeliverySettings["queues"]; }",
+    "export interface DeliveryDescription { readonly from: string; readonly repository: string; readonly retention?: EntityDuration; }",
   ],
   "DeliveryDraft": [
     "export interface DeliveryDraft { readonly kind: DeliveryKind; readonly queue: string; readonly target: string; readonly payload: JsonValue; readonly dueAt?: string; readonly key?: string; readonly chain?: string; }",
@@ -8368,9 +8362,6 @@ exports[`experimental entry (not contract) 1`] = `
   "DeliveryKind": [
     "export type DeliveryKind = "publish" | "subscription" | "job";",
   ],
-  "DeliveryQueueSettings": [
-    "export interface DeliveryQueueSettings { readonly concurrency?: number; }",
-  ],
   "DeliveryReceipt": [
     "export interface DeliveryReceipt { readonly id: string; readonly stored: boolean; }",
   ],
@@ -8381,7 +8372,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export interface DeliveryReport { readonly done: number; readonly failed: number; readonly dead: number; readonly lost: number; readonly removed: number; readonly more: boolean; }",
   ],
   "DeliverySettings": [
-    "export interface DeliverySettings { readonly repository: AnyRepository; readonly retention?: EntityDuration; readonly queues?: { readonly [name: string]: { readonly concurrency?: number; }; }; }",
+    "export interface DeliverySettings { readonly repository: AnyRepository; readonly retention?: EntityDuration; }",
   ],
   "DeliveryStartOptions": [
     "export interface DeliveryStartOptions { readonly queues?: readonly string[]; readonly every?: number; }",
@@ -9085,9 +9076,6 @@ exports[`experimental entry (not contract) 1`] = `
   "TenantAuditIndexes": [
     "TenantAuditIndexes: Readonly<{ ofTenant: Readonly<{ where: readonly [ "tenant" ]; orderBy: "createdAt"; }>; ofTenantByRow: Readonly<{ where: readonly [ "tenant", "entity", "entityId" ]; orderBy: "createdAt"; }>; ofTenantByPrincipal: Readonly<{ where: readonly [ "tenant", "principal" ]; orderBy: "createdAt"; }>; }>",
   ],
-  "TracedDelivery": [
-    "export declare class TracedDelivery extends TracedDelivery_base { }",
-  ],
   "TransferIssue": [
     "export interface TransferIssue { readonly row: number; readonly column?: string; readonly code: string; readonly message: string; }",
   ],
@@ -9337,9 +9325,6 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "teamOf": [
     "export declare function teamOf<const Teams extends AnyRepository, const Members extends AnyRepository, const Accounts extends AnyRepository, const Roles extends TeamRoles, const Context extends string, const Invitations extends AnyRepository | undefined = undefined, const Verified extends string | undefined = undefined>(settings: TeamSettings<Teams, Members, Accounts, Roles, Context, Invitations, Verified>): Team<Teams, Members, Accounts, Roles, Context, Invitations, Verified>;",
-  ],
-  "tracedDeliveriesOf": [
-    "export declare function tracedDeliveriesOf(settings?: { readonly provider?: IRepositoryProvider; }): import("../core/repository/types/repository.interface.js").RepositoryOf<typeof TracedDelivery, readonly [ "findById", "findByKey", "findMany", "count", "explain", "create", "update", "delete" ], Readonly<Record<never, never>>>;",
   ],
   "uncountedCallOf": [
     "uncountedCallOf: (options?: OperationCallOptions) => OperationCallOptions",
@@ -10336,7 +10321,7 @@ exports[`testing entry (contract) 1`] = `
     "export type DeclaredServiceMethods<Value = unknown> = unknown extends Value ? Readonly<Record<string, ArgumentCount>> : [ keyof NonNullable<Value> & string ] extends [ never ] ? Readonly<Record<string, never>> : { readonly [Method in keyof NonNullable<Value> & string]?: NonNullable<NonNullable<Value>[Method]> extends (...args: never[]) => unknown ? ArgumentCount : never; };",
   ],
   "(internal) DeliveryDescription": [
-    "export interface DeliveryDescription { readonly from: string; readonly repository: string; readonly retention?: EntityDuration; readonly queues?: DeliverySettings["queues"]; }",
+    "export interface DeliveryDescription { readonly from: string; readonly repository: string; readonly retention?: EntityDuration; }",
   ],
   "(internal) DeliveryDrainOptions": [
     "export interface DeliveryDrainOptions { readonly queues?: readonly string[]; readonly until?: Date | number | (() => boolean); }",
@@ -10349,9 +10334,6 @@ exports[`testing entry (contract) 1`] = `
   ],
   "(internal) DeliveryReport": [
     "export interface DeliveryReport { readonly done: number; readonly failed: number; readonly dead: number; readonly lost: number; readonly removed: number; readonly more: boolean; }",
-  ],
-  "(internal) DeliverySettings": [
-    "export interface DeliverySettings { readonly repository: AnyRepository; readonly retention?: EntityDuration; readonly queues?: { readonly [name: string]: { readonly concurrency?: number; }; }; }",
   ],
   "(internal) DeliveryStartOptions": [
     "export interface DeliveryStartOptions { readonly queues?: readonly string[]; readonly every?: number; }",
@@ -13736,22 +13718,6 @@ exports[`afora.json schema 1`] = `
       "properties": {
         "provider": {
           "type": "string",
-        },
-        "queues": {
-          "additionalProperties": false,
-          "patternProperties": {
-            "^.+$": {
-              "additionalProperties": false,
-              "properties": {
-                "concurrency": {
-                  "minimum": 1,
-                  "type": "integer",
-                },
-              },
-              "type": "object",
-            },
-          },
-          "type": "object",
         },
         "retention": {
           "additionalProperties": false,

@@ -332,7 +332,6 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `DeliveryDrainOptions` | type | experimental | `@afora/core/experimental` | Options of `drain`. |
 | `DeliveryStartOptions` | type | experimental | `@afora/core/experimental` | Options of `start`. |
 | `DeliveryStopOptions` | type | experimental | `@afora/core/experimental` | Options of `stop`. |
-| `DeliveryQueueSettings` | type | experimental | `@afora/core/experimental` | How many deliveries of a queue run at once. |
 | `deliveryContract` | value | experimental | `@afora/core/experimental` | Contract kit of the deliveries over a provider. Not in `@afora/core/testing`, whose exports follow semver: its cases rest on experimental names. |
 | `DeliveryContractOptions` | type | experimental | `@afora/core/experimental` | Options of `deliveryContract`. |
 | `IdempotencyKey` | value | experimental | `@afora/core/experimental` | A key a caller sent and the answer it got: an entity. |
@@ -981,7 +980,6 @@ Every export of the entry (#305), with the condition its `// promote when:` comm
 | `DeliveryDrainOptions` | type | Options of `drain`. | With `Delivery`. |
 | `DeliveryStartOptions` | type | Options of `start`. | With `Delivery`. |
 | `DeliveryStopOptions` | type | Options of `stop`. | With `Delivery`. |
-| `DeliveryQueueSettings` | type | How many deliveries of a queue run at once. | With `Delivery`. |
 | `deliveryContract` | value | Contract kit of the deliveries over a provider. Not in `@afora/core/testing`, whose exports follow semver: its cases rest on experimental names. | With `Delivery`, to `@afora/core/testing`, once a provider outside this repository runs it. |
 | `DeliveryContractOptions` | type | Options of `deliveryContract`. | With `deliveryContract`. |
 | `IdempotencyKey` | value | A key a caller sent and the answer it got: an entity. | Two instances on a Postgres server have run it in CI for one minor release without a change to the stored shape. |
