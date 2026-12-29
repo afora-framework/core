@@ -6,7 +6,7 @@ import type { SpecIssue } from "./spec/types";
 import type { InlineChecker } from "./use-case";
 
 /** The lifecycle cycles an entity spec can name events for, in order. */
-const CYCLES = ["onCreate", "onUpdate", "onDelete"] as const;
+const CYCLES = ["onCreate", "onUpdate", "onDelete", "onRestore"] as const;
 
 /** The keys of `events`: the cycles, then `emits`, the events the methods raise. */
 export const EVENT_KEYS = [...CYCLES, "emits"] as const;
@@ -74,7 +74,7 @@ export function eventEntriesOf(events: unknown): EntityEventEntry[] {
 
 /**
  * Checks the `events` of an entity: an object of `onCreate`, `onUpdate`,
- * `onDelete` and `emits` (the events its methods raise), each one event or a
+ * `onDelete`, `onRestore` and `emits` (the events its methods raise), each one event or a
  * non-empty list of them; an event is
  * an identifier, or `{ name, handler: { import }, payload, from }`. One name
  * is one event, so naming it twice with different handlers or payloads is
@@ -95,7 +95,7 @@ export function checkEntityEvents(
 			issue(
 				path,
 				"invalid_events",
-				'"events" is { "onCreate"?, "onUpdate"?, "onDelete"?, "emits"? }, each an event name or a list of them.',
+				'"events" is { "onCreate"?, "onUpdate"?, "onDelete"?, "onRestore"?, "emits"? }, each an event name or a list of them.',
 			),
 		);
 		return;

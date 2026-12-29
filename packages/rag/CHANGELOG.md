@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `retrieve` used as a dependency refuses a caller without a second factor when its `access` has `secondFactor` (experimental). The packages of this version need the core of this version (#668).
+- `retrievable` 1.1.0: a restored row is indexed again, by the event `retrievableRestored` and the subscription `indexOnRestored`; it needs `@afora/core` of the same release (#913).
+
 ## 27.2.0-beta.7 — 2026-12-28
 
 - The first version, experimental: the types of the retrieval ports, their errors, `inMemoryVectorStore`, `lexicalRanker` (BM25), `hybridRetriever` and `fakeEmbedder` (#395).

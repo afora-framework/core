@@ -95,11 +95,14 @@ function accessNote(operation: OperationDescriptor): string | undefined {
 	const access = operation.access;
 	if (!access || access.public === true) return undefined;
 	const scopes = access.scopes ?? [];
-	const caller = access.verified
-		? "an authenticated caller with a verified email"
-		: "an authenticated caller";
+	const caller = `an authenticated caller${access.verified ? " with a verified email" : ""}${access.secondFactor ? " who signed in with a second factor" : ""}`;
+	const joined = access.secondFactor
+		? " and has"
+		: access.verified
+			? " and"
+			: " with";
 	return scopes.length > 0
-		? `Requires ${caller}${access.verified ? " and" : " with"} the scopes: ${scopes.join(", ")}${access.tenant === undefined ? "" : `, held everywhere or in the tenant of the context key "${access.tenant.context}"`}.`
+		? `Requires ${caller}${joined} the scopes: ${scopes.join(", ")}${access.tenant === undefined ? "" : `, held everywhere or in the tenant of the context key "${access.tenant.context}"`}.`
 		: `Requires ${caller}.`;
 }
 

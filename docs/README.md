@@ -144,12 +144,14 @@ Short answers to common tasks, each with code that `bun run test:interop` runs.
 - [Publishing domain events](recipes/domain-events.md)
 - [Events that survive a crash](recipes/outbox.md)
 - [Sending webhooks](recipes/outgoing-webhooks.md)
+- [Parse what another API answers](recipes/parse-another-api.md)
 - [A custom property](recipes/custom-property.md)
 - [A custom provider](recipes/custom-provider.md)
 - [A custom stage and sink](recipes/custom-sink-or-stage.md)
 - [Uploading a file to a storage](recipes/file-upload.md)
 - [Uploading from the browser straight to the storage](recipes/direct-upload.md)
 - [Running on AWS Lambda](recipes/lambda.md) (its code is type-checked by `bun run docs:code` and the handler tested in `packages/lambda`)
+- [Running on Cloudflare Workers](recipes/cloudflare-workers.md) (its code is type-checked by `bun run docs:code` and the package tested in `workerd`)
 - [Refuse weaker access in CI](recipes/api-diff.md): `afora diff` against the base branch
 - [Run in a container](recipes/container.md): the images of `create-afora`, `/health` and `/ready`, the termination signal and migrations
 - [Overriding a repository method in a test](recipes/override-repository-method.md)
@@ -158,7 +160,7 @@ Short answers to common tasks, each with code that `bun run test:interop` runs.
 
 ## Packages
 
-Each package has its own README: [cli](../packages/cli/README.md) (the `afora` command line, with its [reference](cli.md)), [create-afora](../packages/create-afora/README.md) (`bun create afora`, a project from a template), [codegen](../packages/codegen/README.md) and [mcp](../packages/mcp/README.md), the HTTP providers [hono](../packages/hono/README.md), [fastify](../packages/fastify/README.md), [express](../packages/express/README.md) and [elysia](../packages/elysia/README.md), the [ws](../packages/ws/README.md) sink, the [otel](../packages/otel/README.md) tracer, the [mvc](../packages/mvc/README.md) controller for views, the [payments](../packages/payments/README.md) contract and its gateways, the [store](../packages/store/README.md) formulas, the [content](../packages/content/README.md) formulas, the [mail](../packages/mail/README.md) contract and its SMTP service, the [storage](../packages/storage/README.md) contract for files and its backends, the [cache](../packages/cache/README.md) contract, in memory or on Redis, [ai](../packages/ai/README.md) to call a language model, [sqs](../packages/sqs/README.md) for jobs on Amazon SQS, the [rag](../packages/rag/README.md) ports of retrieval with [embed-local](../packages/embed-local/README.md) and [vector-sqlite](../packages/vector-sqlite/README.md), [lambda](../packages/lambda/README.md) to run on AWS Lambda, and the database providers [drizzle](../packages/drizzle/README.md) and [dynamodb](../packages/dynamodb/README.md).
+Each package has its own README: [cli](../packages/cli/README.md) (the `afora` command line, with its [reference](cli.md)), [create-afora](../packages/create-afora/README.md) (`bun create afora`, a project from a template), [codegen](../packages/codegen/README.md) and [mcp](../packages/mcp/README.md), the HTTP providers [hono](../packages/hono/README.md), [fastify](../packages/fastify/README.md), [express](../packages/express/README.md) and [elysia](../packages/elysia/README.md), the [ws](../packages/ws/README.md) sink, the [otel](../packages/otel/README.md) tracer, the [mvc](../packages/mvc/README.md) controller for views, the [payments](../packages/payments/README.md) contract and its gateways, the [store](../packages/store/README.md) formulas, the [content](../packages/content/README.md) formulas, the [mail](../packages/mail/README.md) contract and its SMTP service, the [storage](../packages/storage/README.md) contract for files and its backends, the [cache](../packages/cache/README.md) contract, in memory or on Redis, [ai](../packages/ai/README.md) to call a language model, [sqs](../packages/sqs/README.md) for jobs on Amazon SQS, the [rag](../packages/rag/README.md) ports of retrieval with [embed-local](../packages/embed-local/README.md) and [vector-sqlite](../packages/vector-sqlite/README.md), [lambda](../packages/lambda/README.md) to run on AWS Lambda, [workers](../packages/workers/README.md) to run on Cloudflare Workers, and the database providers [drizzle](../packages/drizzle/README.md) and [dynamodb](../packages/dynamodb/README.md).
 
 ## Runtime and deployment
 

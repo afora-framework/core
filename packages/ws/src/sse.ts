@@ -49,12 +49,16 @@ export interface SseOptions {
 	readonly publisher: string;
 	/**
 	 * Who may open a stream, before its topics are looked at: anyone the sink
-	 * authenticated by default, with `scopes` or a `verified` email when
-	 * given, or `{ "public": true }`.
+	 * authenticated by default, with `scopes`, a `verified` email or a
+	 * sign-in with a `secondFactor` when given, or `{ "public": true }`.
 	 */
 	readonly access?:
 		| { readonly public: true }
-		| { readonly scopes?: readonly string[]; readonly verified?: true };
+		| {
+				readonly scopes?: readonly string[];
+				readonly verified?: true;
+				readonly secondFactor?: true;
+		  };
 	/** The request headers `authorize` reads in its `values`, in lower case. */
 	readonly headers?: readonly string[];
 	/**
@@ -147,9 +151,10 @@ function isAccess(access: unknown): boolean {
 		return access.public === true && hasOnly(access, ["public"]);
 	}
 	return (
-		hasOnly(access, ["scopes", "verified"]) &&
+		hasOnly(access, ["scopes", "verified", "secondFactor"]) &&
 		(access.scopes === undefined || areTexts(access.scopes)) &&
-		(access.verified === undefined || access.verified === true)
+		(access.verified === undefined || access.verified === true) &&
+		(access.secondFactor === undefined || access.secondFactor === true)
 	);
 }
 
@@ -170,7 +175,7 @@ function validate(options: SseOptions): string | undefined {
 		return "Expected sse.publisher to be the key of a publisher of the application.";
 	}
 	if (access !== undefined && !isAccess(access)) {
-		return "Expected sse.access to be { public: true } or { scopes?, verified? }: a stream has no input or context for the others.";
+		return "Expected sse.access to be { public: true } or { scopes?, verified?, secondFactor? }: a stream has no input or context for the others.";
 	}
 	if (headers !== undefined && !areTexts(headers)) {
 		return "Expected sse.headers to be a list of header names.";

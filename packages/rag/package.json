@@ -68,7 +68,7 @@
 				"name": "retrievable",
 				"module": "@afora/rag/domain",
 				"export": "RagFormulas",
-				"version": "1.0.0",
+				"version": "1.1.0",
 				"description": "Keeps the texts of an entity in a vector store, in step with its rows, to be found by meaning. Experimental.",
 				"options": {
 					"text": {
@@ -167,6 +167,14 @@
 								"id": "$event.id"
 							},
 							"tenant": true
+						},
+						"indexOnRestored": {
+							"on": "retrievableRestored",
+							"run": "reindex",
+							"input": {
+								"id": "$event.id"
+							},
+							"tenant": true
 						}
 					},
 					"events": {
@@ -178,6 +186,9 @@
 						],
 						"onDelete": [
 							"retrievableDeleted"
+						],
+						"onRestore": [
+							"retrievableRestored"
 						]
 					}
 				}

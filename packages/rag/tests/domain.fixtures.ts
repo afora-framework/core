@@ -29,7 +29,10 @@ class Article extends entityOf(
 ) {}
 
 /** An application that keeps its articles in a store in memory. */
-export function articlesOf(store = inMemoryVectorStore()) {
+export function articlesOf(
+	store = inMemoryVectorStore(),
+	{ soft = false } = {},
+) {
 	const embedded: string[] = [];
 	const fake = fakeEmbedder();
 	const services = {
@@ -45,7 +48,15 @@ export function articlesOf(store = inMemoryVectorStore()) {
 	};
 	const Articles = repositoryOf({
 		entity: Article,
-		actions: ["create", "findById", "findCursor", "update", "delete"],
+		actions: [
+			"create",
+			"findById",
+			"findCursor",
+			"update",
+			"delete",
+			...(soft ? (["restore"] as const) : []),
+		],
+		...(soft ? { deletion: "soft" as const } : {}),
 	});
 	const Deliveries = deliveriesOf();
 	const Content = commandOf({
@@ -62,6 +73,7 @@ export function articlesOf(store = inMemoryVectorStore()) {
 					rebuild: { scopes: ["admin"] },
 				},
 			})(ctx),
+			...(soft ? { restore: ctx.restore(Articles) } : {}),
 		}),
 	});
 	const App = applicationOf({
@@ -74,7 +86,13 @@ export function articlesOf(store = inMemoryVectorStore()) {
 		delivery: { repository: Deliveries },
 	});
 	const run = async (
-		operation: "create" | "update" | "delete" | "rebuild" | "reindex",
+		operation:
+			| "create"
+			| "update"
+			| "delete"
+			| "restore"
+			| "rebuild"
+			| "reindex",
 		input: object,
 		// biome-ignore lint/suspicious/noExplicitAny: the answer of any operation
 	): Promise<any> => App.commands.Content.run(operation, input as never);

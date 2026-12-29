@@ -1,5 +1,11 @@
 # @afora/content
 
+<!-- maturity:start -->
+
+[![afora: experimental](https://img.shields.io/badge/afora-experimental-E4572E)](https://github.com/afora-framework/core/blob/main/VERSIONING.md#maturity)
+
+<!-- maturity:end -->
+
 Content for an [`@afora/core`](../../README.md) application, as [formulas](../../docs/formulas.md): revisions with a published version kept apart from the one being edited, publication at a time, languages published one by one, preview links and a tree of pages. Experimental. The whole guide is in [Content](../../docs/content.md).
 
 ```bash

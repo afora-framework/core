@@ -118,6 +118,7 @@ describe("@afora/core/experimental", () => {
 			"InvalidWebhookEndpoint",
 			"InvalidWebhookPublisher",
 			"OpaqueFormulaKey",
+			"SecondFactorRequired",
 			"StdFormulas",
 			"TRANSFER_TAKES",
 			"TeamInviteNotSent",

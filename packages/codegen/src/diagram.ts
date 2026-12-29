@@ -234,6 +234,7 @@ function accessLabelOf(access: unknown): string | undefined {
 	}
 	if (access.owner !== undefined) parts.push("owner");
 	if (access.verified === true) parts.push("verified email");
+	if (access.secondFactor === true) parts.push("second factor");
 	return parts.length > 0 ? parts.join(", ") : "authenticated";
 }
 
@@ -341,7 +342,13 @@ function operationsGraph(scope: Scope): Graph {
 
 // --- events -----------------------------------------------------------------
 
-const CYCLES = ["onCreate", "onUpdate", "onDelete", "emits"] as const;
+const CYCLES = [
+	"onCreate",
+	"onUpdate",
+	"onDelete",
+	"onRestore",
+	"emits",
+] as const;
 
 /** The names of the events of an entity, each with the cycle that raises it. */
 function eventsOfEntity(

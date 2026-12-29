@@ -85,6 +85,11 @@ function checkPrincipal(
 		const claim = path.slice("claims.".length);
 		return Object.hasOwn(claims, claim) ? claims[claim] : undefined;
 	};
+	if (access.secondFactor === true) {
+		refuse(
+			`"${id}" is for a caller who signed in with a second factor, and a message is nobody who typed a code: take "access.secondFactor" off it, or receive the messages with another use case.`,
+		);
+	}
 	if (access.verified === true && principal.emailVerified !== true) {
 		refuse(
 			`"${id}" is for a caller whose email is verified: say "emailVerified": true.`,

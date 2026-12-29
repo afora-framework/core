@@ -1,5 +1,13 @@
 # @afora/mcp
 
+<!-- maturity:start -->
+
+[![afora: stable](https://img.shields.io/badge/afora-stable-4E7C5B)](https://github.com/afora-framework/core/blob/main/VERSIONING.md#maturity)
+
+Entries: `./experimental`, `./testing` experimental.
+
+<!-- maturity:end -->
+
 An [MCP](https://modelcontextprotocol.io) server (stdio) that lets an agent build a domain with afora: discover the catalog, edit an `afora.json`, validate it, generate the code with [`@afora/codegen`](../codegen/README.md), get the TypeScript diagnostics of what was generated, draw the result as a diagram, and read the documentation of the installed version. The spec it edits is described in the [afora.json guide](../../docs/afora-json.md).
 
 `bunx @afora/cli init` installs it and sets up your client ([command line](../../docs/cli.md#afora-init)). By hand, the project needs `@afora/core` and TypeBox (`typebox: ^1`) as peer dependencies (`bun add @afora/core typebox`), and the client an entry that starts the server:
@@ -104,7 +112,7 @@ The descriptions an agent sees are short, since they go with every request; this
 - **`afora_spec_upsert`.** It costs less than resending the spec. Declare what a declaration references first: a blueprint before the entity that uses it, the entity before its repository. The `declaration` of each `kind` (its shape: `afora_schema` with that `kind`):
   - `property`: `{ base, with? }`, `{ enum }`, `{ file }`, `{ money }` or `{ opaque, import }`;
   - `blueprint`, `environment`: `{ fields }`;
-  - `record`, `entity`: `{ fields, unique?, sensitive?, change?, plugins?, implementation?: { import } }`. An entity also takes `events?: { onCreate?, onUpdate?, onDelete?, emits? }`, each `"name"`, `{ name, handler?: { import } }` or a list of them;
+  - `record`, `entity`: `{ fields, unique?, sensitive?, change?, plugins?, implementation?: { import } }`. An entity also takes `events?: { onCreate?, onUpdate?, onDelete?, onRestore?, emits? }`, each `"name"`, `{ name, handler?: { import } }` or a list of them;
   - `repository`: `{ entity, actions?, provider?, deletion?: hard | soft, relations?, environments?, indexes?, scans?, parents?, scope?: { key, context } }`;
   - `exception`: `{ layer, message?, status? }`;
   - `useCase`: `{ description?, tags?, deprecated?, input, response, context?, dependencies?, errors?, implementation: { steps: [...] } | { import: "../handlers/x.ts#Name" } }`;
@@ -152,7 +160,7 @@ The descriptions an agent sees are short, since they go with every request; this
   - **When no names fit** (no `afora.json`, no declaration of the kind, a name that something else has, steps that would name a field the entity has not got, a value the spec already says otherwise, an access the spec has to decide, a use case beside it that checks its caller in code, or a merge that would not validate), the fragment is the one of the documentation and `note` says why. An adapted fragment, merged into the spec, adds no issue to it. To merge is to keep what the spec has beside the fragment: lists of names gain the new ones, and an entry of a `pipe` goes into the one of the same sink.
   - **`name` with an anchor** gives the section of that heading, nested headings included; the anchor is the one a link to it has. An unknown one is an error that lists the sections. **`search`** gives the three pages that match best, with the number of `matches`, up to three `sections` of each, as `name` takes them, and up to three `lines` of at most 240 characters; `more` names others. The changelog is not searched: read it with `name: "changelog"`. The references that name everything, `reference/api` and `agent-guide`, come after the pages about the term.
 
-- **`afora_probe`.** It calls each operation with an input it takes, then checks `access` (no token, a token signed with another secret), `owner` (another caller), `input` (an undeclared key, a missing one, a body that is not JSON), `conflict` (a unique key twice), `masked` (a sensitive value in an answer), `errors` (a problem+json, never a 5xx) and `limit` (calls made at once past a limit). It takes no arguments and answers `{ ok, checks, failed?, more?, skipped? }`, with `partial: true` in place of `ok` when nothing failed and something was not checked, each finding with its `check`, `operation`, `expected` and `got`. It checks what is declared, not what a brief asked for.
+- **`afora_probe`.** It calls each operation with an input it takes, then checks `access` (no token, a token signed with another secret, and a caller without the scopes or the second factor the operation asks for), `owner` (another caller), `input` (an undeclared key, a missing one, a body that is not JSON), `conflict` (a unique key twice), `masked` (a sensitive value in an answer), `errors` (a problem+json, never a 5xx) and `limit` (calls made at once past a limit). It takes no arguments and answers `{ ok, checks, failed?, more?, skipped? }`, with `partial: true` in place of `ok` when nothing failed and something was not checked, each finding with its `check`, `operation`, `expected` and `got`. It checks what is declared, not what a brief asked for.
 
 ### Specs the project extends
 

@@ -1,7 +1,7 @@
 {
 	"name": "@afora/storage",
 	"version": "27.2.0-beta.7",
-	"description": "File storage for afora: one contract for put, get, delete, exists and url, keys checked before any backend sees them, memory and a contract test kit, and experimental local disk and S3-compatible backends.",
+	"description": "File storage for afora: one contract for put, get, delete, exists and url, keys checked before any backend sees them, memory and a contract test kit, an S3-compatible backend, and an experimental local disk backend.",
 	"keywords": [
 		"afora",
 		"afora-service",
@@ -40,6 +40,11 @@
 			"types": "./dist/std.d.ts",
 			"import": "./dist/std.js",
 			"default": "./dist/std.js"
+		},
+		"./s3": {
+			"types": "./dist/s3.d.ts",
+			"import": "./dist/s3.js",
+			"default": "./dist/s3.js"
 		},
 		"./images": {
 			"types": "./dist/images.d.ts",
@@ -116,7 +121,7 @@
 					"uploadUrl": 2,
 					"stat": 1
 				},
-				"description": "A file storage on S3 or a compatible service such as R2 or MinIO (experimental), signed with SigV4 over fetch. The credentials are read from AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY and AWS_SESSION_TOKEN.",
+				"description": "A file storage on S3 or a compatible service such as R2 or MinIO, signed with SigV4 over fetch. The credentials are read from AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY and AWS_SESSION_TOKEN.",
 				"options": {
 					"type": "object",
 					"additionalProperties": false,
@@ -151,7 +156,7 @@
 	},
 	"scripts": {
 		"typecheck": "bun check",
-		"build": "rm -rf dist && bun build ./src/index.ts ./src/testing.ts ./src/std.ts ./src/images.ts ./src/images/sharp.ts --root ./src --outdir ./dist --target node --format esm --splitting --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
+		"build": "rm -rf dist && bun build ./src/index.ts ./src/testing.ts ./src/std.ts ./src/s3.ts ./src/images.ts ./src/images/sharp.ts --root ./src --outdir ./dist --target node --format esm --splitting --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
 		"test": "bun test"
 	},
 	"devDependencies": {

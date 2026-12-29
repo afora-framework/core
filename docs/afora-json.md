@@ -432,6 +432,19 @@ A command's `events` can name an event policy of the catalog with JSON options, 
 
 A use case of the same spec can name `Deliveries` in its `dependencies`, for its code to read; no step can use it, and it holds the events of [every tenant](deliveries.md#where-they-are-stored). What the spec does not tell is checked when the application is declared, with `InvalidCommandDeclaration`: the provider of an inherited repository or `delivery`, and whether a policy given with `--policies` stores deliveries, and so needs `transaction` and `delivery`.
 
+## Experimental parts
+
+`check` warns (`experimental_part`) once for each experimental part a spec, or what it extends, uses, and for each experimental package entry it takes from a catalog: a service, a provider, a queue backend, a stage, a policy or a formula. The warning does not change the exit code. List what the project accepts:
+
+```json afora
+{
+	"version": 1,
+	"experimental": ["jobs", "queues", "delivery", "@afora/mail/smtp"]
+}
+```
+
+The id is the one in the warning; the parts are those of [`packages/maturity.json`](../packages/maturity.json). A string that matches nothing is ignored, so a part that is promoted leaves no noise behind; a typo leaves the part listed in the warnings. Only the list of the spec you check counts, not that of a spec it extends. It generates nothing and is not in `describe()`, so a spec written again by `extract` does not have it.
+
 ## Jobs and queues
 
 `jobs` (experimental) names use cases that run later, through the deliveries of the application, and `queues` says how many run at once ([Jobs](jobs.md)). Both need the top-level `delivery` (`missing_delivery`):
@@ -615,7 +628,7 @@ A use case with no `implementation` is a contract: what a client calls, generate
 
 ### Events of an entity
 
-The events come from the lifecycle of the entities and from their methods. An entity (not a record) declares those of each cycle by `onCreate`, `onUpdate` and `onDelete`, and those its methods raise with `this.emit` in `emits`, each one event or a list:
+The events come from the lifecycle of the entities and from their methods. An entity (not a record) declares those of each cycle by `onCreate`, `onUpdate`, `onDelete` and `onRestore` (experimental, when the `restore` of a repository writes the row back), and those its methods raise with `this.emit` in `emits`, each one event or a list:
 
 ```json afora:entities
 "Post": {
@@ -1819,6 +1832,7 @@ A use case in `afora.json` takes the same `route` and `access` as in TypeScript 
   }
   ```
 
+- **Asking for the second factor.** `"access": { "secondFactor": true }`, experimental, on a use case, a standard one or a resource, asks that the caller signed in with one ([Access](auth.md#asking-for-it-on-an-operation)). An operation run by a queue message cannot ask for it.
 - **A second factor.** `loginVerify`, `totpStart`, `totpConfirm`, `totpStop` and `totpRecovery`, experimental, take their [options](auth.md#a-second-factor) as JSON: `"factors"`, the repository of a versioned entity with the plugin `"secondFactor"`, and `"attempts"`. `login`, `emailLinkFinish` and `oauthCallback` take `"factors"` too, and one without it is refused when another use case of the entity has it.
 - **A forgotten password.** `passwordResetStart`, `passwordResetSend` and `passwordResetFinish`, experimental, take their [options](auth.md#a-forgotten-password) as JSON: `"links"` names a repository whose entity has the plugin `"accountLink"` and `"versioned": true`, `"mail"` a key of `services`, and `"job"` a key of `jobs` whose `run` is the use case `{ "generic": "passwordResetSend" }`. The entity of the accounts has `"versioned": true`. The validator refuses any other name with `invalid_generic_option`, and with the same code a `login` of the entity whose refresh tokens would outlive a reset.
 - **Hooks are code.** The middlewares and the authenticator of a sink are its second argument, which JSON cannot hold. A stage that needs them is written in a file and named with `{ "import": "./stages.ts#api" }`. `describe()` marks such a stage with `hooks: true`, so extraction throws an `ExtractionError` naming `outputs.<Name>.pipe.<index>` until it is mapped (`--import outputs.Api.pipe.0=./stages.ts#api`), and then writes `{ "import": "./stages.ts#api" }`: the generated code keeps the hooks instead of serving the output without them. `afora_project` of [`@afora/mcp`](../packages/mcp/README.md) reads such a stage from the application when it can import it: the sink, its `basePath` and the hooks show as for a JSON stage, matched by the output name and the stage's position in the `pipe`.

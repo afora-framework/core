@@ -9,7 +9,7 @@
  *   run.json           the brief, model, effort, database and context of the run, and when it started and finished
  *   afora.json, src/domain/   the spec and the generated code
  *
- *   bun scripts/build-with-agent.ts [--runs 5] [--brief 2] [--db memory|sqlite] [--context full|lean|code|cold|contract] [--model claude-opus-5-5] [--effort high] [--max-turns 60]
+ *   bun scripts/build-with-agent.ts --budget <usd> [--run-cost <usd>] [--runs 5] [--brief 2] [--db memory|sqlite] [--context full|lean|code|cold|contract] [--model claude-opus-5-5] [--effort high] [--max-turns 60]
  *
  * --context is what the system prompt carries besides the instructions: `full`
  * (the default, as every run before it) the guide and the whole catalog, `lean`
@@ -24,19 +24,30 @@
  * server's own instructions and a few lines, for a brief with a route table:
  * the agent compiles it with afora_from_contract (#467).
  *
+ * No run is made without a budget (scripts/budget.ts, exit 2); it exits 4 when
+ * the budget stops a run or leaves one unmade.
+ *
  * scripts/eval.ts runs it for N runs per model, brief and database.
  */
 import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import Anthropic from "@anthropic-ai/sdk";
-import { calledContract, withoutContract } from "../eval/contract.ts";
+import {
+	calledContract,
+	type FormulasVariant,
+	formulasUsedIn,
+	NO_FORMULAS_LINE,
+	withoutContract,
+	withoutFormulas,
+} from "../eval/contract.ts";
 import {
 	BRIEFS_TEXT,
 	type BriefVersion,
 	CURRENT_BRIEF,
 	isBriefVersion,
 } from "../eval/invariants.ts";
+import { lostCostOf, type Meter, singleRunBudget } from "./budget.ts";
 import {
 	clientOrExit,
 	type ModelOptions,
@@ -79,6 +90,7 @@ export async function systemPrompt(
 	db: Db = "memory",
 	brief: BriefVersion = CURRENT_BRIEF,
 	context: Context = "full",
+	formulas: FormulasVariant = "on",
 ): Promise<string> {
 	if (context === "cold" || context === "contract") {
 		const instructions = mcp.client.getInstructions();
@@ -92,9 +104,9 @@ export async function systemPrompt(
 			: `${instructions}\n\n${contractInstructions(db)}`;
 	}
 	const guide = await mcp.readResource("afora://spec/guide");
-	const instructions = agentInstructions(db, brief, {
-		code: context === "code",
-	});
+	const told = agentInstructions(db, brief, { code: context === "code" });
+	const instructions =
+		formulas === "off" ? `${told}\n${NO_FORMULAS_LINE}` : told;
 	const prompt = `${instructions}\n\n<resource uri="afora://spec/guide">\n${guide}\n</resource>`;
 	if (context !== "full") return prompt;
 	const catalog = await mcp.readResource("afora://catalog");
@@ -132,8 +144,14 @@ export interface AgentRun {
 	readonly brief: BriefVersion;
 	readonly db: Db;
 	readonly maxTurns: number;
+	/** What the requests of the run are charged to (scripts/budget.ts). */
+	readonly budget: Meter;
+	/** `--run-cost`: what a run of a model of unknown price is held to cost. */
+	readonly runCost?: number;
 	/** `full` by default. */
 	readonly context?: Context;
+	/** `on` by default; recorded from brief 6. */
+	readonly formulas?: FormulasVariant;
 }
 
 /** What a code mode run did with execute_code, for its run.json. */
@@ -258,7 +276,16 @@ export async function codeTools(
 
 export async function buildAgentRun(
 	client: Anthropic,
-	{ options, brief: version, db, maxTurns, context = "full" }: AgentRun,
+	{
+		options,
+		brief: version,
+		db,
+		maxTurns,
+		budget,
+		runCost,
+		context = "full",
+		formulas = "on",
+	}: AgentRun,
 	dir: string,
 	{ start = startWorkerd }: { start?: typeof startWorkerd } = {},
 ): Promise<{ turns: number; calls: number; stop: string }> {
@@ -270,24 +297,28 @@ export async function buildAgentRun(
 	);
 	const brief = userPrompt(await briefText(version, db), context);
 	await copyStart(version, "afora", dir);
+	// the briefs with a variant say which one the run is of
+	const variant = version >= 6 ? { formulas } : {};
 	const startedAt = new Date().toISOString();
 	await writeRunJson(dir, {
 		brief: version,
 		db,
 		...options,
 		context,
+		...variant,
 		startedAt,
 	});
 	if (db === "sqlite") await writeDbModule(dir);
 	const connected = await connectMcp(dir, db);
 	// Only `cold` and `contract` are offered afora_from_contract (#467).
-	const mcp =
+	const known =
 		context === "cold" || context === "contract"
 			? connected
 			: withoutContract(connected);
+	const mcp = formulas === "off" ? withoutFormulas(known, dir) : known;
 	let toolset: Toolset | undefined;
 	try {
-		const system = await systemPrompt(mcp, db, version, context);
+		const system = await systemPrompt(mcp, db, version, context, formulas);
 		toolset =
 			context === "code" ? await codeTools(mcp, start) : await directTools(mcp);
 		// a cold run is to find the cheap path by the first tool of the list
@@ -300,6 +331,7 @@ export async function buildAgentRun(
 			db,
 			...options,
 			context,
+			...variant,
 			...(entryTool ? { entryTool } : {}),
 			startedAt,
 		});
@@ -314,6 +346,8 @@ export async function buildAgentRun(
 			tools: toolset.tools,
 			brief,
 			maxTurns,
+			budget,
+			lostCostUsd: lostCostOf("afora", options.model, runCost),
 			dir,
 			call: toolset.call,
 			...(entryTool ? { entryTool } : {}),
@@ -324,6 +358,8 @@ export async function buildAgentRun(
 			db,
 			...options,
 			context,
+			...variant,
+			...(version >= 6 ? { formulasUsed: await formulasUsedIn(dir) } : {}),
 			...(entryTool ? { entryTool } : {}),
 			...(result.cheapPath !== undefined
 				? { cheapPath: result.cheapPath }
@@ -333,6 +369,7 @@ export async function buildAgentRun(
 			startedAt,
 			finishedAt: new Date().toISOString(),
 			stop: result.stop,
+			...(result.stop === "budget" ? { budgetStop: true as const } : {}),
 			...(codeMode ? { codeMode } : {}),
 			...(error ? { error } : {}),
 		});
@@ -354,12 +391,26 @@ if (import.meta.main) {
 			model: { type: "string" },
 			effort: { type: "string" },
 			"max-turns": { type: "string", default: "60" },
+			budget: { type: "string" },
+			"run-cost": { type: "string" },
 		},
 	});
-	const client = clientOrExit("build-with-agent");
 	const options = modelOptions(values);
+	let budget: ReturnType<typeof singleRunBudget>;
+	try {
+		// before the key is read, and before anything is written
+		budget = singleRunBudget(options.model, values);
+	} catch (error) {
+		console.error(error instanceof Error ? error.message : String(error));
+		process.exit(2);
+	}
+	const client = clientOrExit("build-with-agent");
 	const count = Number(values.runs);
 	const maxTurns = Number(values["max-turns"]);
+	// singleRunBudget refuses a bad one
+	const runCost = values["run-cost"]
+		? { runCost: Number(values["run-cost"]) }
+		: {};
 	const brief = Number(values.brief);
 	if (!Number.isInteger(count) || count < 1)
 		throw new Error("--runs must be a positive integer.");
@@ -371,7 +422,13 @@ if (import.meta.main) {
 		throw new Error("--context must be full, lean, code, cold or contract.");
 	const context = values.context;
 
+	let short = false;
 	for (const name of runNames(count)) {
+		if (budget.exhausted) {
+			console.error(`runs/${name}: not made, the budget is spent.`);
+			short = true;
+			continue;
+		}
 		const dir = join(ROOT, "runs", name);
 		console.log(
 			`runs/${name}: building brief ${brief} (${db}, ${context} context) with ${options.model} (${options.effort})...`,
@@ -379,9 +436,10 @@ if (import.meta.main) {
 		try {
 			const { turns, calls, stop } = await buildAgentRun(
 				client,
-				{ options, brief, db, maxTurns, context },
+				{ options, brief, db, maxTurns, context, budget, ...runCost },
 				dir,
 			);
+			if (stop === "budget") short = true;
 			console.log(
 				`runs/${name}: ${calls} tool calls in ${turns} turns, stopped on ${stop}.`,
 			);
@@ -395,4 +453,5 @@ if (import.meta.main) {
 		}
 	}
 	console.log("Done. Evaluate them with: bun run eval");
+	if (short) process.exit(4);
 }

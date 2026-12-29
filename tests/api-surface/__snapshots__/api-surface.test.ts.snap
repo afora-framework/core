@@ -1558,7 +1558,7 @@ exports[`exports of the package and their declarations 1`] = `
     "RecordDerivedKeys: unique symbol",
   ],
   "(internal) RecordDescription": [
-    "export interface RecordDescription { readonly from: string; readonly fields: FieldsDescription; readonly options: { readonly sensitive: readonly string[]; readonly unique: readonly string[]; readonly change: readonly string[]; }; readonly encrypted?: readonly string[]; readonly acceptPlain?: readonly string[]; readonly plugins: readonly (RecordPluginDescriptor & { readonly origin?: FormulaOrigin; })[]; readonly presentation?: EntityPresentation; readonly formulas?: readonly FormulaDescriptor[]; readonly derive?: Readonly<Record<string, string | { readonly kind: "opaque"; }>>; readonly events?: Readonly<Partial<Record<"onCreate" | "onUpdate" | "onDelete" | "emits", readonly { readonly name: string; readonly handler: boolean; readonly origin?: FormulaOrigin; readonly payload?: EventPayloadDescription; }[]>>>; readonly id?: { readonly property: string; readonly generated: boolean | "database"; }; readonly versioned?: true; readonly expires?: EntityExpires; readonly schemaVersion?: number; readonly upgrade?: readonly number[]; readonly previousNames?: readonly string[]; readonly implementation?: "class"; }",
+    "export interface RecordDescription { readonly from: string; readonly fields: FieldsDescription; readonly options: { readonly sensitive: readonly string[]; readonly unique: readonly string[]; readonly change: readonly string[]; }; readonly encrypted?: readonly string[]; readonly acceptPlain?: readonly string[]; readonly plugins: readonly (RecordPluginDescriptor & { readonly origin?: FormulaOrigin; })[]; readonly presentation?: EntityPresentation; readonly formulas?: readonly FormulaDescriptor[]; readonly derive?: Readonly<Record<string, string | { readonly kind: "opaque"; }>>; readonly events?: Readonly<Partial<Record<"onCreate" | "onUpdate" | "onDelete" | "onRestore" | "emits", readonly { readonly name: string; readonly handler: boolean; readonly origin?: FormulaOrigin; readonly payload?: EventPayloadDescription; }[]>>>; readonly id?: { readonly property: string; readonly generated: boolean | "database"; }; readonly versioned?: true; readonly expires?: EntityExpires; readonly schemaVersion?: number; readonly upgrade?: readonly number[]; readonly previousNames?: readonly string[]; readonly implementation?: "class"; }",
   ],
   "(internal) RecordInput": [
     "type RecordInput<Record extends AnyRecordClass> = ConstructorParameters<Record>[0] extends infer Input ? 0 extends 1 & Input ? object : Input : never;",
@@ -2397,7 +2397,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export declare function Access(access: AccessDeclaration): UseCaseDecorator;",
   ],
   "AccessDeclaration": [
-    "export type AccessDeclaration = { readonly public: true; readonly flag?: string; } | { readonly public?: false; readonly flag?: string; readonly scopes?: readonly string[]; readonly owner?: { readonly input: string; readonly claim?: string; }; readonly context?: { readonly [contextKey: string]: PrincipalValue; }; readonly tenant?: { readonly context: string; }; readonly verified?: true; };",
+    "export type AccessDeclaration = { readonly public: true; readonly flag?: string; } | { readonly public?: false; readonly flag?: string; readonly scopes?: readonly string[]; readonly owner?: { readonly input: string; readonly claim?: string; }; readonly context?: { readonly [contextKey: string]: PrincipalValue; }; readonly tenant?: { readonly context: string; }; readonly verified?: true; readonly secondFactor?: true; };",
   ],
   "AnyApplication": [
     "export type AnyApplication = IApplication<string, any>;",
@@ -2736,7 +2736,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type EntityEventReference = EventDefinition | readonly EventDefinition[] | (() => EventDefinition | readonly EventDefinition[]);",
   ],
   "EntityEvents": [
-    "export interface EntityEvents { readonly onCreate?: EntityEventReference; readonly onUpdate?: EntityEventReference; readonly onDelete?: EntityEventReference; readonly emits?: EntityEventReference; }",
+    "export interface EntityEvents { readonly onCreate?: EntityEventReference; readonly onUpdate?: EntityEventReference; readonly onDelete?: EntityEventReference; readonly onRestore?: EntityEventReference; readonly emits?: EntityEventReference; }",
   ],
   "EntityExpires": [
     "export type EntityExpires<Key extends string = string> = { readonly after: EntityDuration; } | { readonly at: Key; };",
@@ -3372,7 +3372,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type PluginUniqueKey<Plugins extends readonly AnyRecordPlugin[]> = Plugins[number] extends infer Plugin ? Plugin extends { readonly record: { readonly [RecordUniqueKeys]?: infer Key; }; } ? Extract<Key, string> : never : never;",
   ],
   "Principal": [
-    "export interface Principal { readonly subject: string; readonly scopes: readonly string[]; readonly tenants?: Readonly<Record<string, readonly string[]>>; readonly emailVerified?: boolean; readonly claims?: Readonly<Record<string, JsonValue>>; }",
+    "export interface Principal { readonly subject: string; readonly scopes: readonly string[]; readonly tenants?: Readonly<Record<string, readonly string[]>>; readonly emailVerified?: boolean; readonly secondFactor?: boolean; readonly claims?: Readonly<Record<string, JsonValue>>; }",
   ],
   "PropertyClass": [
     "export interface PropertyClass<SchemaType extends TSchema, Value = Static<SchemaType>> { new (value: PropertyValue<SchemaType, Value>): DeclaredProperty<SchemaType, Value>; readonly type: IPropertyType<SchemaType, Value>; safeParse(value: unknown): ParseResult<PropertyValue<SchemaType, Value>>; readonly "~standard": StandardSchemaV1.Props<PropertyValue<SchemaType, Value>, PropertyValue<SchemaType, Value>>; with<Self extends AnyPropertyConstructor>(this: Self, options: PropertyOptions<SchemaType, Value>): Self; demo<Self extends AbstractProperty<any>>(this: new (value: never) => Self): Self; }",
@@ -5209,7 +5209,7 @@ exports[`adapters entry (contract) 1`] = `
     "type AcceptedBy<Record> = Record extends { readonly [RecordAccepts]?: infer Accepts; } ? unknown extends Accepts ? never : NonNullable<Accepts> : never;",
   ],
   "(internal) AccessDeclaration": [
-    "export type AccessDeclaration = { readonly public: true; readonly flag?: string; } | { readonly public?: false; readonly flag?: string; readonly scopes?: readonly string[]; readonly owner?: { readonly input: string; readonly claim?: string; }; readonly context?: { readonly [contextKey: string]: PrincipalValue; }; readonly tenant?: { readonly context: string; }; readonly verified?: true; };",
+    "export type AccessDeclaration = { readonly public: true; readonly flag?: string; } | { readonly public?: false; readonly flag?: string; readonly scopes?: readonly string[]; readonly owner?: { readonly input: string; readonly claim?: string; }; readonly context?: { readonly [contextKey: string]: PrincipalValue; }; readonly tenant?: { readonly context: string; }; readonly verified?: true; readonly secondFactor?: true; };",
   ],
   "(internal) ActionsOf": [
     "type ActionsOf<Repository> = Repository extends { readonly actions: readonly (infer Action)[]; } ? Action : never;",
@@ -5395,7 +5395,7 @@ exports[`adapters entry (contract) 1`] = `
     "export type EntityEventReference = EventDefinition | readonly EventDefinition[] | (() => EventDefinition | readonly EventDefinition[]);",
   ],
   "(internal) EntityEvents": [
-    "export interface EntityEvents { readonly onCreate?: EntityEventReference; readonly onUpdate?: EntityEventReference; readonly onDelete?: EntityEventReference; readonly emits?: EntityEventReference; }",
+    "export interface EntityEvents { readonly onCreate?: EntityEventReference; readonly onUpdate?: EntityEventReference; readonly onDelete?: EntityEventReference; readonly onRestore?: EntityEventReference; readonly emits?: EntityEventReference; }",
   ],
   "(internal) EntityExpires": [
     "export type EntityExpires<Key extends string = string> = { readonly after: EntityDuration; } | { readonly at: Key; };",
@@ -5748,7 +5748,7 @@ exports[`adapters entry (contract) 1`] = `
     "export type PresentationText = string | Readonly<Record<string, string>>;",
   ],
   "(internal) Principal": [
-    "export interface Principal { readonly subject: string; readonly scopes: readonly string[]; readonly tenants?: Readonly<Record<string, readonly string[]>>; readonly emailVerified?: boolean; readonly claims?: Readonly<Record<string, JsonValue>>; }",
+    "export interface Principal { readonly subject: string; readonly scopes: readonly string[]; readonly tenants?: Readonly<Record<string, readonly string[]>>; readonly emailVerified?: boolean; readonly secondFactor?: boolean; readonly claims?: Readonly<Record<string, JsonValue>>; }",
   ],
   "(internal) PrincipalValue": [
     "type PrincipalValue = "subject" | "scopes" | \`claims.\${string}\`;",
@@ -6276,7 +6276,7 @@ exports[`adapters entry (contract) 1`] = `
     "export interface JwtOptions { readonly secret: string | { readonly env: string; }; readonly issuer?: string; readonly audience?: string; readonly expiresIn?: number; readonly algorithm?: JwtAlgorithm; }",
   ],
   "JwtSubject": [
-    "export interface JwtSubject { readonly subject: string; readonly scopes?: readonly string[]; readonly claims?: Principal["claims"]; }",
+    "export interface JwtSubject { readonly subject: string; readonly scopes?: readonly string[]; readonly claims?: Principal["claims"]; readonly secondFactor?: boolean; }",
   ],
   "JwtTokenOptions": [
     "export interface JwtTokenOptions { readonly expiresIn?: number; readonly use?: string; }",
@@ -6405,7 +6405,7 @@ exports[`adapters entry (contract) 1`] = `
     "export interface RangeCondition { readonly kind: "range"; readonly lower?: RangeBound; readonly upper?: RangeBound; }",
   ],
   "RecordDescription": [
-    "export interface RecordDescription { readonly from: string; readonly fields: FieldsDescription; readonly options: { readonly sensitive: readonly string[]; readonly unique: readonly string[]; readonly change: readonly string[]; }; readonly encrypted?: readonly string[]; readonly acceptPlain?: readonly string[]; readonly plugins: readonly (RecordPluginDescriptor & { readonly origin?: FormulaOrigin; })[]; readonly presentation?: EntityPresentation; readonly formulas?: readonly FormulaDescriptor[]; readonly derive?: Readonly<Record<string, string | { readonly kind: "opaque"; }>>; readonly events?: Readonly<Partial<Record<"onCreate" | "onUpdate" | "onDelete" | "emits", readonly { readonly name: string; readonly handler: boolean; readonly origin?: FormulaOrigin; readonly payload?: EventPayloadDescription; }[]>>>; readonly id?: { readonly property: string; readonly generated: boolean | "database"; }; readonly versioned?: true; readonly expires?: EntityExpires; readonly schemaVersion?: number; readonly upgrade?: readonly number[]; readonly previousNames?: readonly string[]; readonly implementation?: "class"; }",
+    "export interface RecordDescription { readonly from: string; readonly fields: FieldsDescription; readonly options: { readonly sensitive: readonly string[]; readonly unique: readonly string[]; readonly change: readonly string[]; }; readonly encrypted?: readonly string[]; readonly acceptPlain?: readonly string[]; readonly plugins: readonly (RecordPluginDescriptor & { readonly origin?: FormulaOrigin; })[]; readonly presentation?: EntityPresentation; readonly formulas?: readonly FormulaDescriptor[]; readonly derive?: Readonly<Record<string, string | { readonly kind: "opaque"; }>>; readonly events?: Readonly<Partial<Record<"onCreate" | "onUpdate" | "onDelete" | "onRestore" | "emits", readonly { readonly name: string; readonly handler: boolean; readonly origin?: FormulaOrigin; readonly payload?: EventPayloadDescription; }[]>>>; readonly id?: { readonly property: string; readonly generated: boolean | "database"; }; readonly versioned?: true; readonly expires?: EntityExpires; readonly schemaVersion?: number; readonly upgrade?: readonly number[]; readonly previousNames?: readonly string[]; readonly implementation?: "class"; }",
   ],
   "RepositoryContext": [
     "export interface RepositoryContext<Environment = unknown> { readonly entity: AnyRepositoryEntity; readonly name: string; readonly unique: readonly string[]; readonly indexes?: Readonly<Record<string, RepositoryIndex>>; readonly text?: readonly string[]; readonly expiry?: { readonly key: string; }; readonly schema?: RepositorySchema; readonly scope?: { readonly key: string; readonly value?: IdValue; }; readonly sequences?: Readonly<Record<string, CountedSequence>>; readonly env: Environment; }",
@@ -6662,7 +6662,7 @@ exports[`experimental entry (not contract) 1`] = `
     "type AcceptedBy<Record> = Record extends { readonly [RecordAccepts]?: infer Accepts; } ? unknown extends Accepts ? never : NonNullable<Accepts> : never;",
   ],
   "(internal) AccessDeclaration": [
-    "export type AccessDeclaration = { readonly public: true; readonly flag?: string; } | { readonly public?: false; readonly flag?: string; readonly scopes?: readonly string[]; readonly owner?: { readonly input: string; readonly claim?: string; }; readonly context?: { readonly [contextKey: string]: PrincipalValue; }; readonly tenant?: { readonly context: string; }; readonly verified?: true; };",
+    "export type AccessDeclaration = { readonly public: true; readonly flag?: string; } | { readonly public?: false; readonly flag?: string; readonly scopes?: readonly string[]; readonly owner?: { readonly input: string; readonly claim?: string; }; readonly context?: { readonly [contextKey: string]: PrincipalValue; }; readonly tenant?: { readonly context: string; }; readonly verified?: true; readonly secondFactor?: true; };",
   ],
   "(internal) ActionsOf": [
     "type ActionsOf<Repository> = Repository extends { readonly actions: readonly (infer Action)[]; } ? Action : never;",
@@ -6983,7 +6983,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export type EntityEventReference = EventDefinition | readonly EventDefinition[] | (() => EventDefinition | readonly EventDefinition[]);",
   ],
   "(internal) EntityEvents": [
-    "export interface EntityEvents { readonly onCreate?: EntityEventReference; readonly onUpdate?: EntityEventReference; readonly onDelete?: EntityEventReference; readonly emits?: EntityEventReference; }",
+    "export interface EntityEvents { readonly onCreate?: EntityEventReference; readonly onUpdate?: EntityEventReference; readonly onDelete?: EntityEventReference; readonly onRestore?: EntityEventReference; readonly emits?: EntityEventReference; }",
   ],
   "(internal) EntityExpires": [
     "export type EntityExpires<Key extends string = string> = { readonly after: EntityDuration; } | { readonly at: Key; };",
@@ -7145,7 +7145,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export type FormulaContext<Formulas, Properties = unknown> = { readonly [Name in keyof Formulas]: Formulas[Name] extends { readonly options: infer Options; } ? [ keyof Options ] extends [ never ] ? Formulas[Name] : (options: FormulaOptionInput<Options, Properties>) => IFormulaUse<Extract<Formulas[Name], AnyFormula>> : never; };",
   ],
   "(internal) FormulaEventsData": [
-    "export type FormulaEventsData = Readonly<Partial<Record<"onCreate" | "onUpdate" | "onDelete" | "emits", readonly string[]>>>;",
+    "export type FormulaEventsData = Readonly<Partial<Record<"onCreate" | "onUpdate" | "onDelete" | "onRestore" | "emits", readonly string[]>>>;",
   ],
   "(internal) FormulaGives": [
     "FormulaGives: unique symbol",
@@ -7531,7 +7531,7 @@ exports[`experimental entry (not contract) 1`] = `
     "type PluginOfEntry<Entry> = FormulaOfEntry<Entry> extends { readonly plugins: readonly (infer Plugin extends AnyRecordPlugin)[]; } ? Plugin : never;",
   ],
   "(internal) Principal": [
-    "export interface Principal { readonly subject: string; readonly scopes: readonly string[]; readonly tenants?: Readonly<Record<string, readonly string[]>>; readonly emailVerified?: boolean; readonly claims?: Readonly<Record<string, JsonValue>>; }",
+    "export interface Principal { readonly subject: string; readonly scopes: readonly string[]; readonly tenants?: Readonly<Record<string, readonly string[]>>; readonly emailVerified?: boolean; readonly secondFactor?: boolean; readonly claims?: Readonly<Record<string, JsonValue>>; }",
   ],
   "(internal) PrincipalValue": [
     "type PrincipalValue = "subject" | "scopes" | \`claims.\${string}\`;",
@@ -8923,6 +8923,9 @@ exports[`experimental entry (not contract) 1`] = `
   "SearchLanguage": [
     "export type SearchLanguage = "arabic" | "armenian" | "basque" | "catalan" | "danish" | "dutch" | "english" | "finnish" | "french" | "german" | "greek" | "hindi" | "hungarian" | "indonesian" | "irish" | "italian" | "lithuanian" | "nepali" | "norwegian" | "portuguese" | "romanian" | "russian" | "serbian" | "spanish" | "swedish" | "tamil" | "turkish" | "yiddish";",
   ],
+  "SecondFactorRequired": [
+    "SecondFactorRequired: import("../../index.js").DeclaredExceptionClass<undefined>",
+  ],
   "SiteDocument": [
     "export interface SiteDocument { readonly path: string; readonly paths: readonly string[]; handle(request?: Pick<HttpRequest, "header" | "method">, path?: string): Promise<HttpResult>; }",
   ],
@@ -9351,7 +9354,7 @@ exports[`steps entry (not contract) 1`] = `
     "type AcceptedBy<Record> = Record extends { readonly [RecordAccepts]?: infer Accepts; } ? unknown extends Accepts ? never : NonNullable<Accepts> : never;",
   ],
   "(internal) AccessDeclaration": [
-    "export type AccessDeclaration = { readonly public: true; readonly flag?: string; } | { readonly public?: false; readonly flag?: string; readonly scopes?: readonly string[]; readonly owner?: { readonly input: string; readonly claim?: string; }; readonly context?: { readonly [contextKey: string]: PrincipalValue; }; readonly tenant?: { readonly context: string; }; readonly verified?: true; };",
+    "export type AccessDeclaration = { readonly public: true; readonly flag?: string; } | { readonly public?: false; readonly flag?: string; readonly scopes?: readonly string[]; readonly owner?: { readonly input: string; readonly claim?: string; }; readonly context?: { readonly [contextKey: string]: PrincipalValue; }; readonly tenant?: { readonly context: string; }; readonly verified?: true; readonly secondFactor?: true; };",
   ],
   "(internal) ActionsOf": [
     "type ActionsOf<Repository> = Repository extends { readonly actions: readonly (infer Action)[]; } ? Action : never;",
@@ -10060,7 +10063,7 @@ exports[`testing entry (contract) 1`] = `
     "type AcceptedBy<Record> = Record extends { readonly [RecordAccepts]?: infer Accepts; } ? unknown extends Accepts ? never : NonNullable<Accepts> : never;",
   ],
   "(internal) AccessDeclaration": [
-    "export type AccessDeclaration = { readonly public: true; readonly flag?: string; } | { readonly public?: false; readonly flag?: string; readonly scopes?: readonly string[]; readonly owner?: { readonly input: string; readonly claim?: string; }; readonly context?: { readonly [contextKey: string]: PrincipalValue; }; readonly tenant?: { readonly context: string; }; readonly verified?: true; };",
+    "export type AccessDeclaration = { readonly public: true; readonly flag?: string; } | { readonly public?: false; readonly flag?: string; readonly scopes?: readonly string[]; readonly owner?: { readonly input: string; readonly claim?: string; }; readonly context?: { readonly [contextKey: string]: PrincipalValue; }; readonly tenant?: { readonly context: string; }; readonly verified?: true; readonly secondFactor?: true; };",
   ],
   "(internal) ActionsOf": [
     "type ActionsOf<Repository> = Repository extends { readonly actions: readonly (infer Action)[]; } ? Action : never;",
@@ -10339,7 +10342,7 @@ exports[`testing entry (contract) 1`] = `
     "export type EntityEventReference = EventDefinition | readonly EventDefinition[] | (() => EventDefinition | readonly EventDefinition[]);",
   ],
   "(internal) EntityEvents": [
-    "export interface EntityEvents { readonly onCreate?: EntityEventReference; readonly onUpdate?: EntityEventReference; readonly onDelete?: EntityEventReference; readonly emits?: EntityEventReference; }",
+    "export interface EntityEvents { readonly onCreate?: EntityEventReference; readonly onUpdate?: EntityEventReference; readonly onDelete?: EntityEventReference; readonly onRestore?: EntityEventReference; readonly emits?: EntityEventReference; }",
   ],
   "(internal) EntityExpires": [
     "export type EntityExpires<Key extends string = string> = { readonly after: EntityDuration; } | { readonly at: Key; };",
@@ -10836,7 +10839,7 @@ exports[`testing entry (contract) 1`] = `
     "export type PresentationText = string | Readonly<Record<string, string>>;",
   ],
   "(internal) Principal": [
-    "export interface Principal { readonly subject: string; readonly scopes: readonly string[]; readonly tenants?: Readonly<Record<string, readonly string[]>>; readonly emailVerified?: boolean; readonly claims?: Readonly<Record<string, JsonValue>>; }",
+    "export interface Principal { readonly subject: string; readonly scopes: readonly string[]; readonly tenants?: Readonly<Record<string, readonly string[]>>; readonly emailVerified?: boolean; readonly secondFactor?: boolean; readonly claims?: Readonly<Record<string, JsonValue>>; }",
   ],
   "(internal) PrincipalValue": [
     "type PrincipalValue = "subject" | "scopes" | \`claims.\${string}\`;",
@@ -11007,7 +11010,7 @@ exports[`testing entry (contract) 1`] = `
     "interface RecordDeclaration<Properties extends IBlueprintCollection> { readonly blueprint: IBlueprint<Properties>; readonly options: RecordSettings<Properties>; }",
   ],
   "(internal) RecordDescription": [
-    "export interface RecordDescription { readonly from: string; readonly fields: FieldsDescription; readonly options: { readonly sensitive: readonly string[]; readonly unique: readonly string[]; readonly change: readonly string[]; }; readonly encrypted?: readonly string[]; readonly acceptPlain?: readonly string[]; readonly plugins: readonly (RecordPluginDescriptor & { readonly origin?: FormulaOrigin; })[]; readonly presentation?: EntityPresentation; readonly formulas?: readonly FormulaDescriptor[]; readonly derive?: Readonly<Record<string, string | { readonly kind: "opaque"; }>>; readonly events?: Readonly<Partial<Record<"onCreate" | "onUpdate" | "onDelete" | "emits", readonly { readonly name: string; readonly handler: boolean; readonly origin?: FormulaOrigin; readonly payload?: EventPayloadDescription; }[]>>>; readonly id?: { readonly property: string; readonly generated: boolean | "database"; }; readonly versioned?: true; readonly expires?: EntityExpires; readonly schemaVersion?: number; readonly upgrade?: readonly number[]; readonly previousNames?: readonly string[]; readonly implementation?: "class"; }",
+    "export interface RecordDescription { readonly from: string; readonly fields: FieldsDescription; readonly options: { readonly sensitive: readonly string[]; readonly unique: readonly string[]; readonly change: readonly string[]; }; readonly encrypted?: readonly string[]; readonly acceptPlain?: readonly string[]; readonly plugins: readonly (RecordPluginDescriptor & { readonly origin?: FormulaOrigin; })[]; readonly presentation?: EntityPresentation; readonly formulas?: readonly FormulaDescriptor[]; readonly derive?: Readonly<Record<string, string | { readonly kind: "opaque"; }>>; readonly events?: Readonly<Partial<Record<"onCreate" | "onUpdate" | "onDelete" | "onRestore" | "emits", readonly { readonly name: string; readonly handler: boolean; readonly origin?: FormulaOrigin; readonly payload?: EventPayloadDescription; }[]>>>; readonly id?: { readonly property: string; readonly generated: boolean | "database"; }; readonly versioned?: true; readonly expires?: EntityExpires; readonly schemaVersion?: number; readonly upgrade?: readonly number[]; readonly previousNames?: readonly string[]; readonly implementation?: "class"; }",
   ],
   "(internal) RecordEffect": [
     "export type RecordEffect<Value> = (value: Value, previous: Value) => void;",
@@ -13766,7 +13769,7 @@ exports[`afora.json schema 1`] = `
             },
             "events": {
               "additionalProperties": false,
-              "description": "Entities only: the events each cycle raises and, in emits, those its methods raise (this.emit), generated as <Name>Events with eventOf. An event is a name ("created"), raised for a policy such as publishEvents, or { "name": "created", "handler": { "import": "./events.ts#onCreated" } }. With a "payload" (a blueprint, by name or in place) it carries that instead of the whole entity.",
+              "description": "Entities only: the events each cycle raises (onRestore: after a repository restore) and, in emits, those its methods raise (this.emit), generated as <Name>Events with eventOf. An event is a name ("created"), raised for a policy such as publishEvents, or { "name": "created", "handler": { "import": "./events.ts#onCreated" } }. With a "payload" (a blueprint, by name or in place) it carries that instead of the whole entity.",
               "properties": {
                 "emits": {
                   "anyOf": [
@@ -13797,6 +13800,20 @@ exports[`afora.json schema 1`] = `
                   ],
                 },
                 "onDelete": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/EntityEvent",
+                    },
+                    {
+                      "items": {
+                        "$ref": "#/$defs/EntityEvent",
+                      },
+                      "minItems": 1,
+                      "type": "array",
+                    },
+                  ],
+                },
+                "onRestore": {
                   "anyOf": [
                     {
                       "$ref": "#/$defs/EntityEvent",
@@ -14186,6 +14203,14 @@ exports[`afora.json schema 1`] = `
         },
       },
       "type": "object",
+    },
+    "experimental": {
+      "description": "Part or package ids check stays silent on; enables nothing.",
+      "items": {
+        "type": "string",
+      },
+      "type": "array",
+      "uniqueItems": true,
     },
     "extends": {
       "description": "Other specs whose declarations this one uses: relative paths to their afora.json, or package names.",
@@ -15504,7 +15529,7 @@ exports[`afora.json schema 1`] = `
             },
             "events": {
               "additionalProperties": false,
-              "description": "Entities only: the events each cycle raises and, in emits, those its methods raise (this.emit), generated as <Name>Events with eventOf. An event is a name ("created"), raised for a policy such as publishEvents, or { "name": "created", "handler": { "import": "./events.ts#onCreated" } }. With a "payload" (a blueprint, by name or in place) it carries that instead of the whole entity.",
+              "description": "Entities only: the events each cycle raises (onRestore: after a repository restore) and, in emits, those its methods raise (this.emit), generated as <Name>Events with eventOf. An event is a name ("created"), raised for a policy such as publishEvents, or { "name": "created", "handler": { "import": "./events.ts#onCreated" } }. With a "payload" (a blueprint, by name or in place) it carries that instead of the whole entity.",
               "properties": {
                 "emits": {
                   "anyOf": [
@@ -15535,6 +15560,20 @@ exports[`afora.json schema 1`] = `
                   ],
                 },
                 "onDelete": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/EntityEvent",
+                    },
+                    {
+                      "items": {
+                        "$ref": "#/$defs/EntityEvent",
+                      },
+                      "minItems": 1,
+                      "type": "array",
+                    },
+                  ],
+                },
+                "onRestore": {
                   "anyOf": [
                     {
                       "$ref": "#/$defs/EntityEvent",
@@ -16494,6 +16533,11 @@ exports[`afora.json schema 1`] = `
                           },
                           "type": "array",
                         },
+                        "secondFactor": {
+                          "const": true,
+                          "description": "Signed in with a second factor (docs/auth.md). Experimental.",
+                          "type": "boolean",
+                        },
                         "tenant": {
                           "additionalProperties": false,
                           "description": "The scopes may be held in the tenant this context key gives, or everywhere. Needs scopes.",
@@ -17064,6 +17108,11 @@ exports[`afora.json schema 1`] = `
                             "type": "string",
                           },
                           "type": "array",
+                        },
+                        "secondFactor": {
+                          "const": true,
+                          "description": "Signed in with a second factor (docs/auth.md). Experimental.",
+                          "type": "boolean",
                         },
                         "tenant": {
                           "additionalProperties": false,

@@ -1,5 +1,11 @@
 # @afora/sqs
 
+<!-- maturity:start -->
+
+[![afora: experimental](https://img.shields.io/badge/afora-experimental-E4572E)](https://github.com/afora-framework/core/blob/main/VERSIONING.md#maturity)
+
+<!-- maturity:end -->
+
 Runs the jobs of an [`@afora/core`](../../README.md) application on Amazon SQS, in place of the database. A queue of the application takes `sqsQueue` as its `backend`; the use cases and what they enqueue stay as they are. It speaks to SQS over `fetch`, signed with SigV4, with no AWS SDK. Experimental. The guide is in [A queue outside the database](../../docs/jobs.md#a-queue-outside-the-database).
 
 ```bash

@@ -276,6 +276,7 @@ export function entityBuilderOf<
 			onCreate: options.onCreate,
 			onUpdate: options.onUpdate,
 			onDelete: options.onDelete,
+			onRestore: options.onRestore,
 			emits: options.emits,
 		});
 		if (options.presentation !== undefined) {

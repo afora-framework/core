@@ -66,7 +66,10 @@ type PartsData = Readonly<Record<string, Readonly<Record<string, unknown>>>>;
 /** The names of the events a formula gives, by when they are raised. @experimental */
 export type FormulaEventsData = Readonly<
 	Partial<
-		Record<"onCreate" | "onUpdate" | "onDelete" | "emits", readonly string[]>
+		Record<
+			"onCreate" | "onUpdate" | "onDelete" | "onRestore" | "emits",
+			readonly string[]
+		>
 	>
 >;
 

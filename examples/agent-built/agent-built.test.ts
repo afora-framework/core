@@ -33,6 +33,7 @@ import {
 	totalCost,
 } from "./eval/run.ts";
 import { formatRate, wilson } from "./eval/stats.ts";
+import { Budget } from "./scripts/budget.ts";
 import {
 	COLD_LINE,
 	systemPrompt,
@@ -470,11 +471,14 @@ describe("the evaluation", () => {
 		delete env.ANTHROPIC_AUTH_TOKEN;
 		const before = await runCount();
 		for (const script of ["build-with-agent", "build-baseline", "eval"]) {
-			const child = Bun.spawn(["bun", `scripts/${script}.ts`, "--runs", "1"], {
-				env,
-				stderr: "pipe",
-				stdout: "pipe",
-			});
+			const child = Bun.spawn(
+				["bun", `scripts/${script}.ts`, "--runs", "1", "--budget", "100"],
+				{
+					env,
+					stderr: "pipe",
+					stdout: "pipe",
+				},
+			);
 			const stderr = await new Response(child.stderr).text();
 			expect(await child.exited).toBe(1);
 			expect(stderr).toContain("ANTHROPIC_API_KEY is not set");
@@ -491,6 +495,8 @@ describe("the evaluation", () => {
 				"2,3",
 				"--db",
 				"sqlite",
+				"--budget",
+				"1000",
 			],
 			{ env, stderr: "pipe", stdout: "pipe" },
 		);
@@ -1413,7 +1419,10 @@ describe("failures of the harness", () => {
 			true,
 		);
 		expect(
-			await makeRun(client, plan, job, "api", { root, backoffMs: 1 }),
+			await makeRun(client, plan, job, "api", new Budget(100), {
+				root,
+				backoffMs: 1,
+			}),
 		).toBe(undefined);
 		expect(calls).toBe(3);
 		expect(existsSync(join(root, "baseline/runs/api"))).toBe(false);
@@ -1425,6 +1434,7 @@ describe("failures of the harness", () => {
 			plan,
 			job,
 			"broken",
+			new Budget(100),
 			{ root, backoffMs: 1 },
 		);
 		expect(outcome).toBe("failed: the harness broke");
@@ -1557,7 +1567,7 @@ describe("a tool input that does not reach a tool (#441)", () => {
 			},
 			done,
 		]);
-		const outcome = await makeRun(client, plan, job, "parse", {
+		const outcome = await makeRun(client, plan, job, "parse", new Budget(100), {
 			root,
 			backoffMs: 1,
 		});
@@ -1604,7 +1614,10 @@ describe("a tool input that does not reach a tool (#441)", () => {
 			},
 			done,
 		]);
-		await makeRun(client, plan, job, "schema", { root, backoffMs: 1 });
+		await makeRun(client, plan, job, "schema", new Budget(100), {
+			root,
+			backoffMs: 1,
+		});
 		const results = (sent[1] as { content: unknown[] }[]).at(-1)?.content as {
 			is_error?: boolean;
 			content: string;
@@ -1633,7 +1646,10 @@ describe("a tool input that does not reach a tool (#441)", () => {
 			},
 			{ fail: new TypeError("the harness broke") },
 		]);
-		await makeRun(client, plan, job, "failed", { root, backoffMs: 1 });
+		await makeRun(client, plan, job, "failed", new Budget(100), {
+			root,
+			backoffMs: 1,
+		});
 		const dir = join(root, "baseline/runs/failed");
 		const run = JSON.parse(await readFile(join(dir, "run.json"), "utf8"));
 		expect(run.error).toBe("the harness broke");
@@ -1778,6 +1794,7 @@ describe("--context cold (#462)", () => {
 				index: 1,
 			},
 			"rejected",
+			new Budget(100),
 			{ root, backoffMs: 1 },
 		);
 		const meta = await metaOf(join(root, "runs/rejected"));
@@ -1839,6 +1856,7 @@ describe("--context cold (#462)", () => {
 				index: 1,
 			},
 			"cold",
+			new Budget(100),
 			{ root, backoffMs: 1 },
 		);
 		const dir = join(root, "runs/cold");

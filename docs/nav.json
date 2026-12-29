@@ -322,6 +322,11 @@
 					"type": "recipe"
 				},
 				{
+					"title": "Parse what another API answers",
+					"path": "docs/recipes/parse-another-api.md",
+					"type": "recipe"
+				},
+				{
 					"title": "A custom property",
 					"path": "docs/recipes/custom-property.md",
 					"type": "recipe"
@@ -349,6 +354,11 @@
 				{
 					"title": "Running on AWS Lambda",
 					"path": "docs/recipes/lambda.md",
+					"type": "recipe"
+				},
+				{
+					"title": "Running on Cloudflare Workers",
+					"path": "docs/recipes/cloudflare-workers.md",
 					"type": "recipe"
 				},
 				{
@@ -489,6 +499,11 @@
 				{
 					"title": "@afora/lambda",
 					"path": "packages/lambda/README.md",
+					"type": "reference"
+				},
+				{
+					"title": "@afora/workers",
+					"path": "packages/workers/README.md",
 					"type": "reference"
 				},
 				{

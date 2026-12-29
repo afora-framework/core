@@ -180,7 +180,7 @@ export async function presignedUrlOf(settings: {
 	);
 	url.searchParams.set("X-Amz-Date", amzDate);
 	url.searchParams.set("X-Amz-Expires", String(settings.expiresIn));
-	if (settings.credentials.sessionToken !== undefined) {
+	if (settings.credentials.sessionToken) {
 		url.searchParams.set(
 			"X-Amz-Security-Token",
 			settings.credentials.sessionToken,
