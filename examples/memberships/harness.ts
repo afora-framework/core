@@ -1,3 +1,4 @@
+import { inMemoryProvider } from "@afora/core";
 import { jwtOf } from "@afora/core/adapters";
 import {
 	manualClock,
@@ -7,6 +8,7 @@ import {
 import type { PaymentEvent, PaymentWebhookRequest } from "@afora/payments";
 import { type MemoryGateway, memoryGateway } from "@afora/payments/testing";
 import { App } from "./src/domain";
+import { sessionOf } from "./src/live.ts";
 import { addWriter } from "./src/seed.ts";
 
 export const SECRET = "a-test-secret-of-at-least-32-characters";
@@ -44,12 +46,27 @@ export async function worldOf({
 	});
 	const called = around(gateway);
 	const clock = manualClock(Date.now());
+	const memory = inMemoryProvider();
+	let failing = false;
+	// The memory store, with a commit that fails when the test asks.
+	const provider: typeof memory = {
+		...memory,
+		transaction: (run) =>
+			memory.transaction(async (inside) => {
+				const result = await run(inside);
+				if (failing) {
+					failing = false;
+					throw new Error("The commit failed.");
+				}
+				return result;
+			}),
+	};
 	const app = await testApplicationOf(
 		App.with({
 			...replace,
 			services: { payments: () => called, ...replace?.services },
 		}),
-		{ runtime: { clock, idGenerator: sequentialIds() } },
+		{ provider, runtime: { clock, idGenerator: sequentialIds() } },
 	);
 	const api = app.outputs.Api.build();
 	// A schedule new to the store runs at once. It runs here, so that a later
@@ -158,6 +175,21 @@ export async function worldOf({
 		return found;
 	}
 
+	/** What a socket of a reader, following their membership, is pushed from now on. */
+	async function follow(id: string) {
+		const pushed: Json[] = [];
+		const session = sessionOf(
+			app.outputs.Live.build(),
+			{ send: (text) => void pushed.push(JSON.parse(text)) },
+			{ subject: id, scopes: [] },
+		);
+		await session.message(
+			JSON.stringify({ id: 1, subscribe: `memberships/${id}` }),
+		);
+		pushed.length = 0;
+		return pushed;
+	}
+
 	/** Signs a reader up and in. */
 	async function reader(name: string) {
 		const account = {
@@ -201,6 +233,11 @@ export async function worldOf({
 		subscriber,
 		member,
 		membershipOf,
+		follow,
+		/** The next transaction of the store rolls back instead of committing. */
+		failNextCommit: () => {
+			failing = true;
+		},
 		drain,
 		now: () => clock.now(),
 		advance: (ms: number) => clock.advance(ms),

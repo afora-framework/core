@@ -1,4 +1,4 @@
-import { describe, expect, spyOn, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import type { MemoryGateway } from "@afora/payments/testing";
 import { worldOf } from "./harness.ts";
 import { Membership } from "./src/domain";
@@ -59,27 +59,14 @@ describe("jobs and grace", () => {
 	test("the job twice ends it once (#344)", async () => {
 		const world = await worldOf();
 		const { reader } = await lapsing(world);
-		let ends = 0;
-		const hear = Membership.prototype.hear;
-		const spy = spyOn(Membership.prototype, "hear").mockImplementation(
-			function (this: Membership, answer, now) {
-				const before = this.status;
-				const heard = hear.call(this, answer, now);
-				if (before !== "ended" && this.status === "ended") ends += 1;
-				return heard;
-			},
-		);
-		try {
-			world.advance(8 * DAY);
-			await world.app.schedules.closeLapsed.run();
-			await world.app.schedules.closeLapsed.run();
-			const report = await world.drain();
-			expect([report.failed, report.dead]).toEqual([0, 0]);
-		} finally {
-			spy.mockRestore();
-		}
+		const pushed = await world.follow(reader.id);
+		world.advance(8 * DAY);
+		await world.app.schedules.closeLapsed.run();
+		await world.app.schedules.closeLapsed.run();
+		const report = await world.drain();
+		expect([report.failed, report.dead]).toEqual([0, 0]);
 		expect(await statusOf(world, reader.id)).toBe("ended");
-		expect(ends).toBe(1);
+		expect(pushed.map((frame) => frame.event.name)).toEqual(["ended"]);
 	});
 
 	test("a subscription the gateway does not know ends after the grace and stops no other (#344)", async () => {

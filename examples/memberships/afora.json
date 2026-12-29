@@ -668,6 +668,14 @@
 		},
 		"Billing": {
 			"transaction": true,
+			"events": {
+				"policy": "outboxEvents",
+				"options": {
+					"publisher": "realtime",
+					"topic": "memberships/{id}",
+					"events": ["activated", "graceStarted", "ended"]
+				}
+			},
 			"useCases": {
 				"receive": "ReceiveWebhook",
 				"record": "RecordAnswer"
@@ -681,6 +689,14 @@
 		},
 		"Lifecycle": {
 			"transaction": true,
+			"events": {
+				"policy": "outboxEvents",
+				"options": {
+					"publisher": "realtime",
+					"topic": "memberships/{id}",
+					"events": ["activated", "graceStarted", "ended"]
+				}
+			},
 			"useCases": {
 				"activate": "ActivateMembership",
 				"reconcile": "ReconcileNotice",
