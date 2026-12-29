@@ -612,6 +612,16 @@ describe("parse another API", () => {
 		}
 	});
 
+	test("parse another API: a key name of the other side cannot forge a log line (#274)", async () => {
+		const { app } = start(json({ ...good, "x\r\nINFO \u001b\u2028forged": 1 }));
+
+		const error = await app.commands.Catalog.run("get", { id: "mug-1" }).catch(
+			(caught) => caught,
+		);
+
+		expect(error.details.reason).toBe("x??INFO???forged: undeclared_key");
+	});
+
 	test("parse another API: an oversized, non-JSON, non-2xx or failed call is a 502 (#274)", async () => {
 		let cancelled = false;
 		let pulled = 0;

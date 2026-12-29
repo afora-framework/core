@@ -107,7 +107,11 @@ export class GetProduct extends useCaseOf({
 			throw rejected(
 				parsed.issues
 					.slice(0, 10)
-					.map(({ path, code }) => `${path.join(".")}: ${code}`.slice(0, 80))
+					.map(({ path, code }) => {
+						// The other side names keys: none may break a line of your log
+						const at = path.join(".").replace(/[^\w.-]/g, "?");
+						return `${at}: ${code}`.slice(0, 80);
+					})
 					.join("; "),
 			);
 		}
@@ -146,7 +150,7 @@ export const appWith = (send: Send = fetch) => {
 
 The 5 seconds and the 64 KiB are numbers to set for each API.
 
-The check of `image` is on the protocol and the text of the host: nothing is fetched and no name is resolved, so a public name that points to a private address passes. The value is returned as written, credentials in it included. Before the server fetches such a URL, read it with `new URL` and check the address it connects to, on every redirect too ([`Url.with`](../std-properties.md)).
+The check of `image` is on the protocol and the text of the host: nothing is fetched and no name is resolved, so a public name that points to a private address passes. The value is returned as written, credentials in it included. Before the server fetches such a URL, read it with `new URL` and check the address it connects to, after resolving the name and again on every redirect, or send the request through a proxy that does ([`Url.with`](../std-properties.md)).
 
 ## Why the status is 502
 
@@ -156,4 +160,6 @@ The check of `image` is on the protocol and the text of the host: nothing is fet
 
 ## The key and the log
 
-The key of the catalog comes from the environment variable `CATALOG_API_KEY` and goes only in the `authorization` header. The exception keeps no `cause`, so neither the request nor the body travel with it. `details.reason` is for your log: it names at most ten paths and codes, and a path may hold a key name the other side chose.
+The key of the catalog comes from the environment variable `CATALOG_API_KEY` and goes only in the `authorization` header. The exception keeps no `cause`, so neither the request nor the body travel with it. `details.reason` is for your log: it names at most ten paths and codes, and a path may hold a key name the other side chose, so every character of it but letters, digits, `_`, `.` and `-` becomes `?`.
+
+The route is public to keep the recipe short: any caller spends your key and its quota, so give a route like this an `access` or a rate limit.

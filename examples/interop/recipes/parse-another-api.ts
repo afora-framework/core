@@ -102,7 +102,11 @@ export class GetProduct extends useCaseOf({
 			throw rejected(
 				parsed.issues
 					.slice(0, 10)
-					.map(({ path, code }) => `${path.join(".")}: ${code}`.slice(0, 80))
+					.map(({ path, code }) => {
+						// The other side names keys: none may break a line of your log
+						const at = path.join(".").replace(/[^\w.-]/g, "?");
+						return `${at}: ${code}`.slice(0, 80);
+					})
 					.join("; "),
 			);
 		}
