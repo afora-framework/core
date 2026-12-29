@@ -79,4 +79,65 @@ describe("findings of the betas in afora.json", () => {
 			]);
 		}
 	});
+
+	test("a standard use case fills only the context keys it has", () => {
+		const spec = (
+			repository: object = {},
+			options: object = {},
+			command: object = {},
+		) =>
+			({
+				version: 1,
+				name: "desk",
+				output: { dir: "src/domain" },
+				provider: "inMemory",
+				entities: {
+					Note: {
+						fields: { tenantId: "string", authorId: "string", text: "text" },
+					},
+				},
+				repositories: { Notes: { entity: "Note", ...repository } },
+				useCases: {
+					CreateNote: {
+						generic: "create",
+						repository: "Notes",
+						access: { context: { tenantId: "claims.tenant" } },
+						options,
+					},
+				},
+				commands: {
+					Desk: { useCases: { create: "CreateNote" }, ...command },
+				},
+				outputs: {
+					Api: {
+						commands: ["Desk"],
+						pipe: [
+							{
+								sink: "openapi",
+								options: { info: { title: "t", version: "1.0.0" } },
+							},
+						],
+					},
+				},
+			}) as unknown as Spec;
+		for (const refused of [
+			spec(),
+			spec({}, { owner: { key: "authorId", context: "authorId" } }),
+			spec({}, {}, { context: { fields: { other: "string" } } }),
+		]) {
+			expect(validateSpec(refused)).toEqual([
+				expect.objectContaining({
+					code: "invalid_access",
+					path: ["useCases", "CreateNote", "access", "context", "tenantId"],
+				}),
+			]);
+		}
+		for (const taken of [
+			spec({ scope: { key: "tenantId", context: "tenantId" } }),
+			spec({}, { owner: { key: "tenantId", context: "tenantId" } }),
+			spec({}, {}, { context: { fields: { tenantId: "string" } } }),
+		]) {
+			expect(validateSpec(taken)).toEqual([]);
+		}
+	});
 });

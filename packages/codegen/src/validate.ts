@@ -1,3 +1,4 @@
+import { checkAccessContext } from "./access-context";
 import { checkAudit } from "./audit";
 import {
 	catalog,
@@ -1974,6 +1975,7 @@ function check(
 				break;
 		}
 	}
+	checkAccessContext(scope, issues);
 	for (const cycle of orderOf(own, scope).cycles) {
 		const first = scope.decls.get(cycle[0] as string);
 		const collection = first && collectionOfDecl(first);
