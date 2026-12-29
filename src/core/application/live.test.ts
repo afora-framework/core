@@ -13,6 +13,7 @@ import {
 	repositoryOf,
 	StdUseCases,
 	useCaseOf,
+	useCasePluginOf,
 } from "../../index";
 
 // #369: the `live` a standard list or get gets from what the commands publish.
@@ -28,6 +29,7 @@ function topicsWith(
 	topic: string | undefined,
 	stage: typeof plain | typeof live = live,
 	only?: string[],
+	own = false,
 ) {
 	class Order extends entityOf(
 		blueprintOf((ctx) => ({ title: ctx.string })),
@@ -56,6 +58,7 @@ function topicsWith(
 			own: std.list(Orders, { name: "ListOwn", live: { topics: ["mine"] } }),
 			notes: std.list(Notes, { name: "ListNotes" }),
 			report: std.report(Orders, { give: { orders: "count" } }),
+			...(own ? { flag: ownReport.make(Orders, {}) } : {}),
 		},
 		...(topic === undefined
 			? {}
@@ -88,6 +91,20 @@ function topicsWith(
 		),
 	);
 }
+
+/** A plugin of an application that takes the name of the standard `report`, and writes. */
+const ownReport = useCasePluginOf("report", {
+	compile: ({ repository }) => ({
+		name: "ReportAPost",
+		blueprint: blueprintOf(() => ({})),
+		response: blueprintOf(() => ({})),
+		dependencies: { repository },
+		steps: [
+			{ run: "nothing", fn: () => ({}), args: [], as: "written" },
+			{ return: {} },
+		],
+	}),
+});
 
 /** An application that writes orders in a use case, which another one of a command runs. */
 function nested() {
@@ -182,6 +199,13 @@ describe("the topics a standard list or get derives", () => {
 		expect(
 			JSON.stringify(topicsWith("{command}/{operation}/{event}")),
 		).not.toContain("Desk/report/");
+	});
+
+	test("a plugin of the application named report is a write (#663)", () => {
+		expect(
+			topicsWith("{command}/{operation}/{event}", undefined, undefined, true)
+				.ListOrders,
+		).toEqual(derived("Desk/place/placed", "Desk/flag/placed") as never);
 	});
 
 	test("have those of a command that writes through another use case (#369)", () => {

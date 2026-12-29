@@ -26,6 +26,7 @@ import {
 	StdUseCases,
 	UnregisteredApplicationReference,
 	useCaseOf,
+	useCasePluginOf,
 } from "../../index";
 import { Delivery, deliveriesOf } from "../../std/delivery";
 import { manualClock, memoryPublisher } from "../../testing/index";
@@ -97,6 +98,20 @@ const given = {
 };
 
 /** Payments whose `paid` runs `Receipts.issue`. */
+/** A plugin of an application that takes the name of the standard `report`, and writes in a `run`. */
+const reportAPost = useCasePluginOf("report", {
+	compile: ({ repository }) => ({
+		name: "ReportAPost",
+		blueprint: blueprintOf(() => ({})),
+		response: blueprintOf(() => ({})),
+		dependencies: { repository },
+		steps: [
+			{ run: "write", fn: () => ({}), args: [], as: "written" },
+			{ return: {} },
+		],
+	}),
+});
+
 function shop({
 	subscriptions = {
 		issueOnPaid: {
@@ -114,6 +129,7 @@ function shop({
 	fail = () => undefined as Error | undefined,
 	scoped = false,
 	reports = false,
+	ownReport = false,
 	deskContext = blueprintOf((ctx) => ({ shopId: ctx.string })) as object,
 } = {}) {
 	const ran: { input: unknown; context: unknown; delivery: unknown }[] = [];
@@ -242,6 +258,18 @@ function shop({
 					}
 				: {}),
 		},
+		...(ownReport
+			? {
+					commands: {
+						Cashier,
+						Receipts: Desk,
+						Posts: commandOf({
+							name: "Posts",
+							useCases: { report: reportAPost.make(Payments, {}) },
+						}),
+					},
+				}
+			: {}),
 		publishers: { broker },
 		delivery: { repository: Deliveries },
 		log: { providers: [log], level: "debug" },
@@ -534,6 +562,12 @@ describe("subscriptions: declaration", () => {
 		await opened();
 		const answered = await App.commands.Reports?.execute("report", {});
 		expect(answered?.value.items).toEqual([{ status: "open", total: 10 }]);
+	});
+
+	test("a plugin named report is not taken for the standard one (#663)", () => {
+		expect(refused(one(), { ownReport: true })).toContain(
+			'The command "Posts" may raise "Payment.paid"',
+		);
 	});
 
 	test("subscriptions need `delivery` (#202)", () => {

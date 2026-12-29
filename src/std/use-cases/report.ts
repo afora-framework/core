@@ -4,6 +4,7 @@ import { ownInputOf } from "../../core/record/mask";
 import { readAggregate } from "../../core/repository/aggregate";
 import { aggregateFields } from "../../core/repository/aggregate-fields";
 import { InvalidRepositoryQuery } from "../../core/repository/exceptions";
+import { readsOnly } from "../../core/use-case/origin";
 import { useCasePluginOf } from "../../core/use-case/plugin";
 import type { UseCaseTargetInfo } from "../../core/use-case/types/plugin.interface";
 import { matchedKeys } from "./crud";
@@ -108,3 +109,4 @@ export const report = useCasePluginOf<"report", ReportMaker>("report", {
 		};
 	},
 });
+readsOnly(report);

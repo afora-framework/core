@@ -633,6 +633,7 @@ commandOf({
 	name: "Sales",
 	useCases: (ctx) => ({
 		byMonth: ctx.report(Sales, {
+			access: { scopes: ["sales:read"] }, // without it or an `owner`, anyone reads any shop's revenue
 			where: ["shop"],
 			filter: ["status", { key: "paidAt", range: true }],
 			by: [{ key: "paidAt", every: "month" }],
@@ -656,7 +657,7 @@ commandOf({
 - The name is `Report<Entity>`, and there is no default route. `route`, `access` and the other meta options are those of `list`. It takes no `search`, `orderBy` nor `limit`, and `resourceOf` does not serve it.
 - Tenant, soft delete and expiry are those of the repository. The owner is matched last, so no filter replaces it.
 - A key that is sensitive or encrypted is refused in `by`, `give`, `where` and `filter` when the use case is declared (`UseCaseUnavailable`), with everything else `aggregate` refuses.
-- More groups than `maxGroups`, or two currencies in one sum, throw `InvalidRepositoryQuery`: nothing is cut.
+- More groups than `maxGroups`, or two currencies in one sum, throw `InvalidRepositoryQuery`: nothing is cut. A `filter` of the caller can lead to it, and the answer is then an error of the server: bound it, with a required `where` key, a coarser period in `by`, and `{ currency: key }` in `by` for money in more than one currency.
 - No group has a minimum size. See [Known limits](limits.md#queries-and-repositories) before you publish one.
 
 In `afora.json` it is `"generic": "report"` with the same `options`.
