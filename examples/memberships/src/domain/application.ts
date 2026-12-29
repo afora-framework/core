@@ -2,6 +2,7 @@
 
 import { applicationOf } from "@afora/core";
 import { checkedUseCase, Delivery } from "@afora/core/experimental";
+import { CloseLapsed } from "../handlers/close-lapsed";
 import { Membership } from "../handlers/membership";
 import { ReadEvent, SyncMembership } from "../handlers/read-gateway";
 import { ReceiveWebhook } from "../handlers/receive";
@@ -10,6 +11,7 @@ import { RecordAnswer } from "../handlers/record";
 import { hub } from "../realtime.ts";
 import { payments } from "../services.ts";
 import { ActivateMembershipBase } from "./activate-membership.use-case";
+import { CloseLapsedBase } from "./close-lapsed.use-case";
 import {
 	Accounts,
 	Billing,
@@ -66,11 +68,13 @@ export const App = applicationOf({
 	publishers: { realtime: hub },
 	delivery: { repository: Deliveries },
 	jobs: {
+		closeLapsed: { run: "Lifecycle.closeLapsed" },
 		readEvent: { run: "Gateway.readEvent" },
 		recordAnswer: { run: "Billing.record" },
 		resyncMembership: { run: "Lifecycle.resync" },
 		syncMembership: { run: "Gateway.syncMembership" },
 	},
+	schedules: { closeLapsed: { job: "closeLapsed", every: { minutes: 1 } } },
 	subscriptions: {
 		activateOnPaid: {
 			on: "Payment.paid",
@@ -120,6 +124,7 @@ export const App = applicationOf({
 			ActivateMembershipBase,
 		),
 		AddPlan,
+		CloseLapsed: checkedUseCase(CloseLapsed, CloseLapsedBase),
 		Draft,
 		ListPlans,
 		Login,

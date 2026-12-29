@@ -8,20 +8,6 @@ type World = Awaited<ReturnType<typeof worldOf>>;
 
 const DAY = 86_400_000;
 
-const membershipOf = async (world: World, id: string) => {
-	const found = await world.app.repositories.Memberships.findById(id);
-	if (found === undefined) throw new Error(`No membership ${id}.`);
-	return found;
-};
-
-/** A member whose first payment was delivered and applied. */
-async function member(world: World) {
-	const subscriber = await world.subscriber();
-	await world.deliver(subscriber.event);
-	await world.drain();
-	return subscriber;
-}
-
 /** A gateway that calls `hook` after it answered for a subscription, before the answer is used. */
 function watched() {
 	const seen: string[] = [];
@@ -63,8 +49,8 @@ function socketOf(
 describe("subscriptions", () => {
 	test("a paid subscription activates the membership (#344)", async () => {
 		const world = await worldOf();
-		const { reader, subscription } = await member(world);
-		const membership = await membershipOf(world, reader.id);
+		const { reader, subscription } = await world.member();
+		const membership = await world.membershipOf(reader.id);
 		expect(membership.status).toBe("active");
 		expect(membership.subscriptionId).toBe(subscription.id);
 		expect(membership.paidThrough).toBe(
@@ -74,13 +60,13 @@ describe("subscriptions", () => {
 
 	test("a failed renewal starts the grace (#344)", async () => {
 		const world = await worldOf();
-		const { reader, subscription } = await member(world);
+		const { reader, subscription } = await world.member();
 		world.advance(30 * DAY);
 		await world.deliver(
 			world.gateway.raise("subscription.payment_failed", subscription.id),
 		);
 		await world.drain();
-		const membership = await membershipOf(world, reader.id);
+		const membership = await world.membershipOf(reader.id);
 		expect(membership.status).toBe("grace");
 		expect(membership.graceUntil).toBe(
 			new Date(world.now() + 7 * DAY).toISOString(),
@@ -90,7 +76,7 @@ describe("subscriptions", () => {
 	test("an answer older than the last apply is refused and asked again (#344)", async () => {
 		const gateway = watched();
 		const world = await worldOf({ around: gateway.around });
-		const { reader, planId, subscription } = await member(world);
+		const { reader, planId, subscription } = await world.member();
 		await world.deliver(
 			world.gateway.raise("subscription.cancelled", subscription.id),
 		);
@@ -101,7 +87,7 @@ describe("subscriptions", () => {
 		let changedAt = -1;
 		gateway.after(async (id, times) => {
 			if (id !== second.id || times !== 2) return;
-			const before = await membershipOf(world, reader.id);
+			const before = await world.membershipOf(reader.id);
 			changedAt = before.revision + 1;
 			await world.app.repositories.Memberships.patch(reader.id, {
 				revision: changedAt,
@@ -111,7 +97,7 @@ describe("subscriptions", () => {
 		const report = await world.drain();
 		expect([report.failed, report.dead]).toEqual([0, 0]);
 		expect(gateway.asked(second.id)).toBe(3);
-		const membership = await membershipOf(world, reader.id);
+		const membership = await world.membershipOf(reader.id);
 		expect(membership.status).toBe("active");
 		expect(membership.subscriptionId).toBe(second.id);
 		expect(membership.revision).toBe(changedAt + 1);
@@ -119,7 +105,7 @@ describe("subscriptions", () => {
 
 	test("an old subscription's event after a new one is active changes nothing (#344)", async () => {
 		const world = await worldOf();
-		const { reader, planId, subscription } = await member(world);
+		const { reader, planId, subscription } = await world.member();
 		await world.deliver(
 			world.gateway.raise("subscription.cancelled", subscription.id),
 		);
@@ -127,7 +113,7 @@ describe("subscriptions", () => {
 		const second = await world.checkout(planId, reader.token);
 		await world.deliver(world.gateway.raise("subscription.started", second.id));
 		await world.drain();
-		const before = await membershipOf(world, reader.id);
+		const before = await world.membershipOf(reader.id);
 		expect(before.subscriptionId).toBe(second.id);
 		const late: PaymentEvent[] = [
 			world.gateway.raise("subscription.cancelled", subscription.id),
@@ -136,7 +122,7 @@ describe("subscriptions", () => {
 		for (const event of late) {
 			await world.deliver(event);
 			await world.drain();
-			const after = await membershipOf(world, reader.id);
+			const after = await world.membershipOf(reader.id);
 			expect([after.status, after.subscriptionId, after.paidThrough]).toEqual([
 				"active",
 				second.id,
@@ -147,7 +133,7 @@ describe("subscriptions", () => {
 
 	test("a renewal during grace reactivates through the notice (#344)", async () => {
 		const world = await worldOf();
-		const { reader, subscription } = await member(world);
+		const { reader, subscription } = await world.member();
 		await world.deliver(
 			world.gateway.raise("subscription.payment_failed", subscription.id),
 		);
@@ -165,7 +151,7 @@ describe("subscriptions", () => {
 		expect(
 			(await world.app.repositories.Notices.findByEventId(renewed.id))?.status,
 		).toBe("active");
-		const membership = await membershipOf(world, reader.id);
+		const membership = await world.membershipOf(reader.id);
 		expect(membership.status).toBe("active");
 		expect(membership.graceUntil).toBeUndefined();
 	});
@@ -185,12 +171,12 @@ describe("subscriptions", () => {
 			(await world.app.repositories.PaymentLog.findByEventId(event.id))?.status,
 		).toBe("active");
 		expect(gateway.asked(subscription.id)).toBeGreaterThan(2);
-		expect((await membershipOf(world, reader.id)).status).toBe("ended");
+		expect((await world.membershipOf(reader.id)).status).toBe("ended");
 	});
 
 	test("a reader cannot follow another's topic (#344)", async () => {
 		const world = await worldOf();
-		const { reader } = await member(world);
+		const { reader } = await world.member();
 		const bia = await world.reader("bia");
 		const send = socketOf(world, { subject: bia.id, scopes: [] });
 		const other = await send({ subscribe: `memberships/${reader.id}` });
@@ -204,7 +190,7 @@ describe("subscriptions", () => {
 
 	test("a session with no one follows none (#344)", async () => {
 		const world = await worldOf();
-		const { reader } = await member(world);
+		const { reader } = await world.member();
 		const send = socketOf(world, null);
 		const followed = await send({ subscribe: `memberships/${reader.id}` });
 		expect(followed.problem.status).toBe(403);

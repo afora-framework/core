@@ -52,6 +52,9 @@ export async function worldOf({
 		{ runtime: { clock, idGenerator: sequentialIds() } },
 	);
 	const api = app.outputs.Api.build();
+	// A schedule new to the store runs at once. It runs here, so that a later
+	// drain counts what the test queued and what the time it moved brought.
+	await app.deliveries.drain();
 
 	/** Calls `path` under `/api`, with the token when there is one. */
 	async function fetch(
@@ -105,18 +108,27 @@ export async function worldOf({
 		return gateway.completeCheckout(opened.body.redirectUrl.split("/").at(-1));
 	}
 
+	let plan: Promise<string> | undefined;
+
+	/** The one plan of the world, added by a writer the first time it is asked. */
+	function planId() {
+		plan ??= writer().then(async ({ token }) => {
+			const added = await fetch("POST", "/plans", {
+				token,
+				body: { name: "Monthly", price: 1900, gatewayPlanId: "plan_monthly" },
+			});
+			return added.body.plan.id as string;
+		});
+		return plan;
+	}
+
 	/** A new reader who paid a plan at the gateway, and the event that says it. */
 	async function subscriber(name = "ana") {
-		const { token } = await writer();
-		const added = await fetch("POST", "/plans", {
-			token,
-			body: { name: "Monthly", price: 1900, gatewayPlanId: "plan_monthly" },
-		});
-		const planId = added.body.plan.id as string;
+		const chosen = await planId();
 		const who = await reader(name);
-		const subscription = await checkout(planId, who.token);
+		const subscription = await checkout(chosen, who.token);
 		const event = gateway.raise("subscription.started", subscription.id);
-		return { reader: who, planId, subscription, event };
+		return { reader: who, planId: chosen, subscription, event };
 	}
 
 	/** Runs what is queued, and what that queues, until nothing is left to run now. */
@@ -129,6 +141,21 @@ export async function worldOf({
 			total.dead += report.dead;
 			if (report.done + report.failed + report.dead === 0) return total;
 		}
+	}
+
+	/** A reader whose first payment was delivered and applied. */
+	async function member(name?: string) {
+		const paid = await subscriber(name);
+		await deliver(paid.event);
+		await drain();
+		return paid;
+	}
+
+	/** The stored membership of a reader. */
+	async function membershipOf(id: string) {
+		const found = await app.repositories.Memberships.findById(id);
+		if (found === undefined) throw new Error(`No membership ${id}.`);
+		return found;
 	}
 
 	/** Signs a reader up and in. */
@@ -172,6 +199,8 @@ export async function worldOf({
 		deliver,
 		checkout,
 		subscriber,
+		member,
+		membershipOf,
 		drain,
 		now: () => clock.now(),
 		advance: (ms: number) => clock.advance(ms),

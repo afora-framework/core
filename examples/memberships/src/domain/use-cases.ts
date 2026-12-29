@@ -13,6 +13,7 @@ import {
 import { Editions, Memberships, Plans, Users } from "./repositories";
 
 export { ActivateMembershipBase } from "./activate-membership.use-case";
+export { CloseLapsedBase } from "./close-lapsed.use-case";
 export { ReadEventBase } from "./read-event.use-case";
 export { ReceiveWebhookBase } from "./receive-webhook.use-case";
 export { ReconcileNoticeBase } from "./reconcile-notice.use-case";

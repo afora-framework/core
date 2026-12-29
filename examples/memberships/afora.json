@@ -602,6 +602,22 @@
 				]
 			}
 		},
+		"CloseLapsed": {
+			"description": "Queues the reading of each membership whose grace has ended.",
+			"input": {
+				"fields": {}
+			},
+			"response": {
+				"fields": {}
+			},
+			"dependencies": {
+				"memberships": "Memberships",
+				"syncMembership": "jobs.syncMembership"
+			},
+			"implementation": {
+				"import": "../handlers/close-lapsed#CloseLapsed"
+			}
+		},
 		"SyncMembership": {
 			"description": "Asks the gateway about a membership, outside any transaction.",
 			"input": {
@@ -668,7 +684,8 @@
 			"useCases": {
 				"activate": "ActivateMembership",
 				"reconcile": "ReconcileNotice",
-				"resync": "ResyncMembership"
+				"resync": "ResyncMembership",
+				"closeLapsed": "CloseLapsed"
 			}
 		}
 	},
@@ -745,6 +762,17 @@
 		},
 		"resyncMembership": {
 			"run": "Lifecycle.resync"
+		},
+		"closeLapsed": {
+			"run": "Lifecycle.closeLapsed"
+		}
+	},
+	"schedules": {
+		"closeLapsed": {
+			"job": "closeLapsed",
+			"every": {
+				"minutes": 1
+			}
 		}
 	},
 	"publishers": {
