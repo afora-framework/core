@@ -1,10 +1,12 @@
 /**
  * `@afora/lambda`: runs an afora application on AWS Lambda.
  *
- * Experimental: stable once CI checks the handler against events recorded
- * from each of the four sources (API Gateway REST, HTTP API, function URL,
- * ALB) and the recipe (`docs/recipes/lambda.md`) has been deployed by a
- * maintainer.
+ * This entry serves HTTP requests. The queues of SQS are in
+ * `@afora/lambda/queue`.
+ *
+ * Experimental: it becomes stable once it meets the bar of the Maturity section
+ * of VERSIONING.md and the recipe (`docs/recipes/lambda.md`) has been deployed
+ * by a maintainer. The README lists each condition and what meets it.
  */
 export type {
 	AlbEvent,
@@ -30,10 +32,3 @@ export {
 	lambdaHandler,
 	lambdaOf,
 } from "./handler";
-export {
-	type LambdaQueueHandler,
-	lambdaQueueHandler,
-	type QueueApp,
-	type SqsBatchResponse,
-	type SqsEvent,
-} from "./queue";

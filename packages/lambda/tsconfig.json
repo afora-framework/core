@@ -9,6 +9,7 @@
 			"@afora/core/testing": ["../../src/testing/index.ts"],
 			"@afora/hono": ["../hono/src/index.ts"],
 			"@afora/lambda": ["./src/index.ts"],
+			"@afora/lambda/queue": ["./src/queue.ts"],
 			"@afora/sqs": ["../sqs/src/index.ts"]
 		}
 	},
