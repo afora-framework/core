@@ -5,6 +5,7 @@
  * itself computes; `foldFormulas` takes them out again, so that what is
  * written and generated names the formula.
  */
+
 import { type AnyRecordClass, StdRecordPlugins } from "@afora/core";
 import {
 	type AnyFormula,
@@ -51,6 +52,7 @@ import { textOf } from "./formula-data";
 import { installedFormulas, keepFormulasOf } from "./formula-installed";
 import { useCaseNamesOf } from "./graph";
 import { pointerOf } from "./json-patch";
+import { isAccessEntry } from "./route";
 import { type Decl, issue, type Scope, scopeOf } from "./scope";
 import { isObject } from "./spec/field";
 import type {
@@ -1522,19 +1524,7 @@ export function canonicalResources(
 /** Whether `access` of a resource is one by operation, or not there: one for all of it has no entries to add. */
 const isByOperation = (access: unknown): boolean =>
 	access === undefined ||
-	(isObject(access) &&
-		!Object.keys(access).some((key) => ACCESS.includes(key)) &&
-		// An operation may be named "flag": the flag of one access for all is text.
-		typeof access.flag !== "string");
-const ACCESS = [
-	"public",
-	"scopes",
-	"owner",
-	"context",
-	"tenant",
-	"verified",
-	"secondFactor",
-];
+	(isObject(access) && !Object.entries(access).some(isAccessEntry));
 
 /** The access the formulas of packages in `plan` give each operation of a resource, when it is one. */
 function accessOfPackages(plan: FormulaPlan | undefined): Json {

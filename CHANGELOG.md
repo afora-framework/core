@@ -7,8 +7,8 @@
 - **A `restore` of a row the entity rejects, or that misses a relation, writes nothing:** it throws `InvalidRepositoryData` as before, and the row stays deleted. It was written alive first (#913).
 - **`EntityLifecycleCycle` has one more member, `"onRestore"`:** a `switch` or a `Record` over it has one more case (#913).
 - **The formula `retrievable` of `@afora/rag` is 1.1.0** and raises `retrievableRestored`. A command whose `publishEvents` has no `events` filter publishes it, and a live route of the entity follows its topic. In `afora.json`, `afora check` reports the new version and `afora upgrade-formula retrievable` records it (#913).
-- **The standard `create` obeys `errors.conflict`:** a repeated unique key throws that exception, where it was accepted and `RepositoryUniqueViolation` was thrown.
-- **`afora check` refuses, in a standard use case an output serves, an `access.context` key that no `owner` or scoped repository gives,** in a command with no `context`. The application refused it when the output was made.
+- **The standard `create` and `teamCreate` obey `errors.conflict`:** a repeated unique key throws that exception, where it was accepted and `RepositoryUniqueViolation` was thrown. The report of `import` is unchanged.
+- **`afora check` refuses, in a standard use case an output serves, an `access.context` key that no `owner` or scoped repository gives,** in a command with no `context`. The application refused it when the output was made. A write of the MCP server that would leave such a spec, such as removing an `owner` and keeping its `access.context`, is refused too.
 - **`afora check` warns (`change_key_left_out`)** about a key in `change` that its plugin does not open to change. It is left out of the generated code, as before.
 - **`lambdaQueueHandler` is in `@afora/lambda/queue`,** with `LambdaQueueHandler`, `QueueApp`, `SqsEvent` and `SqsBatchResponse`, and `@afora/lambda` no longer exports them. It was in the 27.2 betas only, and stays experimental. Migration: change the import to `@afora/lambda/queue`. See [what it takes to be stable](packages/lambda/README.md#what-it-takes-to-be-stable) (#680).
 
@@ -23,6 +23,8 @@
 ### `afora.json`
 
 - **A resource with `access: { "flag" }` alone takes a formula of a package,** which refused it with `InvalidFormula`.
+- **`formulaOf` refuses a use case named `flag` or `verified`,** keys of `access`: such a resource access was refused when declared.
+- **`afora add` takes `access: { "flag" }` alone as one access for all of a resource,** and does not add entries by operation beside it.
 
 ### Command line
 

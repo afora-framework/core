@@ -47,3 +47,36 @@ describe("errors.conflict of the standard create", () => {
 		expect(await refusalOf()).toBeInstanceOf(RepositoryUniqueViolation);
 	});
 });
+
+describe("errors.conflict of import", () => {
+	test.each(["all", "valid"] as const)(
+		"a repeated key keeps its column in the report of a mode %s",
+		async (mode) => {
+			const Tags = repositoryOf({
+				entity: Tag,
+				provider: inMemoryProvider(),
+				actions: ["create"],
+			});
+			const Desk = commandOf({
+				name: "Desk",
+				useCases: (ctx) => ({
+					import: ctx.import(Tags, {
+						columns: ["name"],
+						mode,
+						errors: { conflict: Taken },
+					}),
+				}),
+			});
+			const report = await Desk.run("import", {
+				content: "name\r\na\r\na\r\n",
+			});
+			expect(report.issues).toEqual([
+				expect.objectContaining({
+					row: 3,
+					column: "name",
+					code: "RepositoryUniqueViolation",
+				}),
+			]);
+		},
+	);
+});
