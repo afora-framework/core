@@ -1,4 +1,11 @@
-import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import {
+	afterAll,
+	beforeAll,
+	describe,
+	expect,
+	it,
+	setDefaultTimeout,
+} from "bun:test";
 import {
 	blueprintOf,
 	entityOf,
@@ -24,6 +31,9 @@ import {
 	drizzleTableOf,
 } from "./index";
 import { sequencesDdlOf } from "./sequences";
+
+// Real servers, and tests that run many statements against them.
+setDefaultTimeout(60_000);
 
 /* `patch`, `increment` and sequences over MySQL and MariaDB (#681). */
 

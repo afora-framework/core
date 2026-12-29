@@ -1,4 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+	afterAll,
+	beforeAll,
+	describe,
+	expect,
+	setDefaultTimeout,
+	test,
+} from "bun:test";
 import {
 	blueprintBuilderOf,
 	blueprintOf,
@@ -31,6 +38,9 @@ import {
 	drizzleSequencesTable,
 	drizzleTableOf,
 } from "./index";
+
+// Real servers, and tests that run many statements against them.
+setDefaultTimeout(60_000);
 
 /*
  * The tables of MySQL and MariaDB (#681): what `drizzleTableOf` declares, which

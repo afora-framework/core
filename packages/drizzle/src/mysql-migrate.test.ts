@@ -1,4 +1,11 @@
-import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import {
+	afterAll,
+	beforeAll,
+	describe,
+	expect,
+	it,
+	setDefaultTimeout,
+} from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -26,6 +33,9 @@ import {
 	drizzleProvider,
 	drizzleTableOf,
 } from "./index";
+
+// Real servers, and tests that run many statements against them.
+setDefaultTimeout(60_000);
 
 /* `migrate` over MySQL and MariaDB, where DDL commits by itself (#681). */
 

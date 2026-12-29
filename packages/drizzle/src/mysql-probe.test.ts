@@ -3,7 +3,15 @@
  * asked of `mysql2` alone. A case that fails here is a decision to look at
  * again, not a case to work around.
  */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+	afterAll,
+	beforeAll,
+	describe,
+	expect,
+	setDefaultTimeout,
+	test,
+} from "bun:test";
+import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
 import type { PoolConnection } from "mysql2/promise";
@@ -12,6 +20,9 @@ import {
 	type ScratchDatabase,
 	scratchDatabase,
 } from "../tests/mysql";
+
+// Real servers, and tests that run many statements against them.
+setDefaultTimeout(60_000);
 
 type Row = Record<string, unknown>;
 
@@ -458,3 +469,40 @@ function exactSum(values: readonly number[]): string {
 	const sign = total < 0n ? "-" : "";
 	return `${sign}${text.slice(0, -SCALE)}.${text.slice(-SCALE)}`;
 }
+
+// GitHub sets GITHUB_JOB, so a variable lost or misspelled cannot make the
+// required job pass with the suites of the servers skipped.
+test("the required job really reaches both servers (#681)", () => {
+	if (process.env.GITHUB_JOB !== "packages") return;
+	for (const { url } of MYSQL_SERVERS) expect(url).toBeDefined();
+});
+
+test("the CI job sets both databases (#681)", async () => {
+	const ci = await Bun.file(
+		join(import.meta.dir, "../../../.github/workflows/ci.yml"),
+	).text();
+	const job = (
+		Bun.YAML.parse(ci) as {
+			jobs: Record<
+				string,
+				{
+					readonly env: Record<string, string>;
+					readonly services: Record<
+						string,
+						{ readonly image: string; readonly options?: string }
+					>;
+					readonly "continue-on-error"?: unknown;
+				}
+			>;
+		}
+	).jobs.packages;
+	expect(job?.["continue-on-error"]).toBeUndefined();
+	for (const [service, variable] of [
+		["mysql", "AFORA_MYSQL_URL"],
+		["mariadb", "AFORA_MARIADB_URL"],
+	] as const) {
+		expect(job?.services[service]?.image).toMatch(/@sha256:[0-9a-f]{64}$/);
+		expect(job?.services[service]?.options).toContain("--health-cmd");
+		expect(job?.env[variable]).toStartWith("mysql://");
+	}
+});

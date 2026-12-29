@@ -1,4 +1,11 @@
-import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import {
+	afterAll,
+	beforeAll,
+	describe,
+	expect,
+	it,
+	setDefaultTimeout,
+} from "bun:test";
 import {
 	blueprintBuilderOf,
 	entityOf,
@@ -28,6 +35,9 @@ import {
 } from "../tests/mysql";
 import { createStatementsOf } from "./create-table";
 import { drizzleProvider, drizzleTableOf } from "./index";
+
+// Real servers, and tests that run many statements against them.
+setDefaultTimeout(60_000);
 
 /* `where`, cursors, groups and text over MySQL and MariaDB (#681). */
 

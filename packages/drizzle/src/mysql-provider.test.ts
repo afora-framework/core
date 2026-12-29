@@ -1,4 +1,12 @@
-import { afterAll, beforeAll, describe, expect, it, test } from "bun:test";
+import {
+	afterAll,
+	beforeAll,
+	describe,
+	expect,
+	it,
+	setDefaultTimeout,
+	test,
+} from "bun:test";
 import {
 	blueprintOf,
 	type EventDefinition,
@@ -42,6 +50,9 @@ import {
 } from "./index";
 import { serverOf } from "./mysql-checks";
 import { sequencesDdlOf } from "./sequences";
+
+// Real servers, and tests that run many statements against them.
+setDefaultTimeout(60_000);
 
 /* The provider over MySQL and MariaDB (#681). */
 

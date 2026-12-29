@@ -32,6 +32,9 @@ import {
 import { createStatementsOf } from "./create-table";
 import { drizzleProvider, drizzleTableOf } from "./index";
 
+// Real servers, and tests that run many statements against them.
+setDefaultTimeout(60_000);
+
 /* `aggregate` and the writes of many rows over MySQL and MariaDB (#681). */
 
 setDefaultTimeout(60_000);
