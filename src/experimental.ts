@@ -584,6 +584,12 @@ export type { UseCaseDeclared } from "./core/use-case/declared";
 // promote when: a second package declares its use cases with it, and what
 // `describe` gives has not changed for one minor release.
 export { declareAs } from "./core/use-case/declared";
+// promote when: a project has declared the methods of a service written by
+// hand, and `check` has used them for one minor release.
+export {
+	type DeclaredServiceMethods,
+	serviceWithMethodsOf,
+} from "./core/use-case/service";
 // promote when: an application has kept its log for one minor release without a
 // change to the stored shape.
 export {

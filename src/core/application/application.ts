@@ -196,6 +196,7 @@ import {
 import {
 	ApplicationServicesKey,
 	catalogServiceOf,
+	declaredMethodsOf,
 	isService,
 	type ServiceFactories,
 	type ServiceFactory,
@@ -2132,12 +2133,15 @@ function describeRegistry(
 			: {
 					services: Object.fromEntries(
 						Object.entries(services).map(([key, from]) => {
-							const catalog = catalogServiceOf(serviceFactories[key]);
+							const factory = serviceFactories[key];
+							const catalog = catalogServiceOf(factory);
+							if (catalog !== undefined) {
+								return [key, { from, kind: "catalog" as const, ...catalog }];
+							}
+							const methods = declaredMethodsOf(factory);
 							return [
 								key,
-								catalog === undefined
-									? { from }
-									: { from, kind: "catalog" as const, ...catalog },
+								methods === undefined ? { from } : { from, methods },
 							];
 						}),
 					),

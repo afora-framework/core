@@ -502,7 +502,7 @@ bunx afora models check desk.json
 
 It reads the spec and what it extends, then makes one request, `GET https://openrouter.ai/api/v1/models`, which needs no key: none is read or sent, and nothing of the spec leaves your machine. A spec with no `openRouterModel` service makes no request.
 
-It reports an id that is not listed (a routing suffix such as `:nitro` or `:floor` is set aside; `:free` is an entry of its own), and, when the spec uses them, an id that does not list `tools` or `structured_outputs`. A step that calls `<service>.generate` or `.stream` with `tools` or `output` asks it of the alias it names; a `modelTools` stage of an output does not name a model, so with one every alias is asked for tools. What only code uses, such as an `output` blueprint of a use case written by hand, is not seen.
+It reports an id that is not listed (a routing suffix such as `:nitro` or `:floor` is set aside; `:free` is an entry of its own), and, when the spec uses them, an id that does not list `tools` or `structured_outputs`. A step that calls `<service>.generate` or `.stream` with `tools` or `output` asks it of the alias it names; the formula `message` with `tools` asks them of its alias of the service `model`; a `modelTools` stage of an output does not name a model, so with one every alias is asked for tools. What only code uses, such as an `output` blueprint of a use case written by hand, is not seen.
 
 It exits `0` when there is no problem, and `1` on one, or when the spec or the list cannot be read. A model declared in code, and not in the spec, is not checked.
 

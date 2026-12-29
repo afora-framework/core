@@ -147,6 +147,16 @@ describe("diffApi", () => {
 		).toBe(true);
 	});
 
+	test("the option clear of update says nothing of who may do what (#357)", () => {
+		const found = diff(
+			before,
+			spec({
+				Get: get({ options: { owner: { context: "userId" }, clear: "empty" } }),
+			}),
+		);
+		expect(found.changes.map((change) => change.effect)).toEqual(["neutral"]);
+	});
+
 	test("a stronger or a plain change passes the weaker gate (#273)", () => {
 		const after = spec({
 			Get: get({

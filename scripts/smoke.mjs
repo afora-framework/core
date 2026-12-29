@@ -429,6 +429,48 @@ assert.equal(JSON.parse(disguised.body).title, "InvalidFileContent");
 	);
 }
 
+// @afora/lambda/queue (#680): resolved by its name from the packed package, as a
+// project that installs it does.
+{
+	const { execFileSync } = await import("node:child_process");
+	const { existsSync, mkdirSync, mkdtempSync, rmSync } = await import(
+		"node:fs"
+	);
+	const { tmpdir } = await import("node:os");
+	const { join } = await import("node:path");
+	const { fileURLToPath } = await import("node:url");
+	const project = mkdtempSync(join(tmpdir(), "afora-lambda-"));
+	try {
+		const installed = join(project, "node_modules", "@afora", "lambda");
+		mkdirSync(installed, { recursive: true });
+		const tarball = join(project, "lambda.tgz");
+		execFileSync("bun", ["pm", "pack", "--filename", tarball], {
+			cwd: fileURLToPath(new URL("../packages/lambda", import.meta.url)),
+			stdio: "ignore",
+		});
+		execFileSync("tar", [
+			"-xzf",
+			tarball,
+			"-C",
+			installed,
+			"--strip-components=1",
+		]);
+		assert.ok(existsSync(join(installed, "dist", "queue.d.ts")));
+		execFileSync(
+			process.execPath,
+			[
+				"--input-type=module",
+				"--eval",
+				'const { lambdaQueueHandler } = await import("@afora/lambda/queue"); if (typeof lambdaQueueHandler !== "function") process.exit(1);',
+			],
+			{ cwd: project },
+		);
+	} finally {
+		rmSync(project, { recursive: true, force: true });
+	}
+	console.log("lambda: the queue entry of the packed package resolves on node");
+}
+
 // @afora/workers: the built handler on Node, started once, with the bindings
 // of the request read back.
 {

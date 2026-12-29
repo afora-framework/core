@@ -89,6 +89,8 @@ import {
 	type ValidatorsResult,
 } from "./validators";
 import { generateApplicationValidators } from "./validators/application";
+import { versionNoticeOf } from "./version-notice";
+import { VERSION_LINES } from "./versions-data";
 import { confinePath, writeGenerated } from "./write";
 
 /** The usage of `afora-codegen`; `afora` of `@afora/cli` runs the same commands. */
@@ -1237,6 +1239,13 @@ export async function main(
 				...(refusing ? locked.warnings : locked.issues),
 				...(refusing
 					? experimentalPartsOf(loaded.spec, loaded.extended, options)
+					: []),
+				...(refusing
+					? versionNoticeOf(
+							dirname(file),
+							VERSION_LINES,
+							new Date().toISOString().slice(0, 10),
+						)
 					: []),
 			];
 			if (warnings.length > 0) reporter({ kind: "warnings", warnings });

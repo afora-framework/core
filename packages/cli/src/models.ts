@@ -54,6 +54,18 @@ function declaredOf(specs: readonly unknown[]): Declared[] {
 	const objects = [...specs.flatMap((spec) => [...objectsOf(spec)])];
 	// The tools of an output go to a model the spec does not name.
 	const sink = objects.some((object) => object.sink === "modelTools");
+	// The formula "message" asks its alias of the service "model", with the
+	// tools its option lists.
+	const chatted = new Set(
+		objects
+			.filter(
+				(object) =>
+					object.use === "message" &&
+					Array.isArray(object.tools) &&
+					object.tools.length > 0,
+			)
+			.map((object) => object.model),
+	);
 	return specs.flatMap((spec) =>
 		Object.entries((isObject(spec) && spec.services) || {}).flatMap(
 			([service, given]) => {
@@ -78,7 +90,10 @@ function declaredOf(specs: readonly unknown[]): Declared[] {
 								service,
 								alias,
 								model,
-								tools: sink || asks(alias, "tools"),
+								tools:
+									sink ||
+									(service === "model" && chatted.has(alias)) ||
+									asks(alias, "tools"),
 								structured: asks(alias, "output"),
 							}));
 					},

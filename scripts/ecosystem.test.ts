@@ -930,3 +930,20 @@ describe("the scheduled workflow", () => {
 		}
 	});
 });
+
+describe("examples/agent-built", () => {
+	// The reason docs/limits.md gives for leaving it out. Once it installs the
+	// packages, it can be listed, and the reason has to go.
+	test("is not listed while it declares no package of this repository (#345)", () => {
+		const { dependencies, devDependencies } = JSON.parse(
+			readFileSync(join(root, "examples/agent-built/package.json"), "utf8"),
+		);
+		const own = Object.keys({ ...dependencies, ...devDependencies }).filter(
+			(name) => name.startsWith("@afora/"),
+		);
+		expect(own).toEqual([]);
+		expect(
+			readEcosystem(join(root, "ecosystem.json")).map(({ name }) => name),
+		).not.toContain("afora-agent-built");
+	});
+});
