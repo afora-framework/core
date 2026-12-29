@@ -33,8 +33,12 @@ const AFORA_NAME = /^@afora\/[a-z0-9][a-z0-9._-]*$/;
 const text = (value: unknown, pattern: RegExp): value is string =>
 	typeof value === "string" && pattern.test(value);
 
+/** A name of npm: no space, no backtick, and `@` only for a scope. */
+export const isPackageName = (value: unknown): value is string =>
+	text(value, PACKAGE_NAME) && value.length <= 214;
+
 const RULES: Record<keyof EcosystemEntry, (value: unknown) => boolean> = {
-	name: (value) => text(value, PACKAGE_NAME) && value.length <= 214,
+	name: isPackageName,
 	repository: (value) => {
 		if (typeof value !== "string") return false;
 		const [, owner, name] = REPOSITORY.exec(value) ?? [];

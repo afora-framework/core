@@ -3,7 +3,14 @@
  * workflows and the report. No network and no Docker: `bun run test:ecosystem`.
  */
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import {
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
 	type Deps,
@@ -14,6 +21,7 @@ import {
 	runEntry,
 } from "./ecosystem.ts";
 import { parseEcosystem, readEcosystem } from "./ecosystem-list.ts";
+import { namesOf, readResults, report, TITLE } from "./ecosystem-report.ts";
 
 const root = join(import.meta.dir, "..");
 
@@ -494,5 +502,305 @@ describe("the workflows", () => {
 			// biome-ignore lint/suspicious/noTemplateCurlyInString: an expression of Actions
 			with: { ref: "${{ github.event.pull_request.head.sha }}" },
 		});
+	});
+});
+
+const sha = (digit: string) => digit.repeat(40);
+const result = (change: object = {}) => ({
+	name: "some-package",
+	outcome: "regression",
+	control: "27.1.0",
+	core: "27.2.0-beta.8",
+	sha: sha("b"),
+	...change,
+});
+
+/** A folder as `gh run download` writes it: one folder for each artifact. */
+function artifacts(dir: string, contents: unknown[]) {
+	contents.forEach((content, index) => {
+		const folder = join(dir, `ecosystem-result-${index}`);
+		mkdirSync(folder, { recursive: true });
+		writeFileSync(
+			join(folder, "result.json"),
+			typeof content === "string" ? content : JSON.stringify(content),
+		);
+	});
+}
+
+const temp = () => mkdtempSync(join(tmpdir(), "afora-report-test-"));
+
+interface FakeGitHub {
+	/** The results of each run, by its id; 1 is the current one. */
+	readonly runs: Record<number, unknown[]>;
+	readonly issues?: { number: number; title: string; login: string }[];
+}
+
+function github({ runs, issues = [] }: FakeGitHub) {
+	const calls: string[][] = [];
+	const bodies: string[] = [];
+	const gh = (args: string[]) => {
+		calls.push(args);
+		const option = (name: string) => args[args.indexOf(name) + 1] as string;
+		if (args.includes("--body-file"))
+			bodies.push(readFileSync(option("--body-file"), "utf8"));
+		const command = `${args[0]} ${args[1]}`;
+		if (command === "run download") {
+			const found = runs[Number(args[2])];
+			if (!found?.length) throw new Error("no valid artifacts found");
+			artifacts(option("--dir"), found);
+			return "";
+		}
+		if (command === "run list") {
+			if (option("--workflow") === "release.yml")
+				return option("--commit") === sha("b") ? '[{"number":124}]' : "[]";
+			return JSON.stringify(
+				Object.keys(runs)
+					.map(Number)
+					.sort((a, b) => b - a)
+					.concat(1)
+					.map((databaseId) => ({ databaseId })),
+			);
+		}
+		if (args[0] === "api")
+			return JSON.stringify(
+				issues.map(({ login, ...issue }) => ({ ...issue, user: { login } })),
+			);
+		if (command === "issue create") issues.push(bot(7));
+		return "";
+	};
+	const written = () =>
+		calls.filter(
+			([first, second]) => first === "issue" && second !== undefined,
+		);
+	return { gh, calls, bodies, written };
+}
+
+const bot = (number: number) => ({
+	number,
+	title: TITLE,
+	login: "github-actions[bot]",
+});
+
+const reportOf = (
+	gh: ReturnType<typeof github>["gh"],
+	names = ["some-package"],
+) =>
+	report({
+		gh,
+		names,
+		repository: "owner/core",
+		server: "https://github.com",
+		runId: 1,
+	});
+
+describe("the report", () => {
+	test("a hostile result (unknown name, newline, mention, extra key) is dropped (#345)", () => {
+		const dir = temp();
+		artifacts(dir, [
+			result(),
+			result({ name: "not-listed" }),
+			result({ name: "some-package\n@someone" }),
+			result({ control: "27.1.0 @someone" }),
+			result({ core: "27.1.0\n## @team/all" }),
+			result({ sha: "@someone" }),
+			result({ outcome: "@someone" }),
+			result({ note: "@someone" }),
+			result({ core: ["27.1.0"] }),
+			{ name: "some-package" },
+			[result()],
+			"null",
+			"not json @someone",
+			JSON.stringify(result()) + " ".repeat(5000),
+			// the same entry twice
+			result({ outcome: "pass" }),
+		]);
+		mkdirSync(join(dir, "linked"));
+		symlinkSync(
+			join(dir, "ecosystem-result-0/result.json"),
+			join(dir, "linked/result.json"),
+		);
+		const read = readResults(dir, ["some-package"]);
+		expect(read.results).toEqual([result()]);
+		expect(read.dropped).toBe(15);
+
+		const hub = github({ runs: { 1: [result(), result({ note: "@x" })] } });
+		reportOf(hub.gh);
+		expect(hub.bodies).toHaveLength(1);
+		expect(hub.bodies[0]).not.toContain("@x");
+		expect(hub.bodies[0]).toContain("1 result file");
+
+		// a scoped name is in code wherever it is written, so it mentions nobody
+		const scoped = github({ runs: { 1: [result({ name: "@scope/a" })] } });
+		reportOf(scoped.gh, ["@scope/a", "@scope/b"]);
+		const body = scoped.bodies[0] as string;
+		expect(body).toContain("`@scope/a`");
+		expect(body).toContain("`@scope/b`");
+		expect(body.replace(/`[^`\n]*`/g, "")).not.toContain("@");
+
+		expect(namesOf('["a","@scope/b"]')).toEqual(["a", "@scope/b"]);
+		for (const names of ['["a b"]', '["@x"]', "[1]", "{}"])
+			expect(() => namesOf(names)).toThrow(/names/);
+	});
+
+	test("a regression opens one issue, then updates it, and ignores another author's (#345)", () => {
+		const issues = [{ number: 3, title: TITLE, login: "someone" }];
+		const hub = github({ runs: { 1: [result()] }, issues });
+		reportOf(hub.gh);
+		expect(hub.written().map((args) => args.slice(0, 2))).toEqual([
+			["issue", "create"],
+		]);
+		expect(hub.written()[0]).toContain(TITLE);
+
+		reportOf(hub.gh);
+		expect(hub.written().map((args) => args.slice(0, 3))[1]).toEqual([
+			"issue",
+			"edit",
+			"7",
+		]);
+		expect(hub.written()).toHaveLength(2);
+
+		for (const outcome of ["pass", "control-failed"]) {
+			const green = github({ runs: { 1: [result({ outcome })] } });
+			expect(reportOf(green.gh)).toContain("No regression");
+			expect(green.written()).toEqual([]);
+		}
+		// nothing listed, nothing asked
+		const empty = github({ runs: {} });
+		reportOf(empty.gh, []);
+		expect(empty.calls).toEqual([]);
+	});
+
+	test("the hint gives the commits and alpha numbers since the last pass (#345)", () => {
+		const hub = github({
+			runs: {
+				1: [result()],
+				// the run before also failed, and the one before that had passed
+				9: [result({ sha: sha("c") })],
+				8: [result({ sha: sha("a"), outcome: "pass" })],
+			},
+		});
+		reportOf(hub.gh, ["some-package", "silent"]);
+		const body = hub.bodies[0] as string;
+		expect(body).toContain(
+			`https://github.com/owner/core/compare/${sha("a")}...${sha("b")}`,
+		);
+		expect(body).toContain(`${sha("b")} (release run #124)`);
+		expect(body).toContain(`Last passing: ${sha("a")}\n`);
+		expect(body).toContain("No result");
+		expect(body).toContain("`silent`");
+		expect(body).toContain("https://github.com/owner/core/actions/runs/1");
+		const listed = hub.calls.find((args) => args.includes("--branch"));
+		expect(listed).toContain("main");
+
+		const first = github({
+			runs: {
+				1: [result()],
+				9: [result({ outcome: "control-failed" })],
+				8: [],
+			},
+		});
+		reportOf(first.gh);
+		expect(first.bodies[0]).toContain("No passing run on record");
+		expect(first.bodies[0]).not.toContain("/compare/");
+	});
+});
+
+/** Why the scheduled workflow gives or runs too much; empty when it does not. */
+function overreaching(file: Workflow): string[] {
+	const found: string[] = [];
+	const same = (a: unknown, b: unknown) =>
+		JSON.stringify(a) === JSON.stringify(b);
+	if (!same(file.permissions, { contents: "read" }))
+		found.push("permissions of the workflow");
+	if (!same(Object.keys(file.on), ["schedule", "workflow_dispatch"]))
+		found.push("events");
+	if (/secrets\b|id-token|pull_request/i.test(JSON.stringify(file)))
+		found.push("text");
+	if (
+		!same(file.jobs.run, {
+			permissions: { contents: "read" },
+			uses: "$/.github/workflows/ecosystem.yml",
+			with: { ref: "dev" },
+		})
+	)
+		found.push("the job that runs the packages");
+	if (!same(Object.keys(file.jobs), ["run", "report"])) found.push("jobs");
+	const { report: job } = file.jobs;
+	if (
+		!same(job.permissions, {
+			contents: "read",
+			actions: "read",
+			issues: "write",
+		})
+	)
+		found.push("permissions of report");
+	const [checkout, bun, script, ...more] = job.steps;
+	if (more.length > 0) found.push("another step");
+	if (
+		!/^actions\/checkout@[0-9a-f]{40}$/.test(checkout?.uses ?? "") ||
+		!same(checkout.with, { "persist-credentials": false })
+	)
+		found.push("checkout of something else");
+	if (!/^oven-sh\/setup-bun@[0-9a-f]{40}$/.test(bun?.uses ?? ""))
+		found.push("setup of something else");
+	if (script?.run !== "bun scripts/ecosystem-report.ts")
+		found.push("another command");
+	return found;
+}
+
+describe("the scheduled workflow", () => {
+	test("only the report job writes, only issues, and runs no third-party code (#345)", () => {
+		const file = workflow("ecosystem-scheduled.yml");
+		expect(overreaching(file)).toEqual([]);
+		// the script has nothing to install: built-ins and files of this folder
+		for (const name of [
+			"ecosystem-report.ts",
+			"ecosystem-list.ts",
+			"release-channel.ts",
+		]) {
+			const source = readFileSync(join(import.meta.dir, name), "utf8");
+			for (const [, from] of source.matchAll(
+				/^(?:import|\} from)[^"]*"([^"]+)"/gm,
+			))
+				expect(from).toMatch(/^(node:|\.\/)/);
+		}
+
+		const broken: ((copy: Workflow) => void)[] = [
+			(copy) => {
+				copy.permissions.issues = "write";
+			},
+			(copy) => {
+				copy.jobs.run.permissions.issues = "write";
+			},
+			(copy) => {
+				copy.jobs.run.secrets = "inherit";
+			},
+			(copy) => {
+				copy.jobs.report.permissions.contents = "write";
+			},
+			(copy) => {
+				copy.on.pull_request_target = null;
+			},
+			(copy) => {
+				copy.jobs.report.steps.push({ run: "bun install" });
+			},
+			(copy) => {
+				copy.jobs.report.steps[0].with.repository = "owner/other";
+			},
+			(copy) => {
+				copy.jobs.report.steps[0].with.ref = "dev";
+			},
+			(copy) => {
+				copy.jobs.report.steps[1].uses = "someone/action@v1";
+			},
+			(copy) => {
+				copy.jobs.report.steps[2].run = "bun test";
+			},
+		];
+		for (const change of broken) {
+			const copy = structuredClone(file);
+			change(copy);
+			expect(overreaching(copy)).not.toEqual([]);
+		}
 	});
 });
