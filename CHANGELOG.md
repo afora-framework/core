@@ -41,6 +41,10 @@ An application stops at start when it gives `smtpMail` an option it does not tak
 
 - **The evaluation has three more applications** (a store, workspaces with seats, a back office), runs models of OpenRouter too, can make an afora run without formulas, and starts no run without a budget. No model has been run on any of this yet. See [the agent-built example](examples/agent-built/README.md#not-yet-run) (#699).
 
+### Stored data
+
+- **What earlier versions stored is tested.** Rows, tokens and cursors recorded by 27.0.0, 27.1.0-rc.4 and 27.2.0-beta.7 are read by each change to afora, and 27.1.0-rc.4 runs beside it on one database. What can and cannot be deployed while the previous version runs is in [While two versions of afora run](docs/schema-evolution.md#while-two-versions-of-afora-run): on DynamoDB, a key added by the application is not such a change (#696).
+
 ### Security
 
 - `access: { secondFactor: true }`, experimental, asks that the caller signed in with a second factor, else a 403 `SecondFactorRequired`. `loginVerify` marks its tokens (the claim `afora_sf`), `refresh` keeps the mark, and a session made before this version counts as made without one. API keys have none, and passkeys are not part of it. `Principal` and `JwtSubject` take `secondFactor`, and `access.secondFactor` is in `afora.json`. Update `@afora/rag` and `@afora/ws` together with the core (#668).

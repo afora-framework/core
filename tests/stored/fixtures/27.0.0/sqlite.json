@@ -1,0 +1,213 @@
+{
+	"ddl": [
+		"CREATE TABLE \"users\" (\"id\" text PRIMARY KEY, \"createdAt\" text NOT NULL, \"updatedAt\" text, \"deletedAt\" text, \"version\" integer NOT NULL, \"email\" text NOT NULL CONSTRAINT \"users_email_unique\" UNIQUE, \"password\" text NOT NULL, \"name\" text NOT NULL, \"slug\" text NOT NULL CONSTRAINT \"users_slug_unique\" UNIQUE, \"age\" integer, \"active\" integer, \"balance\" real, \"tags\" text NOT NULL, \"address\" text, \"bornAt\" text, \"phone\" text, \"nickname\" text)",
+		"CREATE TABLE \"posts\" (\"id\" text PRIMARY KEY, \"createdAt\" text NOT NULL, \"updatedAt\" text, \"deletedAt\" text, \"author\" text NOT NULL, \"title\" text NOT NULL, \"views\" integer NOT NULL)",
+		"CREATE TABLE \"tickets\" (\"id\" integer PRIMARY KEY AUTOINCREMENT, \"createdAt\" text NOT NULL, \"updatedAt\" text, \"deletedAt\" text, \"title\" text NOT NULL CONSTRAINT \"tickets_title_unique\" UNIQUE)",
+		"CREATE TABLE \"vouchers\" (\"id\" text PRIMARY KEY, \"createdAt\" text NOT NULL, \"updatedAt\" text, \"deletedAt\" text, \"code\" text NOT NULL CONSTRAINT \"vouchers_code_unique\" UNIQUE, \"until\" text NOT NULL)",
+		"CREATE TABLE \"notes\" (\"id\" text PRIMARY KEY, \"createdAt\" text NOT NULL, \"updatedAt\" text, \"deletedAt\" text, \"title\" text NOT NULL, \"locale\" text NOT NULL, \"schema_version\" integer)"
+	],
+	"rows": {
+		"users": [
+			{
+				"_rowid_": 1,
+				"id": "01a2c30e-7d5f-75b3-99b1-f266d72a5648",
+				"createdAt": "2026-12-29T18:27:16.447Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"version": 1,
+				"email": "ana@example.com",
+				"password": "$argon2id$v=19$m=65536,t=2,p=1$gNhBLSkoOXmlP87+nN8gKU5NBRP+vVER0WCOY3rGUrk$kzG15ByPd70EzF8WCBWmP3bA/kT859mUf5zGClqVnfk",
+				"name": "Ana",
+				"slug": "ana",
+				"age": 31,
+				"active": 1,
+				"balance": 10.5,
+				"tags": "[\"a\",\"é ç\",\"\"]",
+				"address": "{\"city\":\"Recife\",\"zip\":\"50000-000\"}",
+				"bornAt": "1995-04-01T12:00:00.000Z",
+				"phone": "+55 81 00000-0000",
+				"nickname": "aninha"
+			},
+			{
+				"_rowid_": 2,
+				"id": "01a2c30e-7e81-71ea-b5dd-f189470b9b9a",
+				"createdAt": "2026-12-29T18:27:16.737Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"version": 1,
+				"email": "bia@example.com",
+				"password": "$argon2id$v=19$m=65536,t=2,p=1$xvw7RX6sHt5w1Z6o2uvmH7QMcVNv1HrDboJNNKkgcjE$uoTow+YEgV2hbokhquYdSeHwpixub/Ik9+KYJMg03Jk",
+				"name": "Bia",
+				"slug": "bia",
+				"age": 25,
+				"active": null,
+				"balance": null,
+				"tags": "[]",
+				"address": null,
+				"bornAt": null,
+				"phone": null,
+				"nickname": null
+			},
+			{
+				"_rowid_": 3,
+				"id": "01a2c30e-7f32-7275-a6fa-31891edd2e08",
+				"createdAt": "2026-12-29T18:27:16.914Z",
+				"updatedAt": "2026-12-29T18:27:17.470Z",
+				"deletedAt": null,
+				"version": 2,
+				"email": "caio@example.com",
+				"password": "$argon2id$v=19$m=65536,t=2,p=1$F0sfpHYmUDbZwtrikjQABFt/hFg5wGDh8mB6+OdTwBo$wEp8ujx3ATAIY948PpX3BBp6qsRxxnPHHD04lGRC5ks",
+				"name": "Caio Lima",
+				"slug": "caio",
+				"age": null,
+				"active": null,
+				"balance": null,
+				"tags": "[]",
+				"address": null,
+				"bornAt": null,
+				"phone": null,
+				"nickname": null
+			},
+			{
+				"_rowid_": 4,
+				"id": "01a2c30e-8065-7596-8ff9-f551b00d6531",
+				"createdAt": "2026-12-29T18:27:17.221Z",
+				"updatedAt": "2026-12-29T18:27:17.477Z",
+				"deletedAt": null,
+				"version": 3,
+				"email": "duda@example.com",
+				"password": "$argon2id$v=19$m=65536,t=2,p=1$ERjMILyWG1MTO4PDVB2jMBYy0tI5e253gVg5HhVjjZ8$1O6BSSbyxhiGxfg+gIfPo4H6IayGhgx3hj6r9LlopfI",
+				"name": "Duda",
+				"slug": "duda",
+				"age": 40,
+				"active": null,
+				"balance": null,
+				"tags": "[]",
+				"address": null,
+				"bornAt": null,
+				"phone": null,
+				"nickname": null
+			},
+			{
+				"_rowid_": 5,
+				"id": "01a2c30e-815b-77fc-acbd-7ca2c3d64a39",
+				"createdAt": "2026-12-29T18:27:17.467Z",
+				"updatedAt": null,
+				"deletedAt": "2026-12-29T18:27:17.473Z",
+				"version": 2,
+				"email": "eva@example.com",
+				"password": "$argon2id$v=19$m=65536,t=2,p=1$UY0W/CzsHWM5eXxOquzr+Euzw0i/J30+bi07qpv4Fag$ArmAarPq5umZZUXto10eP06+knjeKiZZx0tNqZxQ2vk",
+				"name": "Eva",
+				"slug": "eva",
+				"age": 19,
+				"active": null,
+				"balance": null,
+				"tags": "[]",
+				"address": null,
+				"bornAt": null,
+				"phone": null,
+				"nickname": null
+			}
+		],
+		"posts": [
+			{
+				"_rowid_": 1,
+				"id": "01a2c30e-8167-74be-b433-b1cee779db9c",
+				"createdAt": "2026-12-29T18:27:17.479Z",
+				"updatedAt": "2026-12-29T18:27:17.482Z",
+				"deletedAt": null,
+				"author": "01a2c30e-7d5f-75b3-99b1-f266d72a5648",
+				"title": "First",
+				"views": 7
+			},
+			{
+				"_rowid_": 2,
+				"id": "01a2c30e-816c-7469-b814-b74ed653932b",
+				"createdAt": "2026-12-29T18:27:17.484Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"author": "01a2c30e-7d5f-75b3-99b1-f266d72a5648",
+				"title": "Second",
+				"views": 2
+			},
+			{
+				"_rowid_": 3,
+				"id": "01a2c30e-816d-70d5-affd-e5f50627f330",
+				"createdAt": "2026-12-29T18:27:17.485Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"author": "01a2c30e-7e81-71ea-b5dd-f189470b9b9a",
+				"title": "Third",
+				"views": 0
+			}
+		],
+		"tickets": [
+			{
+				"_rowid_": 1,
+				"id": 1,
+				"createdAt": "2026-12-29T18:27:17.487Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"title": "one"
+			},
+			{
+				"_rowid_": 2,
+				"id": 2,
+				"createdAt": "2026-12-29T18:27:17.488Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"title": "two"
+			}
+		],
+		"sqlite_sequence": [
+			{
+				"_rowid_": 1,
+				"name": "tickets",
+				"seq": 3
+			}
+		],
+		"vouchers": [
+			{
+				"_rowid_": 1,
+				"id": "01a2c30e-8175-74a2-b9f4-b76888924375",
+				"createdAt": "2026-12-29T18:27:17.493Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"code": "LIVE",
+				"until": "2100-01-01T00:00:00.000Z"
+			},
+			{
+				"_rowid_": 2,
+				"id": "01a2c30e-8176-72bf-84c6-809da5492109",
+				"createdAt": "2026-12-29T18:27:17.494Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"code": "OVER",
+				"until": "2000-01-01T00:00:00.000Z"
+			}
+		],
+		"notes": [
+			{
+				"_rowid_": 1,
+				"id": "01a2c30e-8178-7006-80a1-ea08cd9f1bfe",
+				"createdAt": "2026-12-29T18:27:17.496Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"title": "Olá",
+				"locale": "en",
+				"schema_version": 2
+			},
+			{
+				"_rowid_": 2,
+				"id": "01a2c30e-8179-7137-9e77-c2d2cfa7efa4",
+				"createdAt": "2026-12-29T18:27:17.497Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"title": "Second",
+				"locale": "pt",
+				"schema_version": 2
+			}
+		]
+	},
+	"after": []
+}

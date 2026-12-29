@@ -1,0 +1,266 @@
+{
+	"ddl": [
+		"CREATE TABLE \"users\" (\"id\" text NOT NULL, \"createdAt\" text NOT NULL, \"updatedAt\" text, \"deletedAt\" text, \"version\" bigint NOT NULL, \"name\" text NOT NULL, \"slug\" text NOT NULL, \"age\" bigint, \"active\" boolean, \"balance\" double precision, \"tags\" jsonb NOT NULL, \"address\" jsonb, \"bornAt\" text, \"phone\" text, \"email\" text NOT NULL, \"password\" text NOT NULL, \"nickname\" text, CONSTRAINT \"users_email_unique\" UNIQUE (email), CONSTRAINT \"users_pkey\" PRIMARY KEY (id), CONSTRAINT \"users_slug_unique\" UNIQUE (slug))",
+		"CREATE TABLE \"posts\" (\"id\" text NOT NULL, \"createdAt\" text NOT NULL, \"updatedAt\" text, \"deletedAt\" text, \"author\" text NOT NULL, \"title\" text NOT NULL, \"views\" bigint NOT NULL, CONSTRAINT \"posts_pkey\" PRIMARY KEY (id))",
+		"CREATE TABLE \"tickets\" (\"id\" bigint GENERATED ALWAYS AS IDENTITY NOT NULL, \"createdAt\" text NOT NULL, \"updatedAt\" text, \"deletedAt\" text, \"title\" text NOT NULL, CONSTRAINT \"tickets_pkey\" PRIMARY KEY (id), CONSTRAINT \"tickets_title_unique\" UNIQUE (title))",
+		"CREATE TABLE \"vouchers\" (\"id\" text NOT NULL, \"createdAt\" text NOT NULL, \"updatedAt\" text, \"deletedAt\" text, \"code\" text NOT NULL, \"until\" text NOT NULL, CONSTRAINT \"vouchers_code_unique\" UNIQUE (code), CONSTRAINT \"vouchers_pkey\" PRIMARY KEY (id))",
+		"CREATE TABLE \"notes\" (\"id\" text NOT NULL, \"createdAt\" text NOT NULL, \"updatedAt\" text, \"deletedAt\" text, \"title\" text NOT NULL, \"locale\" text NOT NULL, \"schema_version\" bigint, CONSTRAINT \"notes_pkey\" PRIMARY KEY (id))",
+		"CREATE TABLE \"afora_migrations\" (\"entity\" text NOT NULL, \"checksum\" text NOT NULL, \"plan\" text NOT NULL, \"applied_at\" text NOT NULL, \"position\" integer NOT NULL, CONSTRAINT \"afora_migrations_pkey\" PRIMARY KEY (entity, checksum))",
+		"CREATE INDEX posts_by_author ON public.posts USING btree (author, title)"
+	],
+	"rows": {
+		"users": [
+			{
+				"id": "01a2c30f-0db4-764c-b510-88b929627b21",
+				"createdAt": "2026-12-29T18:27:53.396Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"version": "1",
+				"name": "Ana",
+				"slug": "ana",
+				"age": "31",
+				"active": "true",
+				"balance": "10.5",
+				"tags": "\"[\\\"a\\\",\\\"é ç\\\",\\\"\\\"]\"",
+				"address": "\"{\\\"city\\\":\\\"Recife\\\",\\\"zip\\\":\\\"50000-000\\\"}\"",
+				"bornAt": "1995-04-01T12:00:00.000Z",
+				"phone": "+55 81 00000-0000",
+				"email": "ana@example.com",
+				"password": "$argon2id$v=19$m=65536,t=2,p=1$wIFCGLCPZhhYr+KBCyu+/HWT68qhG9GJxHGC2xhkozg$QCJMZt1yp6tZw91QGf2iVptz6hWArQFEmHyji9VAajc",
+				"nickname": "aninha"
+			},
+			{
+				"id": "01a2c30f-0ef1-727d-b049-ffd3e89ee415",
+				"createdAt": "2026-12-29T18:27:53.713Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"version": "1",
+				"name": "Bia",
+				"slug": "bia",
+				"age": "25",
+				"active": null,
+				"balance": null,
+				"tags": "\"[]\"",
+				"address": null,
+				"bornAt": null,
+				"phone": null,
+				"email": "bia@example.com",
+				"password": "$argon2id$v=19$m=65536,t=2,p=1$fWTQySDJZxiGdN639L6aziZgyg9M3OFR7K/pESDteWg$08K/V+D/v63BdPeDGWFXSJz6SEVFyZApHsqpDjRgSGM",
+				"nickname": null
+			},
+			{
+				"id": "01a2c30f-0fd4-702e-a12a-bc9f01592853",
+				"createdAt": "2026-12-29T18:27:53.940Z",
+				"updatedAt": "2026-12-29T18:27:54.647Z",
+				"deletedAt": null,
+				"version": "2",
+				"name": "Caio Lima",
+				"slug": "caio",
+				"age": null,
+				"active": null,
+				"balance": null,
+				"tags": "\"[]\"",
+				"address": null,
+				"bornAt": null,
+				"phone": null,
+				"email": "caio@example.com",
+				"password": "$argon2id$v=19$m=65536,t=2,p=1$ht1jrexyCnN0GVTrYQqaGgaoP2r7bf7GrhRca6IkzAE$HpODkEmHRUEAggtD7FlLja9o4FNIL725qwpVoBmlx/k",
+				"nickname": null
+			},
+			{
+				"id": "01a2c30f-1288-77ef-b854-dd6e1fed6560",
+				"createdAt": "2026-12-29T18:27:54.632Z",
+				"updatedAt": null,
+				"deletedAt": "2026-12-29T18:27:54.658Z",
+				"version": "2",
+				"name": "Eva",
+				"slug": "eva",
+				"age": "19",
+				"active": null,
+				"balance": null,
+				"tags": "\"[]\"",
+				"address": null,
+				"bornAt": null,
+				"phone": null,
+				"email": "eva@example.com",
+				"password": "$argon2id$v=19$m=65536,t=2,p=1$xjz3A263dgHz5zmvM37NFXy6xhOHdCP0eXnI1e3aKAo$A4RTbczMUTNjTOpIczlQ6Yvd6LGAh0f3NvxdWuwtRrc",
+				"nickname": null
+			},
+			{
+				"id": "01a2c30f-1122-74ba-8c9b-3306716ff9ed",
+				"createdAt": "2026-12-29T18:27:54.274Z",
+				"updatedAt": "2026-12-29T18:27:54.671Z",
+				"deletedAt": null,
+				"version": "3",
+				"name": "Duda",
+				"slug": "duda",
+				"age": "40",
+				"active": null,
+				"balance": null,
+				"tags": "\"[]\"",
+				"address": null,
+				"bornAt": null,
+				"phone": null,
+				"email": "duda@example.com",
+				"password": "$argon2id$v=19$m=65536,t=2,p=1$ytIrKqYAVmUBf61/560Siqdxj4/Zh38xy6E2PHCPrvI$2GLByMZKA4AuhGUmfrEhTDd2ka9bIQXpeqbqp4byfl4",
+				"nickname": null
+			}
+		],
+		"posts": [
+			{
+				"id": "01a2c30f-12b5-7407-958e-f4ac531e1291",
+				"createdAt": "2026-12-29T18:27:54.677Z",
+				"updatedAt": "2026-12-29T18:27:54.683Z",
+				"deletedAt": null,
+				"author": "01a2c30f-0db4-764c-b510-88b929627b21",
+				"title": "First",
+				"views": "7"
+			},
+			{
+				"id": "01a2c30f-12bf-74a7-83cf-167299f853db",
+				"createdAt": "2026-12-29T18:27:54.687Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"author": "01a2c30f-0db4-764c-b510-88b929627b21",
+				"title": "Second",
+				"views": "2"
+			},
+			{
+				"id": "01a2c30f-12c2-72a0-8ba8-f942900cc649",
+				"createdAt": "2026-12-29T18:27:54.690Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"author": "01a2c30f-0ef1-727d-b049-ffd3e89ee415",
+				"title": "Third",
+				"views": "0"
+			}
+		],
+		"tickets": [
+			{
+				"id": "1",
+				"createdAt": "2026-12-29T18:27:54.693Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"title": "one"
+			},
+			{
+				"id": "2",
+				"createdAt": "2026-12-29T18:27:54.697Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"title": "two"
+			}
+		],
+		"vouchers": [
+			{
+				"id": "01a2c30f-12cf-73f4-b3e9-d81a5ca7b0de",
+				"createdAt": "2026-12-29T18:27:54.703Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"code": "LIVE",
+				"until": "2100-01-01T00:00:00.000Z"
+			},
+			{
+				"id": "01a2c30f-12d4-7200-b442-58d76af3e31d",
+				"createdAt": "2026-12-29T18:27:54.708Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"code": "OVER",
+				"until": "2000-01-01T00:00:00.000Z"
+			}
+		],
+		"notes": [
+			{
+				"id": "01a2c30f-12d7-755c-9ffa-7ec261d519a4",
+				"createdAt": "2026-12-29T18:27:54.711Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"title": "Olá",
+				"locale": "en",
+				"schema_version": "2"
+			},
+			{
+				"id": "01a2c30f-12db-74b1-9795-d2804dd901aa",
+				"createdAt": "2026-12-29T18:27:54.715Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"title": "Second",
+				"locale": "pt",
+				"schema_version": "2"
+			}
+		],
+		"afora_migrations": [
+			{
+				"entity": "User",
+				"checksum": "11e60bdb846fff837e4916e970d21397cea737dbfc85fc1505e931bf61fffe31",
+				"plan": "{\"entity\":\"User\",\"changes\":[{\"entity\":\"User\",\"key\":\"nickname\",\"change\":\"added-optional\",\"class\":\"automatic\",\"satisfied\":true,\"destructive\":false}],\"destructive\":false}",
+				"applied_at": "2026-12-29T18:27:52.997Z",
+				"position": "1"
+			}
+		]
+	},
+	"types": {
+		"users": {
+			"id": "text",
+			"createdAt": "text",
+			"updatedAt": "text",
+			"deletedAt": "text",
+			"version": "bigint",
+			"name": "text",
+			"slug": "text",
+			"age": "bigint",
+			"active": "boolean",
+			"balance": "double precision",
+			"tags": "jsonb",
+			"address": "jsonb",
+			"bornAt": "text",
+			"phone": "text",
+			"email": "text",
+			"password": "text",
+			"nickname": "text"
+		},
+		"posts": {
+			"id": "text",
+			"createdAt": "text",
+			"updatedAt": "text",
+			"deletedAt": "text",
+			"author": "text",
+			"title": "text",
+			"views": "bigint"
+		},
+		"tickets": {
+			"id": "bigint",
+			"createdAt": "text",
+			"updatedAt": "text",
+			"deletedAt": "text",
+			"title": "text"
+		},
+		"vouchers": {
+			"id": "text",
+			"createdAt": "text",
+			"updatedAt": "text",
+			"deletedAt": "text",
+			"code": "text",
+			"until": "text"
+		},
+		"notes": {
+			"id": "text",
+			"createdAt": "text",
+			"updatedAt": "text",
+			"deletedAt": "text",
+			"title": "text",
+			"locale": "text",
+			"schema_version": "bigint"
+		},
+		"afora_migrations": {
+			"entity": "text",
+			"checksum": "text",
+			"plan": "text",
+			"applied_at": "text",
+			"position": "integer"
+		}
+	},
+	"sequences": [
+		"SELECT setval(pg_get_serial_sequence('\"tickets\"', 'id'), 3, true)"
+	]
+}
