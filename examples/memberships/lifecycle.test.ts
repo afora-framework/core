@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { PaymentEvent } from "@afora/payments";
 import type { MemoryGateway } from "@afora/payments/testing";
 import { type Json, worldOf } from "./harness.ts";
-import { sessionOf } from "./src/live.ts";
+import { expiryOf, sessionOf, untilExpiry } from "./src/live.ts";
 
 type World = Awaited<ReturnType<typeof worldOf>>;
 
@@ -196,5 +196,29 @@ describe("subscriptions", () => {
 		expect(followed.problem.status).toBe(403);
 		const mine = await send({ op: "Reading.mine" });
 		expect(mine.problem.status).toBe(401);
+	});
+
+	test("a socket is closed when its token expires (#344)", () => {
+		const exp = 1_800_000_000;
+		const token = `a.${btoa(JSON.stringify({ exp }))}.b`;
+		expect(expiryOf(token)).toBe(exp * 1000);
+		let wait = -1;
+		let run = () => {};
+		const closed: number[] = [];
+		untilExpiry(
+			{ close: (code: number) => void closed.push(code) },
+			expiryOf(token),
+			{
+				now: exp * 1000 - 60_000,
+				schedule: (due, after) => {
+					run = due;
+					wait = after;
+					return setTimeout(() => {}, 0);
+				},
+			},
+		);
+		expect([wait, closed]).toEqual([60_000, []]);
+		run();
+		expect(closed).toEqual([4001]);
 	});
 });

@@ -40,6 +40,14 @@ describe("the server", () => {
 			const { user } = await post("/register", { name: "ana", ...ana });
 			const { token } = await post("/login", ana);
 
+			// A body is refused by its size, before it is read or verified.
+			const large = await fetch(`${url}/api/billing/webhook`, {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: "a".repeat(2 * 1024 * 1024),
+			});
+			expect(large.status).toBe(413);
+
 			expect((await fetch(`${url}/ws`)).status).toBe(401);
 			const forged = await fetch(`${url}/ws`, {
 				headers: { authorization: `Bearer ${token}x` },
