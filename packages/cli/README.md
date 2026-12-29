@@ -1,5 +1,11 @@
 # @afora/cli
 
+<!-- maturity:start -->
+
+[![afora: stable](https://img.shields.io/badge/afora-stable-4E7C5B)](https://github.com/afora-framework/core/blob/main/VERSIONING.md#maturity)
+
+<!-- maturity:end -->
+
 The command line of afora: one binary, `afora`, for every command. It checks and generates an [`afora.json`](../../docs/afora-json.md), extracts the spec of an application, keeps its schema lock, writes validators, clients and diagrams, sets up an agent, writes a package for afora, watches the spec while you work, and runs the MCP server. Each command is run by the package that owns it, [`@afora/codegen`](../codegen/README.md) or [`@afora/mcp`](../mcp/README.md); this package parses the arguments, prints the usage and returns the exit code, and runs `new package`, `dev` and `rag index` itself.
 
 ```bash

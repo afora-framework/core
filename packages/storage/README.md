@@ -1,5 +1,13 @@
 # @afora/storage
 
+<!-- maturity:start -->
+
+[![afora: stable](https://img.shields.io/badge/afora-stable-4E7C5B)](https://github.com/afora-framework/core/blob/main/VERSIONING.md#maturity)
+
+Entries: `./std`, `./images`, `./images/sharp` experimental.
+
+<!-- maturity:end -->
+
 The contract of a file storage for [`@afora/core`](../../README.md), independent of any backend. A use case puts, gets, deletes and links files through one interface, `StorageService`; the backend behind it (memory in tests, a disk in development, S3, R2 or MinIO in production) can change without touching the use case. Every key is checked by the contract before a backend sees it, and `keyOf` makes keys from an id and the media type the input already checked, never from the name the client sent. The whole guide is in [File storage](../../docs/storage.md).
 
 ```bash

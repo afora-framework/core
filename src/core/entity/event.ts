@@ -64,12 +64,21 @@ export type EntityEventReference =
 /**
  * The lifecycle events of an entity, the options of {@link entityOf}:
  * `onCreate` is queued when a new entity is built, `onUpdate` after each
- * change, and `onDelete` when it is destroyed.
+ * change, `onDelete` when it is destroyed, and `onRestore` when the
+ * `restore` of its repository has written it back.
  */
 export interface EntityEvents {
 	readonly onCreate?: EntityEventReference;
 	readonly onUpdate?: EntityEventReference;
 	readonly onDelete?: EntityEventReference;
+	/**
+	 * Queued when the `restore` of a repository has written the row back;
+	 * `onUpdate` is not. An entity that no repository soft-deletes never
+	 * raises it.
+	 *
+	 * @experimental
+	 */
+	readonly onRestore?: EntityEventReference;
 	/**
 	 * The events the methods of the entity raise with `emit`, declared so
 	 * `describe()` and the tools built on it know them. Declaring is optional:
@@ -79,7 +88,11 @@ export interface EntityEvents {
 }
 
 /** The cycles of the lifecycle an entity can name events for. */
-export type EntityLifecycleCycle = "onCreate" | "onUpdate" | "onDelete";
+export type EntityLifecycleCycle =
+	| "onCreate"
+	| "onUpdate"
+	| "onDelete"
+	| "onRestore";
 
 const settingsOf = (entityClass: object): EntityEvents | undefined =>
 	(entityClass as { readonly [EntityEventSettings]?: EntityEvents })[
@@ -265,7 +278,12 @@ export function lifecycleEventsOf(
 	const found: Partial<
 		Record<EntityLifecycleCycle, readonly EventDefinition[]>
 	> = {};
-	for (const cycle of ["onCreate", "onUpdate", "onDelete"] as const) {
+	for (const cycle of [
+		"onCreate",
+		"onUpdate",
+		"onDelete",
+		"onRestore",
+	] as const) {
 		const reference = settings?.[cycle];
 		if (reference === undefined) continue;
 		const list = definitionsOf(reference);

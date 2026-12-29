@@ -427,6 +427,22 @@
         "sqlite-vec",
       ],
     },
+    "packages/workers": {
+      "name": "@afora/workers",
+      "version": "27.2.0-beta.7",
+      "devDependencies": {
+        "@afora/elysia": "workspace:*",
+        "@afora/hono": "workspace:*",
+        "@types/bun": "^1.4.4",
+        "elysia": "^2.0.0-rc.7",
+        "hono": "^5.0.3",
+        "typebox": "^1.4.3",
+      },
+      "peerDependencies": {
+        "@afora/core": ">=27.2.0-beta.7",
+        "typebox": "^1",
+      },
+    },
     "packages/ws": {
       "name": "@afora/ws",
       "version": "27.2.0-beta.7",
@@ -495,6 +511,8 @@
     "@afora/store": ["@afora/store@workspace:packages/store"],
 
     "@afora/vector-sqlite": ["@afora/vector-sqlite@workspace:packages/vector-sqlite"],
+
+    "@afora/workers": ["@afora/workers@workspace:packages/workers"],
 
     "@afora/ws": ["@afora/ws@workspace:packages/ws"],
 

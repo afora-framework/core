@@ -70,22 +70,23 @@ export function payloadFieldsOf(
 	return payload === undefined ? undefined : fieldsOfRef(payload, scope);
 }
 
-/** The dates that an event raised only by one cycle always finds set. */
+/** The dates that an event of a cycle always finds set. */
 const DATES: Readonly<Record<string, string>> = {
 	onUpdate: "updatedAt",
 	onDelete: "deletedAt",
+	onRestore: "updatedAt",
 };
 
-/** The optional date that every event `name` of an entity has. */
+/** The optional date that every event `name` of an entity has: the one all the cycles raising it set. */
 export function dateOfEvent(
 	entity: Decl,
 	name: string | undefined,
 ): string | undefined {
-	const raisedBy = Object.entries(eventListsOf(entity.spec.events)).flatMap(
+	const dates = Object.entries(eventListsOf(entity.spec.events)).flatMap(
 		([source, events]) =>
-			events.some((event) => event.name === name) ? [source] : [],
+			events.some((event) => event.name === name) ? [DATES[source]] : [],
 	);
-	return raisedBy.length === 1 ? DATES[raisedBy[0] as string] : undefined;
+	return new Set(dates).size === 1 ? dates[0] : undefined;
 }
 
 /** Whether a value read at `segments` of `entity` would be masked, at any depth; `undefined` when it is no path. */

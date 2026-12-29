@@ -567,12 +567,13 @@ const EntityEvents = Type.Object(
 		onCreate: Type.Optional(EntityEventList),
 		onUpdate: Type.Optional(EntityEventList),
 		onDelete: Type.Optional(EntityEventList),
+		onRestore: Type.Optional(EntityEventList),
 		emits: Type.Optional(EntityEventList),
 	},
 	{
 		additionalProperties: false,
 		description:
-			'Entities only: the events each cycle raises and, in emits, those its methods raise (this.emit), generated as <Name>Events with eventOf. An event is a name ("created"), raised for a policy such as publishEvents, or { "name": "created", "handler": { "import": "./events.ts#onCreated" } }. With a "payload" (a blueprint, by name or in place) it carries that instead of the whole entity.',
+			'Entities only: the events each cycle raises (onRestore: after a repository restore) and, in emits, those its methods raise (this.emit), generated as <Name>Events with eventOf. An event is a name ("created"), raised for a policy such as publishEvents, or { "name": "created", "handler": { "import": "./events.ts#onCreated" } }. With a "payload" (a blueprint, by name or in place) it carries that instead of the whole entity.',
 	},
 );
 
@@ -2473,6 +2474,13 @@ export const specSchema = Type.Object(
 			Type.Array(Type.String(), {
 				description:
 					"Other specs whose declarations this one uses: relative paths to their afora.json, or package names.",
+			}),
+		),
+		experimental: Type.Optional(
+			Type.Array(Type.String(), {
+				uniqueItems: true,
+				description:
+					"Part or package ids check stays silent on; enables nothing.",
 			}),
 		),
 		output: Type.Optional(

@@ -1234,11 +1234,16 @@ The first candidate.
 
 describe("pinWorkspaceRanges", () => {
 	const repo = join(import.meta.dir, "..");
+	/** The folders of packages/, which also holds files (`maturity.json`). */
+	const packagesOf = (root: string) =>
+		readdirSync(join(root, "packages"), { withFileTypes: true })
+			.filter((entry) => entry.isDirectory())
+			.map((entry) => entry.name);
 	/** A copy of the manifests of the repository, as a pack would see them. */
 	const copy = () => {
 		const root = mkdtempSync(join(tmpdir(), "afora-pin-"));
 		copyFileSync(join(repo, "package.json"), join(root, "package.json"));
-		for (const dir of readdirSync(join(repo, "packages"))) {
+		for (const dir of packagesOf(repo)) {
 			mkdirSync(join(root, "packages", dir), { recursive: true });
 			copyFileSync(
 				join(repo, "packages", dir, "package.json"),
@@ -1254,7 +1259,7 @@ describe("pinWorkspaceRanges", () => {
 		const root = copy();
 		const written = pinWorkspaceRanges("27.1.0-beta.3", root);
 		expect(written.length).toBeGreaterThan(0);
-		for (const dir of readdirSync(join(root, "packages"))) {
+		for (const dir of packagesOf(root)) {
 			const text = readFileSync(
 				join(root, "packages", dir, "package.json"),
 				"utf8",

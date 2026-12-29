@@ -1,5 +1,11 @@
 # @afora/store
 
+<!-- maturity:start -->
+
+[![afora: experimental](https://img.shields.io/badge/afora-experimental-E4572E)](https://github.com/afora-framework/core/blob/main/VERSIONING.md#maturity)
+
+<!-- maturity:end -->
+
 What an [`@afora/core`](../../README.md) application needs to sell, as [formulas](../../docs/formulas.md): products with a price and a stock, carts, and orders paid through [`@afora/payments`](../payments/README.md). Experimental. The whole guide is in [A store](../../docs/store.md), and [`examples/store`](../../examples/store/README.md) is a store with no use case written by hand.
 
 ```bash

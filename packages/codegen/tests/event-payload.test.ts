@@ -302,3 +302,100 @@ describe("an event with a payload in afora.json: the code (#417)", () => {
 		expect(() => extractSpec(app)).toThrow("not portable");
 	});
 });
+
+/** Notes brought back, whose `back` runs `Desk.seen` with the date of the restore. */
+const desk = (events: Any): Spec =>
+	({
+		version: 1,
+		name: "desk",
+		output: { dir: "src/domain" },
+		provider: "main",
+		providers: { main: "inMemory" },
+		delivery: { provider: "main" },
+		subscriptions: {
+			seeBack: {
+				on: "Note.back",
+				run: "Desk.seen",
+				input: { noteId: "$event.id", at: "$event.updatedAt" },
+			},
+		},
+		entities: {
+			Note: { fields: { title: "text" }, events },
+			Seen: { fields: { noteId: "text", at: "dateTime" } },
+		},
+		repositories: {
+			Notes: {
+				entity: "Note",
+				deletion: "soft",
+				actions: ["create", "findById", "delete", "restore"],
+			},
+			Seens: { entity: "Seen", actions: ["create", "findMany"] },
+		},
+		useCases: {
+			RestoreNote: { generic: "restore", repository: "Notes" },
+			CreateSeen: { generic: "create", repository: "Seens" },
+		},
+		commands: {
+			Desk: {
+				useCases: { restore: "RestoreNote", seen: "CreateSeen" },
+				transaction: true,
+			},
+		},
+	}) as unknown as Spec;
+
+describe("onRestore in afora.json (#913)", () => {
+	test("onRestore validates, generates, extracts back and type-checks (#913)", async () => {
+		const spec = desk({ onRestore: "back" });
+		expect(validateSpec(spec)).toEqual([]);
+		expect(Value.Check(specSchema, spec)).toBe(true);
+		const dir = await makeProject(generate(spec));
+		projects.push(dir);
+		const tsc = await run(dir, "bunx", "tsc", "--noEmit", "-p", dir);
+		expect(tsc.output).toBe("");
+		const { App } = (await import(join(dir, "src/domain/index.ts"))) as Any;
+		expect(
+			normalizeSpec(extractSpec(App) as Spec).entities?.Note?.events,
+		).toEqual(normalizeSpec(spec).entities?.Note?.events);
+	}, 120_000);
+
+	test.each([
+		["$event.updatedAt of a restored event is a date", { onRestore: "back" }],
+		[
+			"an event of onUpdate and onRestore keeps updatedAt",
+			{ onUpdate: "back", onRestore: "back" },
+		],
+	])(
+		"%s (#913)",
+		async (_, events) => {
+			const spec = desk(events);
+			expect(validateSpec(spec)).toEqual([]);
+			const dir = await makeProject(generate(spec));
+			projects.push(dir);
+			const { App } = (await import(join(dir, "src/domain/index.ts"))) as Any;
+			const { id } = await App.repositories.Notes.create({ title: "a" });
+			await App.repositories.Notes.delete(id);
+			await App.commands.Desk.run("restore", { id });
+			expect((await App.deliveries.drain()).done).toBe(1);
+			const [seen] = await App.repositories.Seens.findMany();
+			const note = await App.repositories.Notes.findById(id);
+			expect(seen.toJSON()).toMatchObject({ noteId: id, at: note.updatedAt });
+		},
+		120_000,
+	);
+
+	test("a payload takes updatedAt from the cycles that both set it (#913)", () => {
+		const back = {
+			name: "back",
+			payload: { fields: { id: "id", at: "dateTime" } },
+			from: { at: "updatedAt" },
+		};
+		const of = (events: Record<string, unknown>) => {
+			const spec = desk(events) as Any;
+			spec.subscriptions.seeBack.input.at = "$event.at";
+			return codes(spec);
+		};
+		expect(of({ onRestore: back })).toEqual([]);
+		expect(of({ onUpdate: back, onRestore: back })).toEqual([]);
+		expect(of({ onDelete: back, onRestore: back })).not.toEqual([]);
+	});
+});
