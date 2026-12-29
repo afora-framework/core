@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The kit of the Stripe and API Pix adapters has a weekly run against their services, skipped until its secrets are set. Both stay experimental: see [Ready adapters](../../docs/payments.md#ready-adapters-afora-paymentsstd) (#671).
+
 ## 27.2.0-beta.7 — 2026-12-28
 
 A candidate of 27.2.0, with no changes since 27.2.0-beta.6. See the [root CHANGELOG](../../CHANGELOG.md).

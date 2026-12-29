@@ -135,6 +135,10 @@ export const MATURITY_ENTRIES: Readonly<
 		level: "experimental",
 		next: null,
 	},
+	"@afora/lambda/queue": {
+		level: "experimental",
+		next: null,
+	},
 	"@afora/mail": {
 		level: "stable",
 		next: null,
@@ -144,8 +148,8 @@ export const MATURITY_ENTRIES: Readonly<
 		next: null,
 	},
 	"@afora/mail/smtp": {
-		level: "experimental",
-		next: 671,
+		level: "stable",
+		next: null,
 	},
 	"@afora/mcp": {
 		level: "stable",

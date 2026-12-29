@@ -1,0 +1,3476 @@
+{
+	"encryptionKeys": "stored-b:AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=,stored-a:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+	"lock": {
+		"lockVersion": 1,
+		"entities": {
+			"Doc": {
+				"fields": {
+					"body": {
+						"optional": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					"notes": {
+						"optional": true,
+						"schema": {
+							"items": {
+								"type": "string"
+							},
+							"type": "array"
+						}
+					},
+					"number": {
+						"optional": true,
+						"schema": {
+							"maximum": 9007199254740991,
+							"minimum": 1,
+							"readOnly": true,
+							"type": "integer"
+						}
+					},
+					"projectId": {
+						"optional": false,
+						"schema": {
+							"type": "string"
+						}
+					},
+					"secret": {
+						"optional": false,
+						"schema": {
+							"type": "string"
+						}
+					},
+					"slug": {
+						"optional": false,
+						"schema": {
+							"type": "string"
+						},
+						"unique": true
+					},
+					"title": {
+						"optional": false,
+						"schema": {
+							"type": "string"
+						}
+					}
+				},
+				"previousNames": [],
+				"schemaVersion": 1,
+				"unique": [
+					"slug"
+				]
+			},
+			"Note": {
+				"fields": {
+					"locale": {
+						"fill": "pt",
+						"optional": false,
+						"schema": {
+							"enum": [
+								"pt",
+								"en"
+							]
+						}
+					},
+					"title": {
+						"optional": false,
+						"renamedFrom": "name",
+						"schema": {
+							"minLength": 1,
+							"type": "string"
+						}
+					}
+				},
+				"previousNames": [],
+				"schemaVersion": 2,
+				"unique": []
+			},
+			"Post": {
+				"fields": {
+					"author": {
+						"optional": false,
+						"schema": {
+							"entity": "User",
+							"type": "string"
+						}
+					},
+					"seq": {
+						"optional": true,
+						"schema": {
+							"maximum": 9007199254740991,
+							"minimum": 1,
+							"readOnly": true,
+							"type": "integer"
+						}
+					},
+					"title": {
+						"optional": false,
+						"schema": {
+							"type": "string"
+						}
+					},
+					"views": {
+						"optional": false,
+						"schema": {
+							"type": "integer"
+						}
+					}
+				},
+				"previousNames": [],
+				"schemaVersion": 1,
+				"unique": []
+			},
+			"Ticket": {
+				"fields": {
+					"title": {
+						"optional": false,
+						"schema": {
+							"type": "string"
+						},
+						"unique": true
+					}
+				},
+				"previousNames": [],
+				"schemaVersion": 1,
+				"unique": [
+					"title"
+				]
+			},
+			"User": {
+				"fields": {
+					"active": {
+						"optional": true,
+						"schema": {
+							"type": "boolean"
+						}
+					},
+					"address": {
+						"fields": {
+							"city": {
+								"optional": false,
+								"schema": {
+									"type": "string"
+								}
+							},
+							"zip": {
+								"optional": true,
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"optional": true,
+						"schema": {
+							"type": "object"
+						}
+					},
+					"age": {
+						"optional": true,
+						"schema": {
+							"type": "integer"
+						}
+					},
+					"balance": {
+						"optional": true,
+						"schema": {
+							"type": "number"
+						}
+					},
+					"bornAt": {
+						"optional": true,
+						"schema": {
+							"format": "date-time",
+							"type": "string"
+						}
+					},
+					"name": {
+						"optional": false,
+						"schema": {
+							"type": "string"
+						}
+					},
+					"nickname": {
+						"optional": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					"phone": {
+						"optional": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					"slug": {
+						"optional": false,
+						"schema": {
+							"maxLength": 255,
+							"pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+							"type": "string"
+						},
+						"unique": true
+					},
+					"tags": {
+						"optional": false,
+						"schema": {
+							"items": {
+								"type": "string"
+							},
+							"type": "array"
+						}
+					}
+				},
+				"previousNames": [],
+				"schemaVersion": 1,
+				"unique": [
+					"slug"
+				]
+			},
+			"Voucher": {
+				"fields": {
+					"code": {
+						"optional": false,
+						"schema": {
+							"type": "string"
+						},
+						"unique": true
+					},
+					"until": {
+						"optional": false,
+						"schema": {
+							"format": "date-time",
+							"type": "string"
+						}
+					}
+				},
+				"previousNames": [],
+				"schemaVersion": 1,
+				"unique": [
+					"code"
+				]
+			}
+		}
+	},
+	"sqlite": {
+		"users": [
+			{
+				"id": "01a2c380-7b3c-76e0-a19a-c637a5d145a4",
+				"createdAt": "2026-12-29T20:31:47.004Z",
+				"version": 1,
+				"name": "Ana",
+				"slug": "ana",
+				"age": 31,
+				"active": true,
+				"balance": 10.5,
+				"tags": [
+					"a",
+					"é ç",
+					""
+				],
+				"address": {
+					"city": "Recife",
+					"zip": "50000-000"
+				},
+				"bornAt": "1995-04-01T12:00:00.000Z",
+				"phone": "********",
+				"nickname": "aninha",
+				"email": "ana@example.com",
+				"password": "********"
+			},
+			{
+				"id": "01a2c380-7bb7-74f0-93b6-891360fb6131",
+				"createdAt": "2026-12-29T20:31:47.127Z",
+				"version": 1,
+				"name": "Bia",
+				"slug": "bia",
+				"age": 25,
+				"tags": [],
+				"email": "bia@example.com",
+				"password": "********"
+			},
+			{
+				"id": "01a2c380-7c51-7608-b02c-088cdf7724e9",
+				"createdAt": "2026-12-29T20:31:47.281Z",
+				"updatedAt": "2026-12-29T20:31:47.623Z",
+				"version": 2,
+				"name": "Caio Lima",
+				"slug": "caio",
+				"tags": [],
+				"email": "caio@example.com",
+				"password": "********"
+			},
+			{
+				"id": "01a2c380-7ce6-700d-a591-1cdad168f8ac",
+				"createdAt": "2026-12-29T20:31:47.430Z",
+				"updatedAt": "2026-12-29T20:31:47.630Z",
+				"version": 3,
+				"name": "Duda",
+				"slug": "duda",
+				"age": 40,
+				"tags": [],
+				"email": "duda@example.com",
+				"password": "********"
+			},
+			{
+				"id": "01a2c380-7da3-7434-abb1-aee3423f5854",
+				"createdAt": "2026-12-29T20:31:47.619Z",
+				"deletedAt": "2026-12-29T20:31:47.627Z",
+				"version": 2,
+				"name": "Eva",
+				"slug": "eva",
+				"age": 19,
+				"tags": [],
+				"email": "eva@example.com",
+				"password": "********"
+			}
+		],
+		"posts": [
+			{
+				"id": "01a2c380-7db0-752a-ba82-7009cd201c01",
+				"createdAt": "2026-12-29T20:31:47.632Z",
+				"updatedAt": "2026-12-29T20:31:47.636Z",
+				"author": {
+					"id": "01a2c380-7b3c-76e0-a19a-c637a5d145a4",
+					"createdAt": "2026-12-29T20:31:47.004Z",
+					"version": 1,
+					"name": "Ana",
+					"slug": "ana",
+					"age": 31,
+					"active": true,
+					"balance": 10.5,
+					"tags": [
+						"a",
+						"é ç",
+						""
+					],
+					"address": {
+						"city": "Recife",
+						"zip": "50000-000"
+					},
+					"bornAt": "1995-04-01T12:00:00.000Z",
+					"phone": "********",
+					"nickname": "aninha",
+					"email": "ana@example.com",
+					"password": "********"
+				},
+				"title": "First",
+				"views": 7,
+				"seq": 1
+			},
+			{
+				"id": "01a2c380-7db6-7772-b53c-4e6ef12c33fa",
+				"createdAt": "2026-12-29T20:31:47.638Z",
+				"author": {
+					"id": "01a2c380-7b3c-76e0-a19a-c637a5d145a4",
+					"createdAt": "2026-12-29T20:31:47.004Z",
+					"version": 1,
+					"name": "Ana",
+					"slug": "ana",
+					"age": 31,
+					"active": true,
+					"balance": 10.5,
+					"tags": [
+						"a",
+						"é ç",
+						""
+					],
+					"address": {
+						"city": "Recife",
+						"zip": "50000-000"
+					},
+					"bornAt": "1995-04-01T12:00:00.000Z",
+					"phone": "********",
+					"nickname": "aninha",
+					"email": "ana@example.com",
+					"password": "********"
+				},
+				"title": "Second",
+				"views": 2,
+				"seq": 2
+			},
+			{
+				"id": "01a2c380-7db8-75fc-843b-d9500853eaa1",
+				"createdAt": "2026-12-29T20:31:47.640Z",
+				"author": {
+					"id": "01a2c380-7bb7-74f0-93b6-891360fb6131",
+					"createdAt": "2026-12-29T20:31:47.127Z",
+					"version": 1,
+					"name": "Bia",
+					"slug": "bia",
+					"age": 25,
+					"tags": [],
+					"email": "bia@example.com",
+					"password": "********"
+				},
+				"title": "Third",
+				"views": 0,
+				"seq": 3
+			}
+		],
+		"vouchers": [
+			{
+				"id": "01a2c380-7dbe-74b2-82fa-37de5e64e339",
+				"createdAt": "2026-12-29T20:31:47.646Z",
+				"code": "LIVE",
+				"until": "2100-01-01T00:00:00.000Z"
+			},
+			{
+				"id": "01a2c380-7dbf-707e-900f-c9232d0f5cbe",
+				"createdAt": "2026-12-29T20:31:47.647Z",
+				"code": "OVER",
+				"until": "2000-01-01T00:00:00.000Z"
+			}
+		],
+		"liveVouchers": [
+			{
+				"id": "01a2c380-7dbe-74b2-82fa-37de5e64e339",
+				"createdAt": "2026-12-29T20:31:47.646Z",
+				"code": "LIVE",
+				"until": "2100-01-01T00:00:00.000Z"
+			}
+		],
+		"notes": [
+			{
+				"id": "01a2c380-7dc1-77fd-b5c6-523a8301a435",
+				"createdAt": "2026-12-29T20:31:47.649Z",
+				"title": "Olá",
+				"locale": "en"
+			},
+			{
+				"id": "01a2c380-7dc1-77fe-a9c4-a608d1129acc",
+				"createdAt": "2026-12-29T20:31:47.649Z",
+				"title": "Second",
+				"locale": "pt"
+			}
+		],
+		"tickets": [
+			{
+				"id": 1,
+				"createdAt": "2026-12-29T20:31:47.641Z",
+				"title": "one"
+			},
+			{
+				"id": 2,
+				"createdAt": "2026-12-29T20:31:47.643Z",
+				"title": "two"
+			}
+		],
+		"deletedHighest": 3,
+		"cursors": [
+			{
+				"repository": "Users",
+				"query": {
+					"orderBy": [
+						{
+							"key": "name"
+						}
+					],
+					"limit": 2
+				},
+				"after": "eyJ2IjoxLCJrIjpbIm5hbWU6YXNjIiwiaWQ6YXNjIl0sImEiOlsiQmlhIiwiMDFhMmMzODAtN2JiNy03NGYwLTkzYjYtODkxMzYwZmI2MTMxIl19",
+				"ids": [
+					"01a2c380-7c51-7608-b02c-088cdf7724e9",
+					"01a2c380-7ce6-700d-a591-1cdad168f8ac"
+				]
+			},
+			{
+				"repository": "Users",
+				"query": {
+					"orderBy": [
+						{
+							"key": "age",
+							"direction": "desc"
+						}
+					],
+					"limit": 2
+				},
+				"after": "eyJ2IjoxLCJrIjpbImFnZTpkZXNjIiwiaWQ6YXNjIl0sImEiOlszMSwiMDFhMmMzODAtN2IzYy03NmUwLWExOWEtYzYzN2E1ZDE0NWE0Il19",
+				"ids": [
+					"01a2c380-7bb7-74f0-93b6-891360fb6131",
+					"01a2c380-7c51-7608-b02c-088cdf7724e9"
+				]
+			},
+			{
+				"repository": "Posts",
+				"query": {
+					"orderBy": [
+						{
+							"key": "createdAt",
+							"direction": "desc"
+						}
+					],
+					"limit": 1
+				},
+				"after": "eyJ2IjoxLCJrIjpbImNyZWF0ZWRBdDpkZXNjIiwiaWQ6YXNjIl0sImEiOlsiMjAyNi0xMi0yOVQyMDozMTo0Ny42NDBaIiwiMDFhMmMzODAtN2RiOC03NWZjLTg0M2ItZDk1MDA4NTNlYWExIl19",
+				"ids": [
+					"01a2c380-7db6-7772-b53c-4e6ef12c33fa"
+				]
+			}
+		],
+		"docs": {
+			"p1": {
+				"items": [
+					{
+						"id": "01a2c380-7dc3-71ba-b6e2-7b14139f5597",
+						"createdAt": "2026-12-29T20:31:47.651Z",
+						"projectId": "p1",
+						"number": 1,
+						"slug": "home",
+						"title": "São Paulo guide",
+						"body": "São Paulo guide: a walking guide of p1",
+						"secret": "secret of home in p1",
+						"notes": [
+							"first",
+							"ç"
+						]
+					},
+					{
+						"id": "01a2c380-7dc8-761e-9261-29cab6d4f8b3",
+						"createdAt": "2026-12-29T20:31:47.656Z",
+						"projectId": "p1",
+						"number": 2,
+						"slug": "about",
+						"title": "Sao Tomé notes",
+						"body": "Sao Tomé notes: a walking guide of p1",
+						"secret": "secret of about in p1",
+						"notes": null
+					}
+				],
+				"startsWithSao": [
+					"01a2c380-7dc3-71ba-b6e2-7b14139f5597",
+					"01a2c380-7dc8-761e-9261-29cab6d4f8b3"
+				],
+				"search": [
+					"01a2c380-7dc3-71ba-b6e2-7b14139f5597",
+					"01a2c380-7dc8-761e-9261-29cab6d4f8b3"
+				],
+				"cursor": {
+					"query": {
+						"orderBy": [
+							{
+								"key": "number"
+							}
+						],
+						"limit": 1
+					},
+					"after": "eyJ2IjoxLCJrIjpbIm51bWJlcjphc2MiLCJpZDphc2MiXSwiYSI6WzEsIjAxYTJjMzgwLTdkYzMtNzFiYS1iNmUyLTdiMTQxMzlmNTU5NyJdfQ",
+					"ids": [
+						"01a2c380-7dc8-761e-9261-29cab6d4f8b3"
+					]
+				},
+				"deletedHighest": 3
+			},
+			"p2": {
+				"items": [
+					{
+						"id": "01a2c380-7dde-70c0-8c86-ec9bf261e0b5",
+						"createdAt": "2026-12-29T20:31:47.678Z",
+						"projectId": "p2",
+						"number": 1,
+						"slug": "home",
+						"title": "São Paulo guide",
+						"body": "São Paulo guide: a walking guide of p2",
+						"secret": "secret of home in p2",
+						"notes": [
+							"first",
+							"ç"
+						]
+					},
+					{
+						"id": "01a2c380-7de3-73a3-aa89-580c079fee37",
+						"createdAt": "2026-12-29T20:31:47.683Z",
+						"projectId": "p2",
+						"number": 2,
+						"slug": "about",
+						"title": "Sao Tomé notes",
+						"body": "Sao Tomé notes: a walking guide of p2",
+						"secret": "secret of about in p2",
+						"notes": null
+					}
+				],
+				"startsWithSao": [
+					"01a2c380-7dde-70c0-8c86-ec9bf261e0b5",
+					"01a2c380-7de3-73a3-aa89-580c079fee37"
+				],
+				"search": [
+					"01a2c380-7dde-70c0-8c86-ec9bf261e0b5",
+					"01a2c380-7de3-73a3-aa89-580c079fee37"
+				],
+				"cursor": {
+					"query": {
+						"orderBy": [
+							{
+								"key": "number"
+							}
+						],
+						"limit": 1
+					},
+					"after": "eyJ2IjoxLCJrIjpbIm51bWJlcjphc2MiLCJpZDphc2MiXSwiYSI6WzEsIjAxYTJjMzgwLTdkZGUtNzBjMC04Yzg2LWVjOWJmMjYxZTBiNSJdfQ",
+					"ids": [
+						"01a2c380-7de3-73a3-aa89-580c079fee37"
+					]
+				},
+				"deletedHighest": 3
+			}
+		},
+		"accounts": {
+			"userId": "01a2c380-7b3c-76e0-a19a-c637a5d145a4",
+			"email": "ana@example.com",
+			"password": "Not-a-real-password-27"
+		}
+	},
+	"postgres": {
+		"users": [
+			{
+				"id": "01a2c380-81b8-7564-bd9c-4a8bf1dcc859",
+				"createdAt": "2026-12-29T20:31:48.664Z",
+				"updatedAt": "2026-12-29T20:31:48.967Z",
+				"version": 2,
+				"name": "Caio Lima",
+				"slug": "caio",
+				"tags": [],
+				"email": "caio@example.com",
+				"password": "********"
+			},
+			{
+				"id": "01a2c380-82e0-7599-8dfc-504d03bc5d10",
+				"createdAt": "2026-12-29T20:31:48.960Z",
+				"deletedAt": "2026-12-29T20:31:48.973Z",
+				"version": 2,
+				"name": "Eva",
+				"slug": "eva",
+				"age": 19,
+				"tags": [],
+				"email": "eva@example.com",
+				"password": "********"
+			},
+			{
+				"id": "01a2c380-811c-7232-a0a8-d8c9a40fdd23",
+				"createdAt": "2026-12-29T20:31:48.508Z",
+				"version": 1,
+				"name": "Bia",
+				"slug": "bia",
+				"age": 25,
+				"tags": [],
+				"email": "bia@example.com",
+				"password": "********"
+			},
+			{
+				"id": "01a2c380-8077-7208-a51b-ee7363fe82da",
+				"createdAt": "2026-12-29T20:31:48.343Z",
+				"version": 1,
+				"name": "Ana",
+				"slug": "ana",
+				"age": 31,
+				"active": true,
+				"balance": 10.5,
+				"tags": [
+					"a",
+					"é ç",
+					""
+				],
+				"address": {
+					"city": "Recife",
+					"zip": "50000-000"
+				},
+				"bornAt": "1995-04-01T12:00:00.000Z",
+				"phone": "********",
+				"nickname": "aninha",
+				"email": "ana@example.com",
+				"password": "********"
+			},
+			{
+				"id": "01a2c380-8251-708d-a4b4-60058dfa0d36",
+				"createdAt": "2026-12-29T20:31:48.817Z",
+				"updatedAt": "2026-12-29T20:31:48.983Z",
+				"version": 3,
+				"name": "Duda",
+				"slug": "duda",
+				"age": 40,
+				"tags": [],
+				"email": "duda@example.com",
+				"password": "********"
+			}
+		],
+		"posts": [
+			{
+				"id": "01a2c380-832d-7458-ae8e-4494b34c66eb",
+				"createdAt": "2026-12-29T20:31:49.037Z",
+				"author": {
+					"id": "01a2c380-8077-7208-a51b-ee7363fe82da",
+					"createdAt": "2026-12-29T20:31:48.343Z",
+					"version": 1,
+					"name": "Ana",
+					"slug": "ana",
+					"age": 31,
+					"active": true,
+					"balance": 10.5,
+					"tags": [
+						"a",
+						"é ç",
+						""
+					],
+					"address": {
+						"city": "Recife",
+						"zip": "50000-000"
+					},
+					"bornAt": "1995-04-01T12:00:00.000Z",
+					"phone": "********",
+					"nickname": "aninha",
+					"email": "ana@example.com",
+					"password": "********"
+				},
+				"title": "Second",
+				"views": 2,
+				"seq": 2
+			},
+			{
+				"id": "01a2c380-8302-74be-9a14-af44d4262164",
+				"createdAt": "2026-12-29T20:31:48.994Z",
+				"updatedAt": "2026-12-29T20:31:49.024Z",
+				"author": {
+					"id": "01a2c380-8077-7208-a51b-ee7363fe82da",
+					"createdAt": "2026-12-29T20:31:48.343Z",
+					"version": 1,
+					"name": "Ana",
+					"slug": "ana",
+					"age": 31,
+					"active": true,
+					"balance": 10.5,
+					"tags": [
+						"a",
+						"é ç",
+						""
+					],
+					"address": {
+						"city": "Recife",
+						"zip": "50000-000"
+					},
+					"bornAt": "1995-04-01T12:00:00.000Z",
+					"phone": "********",
+					"nickname": "aninha",
+					"email": "ana@example.com",
+					"password": "********"
+				},
+				"title": "First",
+				"views": 7,
+				"seq": 1
+			},
+			{
+				"id": "01a2c380-8348-7748-a400-72e306b3da25",
+				"createdAt": "2026-12-29T20:31:49.064Z",
+				"author": {
+					"id": "01a2c380-811c-7232-a0a8-d8c9a40fdd23",
+					"createdAt": "2026-12-29T20:31:48.508Z",
+					"version": 1,
+					"name": "Bia",
+					"slug": "bia",
+					"age": 25,
+					"tags": [],
+					"email": "bia@example.com",
+					"password": "********"
+				},
+				"title": "Third",
+				"views": 0,
+				"seq": 3
+			}
+		],
+		"vouchers": [
+			{
+				"id": "01a2c380-835e-7705-bdcc-6e1c797526c5",
+				"createdAt": "2026-12-29T20:31:49.086Z",
+				"code": "LIVE",
+				"until": "2100-01-01T00:00:00.000Z"
+			},
+			{
+				"id": "01a2c380-8362-70a7-8c53-abe96c390d56",
+				"createdAt": "2026-12-29T20:31:49.090Z",
+				"code": "OVER",
+				"until": "2000-01-01T00:00:00.000Z"
+			}
+		],
+		"liveVouchers": [
+			{
+				"id": "01a2c380-835e-7705-bdcc-6e1c797526c5",
+				"createdAt": "2026-12-29T20:31:49.086Z",
+				"code": "LIVE",
+				"until": "2100-01-01T00:00:00.000Z"
+			}
+		],
+		"notes": [
+			{
+				"id": "01a2c380-8364-74f0-adea-d408547b0bb6",
+				"createdAt": "2026-12-29T20:31:49.092Z",
+				"title": "Olá",
+				"locale": "en"
+			},
+			{
+				"id": "01a2c380-8370-70a5-bec7-7238ebfb7416",
+				"createdAt": "2026-12-29T20:31:49.104Z",
+				"title": "Second",
+				"locale": "pt"
+			}
+		],
+		"tickets": [
+			{
+				"id": 1,
+				"createdAt": "2026-12-29T20:31:49.077Z",
+				"title": "one"
+			},
+			{
+				"id": 2,
+				"createdAt": "2026-12-29T20:31:49.081Z",
+				"title": "two"
+			}
+		],
+		"deletedHighest": 3,
+		"cursors": [
+			{
+				"repository": "Users",
+				"query": {
+					"orderBy": [
+						{
+							"key": "name"
+						}
+					],
+					"limit": 2
+				},
+				"after": "eyJ2IjoxLCJrIjpbIm5hbWU6YXNjIiwiaWQ6YXNjIl0sImEiOlsiQmlhIiwiMDFhMmMzODAtODExYy03MjMyLWEwYTgtZDhjOWE0MGZkZDIzIl19",
+				"ids": [
+					"01a2c380-81b8-7564-bd9c-4a8bf1dcc859",
+					"01a2c380-8251-708d-a4b4-60058dfa0d36"
+				]
+			},
+			{
+				"repository": "Users",
+				"query": {
+					"orderBy": [
+						{
+							"key": "age",
+							"direction": "desc"
+						}
+					],
+					"limit": 2
+				},
+				"after": "eyJ2IjoxLCJrIjpbImFnZTpkZXNjIiwiaWQ6YXNjIl0sImEiOlszMSwiMDFhMmMzODAtODA3Ny03MjA4LWE1MWItZWU3MzYzZmU4MmRhIl19",
+				"ids": [
+					"01a2c380-811c-7232-a0a8-d8c9a40fdd23",
+					"01a2c380-81b8-7564-bd9c-4a8bf1dcc859"
+				]
+			},
+			{
+				"repository": "Posts",
+				"query": {
+					"orderBy": [
+						{
+							"key": "createdAt",
+							"direction": "desc"
+						}
+					],
+					"limit": 1
+				},
+				"after": "eyJ2IjoxLCJrIjpbImNyZWF0ZWRBdDpkZXNjIiwiaWQ6YXNjIl0sImEiOlsiMjAyNi0xMi0yOVQyMDozMTo0OS4wNjRaIiwiMDFhMmMzODAtODM0OC03NzQ4LWE0MDAtNzJlMzA2YjNkYTI1Il19",
+				"ids": [
+					"01a2c380-832d-7458-ae8e-4494b34c66eb"
+				]
+			}
+		],
+		"docs": {
+			"p1": {
+				"items": [
+					{
+						"id": "01a2c380-839e-742d-a583-97ee5a56dd5a",
+						"createdAt": "2026-12-29T20:31:49.150Z",
+						"projectId": "p1",
+						"number": 2,
+						"slug": "about",
+						"title": "Sao Tomé notes",
+						"body": "Sao Tomé notes: a walking guide of p1",
+						"secret": "secret of about in p1",
+						"notes": null
+					},
+					{
+						"id": "01a2c380-8379-7281-802a-fbb90e04a717",
+						"createdAt": "2026-12-29T20:31:49.113Z",
+						"projectId": "p1",
+						"number": 1,
+						"slug": "home",
+						"title": "São Paulo guide",
+						"body": "São Paulo guide: a walking guide of p1",
+						"secret": "secret of home in p1",
+						"notes": [
+							"first",
+							"ç"
+						]
+					}
+				],
+				"startsWithSao": [
+					"01a2c380-8379-7281-802a-fbb90e04a717",
+					"01a2c380-839e-742d-a583-97ee5a56dd5a"
+				],
+				"search": [
+					"01a2c380-8379-7281-802a-fbb90e04a717",
+					"01a2c380-839e-742d-a583-97ee5a56dd5a"
+				],
+				"cursor": {
+					"query": {
+						"orderBy": [
+							{
+								"key": "number"
+							}
+						],
+						"limit": 1
+					},
+					"after": "eyJ2IjoxLCJrIjpbIm51bWJlcjphc2MiLCJpZDphc2MiXSwiYSI6WzEsIjAxYTJjMzgwLTgzNzktNzI4MS04MDJhLWZiYjkwZTA0YTcxNyJdfQ",
+					"ids": [
+						"01a2c380-839e-742d-a583-97ee5a56dd5a"
+					]
+				},
+				"deletedHighest": 3
+			},
+			"p2": {
+				"items": [
+					{
+						"id": "01a2c380-83d8-7669-ac2e-0cbe3a4a936b",
+						"createdAt": "2026-12-29T20:31:49.208Z",
+						"projectId": "p2",
+						"number": 1,
+						"slug": "home",
+						"title": "São Paulo guide",
+						"body": "São Paulo guide: a walking guide of p2",
+						"secret": "secret of home in p2",
+						"notes": [
+							"first",
+							"ç"
+						]
+					},
+					{
+						"id": "01a2c380-83e5-76b5-a7b0-2071de6e541f",
+						"createdAt": "2026-12-29T20:31:49.221Z",
+						"projectId": "p2",
+						"number": 2,
+						"slug": "about",
+						"title": "Sao Tomé notes",
+						"body": "Sao Tomé notes: a walking guide of p2",
+						"secret": "secret of about in p2",
+						"notes": null
+					}
+				],
+				"startsWithSao": [
+					"01a2c380-83d8-7669-ac2e-0cbe3a4a936b",
+					"01a2c380-83e5-76b5-a7b0-2071de6e541f"
+				],
+				"search": [
+					"01a2c380-83d8-7669-ac2e-0cbe3a4a936b",
+					"01a2c380-83e5-76b5-a7b0-2071de6e541f"
+				],
+				"cursor": {
+					"query": {
+						"orderBy": [
+							{
+								"key": "number"
+							}
+						],
+						"limit": 1
+					},
+					"after": "eyJ2IjoxLCJrIjpbIm51bWJlcjphc2MiLCJpZDphc2MiXSwiYSI6WzEsIjAxYTJjMzgwLTgzZDgtNzY2OS1hYzJlLTBjYmUzYTRhOTM2YiJdfQ",
+					"ids": [
+						"01a2c380-83e5-76b5-a7b0-2071de6e541f"
+					]
+				},
+				"deletedHighest": 3
+			}
+		},
+		"accounts": {
+			"userId": "01a2c380-8077-7208-a51b-ee7363fe82da",
+			"email": "ana@example.com",
+			"password": "Not-a-real-password-27"
+		}
+	},
+	"dynamodb": {
+		"users": [
+			{
+				"id": "01a2c380-85cd-73bd-b982-d91b438f96b0",
+				"createdAt": "2026-12-29T20:31:49.709Z",
+				"version": 1,
+				"name": "Ana",
+				"slug": "ana",
+				"age": 31,
+				"active": true,
+				"balance": 10.5,
+				"tags": [
+					"a",
+					"é ç",
+					""
+				],
+				"address": {
+					"city": "Recife",
+					"zip": "50000-000"
+				},
+				"bornAt": "1995-04-01T12:00:00.000Z",
+				"phone": "********",
+				"nickname": "aninha",
+				"email": "ana@example.com",
+				"password": "********"
+			},
+			{
+				"id": "01a2c380-86fd-7157-bb4a-1b02c38c7a44",
+				"createdAt": "2026-12-29T20:31:50.013Z",
+				"updatedAt": "2026-12-29T20:31:50.321Z",
+				"version": 2,
+				"name": "Caio Lima",
+				"slug": "caio",
+				"tags": [],
+				"email": "caio@example.com",
+				"password": "********"
+			},
+			{
+				"id": "01a2c380-8667-777a-9f1d-458ec93c137a",
+				"createdAt": "2026-12-29T20:31:49.863Z",
+				"version": 1,
+				"name": "Bia",
+				"slug": "bia",
+				"age": 25,
+				"tags": [],
+				"email": "bia@example.com",
+				"password": "********"
+			},
+			{
+				"id": "01a2c380-8790-722e-a082-67ac44e69a32",
+				"createdAt": "2026-12-29T20:31:50.160Z",
+				"updatedAt": "2026-12-29T20:31:50.339Z",
+				"version": 3,
+				"name": "Duda",
+				"slug": "duda",
+				"age": 40,
+				"tags": [],
+				"email": "duda@example.com",
+				"password": "********"
+			},
+			{
+				"id": "01a2c380-8826-72d2-b4c8-34496da9bde9",
+				"createdAt": "2026-12-29T20:31:50.310Z",
+				"deletedAt": "2026-12-29T20:31:50.328Z",
+				"version": 2,
+				"name": "Eva",
+				"slug": "eva",
+				"age": 19,
+				"tags": [],
+				"email": "eva@example.com",
+				"password": "********"
+			}
+		],
+		"posts": [
+			{
+				"id": "01a2c380-884a-7166-b313-88b762c57c86",
+				"createdAt": "2026-12-29T20:31:50.346Z",
+				"updatedAt": "2026-12-29T20:31:50.367Z",
+				"author": {
+					"id": "01a2c380-85cd-73bd-b982-d91b438f96b0",
+					"createdAt": "2026-12-29T20:31:49.709Z",
+					"version": 1,
+					"name": "Ana",
+					"slug": "ana",
+					"age": 31,
+					"active": true,
+					"balance": 10.5,
+					"tags": [
+						"a",
+						"é ç",
+						""
+					],
+					"address": {
+						"city": "Recife",
+						"zip": "50000-000"
+					},
+					"bornAt": "1995-04-01T12:00:00.000Z",
+					"phone": "********",
+					"nickname": "aninha",
+					"email": "ana@example.com",
+					"password": "********"
+				},
+				"title": "First",
+				"views": 7,
+				"seq": 1
+			},
+			{
+				"id": "01a2c380-886d-7665-b6f3-36d8069014ff",
+				"createdAt": "2026-12-29T20:31:50.381Z",
+				"author": {
+					"id": "01a2c380-8667-777a-9f1d-458ec93c137a",
+					"createdAt": "2026-12-29T20:31:49.863Z",
+					"version": 1,
+					"name": "Bia",
+					"slug": "bia",
+					"age": 25,
+					"tags": [],
+					"email": "bia@example.com",
+					"password": "********"
+				},
+				"title": "Third",
+				"views": 0,
+				"seq": 3
+			},
+			{
+				"id": "01a2c380-8866-7305-a492-b15da007a7a4",
+				"createdAt": "2026-12-29T20:31:50.374Z",
+				"author": {
+					"id": "01a2c380-85cd-73bd-b982-d91b438f96b0",
+					"createdAt": "2026-12-29T20:31:49.709Z",
+					"version": 1,
+					"name": "Ana",
+					"slug": "ana",
+					"age": 31,
+					"active": true,
+					"balance": 10.5,
+					"tags": [
+						"a",
+						"é ç",
+						""
+					],
+					"address": {
+						"city": "Recife",
+						"zip": "50000-000"
+					},
+					"bornAt": "1995-04-01T12:00:00.000Z",
+					"phone": "********",
+					"nickname": "aninha",
+					"email": "ana@example.com",
+					"password": "********"
+				},
+				"title": "Second",
+				"views": 2,
+				"seq": 2
+			}
+		],
+		"vouchers": [
+			{
+				"id": "01a2c380-8875-7744-b380-a783730ef5a6",
+				"createdAt": "2026-12-29T20:31:50.389Z",
+				"code": "LIVE",
+				"until": "2100-01-01T00:00:00.000Z"
+			},
+			{
+				"id": "01a2c380-8879-77ba-bd25-e4d10fb06256",
+				"createdAt": "2026-12-29T20:31:50.393Z",
+				"code": "OVER",
+				"until": "2000-01-01T00:00:00.000Z"
+			}
+		],
+		"liveVouchers": [
+			{
+				"id": "01a2c380-8875-7744-b380-a783730ef5a6",
+				"createdAt": "2026-12-29T20:31:50.389Z",
+				"code": "LIVE",
+				"until": "2100-01-01T00:00:00.000Z"
+			}
+		],
+		"notes": [
+			{
+				"id": "01a2c380-887f-75bb-bd81-a913a5a5ad03",
+				"createdAt": "2026-12-29T20:31:50.399Z",
+				"title": "Olá",
+				"locale": "en"
+			},
+			{
+				"id": "01a2c380-8883-7350-9191-f7032fafe9ee",
+				"createdAt": "2026-12-29T20:31:50.403Z",
+				"title": "Second",
+				"locale": "pt"
+			}
+		],
+		"cursors": [
+			{
+				"repository": "Users",
+				"query": {
+					"orderBy": [
+						{
+							"key": "name"
+						}
+					],
+					"limit": 2
+				},
+				"after": "eyJ2IjoxLCJrIjpbIm5hbWU6YXNjIiwiaWQ6YXNjIl0sImEiOlsiQmlhIiwiMDFhMmMzODAtODY2Ny03NzdhLTlmMWQtNDU4ZWM5M2MxMzdhIl19",
+				"ids": [
+					"01a2c380-86fd-7157-bb4a-1b02c38c7a44",
+					"01a2c380-8790-722e-a082-67ac44e69a32"
+				]
+			},
+			{
+				"repository": "Users",
+				"query": {
+					"orderBy": [
+						{
+							"key": "age",
+							"direction": "desc"
+						}
+					],
+					"limit": 2
+				},
+				"after": "eyJ2IjoxLCJrIjpbImFnZTpkZXNjIiwiaWQ6YXNjIl0sImEiOlszMSwiMDFhMmMzODAtODVjZC03M2JkLWI5ODItZDkxYjQzOGY5NmIwIl19",
+				"ids": [
+					"01a2c380-8667-777a-9f1d-458ec93c137a",
+					"01a2c380-86fd-7157-bb4a-1b02c38c7a44"
+				]
+			},
+			{
+				"repository": "Posts",
+				"query": {
+					"orderBy": [
+						{
+							"key": "createdAt",
+							"direction": "desc"
+						}
+					],
+					"limit": 1
+				},
+				"after": "eyJ2IjoxLCJrIjpbImNyZWF0ZWRBdDpkZXNjIiwiaWQ6YXNjIl0sImEiOlsiMjAyNi0xMi0yOVQyMDozMTo1MC4zODFaIiwiMDFhMmMzODAtODg2ZC03NjY1LWI2ZjMtMzZkODA2OTAxNGZmIl19",
+				"ids": [
+					"01a2c380-8866-7305-a492-b15da007a7a4"
+				]
+			}
+		],
+		"docs": {
+			"p1": {
+				"items": [
+					{
+						"id": "01a2c380-8887-71b4-9038-0a92c4a259c0",
+						"createdAt": "2026-12-29T20:31:50.407Z",
+						"projectId": "p1",
+						"number": 1,
+						"slug": "home",
+						"title": "São Paulo guide",
+						"body": "São Paulo guide: a walking guide of p1",
+						"secret": "secret of home in p1",
+						"notes": [
+							"first",
+							"ç"
+						]
+					},
+					{
+						"id": "01a2c380-8898-759c-8f7b-7997c7b519b0",
+						"createdAt": "2026-12-29T20:31:50.424Z",
+						"projectId": "p1",
+						"number": 2,
+						"slug": "about",
+						"title": "Sao Tomé notes",
+						"body": "Sao Tomé notes: a walking guide of p1",
+						"secret": "secret of about in p1",
+						"notes": null
+					}
+				],
+				"startsWithSao": [
+					"01a2c380-8887-71b4-9038-0a92c4a259c0",
+					"01a2c380-8898-759c-8f7b-7997c7b519b0"
+				],
+				"cursor": {
+					"query": {
+						"orderBy": [
+							{
+								"key": "number"
+							}
+						],
+						"limit": 1
+					},
+					"after": "eyJ2IjoxLCJrIjpbIm51bWJlcjphc2MiLCJpZDphc2MiXSwiYSI6WzEsIjAxYTJjMzgwLTg4ODctNzFiNC05MDM4LTBhOTJjNGEyNTljMCJdfQ",
+					"ids": [
+						"01a2c380-8898-759c-8f7b-7997c7b519b0"
+					]
+				},
+				"deletedHighest": 3
+			},
+			"p2": {
+				"items": [
+					{
+						"id": "01a2c380-88d9-72ff-aa41-9d0300db13c8",
+						"createdAt": "2026-12-29T20:31:50.489Z",
+						"projectId": "p2",
+						"number": 1,
+						"slug": "home",
+						"title": "São Paulo guide",
+						"body": "São Paulo guide: a walking guide of p2",
+						"secret": "secret of home in p2",
+						"notes": [
+							"first",
+							"ç"
+						]
+					},
+					{
+						"id": "01a2c380-88e2-70bd-baf3-08d8b4a22cf3",
+						"createdAt": "2026-12-29T20:31:50.498Z",
+						"projectId": "p2",
+						"number": 2,
+						"slug": "about",
+						"title": "Sao Tomé notes",
+						"body": "Sao Tomé notes: a walking guide of p2",
+						"secret": "secret of about in p2",
+						"notes": null
+					}
+				],
+				"startsWithSao": [
+					"01a2c380-88d9-72ff-aa41-9d0300db13c8",
+					"01a2c380-88e2-70bd-baf3-08d8b4a22cf3"
+				],
+				"cursor": {
+					"query": {
+						"orderBy": [
+							{
+								"key": "number"
+							}
+						],
+						"limit": 1
+					},
+					"after": "eyJ2IjoxLCJrIjpbIm51bWJlcjphc2MiLCJpZDphc2MiXSwiYSI6WzEsIjAxYTJjMzgwLTg4ZDktNzJmZi1hYTQxLTlkMDMwMGRiMTNjOCJdfQ",
+					"ids": [
+						"01a2c380-88e2-70bd-baf3-08d8b4a22cf3"
+					]
+				},
+				"deletedHighest": 3
+			}
+		},
+		"accounts": {
+			"userId": "01a2c380-85cd-73bd-b982-d91b438f96b0",
+			"email": "ana@example.com",
+			"password": "Not-a-real-password-27"
+		}
+	},
+	"work": {
+		"sqlite": {
+			"accounts": {
+				"ana": {
+					"id": "01a2c380-8a49-70ae-be1f-983362e3c63f",
+					"email": "ana@example.com",
+					"token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ2ZXIiOjAsInNpZCI6IjAxYTJjMzgwLThhZGEtNzQ4My1hY2I0LThkMDAwYjIwNGQ5NiIsInN1YiI6IjAxYTJjMzgwLThhNDktNzBhZS1iZTFmLTk4MzM2MmUzYzYzZiIsInNjb3BlIjoicmVhZCIsImlhdCI6MTc5ODU3NjMxMSwiZXhwIjoyNzQ0NjU2MzExLCJpc3MiOiJzdG9yZWQifQ.xGpIf97crXKfvN0On-NnUIVyuLZiuY5goLO9XVhLHAQ",
+					"refreshToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzaW5jZSI6MTc5ODU3NjMxMDg1NywidmVyIjowLCJzaWQiOiIwMWEyYzM4MC04YWRhLTc0ODMtYWNiNC04ZDAwMGIyMDRkOTYiLCJnZW4iOjAsImp0aSI6IjAxYTJjMzgwLThhZGUtNzI2Ny04NTM4LTY4YmZiNDYzYTEyNyIsInN1YiI6IjAxYTJjMzgwLThhNDktNzBhZS1iZTFmLTk4MzM2MmUzYzYzZiIsInNjb3BlIjoiIiwiaWF0IjoxNzk4NTc2MzExLCJleHAiOjI3NDQ2NTYzMTEsImlzcyI6InN0b3JlZCIsInVzZSI6InJlZnJlc2g6VXNlciJ9.gdDcOSsj1T5E_PPzkIdFQYJgv3y9krIQdxMEe-5gDds"
+				},
+				"bia": {
+					"id": "01a2c380-8b82-75fa-a1f8-27220d10e7b1",
+					"email": "bia@example.com",
+					"secret": "WXW6HGMBSRT3VX62RIKHJ6HP2D3V7ABJ",
+					"recoveryCodes": [
+						"TCRM-TBP3-PVBU-PPUK",
+						"3S22-AMHI-GQDM-NPRB",
+						"WIPS-NPCD-IXOR-EGEW",
+						"5UVT-DUY5-OJFP-ZAHP",
+						"KC6Z-7H23-IOTG-VRG7",
+						"5ZKU-NWKJ-5TAO-DEIY",
+						"3KWS-LOYQ-O3CA-2BI3",
+						"3EUT-J74I-IU2X-QV6E",
+						"7DFQ-4IOY-POMF-R7MO",
+						"FPGG-HVGH-L4GI-2KA5"
+					],
+					"openChallenge": "JtYSlL1-Z8XCa2QR28LWA_8QXuzxUCwcF1seJjeyO-U"
+				},
+				"reset": {
+					"used": "HEUDarHnxd2f3e7IZtVcqgh_H7bi7HzfIJ3foQKQfXU",
+					"open": "1SMQNwZX3oOQr0jXuBl7ULn55GPGLllHMxXvCZaGtws",
+					"email": "duda@example.com"
+				},
+				"link": {
+					"used": {
+						"token": "OenpLrNpzhMc2zj_V-jaBL2n88WUruUXd1jzRRRAA2Y",
+						"cookie": "__Host-email-link=eaVSBswtrcGKVNHoYJ9byZaAUzgbHgBi_2NTYK7SubA"
+					},
+					"open": {
+						"token": "6QtZ6YL8FahtEaXHPlVp6kyqdxpRBgnL7JQOTRUCqsk",
+						"cookie": "__Host-email-link=B75bwArIGIBwVmf-RP7cpT44te3XuBU5a3in60A0zSg"
+					},
+					"token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIwMWEyYzM4MC05NTMyLTc0MzEtYmU4Zi1jZjJhMTVlODRjMjQiLCJzY29wZSI6IiIsImlhdCI6MTc5ODU3NjMxMywiZXhwIjoyNzQ0NjU2MzEzfQ.GHdh7uw5Jmz4HBkSYxuyBMAw0BnRk7KQSYRTUfsbwp8"
+				},
+				"invite": {
+					"used": "01a2c380-9725-71ad-80b6-029b3f1e7b58.61h1vwoWjM9NNeKgq4E5XMBtnwZRINGw41dCzrDjn2o",
+					"open": "01a2c380-9741-733e-af03-2fbe23985b55.enxalOtJVoTzIA3RP3hNpzHntKrX6uH8gy7XZmACktE",
+					"account": "01a2c380-971d-7095-8a12-0201dd7c00af",
+					"workspaceId": "01a2c380-9586-73e5-ab94-2b9bc021d86f"
+				},
+				"apiKey": "stored_fixture_GdCNGZ4iQiku2JYpyD8qM1X83zsLT272Q2wn2LkO888_01a2c380-9751-75f2-bb9a-ee233e999cf9",
+				"expiringKey": "stored_fixture_KZGd41nFGVMXMVn8yV4-YQiyXasdT7osKrh-k8ZWvm0_01a2c380-9754-75c4-bd5c-7a5710a6d610",
+				"revokedKey": "stored_fixture_iSwROGpIXs2mCmkioy0ORsRebyCcamOCvmsbg1zROWk_01a2c380-9755-76ba-afc9-44df25d0de1f",
+				"kai": {
+					"id": "01a2c380-8e89-7611-9773-65d13cbd5c68",
+					"email": "kai@example.com",
+					"secret": "R743ESJIX2LXOSKYPDKBJHZJOUFAIZSG"
+				},
+				"change": {
+					"used": {
+						"id": "01a2c380-9019-741c-a8e5-e47856d4003e",
+						"token": "OlLSn7Xet6JNDQawf-N4XwaShhY1UpM1xEFZgU9Rzbw"
+					},
+					"open": {
+						"id": "01a2c380-919f-73ec-b284-6620dcfd7f53",
+						"token": "k9Y8KmZ_sOAeOPraSUp2lAAFCHaEdCdJiSagEDKV1nc"
+					}
+				},
+				"identity": {
+					"issuer": "https://id.stored.test",
+					"subject": "subject-1"
+				},
+				"devices": [
+					{
+						"id": "01a2c380-8ada-7483-acb4-8d000b204d96",
+						"createdAt": "2026-12-29T20:31:51.002Z",
+						"subject": "01a2c380-8a49-70ae-be1f-983362e3c63f",
+						"generation": "********",
+						"label": "a browser",
+						"address": "203.0.113.7"
+					},
+					{
+						"id": "01a2c380-8d01-768f-b24f-1b8a03196a24",
+						"createdAt": "2026-12-29T20:31:51.553Z",
+						"subject": "01a2c380-8b82-75fa-a1f8-27220d10e7b1",
+						"generation": "********",
+						"label": "a browser",
+						"address": "203.0.113.7"
+					}
+				],
+				"members": [
+					{
+						"id": "01a2c380-9588-7356-aaae-9d690a489034",
+						"createdAt": "2026-12-29T20:31:53.736Z",
+						"version": 1,
+						"teamId": "01a2c380-9586-73e5-ab94-2b9bc021d86f",
+						"memberId": "01a2c380-8a49-70ae-be1f-983362e3c63f",
+						"role": "boss",
+						"membership": "[\"01a2c380-9586-73e5-ab94-2b9bc021d86f\",\"01a2c380-8a49-70ae-be1f-983362e3c63f\"]"
+					},
+					{
+						"id": "01a2c380-974f-7169-b5dd-c672aa4bcfd0",
+						"createdAt": "2026-12-29T20:31:54.191Z",
+						"version": 1,
+						"teamId": "01a2c380-9586-73e5-ab94-2b9bc021d86f",
+						"memberId": "01a2c380-9661-7238-a7e6-bb4312cb3f50",
+						"role": "writer",
+						"membership": "[\"01a2c380-9586-73e5-ab94-2b9bc021d86f\",\"01a2c380-9661-7238-a7e6-bb4312cb3f50\"]"
+					}
+				]
+			},
+			"delivery": {
+				"ran": [
+					"receipt:tick",
+					"receipt:done",
+					"broken",
+					"place:tea",
+					"place:coffee",
+					"slow",
+					"hold"
+				],
+				"deliveries": [
+					{
+						"id": "01a2c380-90d7-7688-8f17-f20579ec433f",
+						"createdAt": "2026-12-29T20:31:52.535Z",
+						"updatedAt": "2026-12-29T20:31:52.552Z",
+						"version": 3,
+						"kind": "job",
+						"queue": "default",
+						"target": "sendVerify",
+						"status": "done",
+						"dueAt": "2027-12-29T20:31:52.552Z",
+						"attempts": 1,
+						"payload": {
+							"email": "iris@example.com",
+							"noticeAt": "2026-12-29T20:31:52.528Z"
+						}
+					},
+					{
+						"id": "01a2c380-90d9-76dc-b51f-c0b70f9cba90",
+						"createdAt": "2026-12-29T20:31:52.537Z",
+						"updatedAt": "2026-12-29T20:31:52.561Z",
+						"version": 3,
+						"kind": "job",
+						"queue": "default",
+						"target": "sendVerify",
+						"status": "done",
+						"dueAt": "2027-12-29T20:31:52.561Z",
+						"attempts": 1,
+						"payload": {
+							"email": "iris.new@example.com",
+							"account": "01a2c380-9019-741c-a8e5-e47856d4003e",
+							"seal": "827d2c671df961435d691a5f0eb0554f29ba4cd9f25f1b832e992f9c64724192",
+							"requestedAt": "2026-12-29T20:31:52.528Z",
+							"expiresAt": "2026-12-29T21:31:52.528Z"
+						}
+					},
+					{
+						"id": "01a2c380-90dd-7266-8020-643d6b1b6c41",
+						"createdAt": "2026-12-29T20:31:52.541Z",
+						"updatedAt": "2026-12-29T20:31:52.556Z",
+						"version": 3,
+						"kind": "job",
+						"queue": "default",
+						"target": "receipt",
+						"status": "done",
+						"dueAt": "2027-12-29T20:31:52.556Z",
+						"attempts": 1,
+						"payload": {
+							"note": "tick"
+						},
+						"key": "schedule:tick:2026-12-29T20:30:00.000Z"
+					},
+					{
+						"id": "01a2c380-9240-72a7-a0bc-ca4300fdf1fe",
+						"createdAt": "2026-12-29T20:31:52.896Z",
+						"updatedAt": "2026-12-29T20:31:52.906Z",
+						"version": 3,
+						"kind": "job",
+						"queue": "default",
+						"target": "sendVerify",
+						"status": "done",
+						"dueAt": "2027-12-29T20:31:52.906Z",
+						"attempts": 1,
+						"payload": {
+							"email": "jo@example.com",
+							"noticeAt": "2026-12-29T20:31:52.895Z"
+						}
+					},
+					{
+						"id": "01a2c380-9243-75ff-9d8f-1cc55f1b5dce",
+						"createdAt": "2026-12-29T20:31:52.899Z",
+						"updatedAt": "2026-12-29T20:31:52.910Z",
+						"version": 3,
+						"kind": "job",
+						"queue": "default",
+						"target": "sendVerify",
+						"status": "done",
+						"dueAt": "2027-12-29T20:31:52.910Z",
+						"attempts": 1,
+						"payload": {
+							"email": "jo.new@example.com",
+							"account": "01a2c380-919f-73ec-b284-6620dcfd7f53",
+							"seal": "4d4f5c62a7ae5d5757093be7a231c72e87dcea8b5c2a24b2d1d5a5b1e2c03f1f",
+							"requestedAt": "2026-12-29T20:31:52.895Z",
+							"expiresAt": "2026-12-29T21:31:52.895Z"
+						}
+					},
+					{
+						"id": "01a2c380-942c-75b8-828f-d0edfb5a6376",
+						"createdAt": "2026-12-29T20:31:53.388Z",
+						"updatedAt": "2026-12-29T20:31:53.403Z",
+						"version": 3,
+						"kind": "job",
+						"queue": "default",
+						"target": "sendReset",
+						"status": "done",
+						"dueAt": "2027-12-29T20:31:53.403Z",
+						"attempts": 1,
+						"payload": {
+							"email": "cid@example.com",
+							"requestedAt": "2026-12-29T20:31:53.388Z",
+							"expiresAt": "2026-12-29T20:46:53.388Z"
+						}
+					},
+					{
+						"id": "01a2c380-942f-74e7-9eff-42fbba3d45dc",
+						"createdAt": "2026-12-29T20:31:53.391Z",
+						"updatedAt": "2026-12-29T20:31:53.406Z",
+						"version": 3,
+						"kind": "job",
+						"queue": "default",
+						"target": "sendReset",
+						"status": "done",
+						"dueAt": "2027-12-29T20:31:53.406Z",
+						"attempts": 1,
+						"payload": {
+							"email": "duda@example.com",
+							"requestedAt": "2026-12-29T20:31:53.391Z",
+							"expiresAt": "2026-12-29T20:46:53.391Z"
+						}
+					},
+					{
+						"id": "01a2c380-9530-72cf-b868-aa03bd21c063",
+						"createdAt": "2026-12-29T20:31:53.648Z",
+						"updatedAt": "2026-12-29T20:31:53.666Z",
+						"version": 3,
+						"kind": "job",
+						"queue": "default",
+						"target": "sendReset",
+						"status": "done",
+						"dueAt": "2027-12-29T20:31:53.666Z",
+						"attempts": 1,
+						"payload": {
+							"email": "cid@example.com",
+							"changedAt": "2026-12-29T20:31:53.647Z"
+						}
+					},
+					{
+						"id": "01a2c380-9536-76c7-ab26-8a97ff3b335f",
+						"createdAt": "2026-12-29T20:31:53.654Z",
+						"updatedAt": "2026-12-29T20:31:53.671Z",
+						"version": 3,
+						"kind": "job",
+						"queue": "default",
+						"target": "sendLink",
+						"status": "done",
+						"dueAt": "2027-12-29T20:31:53.671Z",
+						"attempts": 1,
+						"payload": {
+							"email": "eva@example.com",
+							"browser": "c352cc532c72e193a939158f6810816c23182a7d8c989aeaec7873536ba98b6d",
+							"requestedAt": "2026-12-29T20:31:53.652Z",
+							"expiresAt": "2026-12-29T20:46:53.652Z"
+						}
+					},
+					{
+						"id": "01a2c380-954c-727a-958b-4aa8cd28764e",
+						"createdAt": "2026-12-29T20:31:53.676Z",
+						"updatedAt": "2026-12-29T20:31:53.704Z",
+						"version": 3,
+						"kind": "job",
+						"queue": "default",
+						"target": "sendLink",
+						"status": "done",
+						"dueAt": "2027-12-29T20:31:53.704Z",
+						"attempts": 1,
+						"payload": {
+							"email": "fabi@example.com",
+							"browser": "ce7a63668b06961df81d4c2796f5ba4c99f29a7ed514ab61f4278472c67d8284",
+							"requestedAt": "2026-12-29T20:31:53.675Z",
+							"expiresAt": "2026-12-29T20:46:53.675Z"
+						}
+					},
+					{
+						"id": "01a2c380-972b-7475-8449-1f51e1c8ecda",
+						"createdAt": "2026-12-29T20:31:54.155Z",
+						"updatedAt": "2026-12-29T20:31:54.174Z",
+						"version": 3,
+						"kind": "job",
+						"queue": "default",
+						"target": "sendInvite",
+						"status": "done",
+						"dueAt": "2027-12-29T20:31:54.174Z",
+						"attempts": 1,
+						"payload": {
+							"invitationId": "01a2c380-9725-71ad-80b6-029b3f1e7b58"
+						}
+					},
+					{
+						"id": "01a2c380-9742-7708-b58a-beda9576e888",
+						"createdAt": "2026-12-29T20:31:54.178Z",
+						"updatedAt": "2026-12-29T20:31:54.184Z",
+						"version": 3,
+						"kind": "job",
+						"queue": "default",
+						"target": "sendInvite",
+						"status": "done",
+						"dueAt": "2027-12-29T20:31:54.184Z",
+						"attempts": 1,
+						"payload": {
+							"invitationId": "01a2c380-9741-733e-af03-2fbe23985b55"
+						}
+					},
+					{
+						"id": "01a2c380-975c-74a8-8c87-129ac3639b90",
+						"createdAt": "2026-12-29T20:31:54.204Z",
+						"updatedAt": "2026-12-29T20:31:54.211Z",
+						"version": 3,
+						"kind": "job",
+						"queue": "default",
+						"target": "receipt",
+						"status": "done",
+						"dueAt": "2027-12-29T20:31:54.211Z",
+						"attempts": 1,
+						"payload": {
+							"note": "done"
+						},
+						"key": "receipt:done"
+					},
+					{
+						"id": "01a2c380-975d-7419-b376-ba59f6683770",
+						"createdAt": "2026-12-29T20:31:54.205Z",
+						"updatedAt": "2026-12-29T20:31:54.213Z",
+						"version": 3,
+						"kind": "job",
+						"queue": "default",
+						"target": "broken",
+						"status": "dead",
+						"dueAt": "2026-12-29T20:31:54.213Z",
+						"attempts": 1,
+						"payload": {},
+						"lastError": "DeliveryRejected: never succeeds"
+					},
+					{
+						"id": "01a2c380-978a-77bd-8033-ed9a5dee7918",
+						"createdAt": "2026-12-29T20:31:54.250Z",
+						"updatedAt": "2026-12-29T20:31:54.267Z",
+						"version": 4,
+						"kind": "publish",
+						"queue": "events",
+						"target": "broker",
+						"status": "done",
+						"dueAt": "2027-12-29T20:31:54.267Z",
+						"attempts": 1,
+						"payload": {
+							"topic": "t",
+							"event": {
+								"name": "confirmed",
+								"command": "Shop",
+								"operation": "confirm",
+								"entity": {
+									"id": "01a2c380-9786-725d-858e-509fc93f0088",
+									"createdAt": "2026-12-29T20:31:54.246Z",
+									"item": "milk",
+									"status": "confirmed",
+									"updatedAt": "2026-12-29T20:31:54.248Z"
+								}
+							}
+						}
+					},
+					{
+						"id": "01a2c380-978b-7223-bb3b-f6fbd5c6da44",
+						"createdAt": "2026-12-29T20:31:54.251Z",
+						"updatedAt": "2026-12-29T20:31:54.259Z",
+						"version": 3,
+						"kind": "publish",
+						"queue": "events",
+						"target": "broker",
+						"status": "done",
+						"dueAt": "2027-12-29T20:31:54.259Z",
+						"attempts": 1,
+						"payload": {
+							"topic": "t",
+							"event": {
+								"name": "placed",
+								"command": "Shop",
+								"operation": "confirm",
+								"entity": {
+									"id": "01a2c380-9786-725d-858e-509fc93f0088",
+									"createdAt": "2026-12-29T20:31:54.246Z",
+									"item": "milk",
+									"status": "confirmed",
+									"updatedAt": "2026-12-29T20:31:54.248Z"
+								}
+							}
+						},
+						"next": "01a2c380-978a-77bd-8033-ed9a5dee7918"
+					},
+					{
+						"id": "01a2c380-978b-7224-a23d-2129d00723ea",
+						"createdAt": "2026-12-29T20:31:54.251Z",
+						"version": 1,
+						"kind": "subscription",
+						"queue": "default",
+						"target": "noteConfirmed",
+						"status": "pending",
+						"dueAt": "2026-12-29T20:31:54.251Z",
+						"attempts": 0,
+						"payload": {
+							"topic": "Order.confirmed",
+							"event": {
+								"name": "confirmed",
+								"command": "Shop",
+								"operation": "confirm",
+								"entity": {
+									"id": "01a2c380-9786-725d-858e-509fc93f0088",
+									"createdAt": "2026-12-29T20:31:54.246Z",
+									"item": "milk",
+									"status": "confirmed",
+									"updatedAt": "2026-12-29T20:31:54.248Z"
+								}
+							}
+						}
+					},
+					{
+						"id": "01a2c380-9790-7466-8308-094c964f7821",
+						"createdAt": "2026-12-29T20:31:54.256Z",
+						"updatedAt": "2026-12-29T20:31:54.275Z",
+						"version": 3,
+						"kind": "publish",
+						"queue": "events",
+						"target": "broker",
+						"status": "pending",
+						"dueAt": "2026-12-29T20:32:04.275Z",
+						"attempts": 1,
+						"payload": {
+							"topic": "t",
+							"event": {
+								"name": "placed",
+								"command": "Shop",
+								"operation": "confirm",
+								"entity": {
+									"id": "01a2c380-9786-725d-858e-509fc93f0088",
+									"createdAt": "2026-12-29T20:31:54.246Z",
+									"item": "milk",
+									"status": "confirmed",
+									"updatedAt": "2026-12-29T20:31:54.248Z"
+								}
+							},
+							"endpoint": "01a2c380-9783-726b-b880-8845b2f3afc7",
+							"occurredAt": "2026-12-29T20:31:54.251Z"
+						},
+						"key": "01a2c380-978b-7223-bb3b-f6fbd5c6da44:a77f46d83ec48c4e56c241ffc157b1a389bcea44adf4e2a084835ebe781bbf0f",
+						"lastError": "WebhookDeliveryFailed: The webhook endpoint at \"hooks.stored.test\" could not be reached."
+					},
+					{
+						"id": "01a2c380-979a-77cc-a71f-c4b49861a1c5",
+						"createdAt": "2026-12-29T20:31:54.266Z",
+						"updatedAt": "2026-12-29T20:31:54.277Z",
+						"version": 3,
+						"kind": "publish",
+						"queue": "events",
+						"target": "broker",
+						"status": "pending",
+						"dueAt": "2026-12-29T20:32:04.277Z",
+						"attempts": 1,
+						"payload": {
+							"topic": "t",
+							"event": {
+								"name": "confirmed",
+								"command": "Shop",
+								"operation": "confirm",
+								"entity": {
+									"id": "01a2c380-9786-725d-858e-509fc93f0088",
+									"createdAt": "2026-12-29T20:31:54.246Z",
+									"item": "milk",
+									"status": "confirmed",
+									"updatedAt": "2026-12-29T20:31:54.248Z"
+								}
+							},
+							"endpoint": "01a2c380-9783-726b-b880-8845b2f3afc7",
+							"occurredAt": "2026-12-29T20:31:54.250Z"
+						},
+						"key": "01a2c380-978a-77bd-8033-ed9a5dee7918:a77f46d83ec48c4e56c241ffc157b1a389bcea44adf4e2a084835ebe781bbf0f",
+						"lastError": "WebhookDeliveryFailed: The webhook endpoint at \"hooks.stored.test\" could not be reached."
+					},
+					{
+						"id": "01a2c380-97a9-7497-8f86-d00b76277453",
+						"createdAt": "2026-12-29T20:31:54.281Z",
+						"version": 1,
+						"kind": "job",
+						"queue": "default",
+						"target": "receipt",
+						"status": "pending",
+						"dueAt": "2026-12-29T20:31:54.281Z",
+						"attempts": 0,
+						"payload": {
+							"note": "pending"
+						},
+						"key": "receipt:pending"
+					},
+					{
+						"id": "01a2c380-97ac-7548-8446-b6a6f8a97c3f",
+						"createdAt": "2026-12-29T20:31:54.284Z",
+						"version": 1,
+						"kind": "publish",
+						"queue": "events",
+						"target": "broker",
+						"status": "held",
+						"dueAt": "2026-12-29T20:31:54.284Z",
+						"attempts": 0,
+						"payload": {
+							"topic": "t",
+							"event": {
+								"name": "confirmed",
+								"command": "Shop",
+								"operation": "confirm",
+								"entity": {
+									"id": "01a2c380-976e-71bc-9e98-fe5fed5711c7",
+									"createdAt": "2026-12-29T20:31:54.222Z",
+									"item": "tea",
+									"status": "confirmed",
+									"updatedAt": "2026-12-29T20:31:54.283Z"
+								}
+							}
+						}
+					},
+					{
+						"id": "01a2c380-97ac-7549-a0d9-a3683249b6b4",
+						"createdAt": "2026-12-29T20:31:54.284Z",
+						"version": 1,
+						"kind": "publish",
+						"queue": "events",
+						"target": "broker",
+						"status": "pending",
+						"dueAt": "2026-12-29T20:31:54.284Z",
+						"attempts": 0,
+						"payload": {
+							"topic": "t",
+							"event": {
+								"name": "placed",
+								"command": "Shop",
+								"operation": "confirm",
+								"entity": {
+									"id": "01a2c380-976e-71bc-9e98-fe5fed5711c7",
+									"createdAt": "2026-12-29T20:31:54.222Z",
+									"item": "tea",
+									"status": "confirmed",
+									"updatedAt": "2026-12-29T20:31:54.283Z"
+								}
+							}
+						},
+						"next": "01a2c380-97ac-7548-8446-b6a6f8a97c3f"
+					},
+					{
+						"id": "01a2c380-97ad-7248-a1c7-3a29dfdb98a3",
+						"createdAt": "2026-12-29T20:31:54.285Z",
+						"version": 1,
+						"kind": "subscription",
+						"queue": "default",
+						"target": "noteConfirmed",
+						"status": "pending",
+						"dueAt": "2026-12-29T20:31:54.285Z",
+						"attempts": 0,
+						"payload": {
+							"topic": "Order.confirmed",
+							"event": {
+								"name": "confirmed",
+								"command": "Shop",
+								"operation": "confirm",
+								"entity": {
+									"id": "01a2c380-976e-71bc-9e98-fe5fed5711c7",
+									"createdAt": "2026-12-29T20:31:54.222Z",
+									"item": "tea",
+									"status": "confirmed",
+									"updatedAt": "2026-12-29T20:31:54.283Z"
+								}
+							}
+						}
+					},
+					{
+						"id": "01a2c380-97ae-7205-96e0-7481e7d09565",
+						"createdAt": "2026-12-29T20:31:54.286Z",
+						"updatedAt": "2026-12-29T20:31:54.287Z",
+						"version": 2,
+						"kind": "job",
+						"queue": "slow",
+						"target": "slow",
+						"status": "pending",
+						"dueAt": "2026-12-29T20:36:54.287Z",
+						"attempts": 1,
+						"payload": {},
+						"claimedBy": "stored:cec63da1-b666-4863-a27d-0a89ecfec696"
+					}
+				],
+				"placed": {
+					"id": "01a2c380-976e-71bc-9e98-fe5fed5711c7"
+				},
+				"orderId": "01a2c380-976e-71bc-9e98-fe5fed5711c7",
+				"audit": [
+					{
+						"id": "01a2c380-9771-7753-b5f8-0c7c8ef2d278",
+						"createdAt": "2026-12-29T20:31:54.225Z",
+						"entity": "Order",
+						"entityId": "01a2c380-976e-71bc-9e98-fe5fed5711c7",
+						"action": "create",
+						"operation": "Shop.place",
+						"useCase": "Place",
+						"actor": "anonymous",
+						"scopes": [],
+						"tenant": "",
+						"changes": [
+							{
+								"key": "item",
+								"after": "tea"
+							},
+							{
+								"key": "status",
+								"after": "placed"
+							}
+						],
+						"previous": "held",
+						"keptUntil": "2036-12-26T20:31:54.225Z"
+					},
+					{
+						"id": "01a2c380-9777-73d1-82a3-62a69f902ba2",
+						"createdAt": "2026-12-29T20:31:54.231Z",
+						"entity": "Order",
+						"entityId": "01a2c380-9776-7370-bfea-1a34761e39e3",
+						"action": "create",
+						"operation": "Shop.place",
+						"useCase": "Place",
+						"actor": "caller",
+						"principal": "ana",
+						"scopes": [
+							"read"
+						],
+						"tenant": "",
+						"changes": [
+							{
+								"key": "item",
+								"after": "coffee"
+							},
+							{
+								"key": "status",
+								"after": "placed"
+							}
+						],
+						"previous": "held",
+						"keptUntil": "2036-12-26T20:31:54.231Z"
+					},
+					{
+						"id": "01a2c380-9779-7002-b0de-a71ceec0fdab",
+						"createdAt": "2026-12-29T20:31:54.233Z",
+						"entity": "Order",
+						"entityId": "01a2c380-9778-77f5-b53c-0f850aa186ca",
+						"action": "create",
+						"actor": "system",
+						"scopes": [],
+						"name": "import",
+						"tenant": "",
+						"changes": [
+							{
+								"key": "item",
+								"after": "rice"
+							},
+							{
+								"key": "status",
+								"after": "placed"
+							}
+						],
+						"previous": "held",
+						"keptUntil": "2036-12-26T20:31:54.233Z"
+					},
+					{
+						"id": "01a2c380-977b-7012-8c61-48e853ace85b",
+						"createdAt": "2026-12-29T20:31:54.235Z",
+						"entity": "Order",
+						"entityId": "01a2c380-9778-77f5-b53c-0f850aa186ca",
+						"action": "delete",
+						"actor": "system",
+						"scopes": [],
+						"tenant": "",
+						"changes": [],
+						"previous": "held",
+						"keptUntil": "2036-12-26T20:31:54.235Z"
+					},
+					{
+						"id": "01a2c380-977d-7723-bd5f-1d60beb90347",
+						"createdAt": "2026-12-29T20:31:54.237Z",
+						"entity": "Order",
+						"entityId": "01a2c380-9778-77f5-b53c-0f850aa186ca",
+						"action": "restore",
+						"actor": "system",
+						"scopes": [],
+						"tenant": "",
+						"changes": [],
+						"previous": "held",
+						"keptUntil": "2036-12-26T20:31:54.237Z"
+					},
+					{
+						"id": "01a2c380-977f-7727-aa54-de744868ce0e",
+						"createdAt": "2026-12-29T20:31:54.239Z",
+						"entity": "Order",
+						"entityId": "01a2c380-977e-75da-aca4-73c9fcb85a81",
+						"action": "create",
+						"actor": "system",
+						"scopes": [],
+						"tenant": "",
+						"changes": [
+							{
+								"key": "item",
+								"after": "salt"
+							},
+							{
+								"key": "status",
+								"after": "placed"
+							}
+						],
+						"previous": "held",
+						"keptUntil": "2036-12-26T20:31:54.239Z"
+					},
+					{
+						"id": "01a2c380-9781-72eb-88e8-1b661b386f4c",
+						"createdAt": "2026-12-29T20:31:54.241Z",
+						"entity": "Order",
+						"entityId": "01a2c380-977e-75da-aca4-73c9fcb85a81",
+						"action": "delete",
+						"actor": "system",
+						"scopes": [],
+						"tenant": "",
+						"changes": [],
+						"previous": "held",
+						"keptUntil": "2036-12-26T20:31:54.241Z"
+					},
+					{
+						"id": "01a2c380-9786-725e-8d8d-31a945b3914a",
+						"createdAt": "2026-12-29T20:31:54.246Z",
+						"entity": "Order",
+						"entityId": "01a2c380-9786-725d-858e-509fc93f0088",
+						"action": "create",
+						"actor": "system",
+						"scopes": [],
+						"tenant": "",
+						"changes": [
+							{
+								"key": "item",
+								"after": "milk"
+							},
+							{
+								"key": "status",
+								"after": "placed"
+							}
+						],
+						"previous": "held",
+						"keptUntil": "2036-12-26T20:31:54.246Z"
+					},
+					{
+						"id": "01a2c380-9789-7049-ba11-2d7622234dc3",
+						"createdAt": "2026-12-29T20:31:54.249Z",
+						"entity": "Order",
+						"entityId": "01a2c380-9786-725d-858e-509fc93f0088",
+						"action": "update",
+						"operation": "Shop.confirm",
+						"useCase": "Confirm",
+						"actor": "system",
+						"scopes": [],
+						"tenant": "",
+						"changes": [
+							{
+								"key": "status",
+								"before": "placed",
+								"after": "confirmed"
+							}
+						],
+						"previous": "held",
+						"keptUntil": "2036-12-26T20:31:54.249Z"
+					},
+					{
+						"id": "01a2c380-97ac-7547-b1ad-0c9278af998c",
+						"createdAt": "2026-12-29T20:31:54.284Z",
+						"entity": "Order",
+						"entityId": "01a2c380-976e-71bc-9e98-fe5fed5711c7",
+						"action": "update",
+						"operation": "Shop.confirm",
+						"useCase": "Confirm",
+						"actor": "system",
+						"scopes": [],
+						"tenant": "",
+						"changes": [
+							{
+								"key": "status",
+								"before": "placed",
+								"after": "confirmed"
+							}
+						],
+						"previous": "held",
+						"keptUntil": "2036-12-26T20:31:54.283Z"
+					}
+				],
+				"endpoints": [
+					{
+						"id": "01a2c380-9783-726b-b880-8845b2f3afc7",
+						"createdAt": "2026-12-29T20:31:54.243Z",
+						"updatedAt": "2026-12-29T20:31:54.245Z",
+						"version": 2,
+						"url": "https://hooks.stored.test/in",
+						"topics": [
+							"t"
+						],
+						"active": true,
+						"secret": "********",
+						"failures": 0
+					}
+				]
+			}
+		},
+		"postgres": {
+			"accounts": {
+				"ana": {
+					"id": "01a2c380-9b19-71c5-a597-6ff82416c574",
+					"email": "ana@example.com",
+					"token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ2ZXIiOjAsInNpZCI6IjAxYTJjMzgwLTliYjEtNzU3Yi1hYjUyLWQxODE0YWNjMDc4NyIsInN1YiI6IjAxYTJjMzgwLTliMTktNzFjNS1hNTk3LTZmZjgyNDE2YzU3NCIsInNjb3BlIjoicmVhZCIsImlhdCI6MTc5ODU3NjMxNSwiZXhwIjoyNzQ0NjU2MzE1LCJpc3MiOiJzdG9yZWQifQ.UR-DjIzBW_0v9xUfa_IoZvw9Y7Ebr9WCaLiHFu7Wcsw",
+					"refreshToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzaW5jZSI6MTc5ODU3NjMxNTE2MSwidmVyIjowLCJzaWQiOiIwMWEyYzM4MC05YmIxLTc1N2ItYWI1Mi1kMTgxNGFjYzA3ODciLCJnZW4iOjAsImp0aSI6IjAxYTJjMzgwLTliYjQtNzc4OS05NWMwLWZkMWViN2QwN2ZlMyIsInN1YiI6IjAxYTJjMzgwLTliMTktNzFjNS1hNTk3LTZmZjgyNDE2YzU3NCIsInNjb3BlIjoiIiwiaWF0IjoxNzk4NTc2MzE1LCJleHAiOjI3NDQ2NTYzMTUsImlzcyI6InN0b3JlZCIsInVzZSI6InJlZnJlc2g6VXNlciJ9.LyfezYQmnDpSPueh7lEKunwb2uPPSltSixgZLurMAos"
+				},
+				"bia": {
+					"id": "01a2c380-9ce9-72d6-a23a-0852b7ce08ee",
+					"email": "bia@example.com",
+					"secret": "HG4G2GXZTUCDAU2HMXHDWUA37ZVN3XYE",
+					"recoveryCodes": [
+						"V62M-VZD7-RPZW-CPUQ",
+						"STPR-EXKF-F3BW-CSM3",
+						"N44F-RGPA-4U4I-VQVL",
+						"YWU5-TLMA-PZAO-ER4C",
+						"ZC4V-BLXC-X5VZ-GZLN",
+						"OSZW-HZRR-XOLU-NCLR",
+						"XAJL-BVK3-GHNI-W3XG",
+						"STQP-J6Z2-UY7P-NQXK",
+						"Y5FS-X6J5-KLBG-RONN",
+						"27Q5-T4E4-BQZ4-2UXG"
+					],
+					"openChallenge": "GMTgXOK6rtZp3Cgrfjuds3dTDvVCmS0fnacGEpSChrQ"
+				},
+				"reset": {
+					"used": "Doc1IfaGHEqUG8dXhYzbyWeQ8bKy4hEyOv36XQ9O-rU",
+					"open": "HKBXvUahY7Llcm-m9bjZw2TiurfaZxjbgP7V1RapZiU",
+					"email": "duda@example.com"
+				},
+				"link": {
+					"used": {
+						"token": "Uj0ZH4b5VtNL_0bMJI4fASBLpGl-LZy_KDhusclLbS8",
+						"cookie": "__Host-email-link=bFkndA3ansegLP5Oq6wROVTc0MdSJK1wNKbFEdnbQVk"
+					},
+					"open": {
+						"token": "f-sdisr-F62GmtD7v5D6R4hnohcEDV76-fYi6Qatoy0",
+						"cookie": "__Host-email-link=9rQBLM75eiO6WPPYM8-v8HMeZT964aquXY31l0JaajY"
+					},
+					"token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIwMWEyYzM4MC1hNzJhLTcwYmQtOTcyMy01ZWE5MDUyYWY1NzQiLCJzY29wZSI6IiIsImlhdCI6MTc5ODU3NjMxOCwiZXhwIjoyNzQ0NjU2MzE4fQ.XEh6vRBYPy5s6YPSJz8OGfVZlpJYxnp1vJeVsDDrvnw"
+				},
+				"invite": {
+					"used": "01a2c380-a9bb-7529-b322-aa719d358a52.V3BnozEQ1CgwC-xeHlyPY74_cPAYPwi7qSVvBkXShpM",
+					"open": "01a2c380-a9e7-7238-b56e-bf75acbff35f.1kXwGNFipmpZecUR3fB8xQ3x3bnLrz1mVzMtSvJWtQE",
+					"account": "01a2c380-a9ab-7205-aeac-751840838f93",
+					"workspaceId": "01a2c380-a76e-76d8-a48c-7a422707035b"
+				},
+				"apiKey": "stored_fixture_YIHnjmm71LoFWY6VpJyuU-fZkfVaDtJhuG7-HYVFY7k_01a2c380-aa6d-74d0-a761-16874182b5b7",
+				"expiringKey": "stored_fixture_teQM0PPiPUl_9f8OgcswNA3BkweUjdAWF0EOPS9Z7X0_01a2c380-aa72-77db-9143-5d000aba4858",
+				"revokedKey": "stored_fixture_z9KxFjMFbbmZS0DIetZtfyy6ijarl5o7CEkjuYIQxGw_01a2c380-aa7a-7352-8947-ceedcddf8f8a",
+				"kai": {
+					"id": "01a2c380-a0be-7347-9146-16af4480ad1d",
+					"email": "kai@example.com",
+					"secret": "4M5BWFVBASYAKESTLJVKPBUYPGBKPRB4"
+				},
+				"change": {
+					"used": {
+						"id": "01a2c380-a24e-722f-854f-c604e5f5c9ba",
+						"token": "gOTXwHgIuK7mV7172qf0ciMyledB8usnJDqzCVPg6o4"
+					},
+					"open": {
+						"id": "01a2c380-a3c0-72e4-98f6-254b724d8e57",
+						"token": "Cds9GI9aVT717ZR6bIHz6CIFI0Vgiq_f_t4zI0rVbo4"
+					}
+				},
+				"identity": {
+					"issuer": "https://id.stored.test",
+					"subject": "subject-1"
+				},
+				"devices": [
+					{
+						"id": "01a2c380-9bb1-757b-ab52-d1814acc0787",
+						"createdAt": "2026-12-29T20:31:55.313Z",
+						"subject": "01a2c380-9b19-71c5-a597-6ff82416c574",
+						"generation": "********",
+						"label": "a browser",
+						"address": "203.0.113.7"
+					},
+					{
+						"id": "01a2c380-9eec-7709-ab56-f232f5ceeb28",
+						"createdAt": "2026-12-29T20:31:56.140Z",
+						"subject": "01a2c380-9ce9-72d6-a23a-0852b7ce08ee",
+						"generation": "********",
+						"label": "a browser",
+						"address": "203.0.113.7"
+					}
+				],
+				"members": [
+					{
+						"id": "01a2c380-a777-704f-a2c2-1c23901fa5cc",
+						"createdAt": "2026-12-29T20:31:58.327Z",
+						"version": 1,
+						"teamId": "01a2c380-a76e-76d8-a48c-7a422707035b",
+						"memberId": "01a2c380-9b19-71c5-a597-6ff82416c574",
+						"role": "boss",
+						"membership": "[\"01a2c380-a76e-76d8-a48c-7a422707035b\",\"01a2c380-9b19-71c5-a597-6ff82416c574\"]"
+					},
+					{
+						"id": "01a2c380-aa62-734b-88fb-ce94e4042fe9",
+						"createdAt": "2026-12-29T20:31:59.074Z",
+						"version": 1,
+						"teamId": "01a2c380-a76e-76d8-a48c-7a422707035b",
+						"memberId": "01a2c380-a857-7434-81dc-0846012b8e70",
+						"role": "writer",
+						"membership": "[\"01a2c380-a76e-76d8-a48c-7a422707035b\",\"01a2c380-a857-7434-81dc-0846012b8e70\"]"
+					}
+				]
+			},
+			"delivery": {
+				"ran": [
+					"receipt:tick",
+					"receipt:done",
+					"broken",
+					"place:tea",
+					"place:coffee",
+					"slow",
+					"hold"
+				],
+				"deliveries": [
+					{
+						"id": "01a2c380-a2f6-73d7-9f88-9cd4158e21d6",
+						"createdAt": "2026-12-29T20:31:57.174Z",
+						"updatedAt": "2026-12-29T20:31:57.194Z",
+						"version": 3,
+						"kind": "job",
+						"queue": "default",
+						"target": "sendVerify",
+						"status": "done",
+						"dueAt": "2027-12-29T20:31:57.194Z",
+						"attempts": 1,
+						"payload": {
+							"email": "iris@example.com",
+							"noticeAt": "2026-12-29T20:31:57.173Z"
+						}
+					},
+					{
+						"id": "01a2c380-a2fd-70ab-b414-27458dba2573",
+						"createdAt": "2026-12-29T20:31:57.181Z",
+						"updatedAt": "2026-12-29T20:31:57.211Z",
+						"version": 3,
+						"kind": "job",
+						"queue": "default",
+						"target": "sendVerify",
+						"status": "done",
+						"dueAt": "2027-12-29T20:31:57.211Z",
+						"attempts": 1,
+						"payload": {
+							"email": "iris.new@example.com",
+							"account": "01a2c380-a24e-722f-854f-c604e5f5c9ba",
+							"seal": "7167ac2bf04ece7cfdfe05cf245b2310da957916fedb4b3283d03b564d4d2fc1",
+							"requestedAt": "2026-12-29T20:31:57.173Z",
+							"expiresAt": "2026-12-29T21:31:57.173Z"
+						}
+					},
+					{
+						"id": "01a2c380-a300-7350-b105-38fef86a0c0d",
+						"createdAt": "2026-12-29T20:31:57.184Z",
+						"updatedAt": "2026-12-29T20:31:57.202Z",
+						"version": 3,
+						"kind": "job",
+						"queue": "default",
+						"target": "receipt",
+						"status": "done",
+						"dueAt": "2027-12-29T20:31:57.202Z",
+						"attempts": 1,
+						"payload": {
+							"note": "tick"
+						},
+						"key": "schedule:tick:2026-12-29T20:30:00.000Z"
+					},
+					{
+						"id": "01a2c380-a46a-731d-bc9b-b78ab0c8911a",
+						"createdAt": "2026-12-29T20:31:57.546Z",
+						"updatedAt": "2026-12-29T20:31:57.559Z",
+						"version": 3,
+						"kind": "job",
+						"queue": "default",
+						"target": "sendVerify",
+						"status": "done",
+						"dueAt": "2027-12-29T20:31:57.559Z",
+						"attempts": 1,
+						"payload": {
+							"email": "jo@example.com",
+							"noticeAt": "2026-12-29T20:31:57.546Z"
+						}
+					},
+					{
+						"id": "01a2c380-a470-75c7-b263-0be807008fcd",
+						"createdAt": "2026-12-29T20:31:57.552Z",
+						"updatedAt": "2026-12-29T20:31:57.568Z",
+						"version": 3,
+						"kind": "job",
+						"queue": "default",
+						"target": "sendVerify",
+						"status": "done",
+						"dueAt": "2027-12-29T20:31:57.568Z",
+						"attempts": 1,
+						"payload": {
+							"email": "jo.new@example.com",
+							"account": "01a2c380-a3c0-72e4-98f6-254b724d8e57",
+							"seal": "940029672bae29b3a55308ed081f86a1eb75991da71c78de706246cddc3dd4a4",
+							"requestedAt": "2026-12-29T20:31:57.546Z",
+							"expiresAt": "2026-12-29T21:31:57.546Z"
+						}
+					},
+					{
+						"id": "01a2c380-a5f2-7766-bd8e-d0341dcfccb1",
+						"createdAt": "2026-12-29T20:31:57.938Z",
+						"updatedAt": "2026-12-29T20:31:58.006Z",
+						"version": 3,
+						"kind": "job",
+						"queue": "default",
+						"target": "sendReset",
+						"status": "done",
+						"dueAt": "2027-12-29T20:31:58.006Z",
+						"attempts": 1,
+						"payload": {
+							"email": "cid@example.com",
+							"requestedAt": "2026-12-29T20:31:57.938Z",
+							"expiresAt": "2026-12-29T20:46:57.938Z"
+						}
+					},
+					{
+						"id": "01a2c380-a5fe-7506-b553-1fe60ef3266c",
+						"createdAt": "2026-12-29T20:31:57.950Z",
+						"updatedAt": "2026-12-29T20:31:58.009Z",
+						"version": 3,
+						"kind": "job",
+						"queue": "default",
+						"target": "sendReset",
+						"status": "done",
+						"dueAt": "2027-12-29T20:31:58.009Z",
+						"attempts": 1,
+						"payload": {
+							"email": "duda@example.com",
+							"requestedAt": "2026-12-29T20:31:57.950Z",
+							"expiresAt": "2026-12-29T20:46:57.950Z"
+						}
+					},
+					{
+						"id": "01a2c380-a728-754b-ad22-c45dfd1471c8",
+						"createdAt": "2026-12-29T20:31:58.248Z",
+						"updatedAt": "2026-12-29T20:31:58.264Z",
+						"version": 3,
+						"kind": "job",
+						"queue": "default",
+						"target": "sendReset",
+						"status": "done",
+						"dueAt": "2027-12-29T20:31:58.264Z",
+						"attempts": 1,
+						"payload": {
+							"email": "cid@example.com",
+							"changedAt": "2026-12-29T20:31:58.247Z"
+						}
+					},
+					{
+						"id": "01a2c380-a730-715f-ae38-5834b14ef411",
+						"createdAt": "2026-12-29T20:31:58.256Z",
+						"updatedAt": "2026-12-29T20:31:58.277Z",
+						"version": 3,
+						"kind": "job",
+						"queue": "default",
+						"target": "sendLink",
+						"status": "done",
+						"dueAt": "2027-12-29T20:31:58.277Z",
+						"attempts": 1,
+						"payload": {
+							"email": "eva@example.com",
+							"browser": "b5c2ce2bccc53b293d3bab9c0e659875d94617ad8d8bd38ad6c7e0be8a46cb50",
+							"requestedAt": "2026-12-29T20:31:58.256Z",
+							"expiresAt": "2026-12-29T20:46:58.256Z"
+						}
+					},
+					{
+						"id": "01a2c380-a74e-7236-aaa2-219297b5292e",
+						"createdAt": "2026-12-29T20:31:58.286Z",
+						"updatedAt": "2026-12-29T20:31:58.300Z",
+						"version": 3,
+						"kind": "job",
+						"queue": "default",
+						"target": "sendLink",
+						"status": "done",
+						"dueAt": "2027-12-29T20:31:58.300Z",
+						"attempts": 1,
+						"payload": {
+							"email": "fabi@example.com",
+							"browser": "da80e349474698b8e4e02c270ce9dd03660386e74287842e97ab2dbe975a27c3",
+							"requestedAt": "2026-12-29T20:31:58.286Z",
+							"expiresAt": "2026-12-29T20:46:58.286Z"
+						}
+					},
+					{
+						"id": "01a2c380-a9c0-718b-97c4-e2140e6e4c91",
+						"createdAt": "2026-12-29T20:31:58.912Z",
+						"updatedAt": "2026-12-29T20:31:58.932Z",
+						"version": 3,
+						"kind": "job",
+						"queue": "default",
+						"target": "sendInvite",
+						"status": "done",
+						"dueAt": "2027-12-29T20:31:58.932Z",
+						"attempts": 1,
+						"payload": {
+							"invitationId": "01a2c380-a9bb-7529-b322-aa719d358a52"
+						}
+					},
+					{
+						"id": "01a2c380-a9ee-71ee-bc29-afed5e1e4746",
+						"createdAt": "2026-12-29T20:31:58.958Z",
+						"updatedAt": "2026-12-29T20:31:58.976Z",
+						"version": 3,
+						"kind": "job",
+						"queue": "default",
+						"target": "sendInvite",
+						"status": "done",
+						"dueAt": "2027-12-29T20:31:58.976Z",
+						"attempts": 1,
+						"payload": {
+							"invitationId": "01a2c380-a9e7-7238-b56e-bf75acbff35f"
+						}
+					},
+					{
+						"id": "01a2c380-aa94-7140-9042-5de1bb1acd4f",
+						"createdAt": "2026-12-29T20:31:59.124Z",
+						"updatedAt": "2026-12-29T20:31:59.242Z",
+						"version": 3,
+						"kind": "job",
+						"queue": "default",
+						"target": "receipt",
+						"status": "done",
+						"dueAt": "2027-12-29T20:31:59.242Z",
+						"attempts": 1,
+						"payload": {
+							"note": "done"
+						},
+						"key": "receipt:done"
+					},
+					{
+						"id": "01a2c380-aaa5-721b-9139-a46ad7c197bb",
+						"createdAt": "2026-12-29T20:31:59.141Z",
+						"updatedAt": "2026-12-29T20:31:59.246Z",
+						"version": 3,
+						"kind": "job",
+						"queue": "default",
+						"target": "broken",
+						"status": "dead",
+						"dueAt": "2026-12-29T20:31:59.246Z",
+						"attempts": 1,
+						"payload": {},
+						"lastError": "DeliveryRejected: never succeeds"
+					},
+					{
+						"id": "01a2c380-ab83-72cd-8e63-3c2e016964fd",
+						"createdAt": "2026-12-29T20:31:59.363Z",
+						"updatedAt": "2026-12-29T20:31:59.410Z",
+						"version": 4,
+						"kind": "publish",
+						"queue": "events",
+						"target": "broker",
+						"status": "done",
+						"dueAt": "2027-12-29T20:31:59.410Z",
+						"attempts": 1,
+						"payload": {
+							"topic": "t",
+							"event": {
+								"name": "confirmed",
+								"command": "Shop",
+								"operation": "confirm",
+								"entity": {
+									"id": "01a2c380-ab6d-7258-91fe-f07215029cd0",
+									"createdAt": "2026-12-29T20:31:59.341Z",
+									"item": "milk",
+									"status": "confirmed",
+									"updatedAt": "2026-12-29T20:31:59.353Z"
+								}
+							}
+						}
+					},
+					{
+						"id": "01a2c380-ab86-7646-846b-1572faede15d",
+						"createdAt": "2026-12-29T20:31:59.366Z",
+						"updatedAt": "2026-12-29T20:31:59.393Z",
+						"version": 3,
+						"kind": "publish",
+						"queue": "events",
+						"target": "broker",
+						"status": "done",
+						"dueAt": "2027-12-29T20:31:59.393Z",
+						"attempts": 1,
+						"payload": {
+							"topic": "t",
+							"event": {
+								"name": "placed",
+								"command": "Shop",
+								"operation": "confirm",
+								"entity": {
+									"id": "01a2c380-ab6d-7258-91fe-f07215029cd0",
+									"createdAt": "2026-12-29T20:31:59.341Z",
+									"item": "milk",
+									"status": "confirmed",
+									"updatedAt": "2026-12-29T20:31:59.353Z"
+								}
+							}
+						},
+						"next": "01a2c380-ab83-72cd-8e63-3c2e016964fd"
+					},
+					{
+						"id": "01a2c380-ab88-7412-a5a1-aad72c1c5312",
+						"createdAt": "2026-12-29T20:31:59.368Z",
+						"version": 1,
+						"kind": "subscription",
+						"queue": "default",
+						"target": "noteConfirmed",
+						"status": "pending",
+						"dueAt": "2026-12-29T20:31:59.368Z",
+						"attempts": 0,
+						"payload": {
+							"topic": "Order.confirmed",
+							"event": {
+								"name": "confirmed",
+								"command": "Shop",
+								"operation": "confirm",
+								"entity": {
+									"id": "01a2c380-ab6d-7258-91fe-f07215029cd0",
+									"createdAt": "2026-12-29T20:31:59.341Z",
+									"item": "milk",
+									"status": "confirmed",
+									"updatedAt": "2026-12-29T20:31:59.353Z"
+								}
+							}
+						}
+					},
+					{
+						"id": "01a2c380-ab97-75b6-9a58-57e7c8b25b0f",
+						"createdAt": "2026-12-29T20:31:59.383Z",
+						"updatedAt": "2026-12-29T20:31:59.409Z",
+						"version": 3,
+						"kind": "publish",
+						"queue": "events",
+						"target": "broker",
+						"status": "pending",
+						"dueAt": "2026-12-29T20:32:09.409Z",
+						"attempts": 1,
+						"payload": {
+							"topic": "t",
+							"event": {
+								"name": "placed",
+								"command": "Shop",
+								"operation": "confirm",
+								"entity": {
+									"id": "01a2c380-ab6d-7258-91fe-f07215029cd0",
+									"createdAt": "2026-12-29T20:31:59.341Z",
+									"item": "milk",
+									"status": "confirmed",
+									"updatedAt": "2026-12-29T20:31:59.353Z"
+								}
+							},
+							"endpoint": "01a2c380-ab66-73be-901e-57663bfda2ee",
+							"occurredAt": "2026-12-29T20:31:59.366Z"
+						},
+						"key": "01a2c380-ab86-7646-846b-1572faede15d:287a9f327ce9c2a2816345e4bc8018a7c0c932f2fb6cdb1cf274bbd064eca9d2",
+						"lastError": "WebhookDeliveryFailed: The webhook endpoint at \"hooks.stored.test\" could not be reached."
+					},
+					{
+						"id": "01a2c380-abac-77b6-ae29-5907aef35235",
+						"createdAt": "2026-12-29T20:31:59.404Z",
+						"updatedAt": "2026-12-29T20:31:59.422Z",
+						"version": 3,
+						"kind": "publish",
+						"queue": "events",
+						"target": "broker",
+						"status": "pending",
+						"dueAt": "2026-12-29T20:32:09.422Z",
+						"attempts": 1,
+						"payload": {
+							"topic": "t",
+							"event": {
+								"name": "confirmed",
+								"command": "Shop",
+								"operation": "confirm",
+								"entity": {
+									"id": "01a2c380-ab6d-7258-91fe-f07215029cd0",
+									"createdAt": "2026-12-29T20:31:59.341Z",
+									"item": "milk",
+									"status": "confirmed",
+									"updatedAt": "2026-12-29T20:31:59.353Z"
+								}
+							},
+							"endpoint": "01a2c380-ab66-73be-901e-57663bfda2ee",
+							"occurredAt": "2026-12-29T20:31:59.363Z"
+						},
+						"key": "01a2c380-ab83-72cd-8e63-3c2e016964fd:287a9f327ce9c2a2816345e4bc8018a7c0c932f2fb6cdb1cf274bbd064eca9d2",
+						"lastError": "WebhookDeliveryFailed: The webhook endpoint at \"hooks.stored.test\" could not be reached."
+					},
+					{
+						"id": "01a2c380-abc8-75aa-9df0-909199df48b1",
+						"createdAt": "2026-12-29T20:31:59.432Z",
+						"version": 1,
+						"kind": "job",
+						"queue": "default",
+						"target": "receipt",
+						"status": "pending",
+						"dueAt": "2026-12-29T20:31:59.431Z",
+						"attempts": 0,
+						"payload": {
+							"note": "pending"
+						},
+						"key": "receipt:pending"
+					},
+					{
+						"id": "01a2c380-abd9-7400-bb96-95ba1c3ed6cf",
+						"createdAt": "2026-12-29T20:31:59.449Z",
+						"version": 1,
+						"kind": "publish",
+						"queue": "events",
+						"target": "broker",
+						"status": "held",
+						"dueAt": "2026-12-29T20:31:59.449Z",
+						"attempts": 0,
+						"payload": {
+							"topic": "t",
+							"event": {
+								"name": "confirmed",
+								"command": "Shop",
+								"operation": "confirm",
+								"entity": {
+									"id": "01a2c380-ab19-74ed-950c-43a18a149dbe",
+									"createdAt": "2026-12-29T20:31:59.257Z",
+									"item": "tea",
+									"status": "confirmed",
+									"updatedAt": "2026-12-29T20:31:59.441Z"
+								}
+							}
+						}
+					},
+					{
+						"id": "01a2c380-abdb-7763-9ae2-fa7dcf596634",
+						"createdAt": "2026-12-29T20:31:59.451Z",
+						"version": 1,
+						"kind": "publish",
+						"queue": "events",
+						"target": "broker",
+						"status": "pending",
+						"dueAt": "2026-12-29T20:31:59.449Z",
+						"attempts": 0,
+						"payload": {
+							"topic": "t",
+							"event": {
+								"name": "placed",
+								"command": "Shop",
+								"operation": "confirm",
+								"entity": {
+									"id": "01a2c380-ab19-74ed-950c-43a18a149dbe",
+									"createdAt": "2026-12-29T20:31:59.257Z",
+									"item": "tea",
+									"status": "confirmed",
+									"updatedAt": "2026-12-29T20:31:59.441Z"
+								}
+							}
+						},
+						"next": "01a2c380-abd9-7400-bb96-95ba1c3ed6cf"
+					},
+					{
+						"id": "01a2c380-abdc-7635-9e22-d3d2c3f87ecd",
+						"createdAt": "2026-12-29T20:31:59.452Z",
+						"version": 1,
+						"kind": "subscription",
+						"queue": "default",
+						"target": "noteConfirmed",
+						"status": "pending",
+						"dueAt": "2026-12-29T20:31:59.452Z",
+						"attempts": 0,
+						"payload": {
+							"topic": "Order.confirmed",
+							"event": {
+								"name": "confirmed",
+								"command": "Shop",
+								"operation": "confirm",
+								"entity": {
+									"id": "01a2c380-ab19-74ed-950c-43a18a149dbe",
+									"createdAt": "2026-12-29T20:31:59.257Z",
+									"item": "tea",
+									"status": "confirmed",
+									"updatedAt": "2026-12-29T20:31:59.441Z"
+								}
+							}
+						}
+					},
+					{
+						"id": "01a2c380-abdf-704a-b94b-3ca5c1bc2ede",
+						"createdAt": "2026-12-29T20:31:59.455Z",
+						"updatedAt": "2026-12-29T20:31:59.460Z",
+						"version": 2,
+						"kind": "job",
+						"queue": "slow",
+						"target": "slow",
+						"status": "pending",
+						"dueAt": "2026-12-29T20:36:59.459Z",
+						"attempts": 1,
+						"payload": {},
+						"claimedBy": "stored:bf8015e7-61a7-4a91-be90-4e5bd43ae6af"
+					}
+				],
+				"placed": {
+					"id": "01a2c380-ab19-74ed-950c-43a18a149dbe"
+				},
+				"orderId": "01a2c380-ab19-74ed-950c-43a18a149dbe",
+				"audit": [
+					{
+						"id": "01a2c380-ab1d-73f2-826e-cd68e5be3c60",
+						"createdAt": "2026-12-29T20:31:59.261Z",
+						"entity": "Order",
+						"entityId": "01a2c380-ab19-74ed-950c-43a18a149dbe",
+						"action": "create",
+						"operation": "Shop.place",
+						"useCase": "Place",
+						"actor": "anonymous",
+						"scopes": [],
+						"tenant": "",
+						"changes": [
+							{
+								"key": "item",
+								"after": "tea"
+							},
+							{
+								"key": "status",
+								"after": "placed"
+							}
+						],
+						"previous": "held",
+						"keptUntil": "2036-12-26T20:31:59.261Z"
+					},
+					{
+						"id": "01a2c380-ab2f-77e5-b902-809018e99f45",
+						"createdAt": "2026-12-29T20:31:59.279Z",
+						"entity": "Order",
+						"entityId": "01a2c380-ab2b-77a7-9fb9-8a010219ad67",
+						"action": "create",
+						"operation": "Shop.place",
+						"useCase": "Place",
+						"actor": "caller",
+						"principal": "ana",
+						"scopes": [
+							"read"
+						],
+						"tenant": "",
+						"changes": [
+							{
+								"key": "item",
+								"after": "coffee"
+							},
+							{
+								"key": "status",
+								"after": "placed"
+							}
+						],
+						"previous": "held",
+						"keptUntil": "2036-12-26T20:31:59.279Z"
+					},
+					{
+						"id": "01a2c380-ab37-74b3-a041-1ad804a6b6e2",
+						"createdAt": "2026-12-29T20:31:59.287Z",
+						"entity": "Order",
+						"entityId": "01a2c380-ab33-703d-8f89-8eb20d4d6ed5",
+						"action": "create",
+						"actor": "system",
+						"scopes": [],
+						"name": "import",
+						"tenant": "",
+						"changes": [
+							{
+								"key": "item",
+								"after": "rice"
+							},
+							{
+								"key": "status",
+								"after": "placed"
+							}
+						],
+						"previous": "held",
+						"keptUntil": "2036-12-26T20:31:59.287Z"
+					},
+					{
+						"id": "01a2c380-ab42-7250-a261-f364585e6ed3",
+						"createdAt": "2026-12-29T20:31:59.298Z",
+						"entity": "Order",
+						"entityId": "01a2c380-ab33-703d-8f89-8eb20d4d6ed5",
+						"action": "delete",
+						"actor": "system",
+						"scopes": [],
+						"tenant": "",
+						"changes": [],
+						"previous": "held",
+						"keptUntil": "2036-12-26T20:31:59.298Z"
+					},
+					{
+						"id": "01a2c380-ab4f-76ae-91fe-dd97cb7e38b5",
+						"createdAt": "2026-12-29T20:31:59.311Z",
+						"entity": "Order",
+						"entityId": "01a2c380-ab33-703d-8f89-8eb20d4d6ed5",
+						"action": "restore",
+						"actor": "system",
+						"scopes": [],
+						"tenant": "",
+						"changes": [],
+						"previous": "held",
+						"keptUntil": "2036-12-26T20:31:59.311Z"
+					},
+					{
+						"id": "01a2c380-ab58-775a-b994-95029f23c4da",
+						"createdAt": "2026-12-29T20:31:59.320Z",
+						"entity": "Order",
+						"entityId": "01a2c380-ab53-745a-b89c-d4a0849d9854",
+						"action": "create",
+						"actor": "system",
+						"scopes": [],
+						"tenant": "",
+						"changes": [
+							{
+								"key": "item",
+								"after": "salt"
+							},
+							{
+								"key": "status",
+								"after": "placed"
+							}
+						],
+						"previous": "held",
+						"keptUntil": "2036-12-26T20:31:59.320Z"
+					},
+					{
+						"id": "01a2c380-ab62-76c8-b75d-91e4901610fb",
+						"createdAt": "2026-12-29T20:31:59.330Z",
+						"entity": "Order",
+						"entityId": "01a2c380-ab53-745a-b89c-d4a0849d9854",
+						"action": "delete",
+						"actor": "system",
+						"scopes": [],
+						"tenant": "",
+						"changes": [],
+						"previous": "held",
+						"keptUntil": "2036-12-26T20:31:59.329Z"
+					},
+					{
+						"id": "01a2c380-ab71-77af-aca5-2c1fe6fa61d8",
+						"createdAt": "2026-12-29T20:31:59.345Z",
+						"entity": "Order",
+						"entityId": "01a2c380-ab6d-7258-91fe-f07215029cd0",
+						"action": "create",
+						"actor": "system",
+						"scopes": [],
+						"tenant": "",
+						"changes": [
+							{
+								"key": "item",
+								"after": "milk"
+							},
+							{
+								"key": "status",
+								"after": "placed"
+							}
+						],
+						"previous": "held",
+						"keptUntil": "2036-12-26T20:31:59.345Z"
+					},
+					{
+						"id": "01a2c380-ab7e-7080-bcb4-95b0e6f59138",
+						"createdAt": "2026-12-29T20:31:59.358Z",
+						"entity": "Order",
+						"entityId": "01a2c380-ab6d-7258-91fe-f07215029cd0",
+						"action": "update",
+						"operation": "Shop.confirm",
+						"useCase": "Confirm",
+						"actor": "system",
+						"scopes": [],
+						"tenant": "",
+						"changes": [
+							{
+								"key": "status",
+								"before": "placed",
+								"after": "confirmed"
+							}
+						],
+						"previous": "held",
+						"keptUntil": "2036-12-26T20:31:59.358Z"
+					},
+					{
+						"id": "01a2c380-abd5-7567-84bf-165ad92cdbb0",
+						"createdAt": "2026-12-29T20:31:59.445Z",
+						"entity": "Order",
+						"entityId": "01a2c380-ab19-74ed-950c-43a18a149dbe",
+						"action": "update",
+						"operation": "Shop.confirm",
+						"useCase": "Confirm",
+						"actor": "system",
+						"scopes": [],
+						"tenant": "",
+						"changes": [
+							{
+								"key": "status",
+								"before": "placed",
+								"after": "confirmed"
+							}
+						],
+						"previous": "held",
+						"keptUntil": "2036-12-26T20:31:59.445Z"
+					}
+				],
+				"endpoints": [
+					{
+						"id": "01a2c380-ab66-73be-901e-57663bfda2ee",
+						"createdAt": "2026-12-29T20:31:59.334Z",
+						"updatedAt": "2026-12-29T20:31:59.338Z",
+						"version": 2,
+						"url": "https://hooks.stored.test/in",
+						"topics": [
+							"t"
+						],
+						"active": true,
+						"secret": "********",
+						"failures": 0
+					}
+				]
+			}
+		},
+		"dynamodb": {
+			"accounts": {
+				"ana": {
+					"id": "01a2c380-adb1-70c5-b315-f6f984645406",
+					"email": "ana@example.com",
+					"token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ2ZXIiOjAsInNpZCI6IjAxYTJjMzgwLWFlNjEtNzVjMS1hNWZhLTUwNjVlMWU5ZDliZCIsInN1YiI6IjAxYTJjMzgwLWFkYjEtNzBjNS1iMzE1LWY2Zjk4NDY0NTQwNiIsInNjb3BlIjoicmVhZCIsImlhdCI6MTc5ODU3NjMyMCwiZXhwIjoyNzQ0NjU2MzIwLCJpc3MiOiJzdG9yZWQifQ.yWPuNeCQRxgYsestlokk8gpdIXRz-aOcKQfkbWBICUw",
+					"refreshToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzaW5jZSI6MTc5ODU3NjMxOTkyMSwidmVyIjowLCJzaWQiOiIwMWEyYzM4MC1hZTYxLTc1YzEtYTVmYS01MDY1ZTFlOWQ5YmQiLCJnZW4iOjAsImp0aSI6IjAxYTJjMzgwLWFlNjUtNzU1ZC04M2U3LTMyNzJiODRjNDU5OCIsInN1YiI6IjAxYTJjMzgwLWFkYjEtNzBjNS1iMzE1LWY2Zjk4NDY0NTQwNiIsInNjb3BlIjoiIiwiaWF0IjoxNzk4NTc2MzIwLCJleHAiOjI3NDQ2NTYzMjAsImlzcyI6InN0b3JlZCIsInVzZSI6InJlZnJlc2g6VXNlciJ9.IbmUOTcIrqI2Dp6xukN9lFXHvSBpJHMwd_axCRZ89sw"
+				},
+				"bia": {
+					"id": "01a2c380-aefc-72fb-b784-5a7542e65a31",
+					"email": "bia@example.com",
+					"secret": "V6T4Y4BEZUG32RGRT7POHOTIE2V3R35R",
+					"recoveryCodes": [
+						"DYJI-LSWM-35EO-BVHT",
+						"EST7-KMEX-CPZQ-XFJD",
+						"2ZA7-CDJG-2Y36-AWGJ",
+						"WX2E-LQD5-JXXG-K7HM",
+						"GMHK-5Z45-2GMJ-BG6Y",
+						"N4F2-LXEU-OPVD-PNRI",
+						"LY34-HE5Z-I5GW-MV2V",
+						"UP7B-HZHN-XCGD-NKG2",
+						"G2VE-3N64-A4TJ-44QQ",
+						"E235-2L4Z-WUO7-XJVP"
+					],
+					"openChallenge": "nmeMeEmXSWuy1YnjzDoPWPTloE7DbmKVsC8LujToGvg"
+				},
+				"reset": {
+					"used": "hSSfIneiSlZzUNM0qgEOL5GjY-7uODxO_huwjl6aKEs",
+					"open": "r6EW1R9nSK2ELIZfU--WonRbTehE-S2E4ufCA6GG8dY",
+					"email": "duda@example.com"
+				},
+				"link": {
+					"used": {
+						"token": "ajfsrGrba1HhEavHRWXeJUEth_2ALZvT-ZfnW518sR0",
+						"cookie": "__Host-email-link=eapVxT9IlhpPkYXomUTJ6ZC1-kORsby9W92c-oShh9I"
+					},
+					"open": {
+						"token": "M9gsD0gdzV0R_8riauRPOnhtdWkugQ4my4KBNFUQf80",
+						"cookie": "__Host-email-link=VpkSkA_tDIfdElQkWGcPPqQlQfKsvbTPJDuVLdgjtoI"
+					},
+					"token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIwMWEyYzM4MC1iYjQyLTcxMzctOTc2OC1mZTBlZWQ5YmI2MjQiLCJzY29wZSI6IiIsImlhdCI6MTc5ODU3NjMyMywiZXhwIjoyNzQ0NjU2MzIzfQ._X3z32rhWVest0qSqkwcPimdHDmz31MVMP7RNR3X-Fo"
+				},
+				"apiKey": "stored_fixture_AP5Xgl6CBkuvH2gcA7R1bu215VuR0L7BflMum5xmKQw_01a2c380-bc25-75b4-b781-0aa43c69274e",
+				"expiringKey": "stored_fixture_8vITSM2dp2bOoL_gOfZp0_1XhG29gdnotqU1FqzupTg_01a2c380-bc2b-742f-a642-470ba112335c",
+				"revokedKey": "stored_fixture_OBiI7sztCiG16CHUJdip5_QbvwglZSpL9Wb5ijStb20_01a2c380-bc33-73b3-9ada-56c5acb5d7a9",
+				"kai": {
+					"id": "01a2c380-b306-74e4-abab-7e8bf9ac388f",
+					"email": "kai@example.com",
+					"secret": "HTTW4G4QP64OLWHINQO52SKGIQFF3DGH"
+				},
+				"change": {
+					"used": {
+						"id": "01a2c380-b45c-763b-90f4-b8284737c014",
+						"token": "M3s4xptZnm6fp6tJcmH0eeFIwzLesC-2U91Y0TTWc_s"
+					},
+					"open": {
+						"id": "01a2c380-b5d9-772b-ac76-a4e6e01bfb21",
+						"token": "1nQSfpoVChFTr2-YoiqURjxR076kPAPpnrLmf6NfffQ"
+					}
+				},
+				"identity": {
+					"issuer": "https://id.stored.test",
+					"subject": "subject-1"
+				},
+				"devices": [
+					{
+						"id": "01a2c380-ae61-75c1-a5fa-5065e1e9d9bd",
+						"createdAt": "2026-12-29T20:32:00.097Z",
+						"subject": "01a2c380-adb1-70c5-b315-f6f984645406",
+						"generation": "********",
+						"label": "a browser",
+						"address": "203.0.113.7"
+					},
+					{
+						"id": "01a2c380-b12a-728d-a25b-bb23346e37d2",
+						"createdAt": "2026-12-29T20:32:00.810Z",
+						"subject": "01a2c380-aefc-72fb-b784-5a7542e65a31",
+						"generation": "********",
+						"label": "a browser",
+						"address": "203.0.113.7"
+					}
+				]
+			},
+			"delivery": {
+				"ran": [
+					"receipt:tick",
+					"receipt:done",
+					"broken",
+					"place:tea",
+					"place:coffee",
+					"slow",
+					"hold"
+				],
+				"deliveries": [
+					{
+						"id": "01a2c380-b4f0-76f9-959d-b7b54941d875",
+						"createdAt": "2026-12-29T20:32:01.776Z",
+						"updatedAt": "2026-12-29T20:32:01.807Z",
+						"version": 3,
+						"kind": "job",
+						"queue": "default",
+						"target": "sendVerify",
+						"status": "done",
+						"dueAt": "2027-12-29T20:32:01.807Z",
+						"attempts": 1,
+						"payload": {
+							"email": "iris@example.com",
+							"noticeAt": "2026-12-29T20:32:01.775Z"
+						}
+					},
+					{
+						"id": "01a2c380-b4f3-744a-ab1a-d9201712d68a",
+						"createdAt": "2026-12-29T20:32:01.779Z",
+						"updatedAt": "2026-12-29T20:32:01.828Z",
+						"version": 3,
+						"kind": "job",
+						"queue": "default",
+						"target": "sendVerify",
+						"status": "done",
+						"dueAt": "2027-12-29T20:32:01.828Z",
+						"attempts": 1,
+						"payload": {
+							"seal": "25598fa8d42065eb5582dadbe3cc84659318a0048ef3d28e0262afe98f8ae831",
+							"requestedAt": "2026-12-29T20:32:01.775Z",
+							"email": "iris.new@example.com",
+							"account": "01a2c380-b45c-763b-90f4-b8284737c014",
+							"expiresAt": "2026-12-29T21:32:01.775Z"
+						}
+					},
+					{
+						"id": "01a2c380-b4fb-75aa-a838-0df6e86cc65a",
+						"createdAt": "2026-12-29T20:32:01.787Z",
+						"updatedAt": "2026-12-29T20:32:01.818Z",
+						"version": 3,
+						"kind": "job",
+						"queue": "default",
+						"target": "receipt",
+						"status": "done",
+						"dueAt": "2027-12-29T20:32:01.818Z",
+						"attempts": 1,
+						"payload": {
+							"note": "tick"
+						},
+						"key": "schedule:tick:2026-12-29T20:30:00.000Z"
+					},
+					{
+						"id": "01a2c380-b6b7-72d6-89a3-a7be3018bda4",
+						"createdAt": "2026-12-29T20:32:02.231Z",
+						"updatedAt": "2026-12-29T20:32:02.304Z",
+						"version": 3,
+						"kind": "job",
+						"queue": "default",
+						"target": "sendVerify",
+						"status": "done",
+						"dueAt": "2027-12-29T20:32:02.304Z",
+						"attempts": 1,
+						"payload": {
+							"email": "jo@example.com",
+							"noticeAt": "2026-12-29T20:32:02.231Z"
+						}
+					},
+					{
+						"id": "01a2c380-b6be-72c4-8af3-e0b4144468ff",
+						"createdAt": "2026-12-29T20:32:02.238Z",
+						"updatedAt": "2026-12-29T20:32:02.354Z",
+						"version": 3,
+						"kind": "job",
+						"queue": "default",
+						"target": "sendVerify",
+						"status": "done",
+						"dueAt": "2027-12-29T20:32:02.354Z",
+						"attempts": 1,
+						"payload": {
+							"seal": "72a67c2a44e129ce8f1fcb9a1cbc44aaa21df86ef6e135993abfeeed1cc40212",
+							"requestedAt": "2026-12-29T20:32:02.231Z",
+							"email": "jo.new@example.com",
+							"account": "01a2c380-b5d9-772b-ac76-a4e6e01bfb21",
+							"expiresAt": "2026-12-29T21:32:02.231Z"
+						}
+					},
+					{
+						"id": "01a2c380-b9cd-71bf-b552-9803b630b8a5",
+						"createdAt": "2026-12-29T20:32:03.021Z",
+						"updatedAt": "2026-12-29T20:32:03.090Z",
+						"version": 3,
+						"kind": "job",
+						"queue": "default",
+						"target": "sendReset",
+						"status": "done",
+						"dueAt": "2027-12-29T20:32:03.090Z",
+						"attempts": 1,
+						"payload": {
+							"requestedAt": "2026-12-29T20:32:03.020Z",
+							"email": "cid@example.com",
+							"expiresAt": "2026-12-29T20:47:03.020Z"
+						}
+					},
+					{
+						"id": "01a2c380-b9db-7583-9c70-800bf1b64e26",
+						"createdAt": "2026-12-29T20:32:03.035Z",
+						"updatedAt": "2026-12-29T20:32:03.105Z",
+						"version": 3,
+						"kind": "job",
+						"queue": "default",
+						"target": "sendReset",
+						"status": "done",
+						"dueAt": "2027-12-29T20:32:03.105Z",
+						"attempts": 1,
+						"payload": {
+							"requestedAt": "2026-12-29T20:32:03.034Z",
+							"email": "duda@example.com",
+							"expiresAt": "2026-12-29T20:47:03.034Z"
+						}
+					},
+					{
+						"id": "01a2c380-bb31-7431-b9ea-e27abbbf3a25",
+						"createdAt": "2026-12-29T20:32:03.377Z",
+						"updatedAt": "2026-12-29T20:32:03.441Z",
+						"version": 3,
+						"kind": "job",
+						"queue": "default",
+						"target": "sendReset",
+						"status": "done",
+						"dueAt": "2027-12-29T20:32:03.441Z",
+						"attempts": 1,
+						"payload": {
+							"email": "cid@example.com",
+							"changedAt": "2026-12-29T20:32:03.376Z"
+						}
+					},
+					{
+						"id": "01a2c380-bb4f-733f-bfd6-fe8f404bca8f",
+						"createdAt": "2026-12-29T20:32:03.407Z",
+						"updatedAt": "2026-12-29T20:32:03.469Z",
+						"version": 3,
+						"kind": "job",
+						"queue": "default",
+						"target": "sendLink",
+						"status": "done",
+						"dueAt": "2027-12-29T20:32:03.469Z",
+						"attempts": 1,
+						"payload": {
+							"requestedAt": "2026-12-29T20:32:03.406Z",
+							"email": "eva@example.com",
+							"expiresAt": "2026-12-29T20:47:03.406Z",
+							"browser": "520228788754765757176d19300e2edc7e3d3973c44836e1e7a7c87f739a2eff"
+						}
+					},
+					{
+						"id": "01a2c380-bbb0-7001-af69-0a1a751d8cee",
+						"createdAt": "2026-12-29T20:32:03.504Z",
+						"updatedAt": "2026-12-29T20:32:03.544Z",
+						"version": 3,
+						"kind": "job",
+						"queue": "default",
+						"target": "sendLink",
+						"status": "done",
+						"dueAt": "2027-12-29T20:32:03.544Z",
+						"attempts": 1,
+						"payload": {
+							"requestedAt": "2026-12-29T20:32:03.503Z",
+							"email": "fabi@example.com",
+							"expiresAt": "2026-12-29T20:47:03.503Z",
+							"browser": "9aa228a80a30a8626c4631127df69dcfade8aac692149941884c8ac1b0ebb6d1"
+						}
+					},
+					{
+						"id": "01a2c380-bc68-76c4-b11e-4fe737f1fa63",
+						"createdAt": "2026-12-29T20:32:03.688Z",
+						"updatedAt": "2026-12-29T20:32:03.715Z",
+						"version": 3,
+						"kind": "job",
+						"queue": "default",
+						"target": "receipt",
+						"status": "done",
+						"dueAt": "2027-12-29T20:32:03.715Z",
+						"attempts": 1,
+						"payload": {
+							"note": "done"
+						},
+						"key": "receipt:done"
+					},
+					{
+						"id": "01a2c380-bc6f-7748-9939-ac82f17d6583",
+						"createdAt": "2026-12-29T20:32:03.695Z",
+						"updatedAt": "2026-12-29T20:32:03.724Z",
+						"version": 3,
+						"kind": "job",
+						"queue": "default",
+						"target": "broken",
+						"status": "dead",
+						"dueAt": "2026-12-29T20:32:03.724Z",
+						"attempts": 1,
+						"payload": {},
+						"lastError": "DeliveryRejected: never succeeds"
+					},
+					{
+						"id": "01a2c380-bd79-773e-a93c-2518992a15f7",
+						"createdAt": "2026-12-29T20:32:03.961Z",
+						"version": 1,
+						"kind": "job",
+						"queue": "default",
+						"target": "receipt",
+						"status": "pending",
+						"dueAt": "2026-12-29T20:32:03.959Z",
+						"attempts": 0,
+						"payload": {
+							"note": "pending"
+						},
+						"key": "receipt:pending"
+					},
+					{
+						"id": "01a2c380-bd7d-7505-820b-e97ab8ff1099",
+						"createdAt": "2026-12-29T20:32:03.965Z",
+						"updatedAt": "2026-12-29T20:32:03.970Z",
+						"version": 2,
+						"kind": "job",
+						"queue": "slow",
+						"target": "slow",
+						"status": "pending",
+						"dueAt": "2026-12-29T20:37:03.970Z",
+						"attempts": 1,
+						"payload": {},
+						"claimedBy": "stored:e0f6358c-0d83-4de5-9ea4-cd7e29f5de7f"
+					}
+				],
+				"placed": {
+					"id": "01a2c380-bcae-71af-a8a9-0bae91206735"
+				},
+				"orderId": "01a2c380-bcae-71af-a8a9-0bae91206735",
+				"audit": [
+					{
+						"id": "01a2c380-bcb2-73dc-8bed-10738cab1801",
+						"createdAt": "2026-12-29T20:32:03.762Z",
+						"entity": "Order",
+						"entityId": "01a2c380-bcae-71af-a8a9-0bae91206735",
+						"action": "create",
+						"operation": "Shop.place",
+						"useCase": "Place",
+						"actor": "anonymous",
+						"scopes": [],
+						"tenant": "",
+						"changes": [
+							{
+								"key": "item",
+								"after": "tea"
+							},
+							{
+								"key": "status",
+								"after": "placed"
+							}
+						],
+						"previous": "held",
+						"keptUntil": "2036-12-26T20:32:03.762Z"
+					},
+					{
+						"id": "01a2c380-bccc-75a7-b8fd-ec73ad631067",
+						"createdAt": "2026-12-29T20:32:03.788Z",
+						"entity": "Order",
+						"entityId": "01a2c380-bcc9-774a-8e48-487c01852bdd",
+						"action": "create",
+						"operation": "Shop.place",
+						"useCase": "Place",
+						"actor": "caller",
+						"principal": "ana",
+						"scopes": [
+							"read"
+						],
+						"tenant": "",
+						"changes": [
+							{
+								"key": "item",
+								"after": "coffee"
+							},
+							{
+								"key": "status",
+								"after": "placed"
+							}
+						],
+						"previous": "held",
+						"keptUntil": "2036-12-26T20:32:03.788Z"
+					},
+					{
+						"id": "01a2c380-bcd2-75e6-af94-fc2688c1e6fd",
+						"createdAt": "2026-12-29T20:32:03.794Z",
+						"entity": "Order",
+						"entityId": "01a2c380-bccf-742a-b183-d2f863c88490",
+						"action": "create",
+						"actor": "system",
+						"scopes": [],
+						"name": "import",
+						"tenant": "",
+						"changes": [
+							{
+								"key": "item",
+								"after": "rice"
+							},
+							{
+								"key": "status",
+								"after": "placed"
+							}
+						],
+						"previous": "held",
+						"keptUntil": "2036-12-26T20:32:03.794Z"
+					},
+					{
+						"id": "01a2c380-bd32-71c8-8ea1-9314d44db671",
+						"createdAt": "2026-12-29T20:32:03.890Z",
+						"entity": "Order",
+						"entityId": "01a2c380-bccf-742a-b183-d2f863c88490",
+						"action": "delete",
+						"actor": "system",
+						"scopes": [],
+						"tenant": "",
+						"changes": [],
+						"previous": "read",
+						"keptUntil": "2036-12-26T20:32:03.890Z"
+					},
+					{
+						"id": "01a2c380-bd5d-77e1-85f4-6e61b30a3646",
+						"createdAt": "2026-12-29T20:32:03.933Z",
+						"entity": "Order",
+						"entityId": "01a2c380-bccf-742a-b183-d2f863c88490",
+						"action": "restore",
+						"actor": "system",
+						"scopes": [],
+						"tenant": "",
+						"changes": [],
+						"previous": "read",
+						"keptUntil": "2036-12-26T20:32:03.933Z"
+					},
+					{
+						"id": "01a2c380-bd63-718e-bc8b-e590aaf36572",
+						"createdAt": "2026-12-29T20:32:03.939Z",
+						"entity": "Order",
+						"entityId": "01a2c380-bd60-72e4-a19a-ff4ccc73ce17",
+						"action": "create",
+						"actor": "system",
+						"scopes": [],
+						"tenant": "",
+						"changes": [
+							{
+								"key": "item",
+								"after": "salt"
+							},
+							{
+								"key": "status",
+								"after": "placed"
+							}
+						],
+						"previous": "held",
+						"keptUntil": "2036-12-26T20:32:03.939Z"
+					},
+					{
+						"id": "01a2c380-bd6e-73af-83fa-cfb071d0d33d",
+						"createdAt": "2026-12-29T20:32:03.950Z",
+						"entity": "Order",
+						"entityId": "01a2c380-bd60-72e4-a19a-ff4ccc73ce17",
+						"action": "delete",
+						"actor": "system",
+						"scopes": [],
+						"tenant": "",
+						"changes": [],
+						"previous": "read",
+						"keptUntil": "2036-12-26T20:32:03.950Z"
+					}
+				],
+				"endpoints": [
+					{
+						"id": "01a2c380-bd71-758e-b9a7-6f299159e9ce",
+						"createdAt": "2026-12-29T20:32:03.953Z",
+						"updatedAt": "2026-12-29T20:32:03.955Z",
+						"version": 2,
+						"url": "https://hooks.stored.test/in",
+						"topics": [
+							"t"
+						],
+						"active": true,
+						"secret": "********",
+						"failures": 0
+					}
+				]
+			}
+		}
+	}
+}

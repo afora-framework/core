@@ -86,11 +86,11 @@ The request id of the output (`requestId: true`, the `x-request-id` header) is t
 
 ## Messages of a queue
 
-`lambdaQueueHandler` runs a batch of Amazon SQS: the [jobs](../jobs.md#a-queue-outside-the-database) of a queue on `sqsQueue`, or the [messages of another system](../queue-messages.md). Give it a function of its own, beside the one that serves HTTP:
+`lambdaQueueHandler`, of the entry `@afora/lambda/queue`, runs a batch of Amazon SQS: the [jobs](../jobs.md#a-queue-outside-the-database) of a queue on `sqsQueue`, or the [messages of another system](../queue-messages.md). Give it a function of its own, beside the one that serves HTTP:
 
 <!-- docs:code skip: the handler of an application with a queue on SQS, shown alone -->
 ```ts
-import { lambdaQueueHandler } from "@afora/lambda";
+import { lambdaQueueHandler } from "@afora/lambda/queue";
 
 export const handler = lambdaQueueHandler(App);
 ```
@@ -134,6 +134,6 @@ A cold start loads the bundle, starts the application and handles the first requ
 
 Streaming responses (one of `text/event-stream`, such as that of [`sse`](../real-time.md#7-without-a-websocket-server-sent-events), is answered with a 501 `StreamNotSupported` problem), the WebSocket API of API Gateway, and events that are neither an HTTP request nor an SQS batch (schedules, notifications), which a handler of their own serves.
 
-`@afora/lambda` is experimental. It becomes stable once CI checks the handler against events recorded from each of the four sources and this recipe has been deployed by a maintainer. The tests of the package replay events recorded from a real deploy of the template on the four sources; an ALB without multi-value headers was not recorded and is covered by synthetic events.
+`@afora/lambda` is experimental, in both entries. `lambdaHandler` becomes stable once it meets the [bar of the levels](../../VERSIONING.md#maturity) and this recipe has been deployed by a maintainer. `lambdaQueueHandler` becomes stable once it meets that bar, CI replays events recorded from a real SQS mapping and the queue section of this recipe has been deployed by a maintainer. [What it takes to be stable](../../packages/lambda/README.md#what-it-takes-to-be-stable) says what meets each condition today. The tests of the package replay events recorded from a real deploy of the template on the four sources; an ALB without multi-value headers was not recorded and is covered by synthetic events.
 
 More: [Runtime](../runtime.md#deploying), [Applications](../applications.md) (`start()`), [Services](../use-cases.md#services), [Uploading a file to a storage](file-upload.md).

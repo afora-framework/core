@@ -346,6 +346,18 @@ These three files are `examples/interop/from-json`, which `bun run test:interop`
 - [Concepts](docs/README.md), in the order they build on one another: property → blueprint → record → entity → repository → use case → command → output → application.
 - [The afora.json guide](docs/afora-json.md) and the [MCP server](packages/mcp/README.md).
 - [API reference](docs/reference/api.md), [FAQ](docs/faq.md), [known limits](docs/limits.md) and [troubleshooting](docs/troubleshooting.md).
+- [Supported versions](VERSIONING.md#supported-versions): which lines get fixes.
+
+<!-- versions:start -->
+
+| Line | Latest version | Fixes until |
+| ---- | -------------- | ----------- |
+| 27.0 | 27.0.0 | — |
+| 0.0 | 0.0.13 | 2026-12-01 |
+
+Written from the CHANGELOG when a release is prepared; npm has the versions published since. `—`: no end date is set.
+
+<!-- versions:end -->
 
 ## Packages
 
@@ -394,7 +406,7 @@ afora 27.1.0-rc.1 on Bun 1.4.4, Node v22.23.5 and Node v24.22.3, Intel(R) Xeon(R
 
 ## Contributing
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md) for the setup, the checks and how releases work. Questions go to [Discussions](https://github.com/afora-framework/core/discussions); security issues go through [SECURITY.md](SECURITY.md), never a public issue. What is stable and how deprecations work is in [VERSIONING.md](VERSIONING.md).
+Read [CONTRIBUTING.md](CONTRIBUTING.md) for the setup, the checks and how releases work, and [Scope](docs/scope.md) before proposing something new. Questions go to [Discussions](https://github.com/afora-framework/core/discussions); security issues go through [SECURITY.md](SECURITY.md), never a public issue. What is stable and how deprecations work is in [VERSIONING.md](VERSIONING.md).
 
 ## License
 

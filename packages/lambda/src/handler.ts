@@ -577,9 +577,8 @@ const REASONS: Readonly<Record<number, string>> = {
  *   `Set-Cookie` values kept apart (`cookies` for payload 2.0,
  *   `multiValueHeaders` for REST and the ALB).
  *
- * Experimental, as the package: stable once CI checks the handler against
- * events recorded from each of the four sources and the recipe has been
- * deployed by a maintainer.
+ * Experimental, as the package: stable once it meets the bar of the Maturity
+ * section of VERSIONING.md and the recipe has been deployed by a maintainer.
  */
 export function lambdaHandler(
 	app: FetchApp,

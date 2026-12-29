@@ -1,0 +1,15 @@
+{
+	"version": "27.2.0-beta.7",
+	"commit": "e86f22749f301e92c21fa27cf2f93c3d4c87bd90",
+	"recordedAt": "2026-12-29T20:31:46.459Z",
+	"clock": "system",
+	"files": {
+		"sqlite.json": "76749fbf48fa34cb7f860de140ab3ca4ebc92d6e2e89b3cbc5a705fd9dead249",
+		"postgres.json": "08b8422ea66a2343666728b6b8a97238d912921d44ebae32c69f1c7eb45f9ae5",
+		"dynamodb.json": "781265759db950b88556a9b0e642464cb88979b08aaebb1a9d770678fe4dcf97",
+		"work-sqlite.json": "0b740b2ce481f706b68f5f2baa27897d008a80ad5b03d87004eae68a8bd6db78",
+		"work-postgres.json": "8b84f322888f78bf9de304ebdc5e0f4d987f3f6d5966ac57b2a5168f8aafc786",
+		"work-dynamodb.json": "8454bb24fca272835138d74129f69562a426893f757ac877eee1b956239ac3da",
+		"held.json": "2346611642769e949bd82f05f675a1df66d6f182fea187286d4662f7a001a878"
+	}
+}
