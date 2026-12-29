@@ -14187,6 +14187,14 @@ exports[`afora.json schema 1`] = `
       },
       "type": "object",
     },
+    "experimental": {
+      "description": "Experimental parts accepted: check is silent on them.",
+      "items": {
+        "type": "string",
+      },
+      "type": "array",
+      "uniqueItems": true,
+    },
     "extends": {
       "description": "Other specs whose declarations this one uses: relative paths to their afora.json, or package names.",
       "items": {

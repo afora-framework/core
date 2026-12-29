@@ -139,7 +139,8 @@ function merged(spec: Data, extended: ApiDiffSide["extended"]): Data {
 	walk(extended);
 	add(spec);
 	// Where the files are written and read from is no part of the API.
-	for (const key of ["extends", "$schema", "output"]) delete result[key];
+	for (const key of ["extends", "$schema", "output", "experimental"])
+		delete result[key];
 	return result;
 }
 

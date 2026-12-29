@@ -1400,6 +1400,12 @@ export interface Spec {
 	/** Other specs whose declarations this one uses: a relative path or a package. */
 	readonly extends?: readonly string[];
 	readonly output?: { readonly dir: string };
+	/**
+	 * The experimental parts (`"jobs"`) and package entries
+	 * (`"@afora/mail/smtp"`) the project accepts, so that `check` does not warn
+	 * about them. Generates nothing.
+	 */
+	readonly experimental?: readonly string[];
 	/** The provider the repositories use unless they declare their own, or a key of `providers`. */
 	readonly provider?: ProviderSpec | ProviderKeySpec;
 	/** Named providers (generated as `Providers`, made by `providersOf`), by camelCase key. */

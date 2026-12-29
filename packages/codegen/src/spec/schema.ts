@@ -2475,6 +2475,12 @@ export const specSchema = Type.Object(
 					"Other specs whose declarations this one uses: relative paths to their afora.json, or package names.",
 			}),
 		),
+		experimental: Type.Optional(
+			Type.Array(Type.String(), {
+				uniqueItems: true,
+				description: "Experimental parts accepted: check is silent on them.",
+			}),
+		),
 		output: Type.Optional(
 			Type.Object(
 				{
