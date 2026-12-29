@@ -49,10 +49,12 @@ export async function worldOf({
 	const memory = inMemoryProvider();
 	let failing = false;
 	// The memory store, with a commit that fails when the test asks.
+	const transaction = memory.transaction?.bind(memory);
+	if (transaction === undefined) throw new Error("No transactions in memory.");
 	const provider: typeof memory = {
 		...memory,
 		transaction: (run) =>
-			memory.transaction(async (inside) => {
+			transaction(async (inside) => {
 				const result = await run(inside);
 				if (failing) {
 					failing = false;
