@@ -115,6 +115,16 @@ A rough guide, not a verdict. "Partial" means it is possible but not what the li
 
 Where the others win: compiled checkers are faster on valid input, Valibot is ahead on several cases on Bun, Zod and Valibot have far larger ecosystems and documentation, and have integrations and code generators for most tools; Valibot is modular and small; Effect Schema fits a codebase already built on Effect. afora gives up those to model entities, masking and layers in the type you already validate with.
 
+## Under load
+
+[`examples/memberships`](../examples/memberships/README.md#under-load) is run with its database, sockets, jobs and schedules under traffic. A run first checks what has to be right: nothing lost, nothing twice, every answer the expected one. Then it holds wide times, the heap and the cost against three of its routes written by hand. The CI runs it short on every pull request, and a scheduled workflow runs it for 30 minutes. It measures one process, with a payment gateway, a mailer and a WebSocket hub in memory, and a database on the same machine.
+
+<!-- load:start -->
+
+No run has been recorded on an idle machine yet, so there are no numbers here.
+
+<!-- load:end -->
+
 ## Running it
 
 ```bash
