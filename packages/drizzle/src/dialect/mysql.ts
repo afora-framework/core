@@ -1,6 +1,6 @@
 /*
- * MySQL 8 and MariaDB 11 (#681), both under the name "mysql". What the provider
- * and `migrate` ask of it is not made yet.
+ * MySQL 8 and MariaDB 11 (#681), both under the name "mysql". It has no
+ * full-text search.
  */
 import { type Column, is, type SQL, sql } from "drizzle-orm";
 import {
@@ -17,7 +17,7 @@ import {
 	tinyint,
 	uniqueIndex,
 } from "drizzle-orm/mysql-core";
-import type { TableConfig } from "../create-table";
+import type { TableConfig, TableIndex } from "../create-table";
 import { readOf } from "../json-column";
 import type { LanguageKind } from "../localized";
 import { fittedNameOf } from "../names";
@@ -162,6 +162,47 @@ export function textLengthsOf(
 	}
 	return { columns, folded };
 }
+
+/** The seconds a migration waits for the one another process runs. */
+const LOCK_WAIT = 3600;
+
+/** The rows of a statement of mysql2, of a database or a transaction. */
+const rowsOfQuery = async (
+	// biome-ignore lint/suspicious/noExplicitAny: a database or a transaction
+	db: any,
+	query: SQL,
+): Promise<Record<string, unknown>[]> =>
+	((await db.execute(query)) as [Record<string, unknown>[]])[0];
+
+/** The schema a name is looked up in: the one given, or the current one. */
+const schemaNamed = (schema: string | undefined): SQL =>
+	sql`coalesce(${schema ?? null}, database())`;
+
+/** One migration at a time over a database, on the connection that holds the lock. */
+const migrationLock: NonNullable<SqlDialect["migrationLock"]> = (db, work) =>
+	db.transaction(
+		async (
+			// biome-ignore lint/suspicious/noExplicitAny: a transaction of MySQL
+			tx: any,
+		) => {
+			const name = sql`concat('afora_migrate_', md5(database()))`;
+			const [row] = await rowsOfQuery(
+				tx,
+				sql`select get_lock(${name}, ${LOCK_WAIT}) as held`,
+			);
+			if (Number(row?.held) !== 1)
+				throw new Error(
+					"@afora/drizzle: another migration of this database still runs.",
+				);
+			try {
+				return await work(tx);
+			} finally {
+				// A connection that is gone holds no lock.
+				await tx.execute(sql`do release_lock(${name})`).catch(() => {});
+			}
+		},
+		{ isolationLevel: "read committed" },
+	);
 
 /** A member the provider or `migrate` asks, which they do not for MySQL yet. */
 const later = (): never => {
@@ -471,17 +512,135 @@ export const mysqlDialect: SqlDialect = {
 	dropsIndexesOfColumn: true,
 	counterType: "bigint",
 	counterKeyType: `varchar(${LONGEST}) ${BINARY}`,
-	read: (db, query: SQL) => db.execute(query),
+	read: (db, query: SQL) => rowsOfQuery(db, query),
 	currentSchema: sql`database()`,
-	existingColumns: later,
-	textColumns: later,
-	namesTaken: later,
-	existingIndexes: later,
-	schemaElsewhere: later,
-	applyDdl: later,
+	async existingColumns(db, table, schema) {
+		const rows = await rowsOfQuery(
+			db,
+			sql`select column_name as name from information_schema.columns where table_schema = ${schemaNamed(schema)} and table_name = ${table}`,
+		);
+		return rows.map((row) => String(row.name));
+	},
+	// By the name as it is compared.
+	async textColumns(db, table, schema) {
+		const rows = await rowsOfQuery(
+			db,
+			sql`select column_name as name, is_nullable as nullable from information_schema.columns where table_schema = ${schemaNamed(schema)} and table_name = ${table} and data_type in ('char', 'varchar', 'tinytext', 'text', 'mediumtext', 'longtext') and coalesce(generation_expression, '') = ''`,
+		);
+		return new Map(
+			rows.map((row) => [
+				String(row.name).toLowerCase(),
+				row.nullable === "YES",
+			]),
+		);
+	},
+	async namesTaken(db) {
+		const rows = await rowsOfQuery(
+			db,
+			sql`select table_name as name from information_schema.tables where table_schema = database() union select index_name as name from information_schema.statistics where table_schema = database() and index_name <> 'PRIMARY'`,
+		);
+		return rows.map((row) => String(row.name));
+	},
+	async existingIndexes(db, table, schema) {
+		const rows = await rowsOfQuery(
+			db,
+			sql`select index_name as name, non_unique as shared, column_name as col, sub_part as part from information_schema.statistics where table_schema = ${schemaNamed(schema)} and table_name = ${table} order by index_name, seq_in_index`,
+		);
+		const indexes = new Map<
+			string,
+			TableIndex & { columns: (string | null)[]; partial: boolean }
+		>();
+		for (const row of rows) {
+			const name = String(row.name);
+			const index = indexes.get(name) ?? {
+				name,
+				unique: Number(row.shared) === 0,
+				partial: false,
+				columns: [],
+				kind: name === "PRIMARY" ? "primary" : "index",
+			};
+			index.columns.push(row.col == null ? null : String(row.col));
+			// Over the start of a column, it makes no key unique as declared.
+			if (row.part != null) index.partial = true;
+			indexes.set(name, index);
+		}
+		return [...indexes.values()];
+	},
+	// No search path: a name without a schema is of the current database.
+	schemaElsewhere: async () => undefined,
+	/*
+	 * Each statement of DDL commits by itself, so there is no transaction to run
+	 * them in: each leaves a state a later run goes on from.
+	 */
+	async applyDdl(db, statements, running) {
+		for (const statement of statements) {
+			running(statement);
+			await db.execute(sql.raw(statement));
+		}
+		running(undefined);
+	},
+	transactionalDdl: false,
+	addUniqueIndex: (name, table, columns) =>
+		`CREATE UNIQUE INDEX ${name} ON ${table} (${columns});`,
+	dropIndex: (name, table) => `DROP INDEX ${name} ON ${table};`,
+	addedTextType: (column) => column.getSQLType(),
+	// No index leaves rows out: the generated column it is over marks them.
+	marksPending: ({ unique, columns }) =>
+		!unique &&
+		columns.length === 1 &&
+		columns[0]?.toLowerCase().endsWith("_folded_pending") === true,
+	pendingDefinition: (source, folded) =>
+		`tinyint GENERATED ALWAYS AS (case when ${quote(folded)} is null and ${quote(source)} is not null then 1 end) VIRTUAL`,
+	journal: {
+		type: (key) => {
+			if (key === "position") return "bigint";
+			// The primary key, which no long text can be.
+			return key === "entity" || key === "checksum"
+				? `varchar(255) ${BINARY}`
+				: `longtext ${BINARY}`;
+		},
+		/*
+		 * No statement of MySQL reads the table it writes in its values, so the
+		 * position is read first, under the lock of the migration.
+		 */
+		record: (db, table, columns, values) =>
+			migrationLock(db, async (held) => {
+				const [entity, checksum, plan, appliedAt] = columns.map((column) =>
+					sql.raw(quote(column)),
+				);
+				const position = sql.raw(quote(columns[4] as string));
+				const [row] = await rowsOfQuery(
+					held,
+					sql`select coalesce(max(${position}), 0) + 1 as next from ${sql.raw(table)} where ${entity} = ${values[0]}`,
+				);
+				const next = Number(row?.next ?? 1);
+				await held.execute(
+					sql`insert into ${sql.raw(table)} (${entity}, ${checksum}, ${plan}, ${appliedAt}, ${position}) values (${values[0]}, ${values[1]}, ${values[2]}, ${values[3]}, ${next}) on duplicate key update ${plan} = ${values[2]}, ${appliedAt} = ${values[3]}, ${position} = ${next}`,
+				);
+			}),
+	},
+	migrationLock,
+	async existingForeignKeys(db, table) {
+		const rows = await rowsOfQuery(
+			db,
+			sql`select constraint_name as name, column_name as col, referenced_table_name as target from information_schema.key_column_usage where table_schema = database() and table_name = ${table} and referenced_table_name is not null order by constraint_name, ordinal_position`,
+		);
+		const keys = new Map<string, { columns: string[]; target: string }>();
+		for (const row of rows) {
+			const name = String(row.name);
+			const key = keys.get(name) ?? {
+				columns: [],
+				target: String(row.target),
+			};
+			key.columns.push(String(row.col));
+			keys.set(name, key);
+		}
+		return [...keys.values()];
+	},
 	searchPrefix: (table) => `${table}_search_`,
 	searchDigested: (_table, columns) => columns,
 	searchObjects: (name) => [name],
 	searchQuery: later,
-	searchesOf: later,
+	// It has no search.
+	searchesOf: async () => ({ lacking: false, stale: [] }),
 };

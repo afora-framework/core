@@ -212,6 +212,13 @@ export const sqliteDialect: SqlDialect = {
 					: null,
 		};
 	},
+	transactionalDdl: true,
+	addUniqueIndex: (name, table, columns) =>
+		`CREATE UNIQUE INDEX IF NOT EXISTS ${name} ON ${table} (${columns});`,
+	dropIndex: (name) => `DROP INDEX IF EXISTS ${name};`,
+	addedTextType: () => "text",
+	marksPending: ({ partial, unique, columns: [first, ...others] }) =>
+		partial && !unique && first === "id" && others.length === 0,
 	storedName: (name) => name,
 	// Regardless of the case.
 	foldName: (name) => name.toLowerCase(),

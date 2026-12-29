@@ -398,22 +398,16 @@ for (const { name: server, url } of MYSQL_SERVERS) {
 			]);
 		});
 
-		providerContract(
-			{ describe, expect, it },
-			async () => {
-				await empty();
-				return drizzleProvider({
-					db: drizzle(scratch.pool),
-					tables: contractTables(),
-				});
-			},
-			{
-				// What needs `app.migrate`, which is not there yet: two of the
-				// cases of encrypted keys, and the journal.
-				encryption: false,
-				journal: false,
-			} as Parameters<typeof providerContract>[2],
-		);
+		providerContract({ describe, expect, it }, async () => {
+			await empty();
+			await scratch.pool.query("drop table if exists afora_migrations");
+			return drizzleProvider({
+				db: drizzle(scratch.pool),
+				tables: contractTables(),
+				// The journal and the cases of encrypted keys go through `app.migrate`.
+				migrations: "apply",
+			});
+		});
 
 		it("refuses a single connection, a loose sql_mode, NO_BACKSLASH_ESCAPES (#681)", async () => {
 			const tables = contractTables();

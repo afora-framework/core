@@ -281,6 +281,59 @@ export function indexStatementsOf(
 		.map(({ config: index }) => indexStatementOf(config, index, dialect, own));
 }
 
+/** A foreign key of a table as declared: what it is on, and its DDL. */
+export interface DeclaredForeignKey {
+	readonly columns: readonly string[];
+	readonly target: DrizzleTable;
+	/** The constraint, as `CREATE TABLE` takes it. */
+	readonly constraint: string;
+	/** The statement that adds it to the table. */
+	readonly statement: string;
+}
+
+/** The foreign keys `table` declares. */
+export function foreignKeysOf(
+	table: DrizzleTable,
+	dialect: DdlDialect,
+): DeclaredForeignKey[] {
+	const own = dialectOfTable(table);
+	const { quote } = own;
+	const config = own.tableConfig(table);
+	const { name } = config;
+	const nameOf = (column: Column): string => columnNameOf(column, dialect);
+	const list = (columns: readonly Column[]): string =>
+		columns.map((column) => quote(nameOf(column))).join(", ");
+	return config.foreignKeys.map((key) => {
+		const reference = key.reference();
+		const target = own.tableConfig(reference.foreignTable);
+		const label = own.madeName(
+			reference.name ??
+				`${[name, ...reference.columns.map(nameOf), target.name, ...reference.foreignColumns.map(nameOf)].join("_")}_fk`,
+		);
+		const targetName =
+			target.schema === undefined
+				? quote(target.name)
+				: `${quote(target.schema)}.${quote(target.name)}`;
+		const actions = [
+			key.onDelete === undefined ? "" : ` ON DELETE ${key.onDelete}`,
+			key.onUpdate === undefined ? "" : ` ON UPDATE ${key.onUpdate}`,
+		].join("");
+		const constraint = `CONSTRAINT ${quote(label)} FOREIGN KEY (${list(reference.columns)}) REFERENCES ${targetName} (${list(reference.foreignColumns)})${actions}`;
+		return {
+			columns: reference.columns.map(nameOf),
+			target: reference.foreignTable,
+			constraint,
+			statement: `ALTER TABLE ${quote(name)} ADD ${constraint};`,
+		};
+	});
+}
+
+/** A unique key to write in a table besides those it declares. */
+export interface MoreUnique {
+	readonly name: string;
+	readonly columns: readonly string[];
+}
+
 /**
  * The DDL that creates `tables` (of one dialect) as Drizzle declares them:
  * each table with its columns, primary key, unique and check constraints,
@@ -297,6 +350,8 @@ export function indexStatementsOf(
 export function createStatementsOf(
 	tables: readonly DrizzleTable[],
 	dialect: DdlDialect,
+	/** Those of a dialect with `inlineIndexes`, by table. */
+	more?: ReadonlyMap<DrizzleTable, readonly MoreUnique[]>,
 ): string[] {
 	const [first] = tables;
 	if (first === undefined) return [];
@@ -412,25 +467,9 @@ export function createStatementsOf(
 			lines.push(
 				`CONSTRAINT ${quote(check.name)} CHECK (${expression(check.value)})`,
 			);
-		for (const key of config.foreignKeys) {
-			const reference = key.reference();
-			const target = own.tableConfig(reference.foreignTable);
-			const label = own.madeName(
-				reference.name ??
-					`${[name, ...reference.columns.map(nameOf), target.name, ...reference.foreignColumns.map(nameOf)].join("_")}_fk`,
-			);
-			const targetName =
-				target.schema === undefined
-					? quote(target.name)
-					: `${quote(target.schema)}.${quote(target.name)}`;
-			const actions = [
-				key.onDelete === undefined ? "" : ` ON DELETE ${key.onDelete}`,
-				key.onUpdate === undefined ? "" : ` ON UPDATE ${key.onUpdate}`,
-			].join("");
-			const constraint = `CONSTRAINT ${quote(label)} FOREIGN KEY (${list(reference.columns)}) REFERENCES ${targetName} (${list(reference.foreignColumns)})${actions}`;
-			if (own.alterForeignKeys)
-				foreignKeys.push(`ALTER TABLE ${written} ADD ${constraint};`);
-			else lines.push(constraint);
+		for (const key of foreignKeysOf(table, dialect)) {
+			if (own.alterForeignKeys) foreignKeys.push(key.statement);
+			else lines.push(key.constraint);
 		}
 		for (const { config: index } of config.indexes) {
 			if (!own.inlineIndexes) {
@@ -440,6 +479,10 @@ export function createStatementsOf(
 			const { label, keys } = indexPartsOf(config, index, dialect, own);
 			lines.push(`${index.unique ? "UNIQUE " : ""}KEY ${label} (${keys})`);
 		}
+		for (const unique of more?.get(table) ?? [])
+			lines.push(
+				`UNIQUE KEY ${quote(unique.name)} (${unique.columns.map((column) => quote(column)).join(", ")})`,
+			);
 		created.push(`CREATE TABLE ${written} (\n\t${lines.join(",\n\t")}\n);`);
 	}
 	// Empty where the search is an index of the table, made above.

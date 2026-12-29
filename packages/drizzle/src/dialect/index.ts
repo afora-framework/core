@@ -255,6 +255,59 @@ export interface SqlDialect {
 
 	// `migrate` and the names of a database.
 
+	/**
+	 * Whether DDL runs in a transaction, so that a run that stops leaves the
+	 * database as it was. Where it commits by itself, each statement of a plan
+	 * leaves a state the next run goes on from.
+	 */
+	readonly transactionalDdl: boolean;
+	/** The statement of a unique index; the names are quoted. */
+	addUniqueIndex(name: string, table: string, columns: string): string;
+	/** The statement that drops an index of `table`; the names are quoted. */
+	dropIndex(name: string, table: string): string;
+	/** The type of a column of folded text added to a table, `column` being its declaration. */
+	addedTextType(column: Column): string;
+	/** Whether `index` is one over the rows whose text is still to be kept. */
+	marksPending(index: TableIndex): boolean;
+	/** What follows the name of the generated column of `pendingColumn` in DDL. */
+	readonly pendingDefinition?: (source: string, folded: string) => string;
+	/** The journal, where it is not the one of SQLite and Postgres. */
+	readonly journal?: {
+		/** The type of a column of the journal. */
+		type(key: string): string;
+		/** Records an entry, the last of its entity; `values` are in the order of `columns`. */
+		record(
+			// biome-ignore lint/suspicious/noExplicitAny: a database or a transaction
+			db: any,
+			table: string,
+			columns: readonly string[],
+			values: readonly unknown[],
+		): Promise<unknown>;
+	};
+	/**
+	 * Runs `work`, the only one on the database to hold this lock, which goes
+	 * with its connection; where DDL does not wait for another migration.
+	 */
+	readonly migrationLock?: <Result>(
+		// biome-ignore lint/suspicious/noExplicitAny: a database of the dialect
+		db: any,
+		work: (
+			// biome-ignore lint/suspicious/noExplicitAny: a database of the dialect
+			held: any,
+		) => Promise<Result>,
+	) => Promise<Result>;
+	/**
+	 * The foreign keys `table` has in the database, where a run that stops can
+	 * leave a table without those it declares.
+	 */
+	readonly existingForeignKeys?: (
+		// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
+		db: any,
+		table: string,
+	) => Promise<
+		{ readonly columns: readonly string[]; readonly target: string }[]
+	>;
+
 	/** An identifier as the database keeps it. */
 	storedName(name: string): string;
 	/** A name as the database compares it. */

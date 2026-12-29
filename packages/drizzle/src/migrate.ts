@@ -10,8 +10,10 @@ import {
 	type DdlDialect,
 	declaredIndexesOf,
 	defaultOf,
+	foreignKeysOf,
 	indexStatementsOf,
 	labelOf,
+	type MoreUnique,
 	referencedTablesOf,
 	schemaOf,
 	type TableIndex,
@@ -194,7 +196,10 @@ export function snakeCaseOf(key: string): string {
 function definitionOf(input: MigrationInput, column: Column): string {
 	const type = column.getSQLType();
 	if (!isFilled(column)) return type;
-	const fill = defaultOf(input.table, column, input.dialect);
+	const fill = input.engine.defaultClause(
+		column,
+		defaultOf(input.table, column, input.dialect),
+	);
 	return column.notNull
 		? `${type} NOT NULL DEFAULT ${fill}`
 		: `${type} DEFAULT ${fill}`;
@@ -242,6 +247,8 @@ interface UniqueKeys {
 	readonly created: readonly string[];
 	/** Those on the columns dropped that are not of the key. */
 	readonly kept: readonly string[];
+	/** Forgets those that another statement drops. */
+	forget(names: ReadonlySet<string>): void;
 }
 
 /**
@@ -254,7 +261,7 @@ interface UniqueKeys {
 function uniqueKeysOf(
 	input: Pick<MigrationInput, "table" | "engine" | "indexes" | "taken">,
 ): UniqueKeys {
-	const { quote, foldName: fold } = input.engine;
+	const { quote, foldName: fold, madeName } = input.engine;
 	const table = quote(input.table);
 	const taken = new Set([...input.taken].map(fold));
 	let indexes = input.indexes.filter((index) => index.unique);
@@ -270,13 +277,16 @@ function uniqueKeysOf(
 	return {
 		created,
 		kept,
+		forget(names) {
+			indexes = indexes.filter((index) => !names.has(index.name));
+		},
 		add(columns) {
 			const usual = uniqueNameOf(input.table, columns);
 			if (indexes.some((index) => !index.partial && isOn(index, columns)))
 				return [];
-			const name = [usual, distinctUniqueNameOf(input.table, columns)].find(
-				(each) => !taken.has(fold(each)),
-			);
+			const name = [usual, distinctUniqueNameOf(input.table, columns)]
+				.map(madeName)
+				.find((each) => !taken.has(fold(each)));
 			if (name === undefined)
 				return invalid(
 					`The unique index of "${columns.join('", "')}" of the table "${input.table}" needs a name, and another one has "${usual}": create it with a migration of your own.`,
@@ -291,11 +301,15 @@ function uniqueKeysOf(
 				kind: "index",
 			});
 			return [
-				`CREATE UNIQUE INDEX IF NOT EXISTS ${quote(name)} ON ${table} (${columns.map((column) => quote(column)).join(", ")});`,
+				input.engine.addUniqueIndex(
+					quote(name),
+					table,
+					columns.map((column) => quote(column)).join(", "),
+				),
 			];
 		},
 		drop(columns) {
-			const usual = fold(uniqueNameOf(input.table, columns));
+			const usual = fold(madeName(uniqueNameOf(input.table, columns)));
 			const statements: string[] = [];
 			indexes = indexes.filter((index) => {
 				const named = fold(index.name) === usual;
@@ -311,7 +325,7 @@ function uniqueKeysOf(
 				statements.push(
 					index.kind === "constraint"
 						? `ALTER TABLE ${table} DROP CONSTRAINT IF EXISTS ${quote(index.name)};`
-						: `DROP INDEX IF EXISTS ${quote(index.name)};`,
+						: input.engine.dropIndex(quote(index.name), table),
 				);
 				return false;
 			});
@@ -384,11 +398,65 @@ function migrationOf(input: MigrationInput): Migration {
 			.find((name) => existing.has(name) && !inUse.has(name));
 		return found === undefined ? undefined : existing.get(found);
 	};
+	const transactional = engine.transactionalDdl;
+	/*
+	 * Where a run can stop between two statements, a unique index is dropped
+	 * once those of the plan are made: one that cannot be made leaves the old.
+	 */
+	const drops = transactional ? statements : [];
 	/** Drops its unique index alone and, in a scoped repository, within the tenant. */
 	const dropUnique = (key: string, name: string) => {
-		statements.push(...uniques.drop([name]));
+		drops.push(...uniques.drop([name]));
 		const within = uniqueColumnsOf(key, scope, names);
-		if (within.length > 1) statements.push(...uniques.drop(within));
+		if (within.length > 1) drops.push(...uniques.drop(within));
+	};
+	/** The generated column that marks the rows of the folded text of `column` still to be filled. */
+	const markerOf = (column: string, what: (typeof KEPT)[number] = "folded") =>
+		existing.get(fold(engine.madeName(`${column}_${what}_pending`)));
+	/*
+	 * One statement drops the column of a removed key with what is kept of it
+	 * and their indexes, so that a run that stops has done all of it or none:
+	 * MySQL would leave a unique index over the other columns alone, which
+	 * holds what was never declared.
+	 */
+	const dropColumns = (gone: readonly string[]) => {
+		const left = new Set(gone.map(fold));
+		const over = input.indexes.filter(
+			(index) =>
+				index.kind !== "primary" &&
+				index.columns.some((each) => each !== null && left.has(fold(each))),
+		);
+		for (const index of over) {
+			const others = index.columns.filter(
+				(each) => each === null || !left.has(fold(each)),
+			);
+			if (!index.unique || others.length === 0) continue;
+			const own =
+				fold(index.name).endsWith("_unique") ||
+				fold(index.name) ===
+					fold(
+						engine.madeName(
+							uniqueNameOf(input.table, index.columns as string[]),
+						),
+					);
+			const needed = others.some((each) =>
+				input.unique.some(
+					(key) => each !== null && fold(names.get(key) ?? key) === fold(each),
+				),
+			);
+			if (!own || needed)
+				invalid(
+					`The unique index "${index.name}" of the table "${input.table}" is over a removed column and others, which it cannot stay over alone: drop it with a migration of your own, then run app.migrate again.`,
+				);
+		}
+		const dropped = new Set(over.map((index) => index.name));
+		uniques.forget(dropped);
+		statements.push(
+			`ALTER TABLE ${table} ${[
+				...[...dropped].map((name) => `DROP INDEX ${quote(name)}`),
+				...gone.map((column) => `DROP COLUMN ${quote(column)}`),
+			].join(", ")};`,
+		);
 	};
 	/** The unique keys to add, after the changes that may add their columns. */
 	const added = new Set<string>();
@@ -406,7 +474,15 @@ function migrationOf(input: MigrationInput): Migration {
 		);
 		existing.set(fold(name), name);
 	};
-	for (const change of plan.changes) {
+	// Removals first where each statement commits: they drop indexes of their own.
+	const changes = transactional
+		? plan.changes
+		: [...plan.changes].sort(
+				(first, second) =>
+					Number(second.change === "removed") -
+					Number(first.change === "removed"),
+			);
+	for (const change of changes) {
 		const { key } = change;
 		if (key === undefined || key.includes(".")) {
 			if (change.change !== "metadata")
@@ -434,9 +510,31 @@ function migrationOf(input: MigrationInput): Migration {
 				if (existing.has(fold(to))) break;
 				const source = formerOf(from);
 				if (source !== undefined) {
-					statements.push(
-						`ALTER TABLE ${table} RENAME COLUMN ${quote(source)} TO ${quote(to)};`,
-					);
+					const marker = engine.pendingDefinition && markerOf(source);
+					if (marker === undefined) {
+						statements.push(
+							`ALTER TABLE ${table} RENAME COLUMN ${quote(source)} TO ${quote(to)};`,
+						);
+					} else {
+						// The generated column names the one renamed, so it is made
+						// again, in the same statement.
+						const index = input.indexes.find((each) =>
+							each.columns.some(
+								(column) => column !== null && fold(column) === fold(marker),
+							),
+						)?.name;
+						statements.push(
+							`ALTER TABLE ${table} ${[
+								...(index === undefined ? [] : [`DROP INDEX ${quote(index)}`]),
+								`DROP COLUMN ${quote(marker)}`,
+								`RENAME COLUMN ${quote(source)} TO ${quote(to)}`,
+								`ADD COLUMN ${quote(marker)} ${engine.pendingDefinition?.(to, `${source}_folded`)}`,
+								...(index === undefined
+									? []
+									: [`ADD KEY ${quote(index)} (${quote(marker)})`]),
+							].join(", ")};`,
+						);
+					}
 					existing.delete(fold(source));
 					existing.set(fold(to), to);
 					uniques.rename(source, to);
@@ -475,7 +573,9 @@ function migrationOf(input: MigrationInput): Migration {
 					// What is kept of its text goes with it: the index of the rows
 					// still to be filled tells it from a column of the application.
 					const kept = KEPT.flatMap((what) => {
-						const pending = fold(pendingNameOf(input.table, key, what));
+						const pending = fold(
+							engine.madeName(pendingNameOf(input.table, key, what)),
+						);
 						const column = existing.get(fold(`${stored}_${what}`));
 						return column !== undefined &&
 							!inUse.has(fold(column)) &&
@@ -484,6 +584,21 @@ function migrationOf(input: MigrationInput): Migration {
 							: [];
 					});
 					const gone = [stored, ...kept.map(({ column }) => column)];
+					if (!transactional) {
+						const marked = KEPT.flatMap((what) => {
+							const column = existing.get(fold(`${stored}_${what}`));
+							const marker = markerOf(stored, what);
+							return column !== undefined &&
+								marker !== undefined &&
+								!inUse.has(fold(column))
+								? [marker, column]
+								: [];
+						});
+						const all = [...new Set([...marked, ...gone.slice(1), stored])];
+						dropColumns(all);
+						for (const column of all) existing.delete(fold(column));
+						break;
+					}
 					if (!engine.dropsIndexesOfColumn) {
 						const over = input.indexes.filter(
 							(index) =>
@@ -543,6 +658,7 @@ function migrationOf(input: MigrationInput): Migration {
 			);
 		statements.push(...uniques.add(on));
 	}
+	if (!transactional) statements.push(...drops);
 	for (const name of uniques.kept)
 		leave(
 			`the unique index "${name}" of the table "${input.table}" is kept, as it is partial, has a name of your own or was made by SQLite with the table: drop it with a migration of your own.`,
@@ -597,17 +713,16 @@ export async function madeColumnsOf(
 ): Promise<ReadonlySet<string>> {
 	const pending = new Set(
 		(await engine.existingIndexes(db, table, schema))
-			.filter(
-				({ partial, unique, columns: [first, ...others] }) =>
-					partial && !unique && first === "id" && others.length === 0,
-			)
+			.filter((index) => engine.marksPending(index))
 			.map(({ name }) => engine.foldName(name)),
 	);
 	return new Set(
 		columns
 			.filter(({ keys, what }) =>
 				keys.some((key) =>
-					pending.has(engine.foldName(pendingNameOf(table, key, what))),
+					pending.has(
+						engine.foldName(engine.madeName(pendingNameOf(table, key, what))),
+					),
 				),
 			)
 			.map(({ name }) => name),
@@ -694,8 +809,49 @@ async function lackingOf(
 }
 
 /**
- * Runs `statements` in one transaction. A driver error names the statement
- * that failed: DDL binds no parameters, so it holds no value of a row.
+ * The statements that add the foreign keys the tables of `roots`, and those of
+ * the provider they point to, declare and the database lacks: what a run that
+ * stopped between a table and its keys leaves, where DDL commits by itself.
+ */
+async function missingForeignKeys(
+	settings: Settings,
+	// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
+	db: any,
+	roots: readonly DrizzleTable[],
+): Promise<string[]> {
+	const provided = new Set<DrizzleTable>(Object.values(settings.tables));
+	const statements: string[] = [];
+	const seen = new Set<string>();
+	const queue = [...roots];
+	for (const table of queue) {
+		const engine = dialectOfTable(table);
+		const label = labelOf(table);
+		if (!engine.existingForeignKeys || seen.has(label)) continue;
+		seen.add(label);
+		if (!(await exists(db, table))) continue;
+		const has = await engine.existingForeignKeys(db, getTableName(table));
+		const signature = (columns: readonly string[], target: string) =>
+			engine.foldName([target, ...columns].join("\0"));
+		const there = new Set(
+			has.map(({ columns, target }) => signature(columns, target)),
+		);
+		for (const key of foreignKeysOf(table, db.dialect as DdlDialect)) {
+			if (provided.has(key.target)) queue.push(key.target);
+			if (
+				!there.has(signature(key.columns, getTableName(key.target))) &&
+				(await exists(db, key.target))
+			)
+				statements.push(key.statement);
+		}
+	}
+	return statements;
+}
+
+/**
+ * Runs `statements`, in one transaction where DDL has one. A driver error
+ * names the statement that failed: DDL binds no parameters, so it holds no
+ * value of a row. Where each statement commits by itself, it also gives those
+ * that ran (`applied`), which stay: the next run goes on from them.
  */
 async function apply(
 	source: string,
@@ -703,19 +859,21 @@ async function apply(
 	db: any,
 	statements: readonly string[],
 	engine: SqlDialect,
+	done: string[],
 ): Promise<void> {
 	let current: string | undefined;
 	try {
 		await engine.applyDdl(db, statements, (statement) => {
+			if (current !== undefined) done.push(current);
 			current = statement;
 		});
 	} catch (error) {
-		throw driverFailure(
-			error,
-			source,
-			"migrate",
-			current === undefined ? {} : { statement: current },
-		);
+		throw driverFailure(error, source, "migrate", {
+			...(current === undefined ? {} : { statement: current }),
+			...(engine.transactionalDdl || done.length === 0
+				? {}
+				: { applied: [...done] }),
+		});
 	}
 }
 
@@ -792,7 +950,7 @@ function journalOf(
 					)
 						.map(
 							([key, name]) =>
-								`${engine.quote(name)} ${key === "position" ? "integer" : "text"} NOT NULL`,
+								`${engine.quote(name)} ${engine.journal?.type(key) ?? (key === "position" ? "integer" : "text")} NOT NULL`,
 						)
 						.join(
 							", ",
@@ -852,6 +1010,18 @@ function journalOf(
 		using(async (table) => {
 			if ((await latestOf(table, entry.entity)) === entry.checksum) return;
 			// The last of its entity, also when it was recorded before another.
+			const { journal } = engine;
+			if (journal) {
+				await shielded(JOURNAL_TABLE, "journal", () =>
+					journal.record(db, table, Object.values(JOURNAL_COLUMNS), [
+						entry.entity,
+						entry.checksum,
+						JSON.stringify(entry.plan),
+						entry.appliedAt,
+					]),
+				);
+				return;
+			}
 			await run(
 				sql`INSERT INTO ${sql.raw(table)} (${column("entity")}, ${column("checksum")}, ${column("plan")}, ${column("appliedAt")}, ${column("position")}) VALUES (${entry.entity}, ${entry.checksum}, ${JSON.stringify(entry.plan)}, ${entry.appliedAt}, (SELECT COALESCE(MAX(${column("position")}), 0) + 1 FROM ${sql.raw(table)} WHERE ${column("entity")} = ${entry.entity})) ON CONFLICT (${column("entity")}, ${column("checksum")}) DO UPDATE SET ${column("plan")} = excluded.${column("plan")}, ${column("appliedAt")} = excluded.${column("appliedAt")}, ${column("position")} = excluded.${column("position")}`,
 			);
@@ -1018,18 +1188,32 @@ async function foldedStatementsOf(
 		left
 			.filter((column) => made.has(column.name))
 			.flatMap(({ keys, what }) =>
-				keys.map((key) => foldName(pendingNameOf(name, key, what))),
+				keys.map((key) =>
+					foldName(engine.madeName(pendingNameOf(name, key, what))),
+				),
 			),
 	);
 	const derived = derives || made.size > 0;
 	if (derives) await assertKeepsText(db, context, table, kept, existing);
 	const columns = kept
-		.map(({ column }) => columnNameOf(column, dialect))
-		.filter((column) => !existing.has(foldName(column)))
+		.filter(
+			({ column }) => !existing.has(foldName(columnNameOf(column, dialect))),
+		)
 		.map(
-			(column) =>
-				`ALTER TABLE ${quote(name)} ADD COLUMN ${quote(column)} text;`,
+			({ column }) =>
+				`ALTER TABLE ${quote(name)} ADD COLUMN ${quote(columnNameOf(column, dialect))} ${engine.addedTextType(column)};`,
 		);
+	// The generated columns of the rows to fill, after the text they look at.
+	const markers = textOfTable.get(table)?.pending;
+	for (const [key, folded] of textOfTable.get(table)?.columns ?? []) {
+		const marker = engine.madeName(`${folded}_pending`);
+		const source = columnsOf(table)[key];
+		if (!markers?.has(marker) || !source || existing.has(foldName(marker)))
+			continue;
+		columns.push(
+			`ALTER TABLE ${quote(name)} ADD COLUMN ${quote(marker)} ${engine.pendingDefinition?.(columnNameOf(source, dialect), folded)};`,
+		);
+	}
 	const taken = (await engine.existingIndexes(db, name)).map(
 		(index) => index.name,
 	);
@@ -1069,7 +1253,9 @@ async function foldedStatementsOf(
 				({ key, column, what }) =>
 					what === "text to search" &&
 					existing.has(foldName(columnNameOf(column, dialect))) &&
-					!has.has(foldName(pendingNameOf(name, key, "words"))),
+					!has.has(
+						foldName(engine.madeName(pendingNameOf(name, key, "words"))),
+					),
 			)
 		: [];
 	return {
@@ -1077,7 +1263,7 @@ async function foldedStatementsOf(
 		columns,
 		indexes: [
 			...[...(engine.searchIsIndex ? searches.stale : []), ...idle].map(
-				(index) => `DROP INDEX IF EXISTS ${engine.quote(index)};`,
+				(index) => engine.dropIndex(engine.quote(index), quote(name)),
 			),
 			...old.map(({ column }) => {
 				const kept = quote(columnNameOf(column, dialect));
@@ -1104,14 +1290,28 @@ export function evolutionOf(
 	createTables: boolean,
 	turn: Turn = (_, work) => work(),
 ): {
-	readonly migrate: ReturnType<typeof migrateOf>;
+	readonly migrate: (
+		context: RepositoryContext,
+		plan: MigrationPlan,
+		related?: readonly Related[],
+	) => Promise<MigrationResult>;
 	readonly journal?: MigrationJournal;
 } {
 	/** The entities whose recorded plan comes again for what is missing alone. */
 	const recorded = new Set<string>();
-	const bring = migrateOf(settings, db, migrations, createTables, recorded);
-	const migrate: typeof bring = (...given) =>
-		turn("alone", () => bring(...given));
+	const bring = migrateOf(settings, migrations, createTables, recorded);
+	const lock = dialectOfDb(db).migrationLock;
+	const migrate = (
+		...given: Parameters<ReturnType<typeof migrateOf>> extends [
+			unknown,
+			...infer Given,
+		]
+			? Given
+			: never
+	) =>
+		turn("alone", () =>
+			lock ? lock(db, (held) => bring(held, ...given)) : bring(db, ...given),
+		);
 	if (migrations !== "apply") return { migrate };
 	const lacks = async (entity: string, context: RepositoryContext) => {
 		recorded.delete(entity);
@@ -1120,6 +1320,8 @@ export function evolutionOf(
 				const roots = tablesRead(settings, context);
 				const { tables } = await lackingOf(settings, db, roots, new Set());
 				if (tables.length > 0) return true;
+				if ((await missingForeignKeys(settings, db, roots)).length > 0)
+					return true;
 			}
 			const folded = await foldedStatementsOf(settings, db, context);
 			return [folded.before, folded.columns, folded.indexes].some(
@@ -1151,12 +1353,12 @@ export function evolutionOf(
  */
 function migrateOf(
 	settings: Settings,
-	// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
-	db: any,
 	migrations: NonNullable<DrizzleProviderOptions["migrations"]>,
 	createTables: boolean,
 	recorded: Set<string>,
 ): (
+	// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
+	db: any,
 	context: RepositoryContext,
 	plan: MigrationPlan,
 	related?: readonly Related[],
@@ -1170,15 +1372,19 @@ function migrateOf(
 
 	/** The DDL that creates `tables`, and the names of their indexes. */
 	const creating = async (
+		// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
+		db: any,
 		tables: readonly DrizzleTable[],
 		repositories: readonly Related[],
 		engine: SqlDialect,
 	): Promise<{ statements: string[]; names: string[] }> => {
 		const dialect = db.dialect as DdlDialect;
-		const statements = createStatementsOf(tables, dialect);
 		const declared = tables.map((table) => declaredIndexesOf(table, dialect));
 		const names = declared.flat().map((index) => index.name);
-		if (tables.length === 0) return { statements, names };
+		if (tables.length === 0) return { statements: [], names };
+		/** The unique keys of the entities, written in their table or after all. */
+		const inline = new Map<DrizzleTable, MoreUnique[]>();
+		const after: string[] = [];
 		const taken = await engine.namesTaken(db);
 		for (const [position, table] of tables.entries()) {
 			const uniques = uniqueKeysOf({
@@ -1194,19 +1400,30 @@ function migrateOf(
 				if (own !== table) continue;
 				// Its own migrate refuses a table with no column for the scope.
 				if (scope !== undefined && !columns.has(scope.key)) continue;
-				for (const key of unique)
-					if (key !== "id" && columns.has(key))
-						statements.push(
-							...uniques.add(uniqueColumnsOf(key, scope?.key, columns)),
-						);
+				for (const key of unique) {
+					if (key === "id" || !columns.has(key)) continue;
+					const on = uniqueColumnsOf(key, scope?.key, columns);
+					const added = uniques.add(on);
+					if (added.length === 0) continue;
+					if (!engine.inlineIndexes) after.push(...added);
+					else
+						inline.set(table, [
+							...(inline.get(table) ?? []),
+							{ name: uniques.created.at(-1) as string, columns: on },
+						]);
+				}
 			}
 			names.push(...uniques.created);
 		}
-		return { statements, names };
+		const statements = createStatementsOf(tables, dialect, inline);
+		return { statements: [...statements, ...after], names };
 	};
 
 	/** Runs the DDL of the tables missing among `roots` on `db`. */
 	const create = async (
+		// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
+		db: any,
+		done: string[],
 		source: string,
 		roots: readonly DrizzleTable[],
 		repositories: readonly Related[],
@@ -1220,10 +1437,10 @@ function migrateOf(
 			if (outside[0] !== undefined) invalid(outside[0]);
 			const engine = dialectOfTable(tables[0] as DrizzleTable);
 			const { statements } = await shielded(source, "migrate", () =>
-				creating(tables, repositories, engine),
+				creating(db, tables, repositories, engine),
 			);
 			try {
-				await apply(source, db, statements, engine);
+				await apply(source, db, statements, engine, done);
 				for (const table of tables) fresh.add(labelOf(table));
 				return;
 			} catch (error) {
@@ -1236,7 +1453,9 @@ function migrateOf(
 		}
 	};
 
-	return async (context, plan, related = []) => {
+	return async (db, context, plan, related = []) => {
+		/** The statements of this call that ran. */
+		const done: string[] = [];
 		if (run.has(plan.entity)) {
 			run = new Set();
 			fresh = new Set();
@@ -1250,6 +1469,8 @@ function migrateOf(
 			keptOfTable(settings, context, table).map(({ property }) => property),
 		);
 		// Those of folded text and of words are of no key, so no change of the plan has them.
+		for (const marker of textOfTable.get(table)?.pending ?? [])
+			kept.add(marker);
 		const columns = Object.fromEntries(
 			Object.entries(columnsOf(table)).filter(([key]) => !kept.has(key)),
 		);
@@ -1305,7 +1526,11 @@ function migrateOf(
 			const roots = tablesRead(settings, context);
 			const repositories = [context, ...related];
 			if (migrations === "apply") {
-				await create(context.name, roots, repositories);
+				await create(db, done, context.name, roots, repositories);
+				const keys = await shielded(context.name, "migrate", () =>
+					missingForeignKeys(settings, db, roots),
+				);
+				if (keys.length > 0) await apply(context.name, db, keys, engine, done);
 				if (existing.length === 0) existing = await read();
 			} else {
 				const { tables, outside } = await shielded(
@@ -1315,7 +1540,7 @@ function migrateOf(
 				);
 				notes.push(...outside);
 				const made = await shielded(context.name, "migrate", () =>
-					creating(tables, repositories, engine),
+					creating(db, tables, repositories, engine),
 				);
 				statements.push(...made.statements);
 				for (const each of made.names) indexed.add(each);
@@ -1379,7 +1604,7 @@ function migrateOf(
 			// transaction ends. A run stopped between the two brings the indexes
 			// the next time, as the database lacks them.
 			for (const each of [statements, slow])
-				if (each.length > 0) await apply(context.name, db, each, engine);
+				if (each.length > 0) await apply(context.name, db, each, engine, done);
 			return result(false);
 		}
 		statements.push(...slow);

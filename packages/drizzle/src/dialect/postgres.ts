@@ -243,6 +243,12 @@ export const postgresDialect: SqlDialect = {
 			},
 		};
 	},
+	transactionalDdl: true,
+	addUniqueIndex: (name, table, columns) =>
+		sqliteDialect.addUniqueIndex(name, table, columns),
+	dropIndex: (name, table) => sqliteDialect.dropIndex(name, table),
+	addedTextType: (column) => sqliteDialect.addedTextType(column),
+	marksPending: (index) => sqliteDialect.marksPending(index),
 	storedName: (name) => headOf(name, POSTGRES_BYTES),
 	foldName: (name) => postgresDialect.storedName(name),
 	dropsIndexesOfColumn: true,

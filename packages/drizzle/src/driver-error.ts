@@ -47,6 +47,8 @@ interface DriverFailure {
 	readonly table?: string;
 	readonly column?: string;
 	readonly statement?: string;
+	/** The statements of DDL that ran before the one that failed, and stay. */
+	readonly applied?: readonly string[];
 }
 
 /**
@@ -150,7 +152,10 @@ export function driverFailure(
 	error: unknown,
 	source: string,
 	operation: string,
-	extra: { readonly statement?: string } = {},
+	extra: {
+		readonly statement?: string;
+		readonly applied?: readonly string[];
+	} = {},
 ): unknown {
 	if (error instanceof Exception || !(error instanceof Error)) return error;
 	const chain: Error[] = [];
@@ -168,7 +173,7 @@ export function driverFailure(
 	);
 	const reason = (driver && redacted(driver.message)) || REFUSED;
 	const fields = (driver ?? {}) as Record<string, unknown>;
-	const details: Record<string, string> = { operation };
+	const details: Record<string, unknown> = { operation };
 	const code = codeOf(fields);
 	if (code !== undefined) details.code = code;
 	for (const field of SCHEMA_FIELDS) {
@@ -181,6 +186,7 @@ export function driverFailure(
 	// DDL binds no parameters: the statement holds no value of a row (a
 	// DEFAULT of the schema can appear in it).
 	if (extra.statement !== undefined) details.statement = extra.statement;
+	if (extra.applied !== undefined) details.applied = extra.applied;
 	const message =
 		extra.statement === undefined
 			? `${reason}${adviceOn(reason, code)}`
