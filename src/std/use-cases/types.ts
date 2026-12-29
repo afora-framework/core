@@ -1,3 +1,4 @@
+import type { TUnknown } from "typebox";
 import type { DescribedJwtOptions } from "../../core/auth/types/jwt.interface";
 import type {
 	AnyBlueprint,
@@ -30,6 +31,7 @@ import type {
 	FormulaUseCasesOf,
 	UnknownFormulaOptions,
 } from "../../core/formula/types/formula.interface";
+import type { PropertyClass } from "../../core/property/property";
 import type { OptionalProperty } from "../../core/property/types/optional-property.type";
 import type { AnyPropertyConstructor } from "../../core/property/types/property-collection.type";
 import type {
@@ -40,6 +42,11 @@ import type {
 	RecordDerivedKeys,
 	RecordSensitiveKeys,
 } from "../../core/record/types/plugin.interface";
+import type {
+	AggregateGroup,
+	AggregateRow,
+	AggregateValue,
+} from "../../core/repository/types/aggregate.interface";
 import type {
 	AnyRepository,
 	AnyRepositoryEntity,
@@ -943,6 +950,60 @@ export type SearchMaker = <
 ) => StepsUseCaseConstructor<
 	SearchInputFields,
 	SearchResponse<Repository, Options>,
+	{ readonly repository: Repository },
+	OwnerContext<Repository, Options>
+>;
+
+/** The options of `report`. @experimental */
+export interface StdReportOptions<Repository>
+	extends StdUseCaseOptions,
+		StdOwnerOption<Repository> {
+	/** Keys the groups are filtered by, each a required key of the input, matched by equality: as that of `list`. */
+	readonly where?: readonly KeyOf<Repository>[];
+	/** The optional keys of the input that filter: as that of `list`. */
+	readonly filter?: StdListOptions<Repository>["filter"];
+	/** The groups, fixed here and never taken from the input. Left out, there is one. */
+	readonly by?: readonly AggregateGroup<EntityOf<Repository>>[];
+	/** What to give of each group, by the name it is given under, fixed here. */
+	readonly give: Readonly<Record<string, AggregateValue<EntityOf<Repository>>>>;
+	/** The most groups there may be, up to 10,000 (1,000 by default): with more, the call is refused. */
+	readonly maxGroups?: number;
+}
+
+type ReportInput<Repository, Options> = ([WhereKeys<Options>] extends [never]
+	? unknown
+	: {
+			readonly [Key in WhereKeys<Options> & KeyOf<Repository>]: FieldAt<
+				Props<Repository>,
+				Key
+			>;
+		}) &
+	FilterInput<Repository, Options> &
+	IBlueprintCollection;
+
+/** A group of the response of `report`: the row `aggregate` gives. */
+type ReportRow<Repository, Options> = AggregateRow<
+	EntityOf<Repository>,
+	Options extends { readonly by: infer By extends readonly unknown[] }
+		? By
+		: readonly [],
+	Options extends { readonly give: infer Give } ? Give : never
+>;
+
+/** `report`: for a repository with `aggregate`. @experimental */
+export type ReportMaker = <
+	Repository extends AnyRepository,
+	const Options extends StdReportOptions<Repository> & StdNoHookOptions,
+>(
+	repository: Repository & UseCaseTarget<Repository, "aggregate">,
+	options: Options,
+) => StepsUseCaseConstructor<
+	ReportInput<Repository, Options>,
+	{
+		readonly items: IBlueprintList<
+			PropertyClass<TUnknown, ReportRow<Repository, Options>>
+		>;
+	},
 	{ readonly repository: Repository },
 	OwnerContext<Repository, Options>
 >;
@@ -2809,6 +2870,8 @@ export interface StdUseCaseContext {
 	readonly restore: RestoreMaker;
 	/** @experimental */
 	readonly search: SearchMaker;
+	/** @experimental */
+	readonly report: ReportMaker;
 	readonly export: ExportMaker;
 	readonly exportRun: ExportRunMaker;
 	readonly import: ImportMaker;

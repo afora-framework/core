@@ -640,11 +640,12 @@ export type {
 // promote when: with `export` and `import`, what their `storage` and their
 // report are.
 export type { TransferIssue, TransferStorage } from "./std/use-cases/transfer";
-// promote when: `search`, `export` and `import` went one minor release without
-// a change.
+// promote when: `search`, `export`, `import` and `report` went one minor release
+// without a change.
 export type {
 	StdExportOptions,
 	StdImportOptions,
+	StdReportOptions,
 	StdSearchOptions,
 } from "./std/use-cases/types";
 // promote when: an application has sent webhooks through the outbox for one
