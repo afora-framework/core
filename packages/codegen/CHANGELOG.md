@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `events.onRestore` of an entity, experimental: in the schema, validated, generated, extracted back and shown in the preview and the diagrams; a formula of a package may give it (#913).
+
 ## 27.2.0-beta.7 — 2026-12-28
 
 - A formula of a package that takes options, listed by its name alone, is generated as a call (`name({})`): it was generated as the bare factory, which threw `InvalidFormula` when the application loaded (#372).

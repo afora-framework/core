@@ -2,14 +2,28 @@
 
 ## Unreleased
 
+### What behaves differently from beta 7
+
+- **A `restore` of a row the entity rejects, or that misses a relation, writes nothing:** it throws `InvalidRepositoryData` as before, and the row stays deleted. It was written alive first (#913).
+- **`EntityLifecycleCycle` has one more member, `"onRestore"`:** a `switch` or a `Record` over it has one more case (#913).
+- **The formula `retrievable` of `@afora/rag` is 1.1.0** and raises `retrievableRestored`. A command whose `publishEvents` has no `events` filter publishes it, and a live route of the entity follows its topic. In `afora.json`, `afora check` reports the new version and `afora upgrade-formula retrievable` records it (#913).
+
+### Repositories
+
+- **`onRestore`, a new lifecycle option of an entity,** experimental: queued when the `restore` of a repository has written the row, not `onUpdate`. It is in `describe()`, in the events a formula gives, in subscriptions and in `afora.json` (#913).
+
 ### Security
 
 - **A recipe parses what another API answers** before a use case trusts it, and gives a `502` when it does not fit. See [Parse what another API answers](docs/recipes/parse-another-api.md) (#274).
 
+### Cloudflare Workers
+
+- **`@afora/workers`, a new package, runs an application as a Cloudflare module worker,** experimental: `workerOf` starts it once per isolate and `workerBindingsOf` gives a service the `env` and `ctx` of its request. See [Running on Cloudflare Workers](docs/recipes/cloudflare-workers.md) (#337).
+- **A failed start is a 500 that names, at most, the variables that are missing or rejected,** and the next request tries again (#337).
+
 ### Ecosystem check
 
 - The tests of the packages listed in `ecosystem.json` run against the next core, in containers with no secret and, for the test, no network: every week against `dev` and on a release pull request. A package that passes with the published core and fails with the new one blocks the release; the weekly run opens one issue with the commits since its last pass. See [how a package is added](CONTRIBUTING.md#listing-a-package-in-the-ecosystem-check) (#345).
-
 
 ## 27.2.0-beta.7 — 2026-12-28
 

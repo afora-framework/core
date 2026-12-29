@@ -554,7 +554,7 @@ The formula `searchable` gives `search`, `GET /posts/search?q=`, over the words 
 | Part                    | Where it goes                                                                                  |
 | ----------------------- | ---------------------------------------------------------------------------------------------- |
 | `plugins`               | The entity: its keys, its members and the options of each plugin.                              |
-| `events`                | The entity: `onCreate`, `onUpdate`, `onDelete` and `emits`, after its own.                     |
+| `events`                | The entity: `onCreate`, `onUpdate`, `onDelete`, `onRestore` and `emits`, after its own.                     |
 | `indexes`               | Every `repositoryOf` of the entity.                                                            |
 | `useCases`              | `resourceOf` over a repository of the entity, under its `path`.                                |
 | `operations`            | The standard operations of that `resourceOf`: options added to them.                           |

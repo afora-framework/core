@@ -156,24 +156,22 @@ const isKindOf = (entity: object, other: object): boolean =>
 
 /**
  * The optional date that every event `name` of `entity` has: `updatedAt` when
- * only a change raises it, and `deletedAt` when only a delete does.
+ * only a change or a restore raises it, and `deletedAt` when only a delete does.
  */
 function dateOfEvent(entity: object, name: string): string | undefined {
 	const cycles = lifecycleEventsOf(entity);
-	const raisedBy = (
+	const dates = (
 		[
-			["onCreate", cycles.onCreate],
-			["onUpdate", cycles.onUpdate],
-			["onDelete", cycles.onDelete],
-			["emits", emittedEventsOf(entity)],
+			[undefined, cycles.onCreate],
+			["updatedAt", cycles.onUpdate],
+			["deletedAt", cycles.onDelete],
+			["updatedAt", cycles.onRestore],
+			[undefined, emittedEventsOf(entity)],
 		] as const
-	).flatMap(([source, events]) =>
-		events?.some((event) => event.name === name) ? [source] : [],
+	).flatMap(([date, events]) =>
+		events?.some((event) => event.name === name) ? [date] : [],
 	);
-	if (raisedBy.length !== 1) return undefined;
-	return { onUpdate: "updatedAt", onDelete: "deletedAt" }[
-		raisedBy[0] as string
-	];
+	return new Set(dates).size === 1 ? dates[0] : undefined;
 }
 
 /** The events `entity` declares as `name`, in a cycle or in `emits`. */

@@ -193,9 +193,13 @@ export function checkEntryNames(
 	if (gives.events === undefined) return;
 	if (!isObject(gives.events)) refuse('"gives.events" must be an object');
 	for (const [cycle, names] of Object.entries(gives.events)) {
-		if (!["onCreate", "onUpdate", "onDelete", "emits"].includes(cycle)) {
+		if (
+			!["onCreate", "onUpdate", "onDelete", "onRestore", "emits"].includes(
+				cycle,
+			)
+		) {
 			refuse(
-				'"gives.events" has onCreate, onUpdate, onDelete and emits, each a list of names',
+				'"gives.events" has onCreate, onUpdate, onDelete, onRestore and emits, each a list of names',
 			);
 		}
 		list(names, "gives.events");

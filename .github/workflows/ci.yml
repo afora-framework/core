@@ -54,6 +54,7 @@ jobs:
       - run: bun run --cwd packages/embed-local typecheck
       - run: bun run --cwd packages/vector-sqlite typecheck
       - run: bun run --cwd packages/lambda typecheck
+      - run: bun run --cwd packages/workers typecheck
       - run: bun run --cwd packages/create-afora typecheck
 
   commitlint:
@@ -154,7 +155,7 @@ jobs:
   packages:
     # The rulesets of main, dev and release/** require this check by this exact
     # name, so it stays as it is when a package is added (mvc, cli, payments,
-    # mail, storage, lambda and create-afora run here too).
+    # mail, storage, lambda, workers and create-afora run here too).
     name: Packages (codegen, mcp, hono, fastify, express, elysia, ws, drizzle, dynamodb, otel)
     runs-on: ubuntu-latest
     services:
@@ -234,6 +235,8 @@ jobs:
       # sqliteVectorStore on Bun and, from a bundle, on Node 22
       - run: bun run test:vector-sqlite
       - run: bun run test:lambda
+      # workerOf on workerd, with the workerd @afora/mcp installs (#337)
+      - run: bun run test:workers
       # before codegen, whose `./chunks` entry is typed against it
       - run: bun run --cwd packages/rag build
       - run: bun run --cwd packages/codegen build
@@ -258,6 +261,7 @@ jobs:
       - run: bun run --cwd packages/cache build
       - run: bun run --cwd packages/ai build
       - run: bun run --cwd packages/lambda build
+      - run: bun run --cwd packages/workers build
       - run: bun run --cwd packages/embed-local build
       - run: bun run --cwd packages/vector-sqlite build
       - run: bun run --cwd packages/create-afora build

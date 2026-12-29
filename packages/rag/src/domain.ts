@@ -262,6 +262,7 @@ const indexOptions = {
  * for `rebuild`, `findCursor`.
  */
 const retrievable = formulaOf("retrievable", {
+	version: "1.1.0",
 	description:
 		"Keeps the texts of an entity in a vector store, in step with its rows, to be found by meaning. Experimental.",
 	options: {
@@ -281,6 +282,7 @@ const retrievable = formulaOf("retrievable", {
 			onCreate: event("retrievableCreated"),
 			onUpdate: event("retrievableUpdated"),
 			onDelete: event("retrievableDeleted"),
+			onRestore: event("retrievableRestored"),
 		};
 	},
 	useCases: {
@@ -296,6 +298,7 @@ const retrievable = formulaOf("retrievable", {
 		indexOnCreated: onEvent("retrievableCreated"),
 		indexOnUpdated: onEvent("retrievableUpdated"),
 		indexOnDeleted: onEvent("retrievableDeleted"),
+		indexOnRestored: onEvent("retrievableRestored"),
 	},
 });
 
