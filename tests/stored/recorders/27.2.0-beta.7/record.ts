@@ -30,17 +30,27 @@ if (!postgresUrl || !endpoint)
 const recordedAt = new Date();
 const { recordRepositories } = await import("./repositories");
 const repositories = await recordRepositories({ postgresUrl, endpoint });
+const { recordApplication } = await import("./application");
+const application = await recordApplication({ postgresUrl, endpoint });
 
 await writeFixtures(folder, { version: VERSION, commit: COMMIT }, recordedAt, {
 	"sqlite.json": repositories.sqlite.dump,
 	"postgres.json": repositories.postgres.dump,
 	"dynamodb.json": repositories.dynamodb.dump,
+	"work-sqlite.json": application.sqlite.dump,
+	"work-postgres.json": application.postgres.dump,
+	"work-dynamodb.json": application.dynamodb.dump,
 	"held.json": {
 		encryptionKeys: repositories.encryptionKeys,
 		lock: repositories.sqlite.lock,
 		sqlite: repositories.sqlite.held,
 		postgres: repositories.postgres.held,
 		dynamodb: repositories.dynamodb.held,
+		work: {
+			sqlite: application.sqlite.held,
+			postgres: application.postgres.held,
+			dynamodb: application.dynamodb.held,
+		},
 	},
 });
 console.log(`recorded ${VERSION}`);

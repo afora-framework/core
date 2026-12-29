@@ -1,0 +1,1729 @@
+{
+	"table": {
+		"KeySchema": [
+			{
+				"AttributeName": "pk",
+				"KeyType": "HASH"
+			},
+			{
+				"AttributeName": "sk",
+				"KeyType": "RANGE"
+			}
+		],
+		"AttributeDefinitions": [
+			{
+				"AttributeName": "pk",
+				"AttributeType": "S"
+			},
+			{
+				"AttributeName": "sk",
+				"AttributeType": "S"
+			},
+			{
+				"AttributeName": "gsi1pk",
+				"AttributeType": "S"
+			},
+			{
+				"AttributeName": "gsi1sk",
+				"AttributeType": "S"
+			},
+			{
+				"AttributeName": "gsi2pk",
+				"AttributeType": "S"
+			},
+			{
+				"AttributeName": "gsi2sk",
+				"AttributeType": "S"
+			},
+			{
+				"AttributeName": "gsi3pk",
+				"AttributeType": "S"
+			},
+			{
+				"AttributeName": "gsi3sk",
+				"AttributeType": "S"
+			}
+		],
+		"GlobalSecondaryIndexes": [
+			{
+				"IndexName": "gsi1",
+				"KeySchema": [
+					{
+						"AttributeName": "gsi1pk",
+						"KeyType": "HASH"
+					},
+					{
+						"AttributeName": "gsi1sk",
+						"KeyType": "RANGE"
+					}
+				],
+				"Projection": {
+					"ProjectionType": "ALL"
+				}
+			},
+			{
+				"IndexName": "gsi2",
+				"KeySchema": [
+					{
+						"AttributeName": "gsi2pk",
+						"KeyType": "HASH"
+					},
+					{
+						"AttributeName": "gsi2sk",
+						"KeyType": "RANGE"
+					}
+				],
+				"Projection": {
+					"ProjectionType": "ALL"
+				}
+			},
+			{
+				"IndexName": "gsi3",
+				"KeySchema": [
+					{
+						"AttributeName": "gsi3pk",
+						"KeyType": "HASH"
+					},
+					{
+						"AttributeName": "gsi3sk",
+						"KeyType": "RANGE"
+					}
+				],
+				"Projection": {
+					"ProjectionType": "ALL"
+				}
+			}
+		]
+	},
+	"items": [
+		{
+			"data": {
+				"M": {
+					"previous": {
+						"S": "held"
+					},
+					"changes": {
+						"L": [
+							{
+								"M": {
+									"key": {
+										"S": "item"
+									},
+									"after": {
+										"S": "tea"
+									}
+								}
+							},
+							{
+								"M": {
+									"key": {
+										"S": "status"
+									},
+									"after": {
+										"S": "placed"
+									}
+								}
+							}
+						]
+					},
+					"entityId": {
+						"S": "01a2c335-50f5-77be-9897-51937e3d4dae"
+					},
+					"actor": {
+						"S": "anonymous"
+					},
+					"createdAt": {
+						"S": "2026-12-29T19:09:40.993Z"
+					},
+					"useCase": {
+						"S": "Place"
+					},
+					"action": {
+						"S": "create"
+					},
+					"id": {
+						"S": "01a2c335-5101-735a-81d6-549ab9fb65df"
+					},
+					"scopes": {
+						"L": []
+					},
+					"operation": {
+						"S": "Shop.place"
+					},
+					"entity": {
+						"S": "Order"
+					},
+					"tenant": {
+						"S": ""
+					},
+					"keptUntil": {
+						"S": "2036-12-26T19:09:40.993Z"
+					}
+				}
+			},
+			"gsi1sk": {
+				"S": "32026-12-29T19:09:40.993Z\u0001\u000101a2c335-5101-735a-81d6-549ab9fb65df"
+			},
+			"gsi2sk": {
+				"S": "32026-12-29T19:09:40.993Z\u0001\u000101a2c335-5101-735a-81d6-549ab9fb65df"
+			},
+			"gsi1pk": {
+				"S": "I#AuditEntryRepository#byRow#[\"Order\",\"01a2c335-50f5-77be-9897-51937e3d4dae\"]"
+			},
+			"sk": {
+				"S": "01a2c335-5101-735a-81d6-549ab9fb65df"
+			},
+			"gsi2pk": {
+				"S": "I#AuditEntryRepository#byEntity#[\"Order\"]"
+			},
+			"pk": {
+				"S": "E#AuditEntryRepository"
+			},
+			"m": {
+				"S": "{}"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c335-4b6d-7174-a9eb-27404a313950"
+			},
+			"pk": {
+				"S": "E#DeliveryRepository"
+			},
+			"data": {
+				"M": {
+					"dueAt": {
+						"S": "2027-12-29T19:09:39.686Z"
+					},
+					"createdAt": {
+						"S": "2026-12-29T19:09:39.565Z"
+					},
+					"payload": {
+						"M": {
+							"requestedAt": {
+								"S": "2026-12-29T19:09:39.565Z"
+							},
+							"email": {
+								"S": "cid@example.com"
+							},
+							"expiresAt": {
+								"S": "2026-12-29T19:24:39.565Z"
+							}
+						}
+					},
+					"kind": {
+						"S": "job"
+					},
+					"id": {
+						"S": "01a2c335-4b6d-7174-a9eb-27404a313950"
+					},
+					"version": {
+						"N": "3"
+					},
+					"queue": {
+						"S": "default"
+					},
+					"target": {
+						"S": "sendReset"
+					},
+					"attempts": {
+						"N": "1"
+					},
+					"status": {
+						"S": "done"
+					},
+					"updatedAt": {
+						"S": "2026-12-29T19:09:39.686Z"
+					}
+				}
+			},
+			"gsi1sk": {
+				"S": "32027-12-29T19:09:39.686Z\u0001\u000101a2c335-4b6d-7174-a9eb-27404a313950"
+			},
+			"m": {
+				"S": "{}"
+			},
+			"gsi1pk": {
+				"S": "I#DeliveryRepository#byDue#[\"default\",\"done\"]"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c335-4b75-734e-9702-260649d6faa3"
+			},
+			"pk": {
+				"S": "E#DeliveryRepository"
+			},
+			"data": {
+				"M": {
+					"dueAt": {
+						"S": "2027-12-29T19:09:39.694Z"
+					},
+					"createdAt": {
+						"S": "2026-12-29T19:09:39.573Z"
+					},
+					"payload": {
+						"M": {
+							"requestedAt": {
+								"S": "2026-12-29T19:09:39.573Z"
+							},
+							"email": {
+								"S": "duda@example.com"
+							},
+							"expiresAt": {
+								"S": "2026-12-29T19:24:39.573Z"
+							}
+						}
+					},
+					"kind": {
+						"S": "job"
+					},
+					"id": {
+						"S": "01a2c335-4b75-734e-9702-260649d6faa3"
+					},
+					"version": {
+						"N": "3"
+					},
+					"queue": {
+						"S": "default"
+					},
+					"target": {
+						"S": "sendReset"
+					},
+					"attempts": {
+						"N": "1"
+					},
+					"status": {
+						"S": "done"
+					},
+					"updatedAt": {
+						"S": "2026-12-29T19:09:39.694Z"
+					}
+				}
+			},
+			"gsi1sk": {
+				"S": "32027-12-29T19:09:39.694Z\u0001\u000101a2c335-4b75-734e-9702-260649d6faa3"
+			},
+			"m": {
+				"S": "{}"
+			},
+			"gsi1pk": {
+				"S": "I#DeliveryRepository#byDue#[\"default\",\"done\"]"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c335-4b82-7038-b73f-a5789d296006"
+			},
+			"pk": {
+				"S": "E#DeliveryRepository"
+			},
+			"data": {
+				"M": {
+					"dueAt": {
+						"S": "2027-12-29T19:09:39.663Z"
+					},
+					"createdAt": {
+						"S": "2026-12-29T19:09:39.586Z"
+					},
+					"payload": {
+						"M": {
+							"note": {
+								"S": "tick"
+							}
+						}
+					},
+					"kind": {
+						"S": "job"
+					},
+					"id": {
+						"S": "01a2c335-4b82-7038-b73f-a5789d296006"
+					},
+					"version": {
+						"N": "3"
+					},
+					"queue": {
+						"S": "default"
+					},
+					"key": {
+						"S": "schedule:tick:2026-12-29T19:05:00.000Z"
+					},
+					"target": {
+						"S": "receipt"
+					},
+					"attempts": {
+						"N": "1"
+					},
+					"status": {
+						"S": "done"
+					},
+					"updatedAt": {
+						"S": "2026-12-29T19:09:39.663Z"
+					}
+				}
+			},
+			"gsi1sk": {
+				"S": "32027-12-29T19:09:39.663Z\u0001\u000101a2c335-4b82-7038-b73f-a5789d296006"
+			},
+			"m": {
+				"S": "{\"key\":\"\\\"schedule:tick:2026-12-29T19:05:00.000Z\\\"\"}"
+			},
+			"gsi1pk": {
+				"S": "I#DeliveryRepository#byDue#[\"default\",\"done\"]"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c335-4d70-720b-8091-3bb48c125dcc"
+			},
+			"pk": {
+				"S": "E#DeliveryRepository"
+			},
+			"data": {
+				"M": {
+					"dueAt": {
+						"S": "2027-12-29T19:09:40.164Z"
+					},
+					"createdAt": {
+						"S": "2026-12-29T19:09:40.080Z"
+					},
+					"payload": {
+						"M": {
+							"email": {
+								"S": "cid@example.com"
+							},
+							"changedAt": {
+								"S": "2026-12-29T19:09:40.080Z"
+							}
+						}
+					},
+					"kind": {
+						"S": "job"
+					},
+					"id": {
+						"S": "01a2c335-4d70-720b-8091-3bb48c125dcc"
+					},
+					"version": {
+						"N": "3"
+					},
+					"queue": {
+						"S": "default"
+					},
+					"target": {
+						"S": "sendReset"
+					},
+					"attempts": {
+						"N": "1"
+					},
+					"status": {
+						"S": "done"
+					},
+					"updatedAt": {
+						"S": "2026-12-29T19:09:40.164Z"
+					}
+				}
+			},
+			"gsi1sk": {
+				"S": "32027-12-29T19:09:40.164Z\u0001\u000101a2c335-4d70-720b-8091-3bb48c125dcc"
+			},
+			"m": {
+				"S": "{}"
+			},
+			"gsi1pk": {
+				"S": "I#DeliveryRepository#byDue#[\"default\",\"done\"]"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c335-4d8e-7549-ac4e-8c785bcc8e95"
+			},
+			"pk": {
+				"S": "E#DeliveryRepository"
+			},
+			"data": {
+				"M": {
+					"dueAt": {
+						"S": "2027-12-29T19:09:40.210Z"
+					},
+					"createdAt": {
+						"S": "2026-12-29T19:09:40.110Z"
+					},
+					"payload": {
+						"M": {
+							"requestedAt": {
+								"S": "2026-12-29T19:09:40.109Z"
+							},
+							"email": {
+								"S": "eva@example.com"
+							},
+							"expiresAt": {
+								"S": "2026-12-29T19:24:40.109Z"
+							},
+							"browser": {
+								"S": "73301773911175d3b51834713d11b70bf62161cd84ef82e2c712f7065cd44919"
+							}
+						}
+					},
+					"kind": {
+						"S": "job"
+					},
+					"id": {
+						"S": "01a2c335-4d8e-7549-ac4e-8c785bcc8e95"
+					},
+					"version": {
+						"N": "3"
+					},
+					"queue": {
+						"S": "default"
+					},
+					"target": {
+						"S": "sendLink"
+					},
+					"attempts": {
+						"N": "1"
+					},
+					"status": {
+						"S": "done"
+					},
+					"updatedAt": {
+						"S": "2026-12-29T19:09:40.210Z"
+					}
+				}
+			},
+			"gsi1sk": {
+				"S": "32027-12-29T19:09:40.210Z\u0001\u000101a2c335-4d8e-7549-ac4e-8c785bcc8e95"
+			},
+			"m": {
+				"S": "{}"
+			},
+			"gsi1pk": {
+				"S": "I#DeliveryRepository#byDue#[\"default\",\"done\"]"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c335-4e21-7525-8851-b4749d7fb1fb"
+			},
+			"pk": {
+				"S": "E#DeliveryRepository"
+			},
+			"data": {
+				"M": {
+					"dueAt": {
+						"S": "2027-12-29T19:09:40.367Z"
+					},
+					"createdAt": {
+						"S": "2026-12-29T19:09:40.257Z"
+					},
+					"payload": {
+						"M": {
+							"requestedAt": {
+								"S": "2026-12-29T19:09:40.248Z"
+							},
+							"email": {
+								"S": "fabi@example.com"
+							},
+							"expiresAt": {
+								"S": "2026-12-29T19:24:40.248Z"
+							},
+							"browser": {
+								"S": "148fefaf3bf6eeff44ffa25af1ab7f758ebf71349ec35a3110eb8c3437fc1c0d"
+							}
+						}
+					},
+					"kind": {
+						"S": "job"
+					},
+					"id": {
+						"S": "01a2c335-4e21-7525-8851-b4749d7fb1fb"
+					},
+					"version": {
+						"N": "3"
+					},
+					"queue": {
+						"S": "default"
+					},
+					"target": {
+						"S": "sendLink"
+					},
+					"attempts": {
+						"N": "1"
+					},
+					"status": {
+						"S": "done"
+					},
+					"updatedAt": {
+						"S": "2026-12-29T19:09:40.367Z"
+					}
+				}
+			},
+			"gsi1sk": {
+				"S": "32027-12-29T19:09:40.367Z\u0001\u000101a2c335-4e21-7525-8851-b4749d7fb1fb"
+			},
+			"m": {
+				"S": "{}"
+			},
+			"gsi1pk": {
+				"S": "I#DeliveryRepository#byDue#[\"default\",\"done\"]"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c335-4fbe-766e-8e3a-0910ad632530"
+			},
+			"pk": {
+				"S": "E#DeliveryRepository"
+			},
+			"data": {
+				"M": {
+					"dueAt": {
+						"S": "2027-12-29T19:09:40.892Z"
+					},
+					"createdAt": {
+						"S": "2026-12-29T19:09:40.670Z"
+					},
+					"payload": {
+						"M": {
+							"note": {
+								"S": "done"
+							}
+						}
+					},
+					"kind": {
+						"S": "job"
+					},
+					"id": {
+						"S": "01a2c335-4fbe-766e-8e3a-0910ad632530"
+					},
+					"version": {
+						"N": "3"
+					},
+					"queue": {
+						"S": "default"
+					},
+					"key": {
+						"S": "receipt:done"
+					},
+					"target": {
+						"S": "receipt"
+					},
+					"attempts": {
+						"N": "1"
+					},
+					"status": {
+						"S": "done"
+					},
+					"updatedAt": {
+						"S": "2026-12-29T19:09:40.892Z"
+					}
+				}
+			},
+			"gsi1sk": {
+				"S": "32027-12-29T19:09:40.892Z\u0001\u000101a2c335-4fbe-766e-8e3a-0910ad632530"
+			},
+			"m": {
+				"S": "{\"key\":\"\\\"receipt:done\\\"\"}"
+			},
+			"gsi1pk": {
+				"S": "I#DeliveryRepository#byDue#[\"default\",\"done\"]"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c335-5018-77d4-a624-c92d3706f845"
+			},
+			"pk": {
+				"S": "E#DeliveryRepository"
+			},
+			"data": {
+				"M": {
+					"dueAt": {
+						"S": "2026-12-29T19:09:40.930Z"
+					},
+					"createdAt": {
+						"S": "2026-12-29T19:09:40.760Z"
+					},
+					"lastError": {
+						"S": "DeliveryRejected: never succeeds"
+					},
+					"payload": {
+						"M": {}
+					},
+					"kind": {
+						"S": "job"
+					},
+					"id": {
+						"S": "01a2c335-5018-77d4-a624-c92d3706f845"
+					},
+					"version": {
+						"N": "3"
+					},
+					"queue": {
+						"S": "default"
+					},
+					"target": {
+						"S": "broken"
+					},
+					"attempts": {
+						"N": "1"
+					},
+					"status": {
+						"S": "dead"
+					},
+					"updatedAt": {
+						"S": "2026-12-29T19:09:40.930Z"
+					}
+				}
+			},
+			"gsi1sk": {
+				"S": "32026-12-29T19:09:40.930Z\u0001\u000101a2c335-5018-77d4-a624-c92d3706f845"
+			},
+			"m": {
+				"S": "{}"
+			},
+			"gsi1pk": {
+				"S": "I#DeliveryRepository#byDue#[\"default\",\"dead\"]"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c335-5139-74d2-ac2b-0517d47104b7"
+			},
+			"pk": {
+				"S": "E#DeliveryRepository"
+			},
+			"data": {
+				"M": {
+					"dueAt": {
+						"S": "2026-12-29T19:09:41.044Z"
+					},
+					"createdAt": {
+						"S": "2026-12-29T19:09:41.049Z"
+					},
+					"payload": {
+						"M": {
+							"note": {
+								"S": "pending"
+							}
+						}
+					},
+					"kind": {
+						"S": "job"
+					},
+					"id": {
+						"S": "01a2c335-5139-74d2-ac2b-0517d47104b7"
+					},
+					"version": {
+						"N": "1"
+					},
+					"queue": {
+						"S": "default"
+					},
+					"key": {
+						"S": "receipt:pending"
+					},
+					"target": {
+						"S": "receipt"
+					},
+					"status": {
+						"S": "pending"
+					},
+					"attempts": {
+						"N": "0"
+					}
+				}
+			},
+			"gsi1sk": {
+				"S": "32026-12-29T19:09:41.044Z\u0001\u000101a2c335-5139-74d2-ac2b-0517d47104b7"
+			},
+			"m": {
+				"S": "{\"key\":\"\\\"receipt:pending\\\"\"}"
+			},
+			"gsi1pk": {
+				"S": "I#DeliveryRepository#byDue#[\"default\",\"pending\"]"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c335-515d-723e-89d9-524dfa4b208b"
+			},
+			"pk": {
+				"S": "E#DeliveryRepository"
+			},
+			"data": {
+				"M": {
+					"dueAt": {
+						"S": "2026-12-29T19:14:41.096Z"
+					},
+					"createdAt": {
+						"S": "2026-12-29T19:09:41.085Z"
+					},
+					"payload": {
+						"M": {}
+					},
+					"kind": {
+						"S": "job"
+					},
+					"id": {
+						"S": "01a2c335-515d-723e-89d9-524dfa4b208b"
+					},
+					"claimedBy": {
+						"S": "stored:49aafb2d-54a1-4634-ba1b-0fedc6612005"
+					},
+					"version": {
+						"N": "2"
+					},
+					"queue": {
+						"S": "slow"
+					},
+					"target": {
+						"S": "slow"
+					},
+					"status": {
+						"S": "pending"
+					},
+					"attempts": {
+						"N": "1"
+					},
+					"updatedAt": {
+						"S": "2026-12-29T19:09:41.096Z"
+					}
+				}
+			},
+			"gsi1sk": {
+				"S": "32026-12-29T19:14:41.096Z\u0001\u000101a2c335-515d-723e-89d9-524dfa4b208b"
+			},
+			"m": {
+				"S": "{}"
+			},
+			"gsi1pk": {
+				"S": "I#DeliveryRepository#byDue#[\"slow\",\"pending\"]"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c335-439a-702e-be56-2cd497f1008a"
+			},
+			"pk": {
+				"S": "E#DeviceRepository"
+			},
+			"data": {
+				"M": {
+					"generation": {
+						"N": "0"
+					},
+					"createdAt": {
+						"S": "2026-12-29T19:09:37.562Z"
+					},
+					"id": {
+						"S": "01a2c335-439a-702e-be56-2cd497f1008a"
+					},
+					"subject": {
+						"S": "01a2c335-423f-77e8-84b4-fe120d2a12e3"
+					}
+				}
+			},
+			"m": {
+				"S": "{}"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c335-47a8-71ca-bc40-7c6cfb930c03"
+			},
+			"pk": {
+				"S": "E#DeviceRepository"
+			},
+			"data": {
+				"M": {
+					"generation": {
+						"N": "0"
+					},
+					"createdAt": {
+						"S": "2026-12-29T19:09:38.600Z"
+					},
+					"id": {
+						"S": "01a2c335-47a8-71ca-bc40-7c6cfb930c03"
+					},
+					"subject": {
+						"S": "01a2c335-44b5-74bb-88ac-58b60a0114c6"
+					}
+				}
+			},
+			"m": {
+				"S": "{}"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c335-4de6-7357-bc5e-7eb6d415d28f"
+			},
+			"pk": {
+				"S": "E#EmailLinkRepository"
+			},
+			"data": {
+				"M": {
+					"createdAt": {
+						"S": "2026-12-29T19:09:40.198Z"
+					},
+					"requestedAt": {
+						"S": "2026-12-29T19:09:40.109Z"
+					},
+					"browser": {
+						"S": "73301773911175d3b51834713d11b70bf62161cd84ef82e2c712f7065cd44919"
+					},
+					"digest": {
+						"S": "5b7190c96fdaea01bf9ca56157d76f8bf098f079842565931b68238bacd042a6"
+					},
+					"uses": {
+						"N": "1"
+					},
+					"id": {
+						"S": "01a2c335-4de6-7357-bc5e-7eb6d415d28f"
+					},
+					"version": {
+						"N": "2"
+					},
+					"email": {
+						"S": "eva@example.com"
+					},
+					"expiresAt": {
+						"S": "2026-12-29T19:24:40.109Z"
+					},
+					"updatedAt": {
+						"S": "2026-12-29T19:09:40.452Z"
+					}
+				}
+			},
+			"m": {
+				"S": "{\"email\":\"\\\"eva@example.com\\\"\",\"digest\":\"\\\"5b7190c96fdaea01bf9ca56157d76f8bf098f079842565931b68238bacd042a6\\\"\"}"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c335-4e7d-7438-bd40-8f7dc7bb7503"
+			},
+			"pk": {
+				"S": "E#EmailLinkRepository"
+			},
+			"data": {
+				"M": {
+					"createdAt": {
+						"S": "2026-12-29T19:09:40.349Z"
+					},
+					"requestedAt": {
+						"S": "2026-12-29T19:09:40.248Z"
+					},
+					"browser": {
+						"S": "148fefaf3bf6eeff44ffa25af1ab7f758ebf71349ec35a3110eb8c3437fc1c0d"
+					},
+					"digest": {
+						"S": "66309af68fac07145796b8bfb69d526374544649e6fc26b2c3d0127b05769fd0"
+					},
+					"uses": {
+						"N": "0"
+					},
+					"id": {
+						"S": "01a2c335-4e7d-7438-bd40-8f7dc7bb7503"
+					},
+					"version": {
+						"N": "1"
+					},
+					"email": {
+						"S": "fabi@example.com"
+					},
+					"expiresAt": {
+						"S": "2026-12-29T19:24:40.248Z"
+					}
+				}
+			},
+			"m": {
+				"S": "{\"email\":\"\\\"fabi@example.com\\\"\",\"digest\":\"\\\"66309af68fac07145796b8bfb69d526374544649e6fc26b2c3d0127b05769fd0\\\"\"}"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c335-45e1-72f6-b156-f30445051c21"
+			},
+			"pk": {
+				"S": "E#FactorRepository"
+			},
+			"data": {
+				"M": {
+					"createdAt": {
+						"S": "2026-12-29T19:09:38.145Z"
+					},
+					"subject": {
+						"S": "01a2c335-44b5-74bb-88ac-58b60a0114c6"
+					},
+					"challengeSeal": {
+						"S": "9d211d42ce721db11224fefee3e7fceb083cdabe35cb7992284f4fcae21bd5f7"
+					},
+					"challenge": {
+						"S": "b1797dac2d945b62792cfb1d60f5457511ef73d88e44b09b99c519787deadd5c"
+					},
+					"step": {
+						"N": "59952379"
+					},
+					"id": {
+						"S": "01a2c335-45e1-72f6-b156-f30445051c21"
+					},
+					"secret": {
+						"S": "VSZSCSOLFMSDBRI3DDFNXT5Q7DVEACAK"
+					},
+					"recovery": {
+						"L": [
+							{
+								"S": "f6d4e9ce98cf5ebe7332f8362883214a657cba5fb1ed7c5225b2a1b4a86cfbb8"
+							},
+							{
+								"S": "b5c67a0f7a038e87123e7709bbe75ef6e0d48deb81b3b1dac6a785ad1cf320b2"
+							},
+							{
+								"S": "7629b9045eb4128cf91fcd0e2f0fad8bd52b89af570d1071879609d49f1096cb"
+							},
+							{
+								"S": "c555659bf333d4822fd783472f7ffe54748538d4971971e49b0674cdcf0cfaa4"
+							},
+							{
+								"S": "c559ceb9d68c9acd13705d9d26564311870355f59652e489633727d8837e80b1"
+							},
+							{
+								"S": "ad7a0312f6bf262592e83ecdb1a5eb4477e3394aa6eeae6de07ccc99401c71a2"
+							},
+							{
+								"S": "97339ab61be38083f1f914a54475b108ac053564c3e296255b1e74c236f88376"
+							},
+							{
+								"S": "114f8a79ec0e3486c7ac1f4e22c910f2d6725a07edb8ab6916d244ec37a5c072"
+							},
+							{
+								"S": "553e854785f0ff6930ed047eef5e0d484ebbdf9b379b90daaa56da925540ab49"
+							}
+						]
+					},
+					"confirmedAt": {
+						"S": "2026-12-29T19:09:38.182Z"
+					},
+					"version": {
+						"N": "5"
+					},
+					"challengeUntil": {
+						"S": "2026-12-29T19:14:39.018Z"
+					},
+					"updatedAt": {
+						"S": "2026-12-29T19:09:39.018Z"
+					}
+				}
+			},
+			"m": {
+				"S": "{\"subject\":\"\\\"01a2c335-44b5-74bb-88ac-58b60a0114c6\\\"\",\"challenge\":\"\\\"b1797dac2d945b62792cfb1d60f5457511ef73d88e44b09b99c519787deadd5c\\\"\"}"
+			}
+		},
+		{
+			"sk": {
+				"S": "6940677dc798759d0265c662d2d7a24c60d6af0711c6d9b92cb0af66bcba8003"
+			},
+			"pk": {
+				"S": "E#IdempotencyKeyRepository"
+			},
+			"data": {
+				"M": {
+					"createdAt": {
+						"S": "2026-12-29T19:09:40.974Z"
+					},
+					"leaseUntil": {
+						"S": "2026-12-29T19:10:40.974Z"
+					},
+					"answer": {
+						"S": "{\"id\":\"01a2c335-50f5-77be-9897-51937e3d4dae\"}"
+					},
+					"fingerprint": {
+						"S": "fb756dcae004c455266b7478f51be01e10ef8afbdb91f874aa28773389d560db"
+					},
+					"id": {
+						"S": "6940677dc798759d0265c662d2d7a24c60d6af0711c6d9b92cb0af66bcba8003"
+					},
+					"claimedBy": {
+						"S": "73377864-5114-47e4-9713-ca67f9d137ad"
+					},
+					"version": {
+						"N": "2"
+					},
+					"operation": {
+						"S": "Shop.place"
+					},
+					"keptUntil": {
+						"S": "2027-12-29T19:09:41.009Z"
+					},
+					"status": {
+						"S": "done"
+					},
+					"updatedAt": {
+						"S": "2026-12-29T19:09:41.009Z"
+					}
+				}
+			},
+			"m": {
+				"S": "{}"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c335-4f83-73b7-ba19-9410b61d96c2"
+			},
+			"pk": {
+				"S": "E#IdentityRepository"
+			},
+			"data": {
+				"M": {
+					"createdAt": {
+						"S": "2026-12-29T19:09:40.611Z"
+					},
+					"id": {
+						"S": "01a2c335-4f83-73b7-ba19-9410b61d96c2"
+					},
+					"userId": {
+						"S": "01a2c335-423f-77e8-84b4-fe120d2a12e3"
+					},
+					"issuer": {
+						"S": "https://id.stored.test"
+					},
+					"subject": {
+						"S": "subject-1"
+					},
+					"identity": {
+						"S": "[\"https://id.stored.test\",\"subject-1\"]"
+					}
+				}
+			},
+			"m": {
+				"S": "{\"identity\":\"\\\"[\\\\\\\"https://id.stored.test\\\\\\\",\\\\\\\"subject-1\\\\\\\"]\\\"\"}"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c335-4f6f-7022-912d-0cabbecd5552"
+			},
+			"pk": {
+				"S": "E#KeyRepository"
+			},
+			"data": {
+				"M": {
+					"createdAt": {
+						"S": "2026-12-29T19:09:40.591Z"
+					},
+					"createdBy": {
+						"S": "01a2c335-423f-77e8-84b4-fe120d2a12e3"
+					},
+					"prefix": {
+						"S": "stored_fixture_ZVCgCA"
+					},
+					"name": {
+						"S": "program"
+					},
+					"digest": {
+						"S": "87d2d80c6734f1eeeecb7915e6d009626c43a7425cf2a7a03ee328dc81cb2090"
+					},
+					"id": {
+						"S": "01a2c335-4f6f-7022-912d-0cabbecd5552"
+					},
+					"scopes": {
+						"L": [
+							{
+								"S": "read"
+							}
+						]
+					},
+					"version": {
+						"N": "1"
+					}
+				}
+			},
+			"m": {
+				"S": "{}"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c335-4bd5-7302-8816-8a331a3c3f3f"
+			},
+			"pk": {
+				"S": "E#LinkRepository"
+			},
+			"data": {
+				"M": {
+					"createdAt": {
+						"S": "2026-12-29T19:09:39.669Z"
+					},
+					"purpose": {
+						"S": "password-reset:User"
+					},
+					"requestedAt": {
+						"S": "2026-12-29T19:09:39.565Z"
+					},
+					"subject": {
+						"S": "01a2c335-4a64-770e-9c70-909cb6777f67"
+					},
+					"digest": {
+						"S": "d53471a4be592aeb4fa87aee044f0979771d7ee78b072a0abcc00d2eb14ba2c9"
+					},
+					"uses": {
+						"N": "1"
+					},
+					"id": {
+						"S": "01a2c335-4bd5-7302-8816-8a331a3c3f3f"
+					},
+					"slot": {
+						"S": "[\"password-reset:User\",\"01a2c335-4a64-770e-9c70-909cb6777f67\"]"
+					},
+					"version": {
+						"N": "2"
+					},
+					"email": {
+						"S": "cid@example.com"
+					},
+					"expiresAt": {
+						"S": "2026-12-29T19:24:39.565Z"
+					},
+					"updatedAt": {
+						"S": "2026-12-29T19:09:39.734Z"
+					}
+				}
+			},
+			"m": {
+				"S": "{\"slot\":\"\\\"[\\\\\\\"password-reset:User\\\\\\\",\\\\\\\"01a2c335-4a64-770e-9c70-909cb6777f67\\\\\\\"]\\\"\",\"digest\":\"\\\"d53471a4be592aeb4fa87aee044f0979771d7ee78b072a0abcc00d2eb14ba2c9\\\"\"}"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c335-4bd8-717c-8655-0de0cc19d411"
+			},
+			"pk": {
+				"S": "E#LinkRepository"
+			},
+			"data": {
+				"M": {
+					"createdAt": {
+						"S": "2026-12-29T19:09:39.672Z"
+					},
+					"purpose": {
+						"S": "password-reset:User"
+					},
+					"requestedAt": {
+						"S": "2026-12-29T19:09:39.573Z"
+					},
+					"subject": {
+						"S": "01a2c335-4b60-75ae-957f-ae5088fb718e"
+					},
+					"digest": {
+						"S": "82c24fdd0968056331c2336bd93d0cfefad57af78d16022c56959780f01a5fb9"
+					},
+					"uses": {
+						"N": "0"
+					},
+					"id": {
+						"S": "01a2c335-4bd8-717c-8655-0de0cc19d411"
+					},
+					"slot": {
+						"S": "[\"password-reset:User\",\"01a2c335-4b60-75ae-957f-ae5088fb718e\"]"
+					},
+					"version": {
+						"N": "1"
+					},
+					"email": {
+						"S": "duda@example.com"
+					},
+					"expiresAt": {
+						"S": "2026-12-29T19:24:39.573Z"
+					}
+				}
+			},
+			"m": {
+				"S": "{\"slot\":\"\\\"[\\\\\\\"password-reset:User\\\\\\\",\\\\\\\"01a2c335-4b60-75ae-957f-ae5088fb718e\\\\\\\"]\\\"\",\"digest\":\"\\\"82c24fdd0968056331c2336bd93d0cfefad57af78d16022c56959780f01a5fb9\\\"\"}"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c335-50f5-77be-9897-51937e3d4dae"
+			},
+			"pk": {
+				"S": "E#OrderRepository"
+			},
+			"data": {
+				"M": {
+					"createdAt": {
+						"S": "2026-12-29T19:09:40.981Z"
+					},
+					"item": {
+						"S": "tea"
+					},
+					"id": {
+						"S": "01a2c335-50f5-77be-9897-51937e3d4dae"
+					},
+					"status": {
+						"S": "placed"
+					}
+				}
+			},
+			"m": {
+				"S": "{}"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c335-4d75-77db-807f-fd58bc5b28d6"
+			},
+			"pk": {
+				"S": "E#ReaderRepository"
+			},
+			"data": {
+				"M": {
+					"createdAt": {
+						"S": "2026-12-29T19:09:40.085Z"
+					},
+					"id": {
+						"S": "01a2c335-4d75-77db-807f-fd58bc5b28d6"
+					},
+					"plan": {
+						"S": "free"
+					},
+					"email": {
+						"S": "eva@example.com"
+					}
+				}
+			},
+			"m": {
+				"S": "{\"email\":\"\\\"eva@example.com\\\"\"}"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c335-4e05-7151-bbaa-b728419756e3"
+			},
+			"pk": {
+				"S": "E#ReaderRepository"
+			},
+			"data": {
+				"M": {
+					"createdAt": {
+						"S": "2026-12-29T19:09:40.229Z"
+					},
+					"id": {
+						"S": "01a2c335-4e05-7151-bbaa-b728419756e3"
+					},
+					"plan": {
+						"S": "free"
+					},
+					"email": {
+						"S": "fabi@example.com"
+					}
+				}
+			},
+			"m": {
+				"S": "{\"email\":\"\\\"fabi@example.com\\\"\"}"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c335-423f-77e8-84b4-fe120d2a12e3"
+			},
+			"pk": {
+				"S": "E#UserRepository"
+			},
+			"data": {
+				"M": {
+					"createdAt": {
+						"S": "2026-12-29T19:09:37.215Z"
+					},
+					"password": {
+						"S": "$argon2id$v=19$m=65536,t=2,p=1$UZX4ptOabT/4ZuSfVvedkqp/FSHPJqHdANBGeGhDGeY$skgsPazmLYmpEhx91pK0KO5lbPISU9ZFr2b6L58NTgU"
+					},
+					"id": {
+						"S": "01a2c335-423f-77e8-84b4-fe120d2a12e3"
+					},
+					"version": {
+						"N": "1"
+					},
+					"sessionVersion": {
+						"N": "0"
+					},
+					"email": {
+						"S": "ana@example.com"
+					}
+				}
+			},
+			"m": {
+				"S": "{\"email\":\"\\\"ana@example.com\\\"\"}"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c335-44b5-74bb-88ac-58b60a0114c6"
+			},
+			"pk": {
+				"S": "E#UserRepository"
+			},
+			"data": {
+				"M": {
+					"createdAt": {
+						"S": "2026-12-29T19:09:37.845Z"
+					},
+					"password": {
+						"S": "$argon2id$v=19$m=65536,t=2,p=1$Zv77CbQMJYERM1td8BNehnRmLFFCnyy8aP8abuqOuZs$eeD6W8NC6yGnhprr49FekKduxfiSYbNHdrJOXD6M1hE"
+					},
+					"id": {
+						"S": "01a2c335-44b5-74bb-88ac-58b60a0114c6"
+					},
+					"version": {
+						"N": "1"
+					},
+					"sessionVersion": {
+						"N": "0"
+					},
+					"email": {
+						"S": "bia@example.com"
+					}
+				}
+			},
+			"m": {
+				"S": "{\"email\":\"\\\"bia@example.com\\\"\"}"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c335-4a64-770e-9c70-909cb6777f67"
+			},
+			"pk": {
+				"S": "E#UserRepository"
+			},
+			"data": {
+				"M": {
+					"createdAt": {
+						"S": "2026-12-29T19:09:39.300Z"
+					},
+					"password": {
+						"S": "$argon2id$v=19$m=65536,t=2,p=1$yqez5m+F8mlTUKiSjxokKnvxPKzyoRJi5HR0V7wPRqc$XGNB6gI390WD8/aNvWURVqtqxBH1w8vPK/Orx6/8fUw"
+					},
+					"sessionVersion": {
+						"N": "1"
+					},
+					"id": {
+						"S": "01a2c335-4a64-770e-9c70-909cb6777f67"
+					},
+					"version": {
+						"N": "2"
+					},
+					"email": {
+						"S": "cid@example.com"
+					},
+					"updatedAt": {
+						"S": "2026-12-29T19:09:40.068Z"
+					}
+				}
+			},
+			"m": {
+				"S": "{\"email\":\"\\\"cid@example.com\\\"\"}"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c335-4b60-75ae-957f-ae5088fb718e"
+			},
+			"pk": {
+				"S": "E#UserRepository"
+			},
+			"data": {
+				"M": {
+					"createdAt": {
+						"S": "2026-12-29T19:09:39.552Z"
+					},
+					"password": {
+						"S": "$argon2id$v=19$m=65536,t=2,p=1$ucWosI4n6EZw31ANK1NYAQSIccumBOpiLR5TLk1LGCI$zRxYAQxsCrBWKh++EZ+cyGGihnNmQinqUN9CMKy9QE8"
+					},
+					"id": {
+						"S": "01a2c335-4b60-75ae-957f-ae5088fb718e"
+					},
+					"version": {
+						"N": "1"
+					},
+					"sessionVersion": {
+						"N": "0"
+					},
+					"email": {
+						"S": "duda@example.com"
+					}
+				}
+			},
+			"m": {
+				"S": "{\"email\":\"\\\"duda@example.com\\\"\"}"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c335-5145-73c8-9d44-6258d82364bc"
+			},
+			"pk": {
+				"S": "E#WebhookEndpointRepository"
+			},
+			"data": {
+				"M": {
+					"createdAt": {
+						"S": "2026-12-29T19:09:41.061Z"
+					},
+					"failures": {
+						"N": "0"
+					},
+					"topics": {
+						"L": [
+							{
+								"S": "t"
+							}
+						]
+					},
+					"active": {
+						"BOOL": true
+					},
+					"id": {
+						"S": "01a2c335-5145-73c8-9d44-6258d82364bc"
+					},
+					"secret": {
+						"S": "whsec_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+					},
+					"version": {
+						"N": "2"
+					},
+					"url": {
+						"S": "https://hooks.stored.test/in"
+					},
+					"updatedAt": {
+						"S": "2026-12-29T19:09:41.068Z"
+					}
+				}
+			},
+			"m": {
+				"S": "{}"
+			}
+		},
+		{
+			"sk": {
+				"S": "\"receipt:done\""
+			},
+			"pk": {
+				"S": "U#DeliveryRepository#key"
+			},
+			"id": {
+				"S": "01a2c335-4fbe-766e-8e3a-0910ad632530"
+			}
+		},
+		{
+			"sk": {
+				"S": "\"receipt:pending\""
+			},
+			"pk": {
+				"S": "U#DeliveryRepository#key"
+			},
+			"id": {
+				"S": "01a2c335-5139-74d2-ac2b-0517d47104b7"
+			}
+		},
+		{
+			"sk": {
+				"S": "\"schedule:tick:2026-12-29T19:05:00.000Z\""
+			},
+			"pk": {
+				"S": "U#DeliveryRepository#key"
+			},
+			"id": {
+				"S": "01a2c335-4b82-7038-b73f-a5789d296006"
+			}
+		},
+		{
+			"sk": {
+				"S": "\"5b7190c96fdaea01bf9ca56157d76f8bf098f079842565931b68238bacd042a6\""
+			},
+			"pk": {
+				"S": "U#EmailLinkRepository#digest"
+			},
+			"id": {
+				"S": "01a2c335-4de6-7357-bc5e-7eb6d415d28f"
+			}
+		},
+		{
+			"sk": {
+				"S": "\"66309af68fac07145796b8bfb69d526374544649e6fc26b2c3d0127b05769fd0\""
+			},
+			"pk": {
+				"S": "U#EmailLinkRepository#digest"
+			},
+			"id": {
+				"S": "01a2c335-4e7d-7438-bd40-8f7dc7bb7503"
+			}
+		},
+		{
+			"sk": {
+				"S": "\"eva@example.com\""
+			},
+			"pk": {
+				"S": "U#EmailLinkRepository#email"
+			},
+			"id": {
+				"S": "01a2c335-4de6-7357-bc5e-7eb6d415d28f"
+			}
+		},
+		{
+			"sk": {
+				"S": "\"fabi@example.com\""
+			},
+			"pk": {
+				"S": "U#EmailLinkRepository#email"
+			},
+			"id": {
+				"S": "01a2c335-4e7d-7438-bd40-8f7dc7bb7503"
+			}
+		},
+		{
+			"sk": {
+				"S": "\"b1797dac2d945b62792cfb1d60f5457511ef73d88e44b09b99c519787deadd5c\""
+			},
+			"pk": {
+				"S": "U#FactorRepository#challenge"
+			},
+			"id": {
+				"S": "01a2c335-45e1-72f6-b156-f30445051c21"
+			}
+		},
+		{
+			"sk": {
+				"S": "\"01a2c335-44b5-74bb-88ac-58b60a0114c6\""
+			},
+			"pk": {
+				"S": "U#FactorRepository#subject"
+			},
+			"id": {
+				"S": "01a2c335-45e1-72f6-b156-f30445051c21"
+			}
+		},
+		{
+			"sk": {
+				"S": "\"[\\\"https://id.stored.test\\\",\\\"subject-1\\\"]\""
+			},
+			"pk": {
+				"S": "U#IdentityRepository#identity"
+			},
+			"id": {
+				"S": "01a2c335-4f83-73b7-ba19-9410b61d96c2"
+			}
+		},
+		{
+			"sk": {
+				"S": "\"82c24fdd0968056331c2336bd93d0cfefad57af78d16022c56959780f01a5fb9\""
+			},
+			"pk": {
+				"S": "U#LinkRepository#digest"
+			},
+			"id": {
+				"S": "01a2c335-4bd8-717c-8655-0de0cc19d411"
+			}
+		},
+		{
+			"sk": {
+				"S": "\"d53471a4be592aeb4fa87aee044f0979771d7ee78b072a0abcc00d2eb14ba2c9\""
+			},
+			"pk": {
+				"S": "U#LinkRepository#digest"
+			},
+			"id": {
+				"S": "01a2c335-4bd5-7302-8816-8a331a3c3f3f"
+			}
+		},
+		{
+			"sk": {
+				"S": "\"[\\\"password-reset:User\\\",\\\"01a2c335-4a64-770e-9c70-909cb6777f67\\\"]\""
+			},
+			"pk": {
+				"S": "U#LinkRepository#slot"
+			},
+			"id": {
+				"S": "01a2c335-4bd5-7302-8816-8a331a3c3f3f"
+			}
+		},
+		{
+			"sk": {
+				"S": "\"[\\\"password-reset:User\\\",\\\"01a2c335-4b60-75ae-957f-ae5088fb718e\\\"]\""
+			},
+			"pk": {
+				"S": "U#LinkRepository#slot"
+			},
+			"id": {
+				"S": "01a2c335-4bd8-717c-8655-0de0cc19d411"
+			}
+		},
+		{
+			"sk": {
+				"S": "\"eva@example.com\""
+			},
+			"pk": {
+				"S": "U#ReaderRepository#email"
+			},
+			"id": {
+				"S": "01a2c335-4d75-77db-807f-fd58bc5b28d6"
+			}
+		},
+		{
+			"sk": {
+				"S": "\"fabi@example.com\""
+			},
+			"pk": {
+				"S": "U#ReaderRepository#email"
+			},
+			"id": {
+				"S": "01a2c335-4e05-7151-bbaa-b728419756e3"
+			}
+		},
+		{
+			"sk": {
+				"S": "\"ana@example.com\""
+			},
+			"pk": {
+				"S": "U#UserRepository#email"
+			},
+			"id": {
+				"S": "01a2c335-423f-77e8-84b4-fe120d2a12e3"
+			}
+		},
+		{
+			"sk": {
+				"S": "\"bia@example.com\""
+			},
+			"pk": {
+				"S": "U#UserRepository#email"
+			},
+			"id": {
+				"S": "01a2c335-44b5-74bb-88ac-58b60a0114c6"
+			}
+		},
+		{
+			"sk": {
+				"S": "\"cid@example.com\""
+			},
+			"pk": {
+				"S": "U#UserRepository#email"
+			},
+			"id": {
+				"S": "01a2c335-4a64-770e-9c70-909cb6777f67"
+			}
+		},
+		{
+			"sk": {
+				"S": "\"duda@example.com\""
+			},
+			"pk": {
+				"S": "U#UserRepository#email"
+			},
+			"id": {
+				"S": "01a2c335-4b60-75ae-957f-ae5088fb718e"
+			}
+		}
+	]
+}

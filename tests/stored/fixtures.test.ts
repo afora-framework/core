@@ -1,3 +1,4 @@
+// biome-ignore-all lint/suspicious/noExplicitAny: rows of a fixture have no types
 import { afterAll, describe, expect, it } from "bun:test";
 import { readdirSync } from "node:fs";
 import { cp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
@@ -99,6 +100,58 @@ describe("fixtures of published versions", () => {
 				expect(cursor.after).toBeTruthy();
 				expect(cursor.ids.length).toBeGreaterThan(0);
 			}
+		}
+	});
+
+	it("beta 7 fixture holds each state (#696)", async () => {
+		const read = (file: string) =>
+			Bun.file(join(fixtures, "27.2.0-beta.7", file)).json();
+		const held = await read("held.json");
+		for (const store of ["sqlite", "postgres", "dynamodb"] as const) {
+			const sql = store !== "dynamodb";
+			const { rows, items } = await read(`work-${store}.json`);
+			const { accounts, delivery } = held.work[store];
+			const states = new Set(delivery.deliveries.map((row: any) => row.status));
+			expect([...states].sort()).toEqual(
+				["dead", "done", ...(sql ? ["held"] : []), "pending"].sort(),
+			);
+			// Every optional key of an entity of afora is set in one row at least.
+			for (const key of [
+				"key",
+				"claimedBy",
+				"lastError",
+				...(sql ? ["next"] : []),
+			])
+				expect(delivery.deliveries.some((row: any) => row[key])).toBe(true);
+			expect(delivery.audit.length).toBeGreaterThan(0);
+			expect(delivery.endpoints).toHaveLength(1);
+			for (const value of [
+				accounts.ana.refreshToken,
+				accounts.bia.openChallenge,
+				accounts.reset.open,
+				accounts.link.open.token,
+				accounts.apiKey,
+				...(sql ? [accounts.invite.open] : []),
+			])
+				expect(typeof value === "string" && value.length > 0).toBe(true);
+			expect(accounts.bia.recoveryCodes.length).toBeGreaterThan(1);
+			if (sql) {
+				for (const table of [
+					"w_deliveries",
+					"w_idempotency",
+					"w_audit",
+					"w_endpoints",
+					"w_devices",
+					"w_factors",
+					"w_links",
+					"w_email_links",
+					"w_identities",
+					"w_keys",
+					"w_members",
+					"w_invitations",
+				])
+					expect(rows[table]?.length).toBeGreaterThan(0);
+			} else expect(items.length).toBeGreaterThan(0);
 		}
 	});
 

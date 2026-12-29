@@ -20,8 +20,8 @@
 	"rows": {
 		"users": [
 			{
-				"id": "01a2c319-9f65-711b-88c5-58ddaab46dc0",
-				"createdAt": "2026-12-29T18:39:26.053Z",
+				"id": "01a2c335-0881-7134-a41f-d991446dbbd1",
+				"createdAt": "2026-12-29T19:09:22.433Z",
 				"updatedAt": null,
 				"deletedAt": null,
 				"version": "1",
@@ -35,12 +35,12 @@
 				"bornAt": "1995-04-01T12:00:00.000Z",
 				"phone": "+55 81 00000-0000",
 				"email": "ana@example.com",
-				"password": "$argon2id$v=19$m=65536,t=2,p=1$AurtXFSbKMvAdpIf+G1tsD73/vqcEt3UNAyRh5icfbg$REmZM4sm4lgt6eDAN2G3yiAjqxLrRwILACJr6ywdGvM",
+				"password": "$argon2id$v=19$m=65536,t=2,p=1$MLIAiY+WKpEq1OslWMdoifU/q70kQXMzbXpies9Srhk$xICuN7HJYQavTx2t1CPaJZf6lN8p69c9Nu4/x/fleC0",
 				"nickname": "aninha"
 			},
 			{
-				"id": "01a2c319-a29a-77d4-9ec1-2e5e4a1d036d",
-				"createdAt": "2026-12-29T18:39:26.874Z",
+				"id": "01a2c335-0951-70df-b6f7-80b3f9f7a80c",
+				"createdAt": "2026-12-29T19:09:22.641Z",
 				"updatedAt": null,
 				"deletedAt": null,
 				"version": "1",
@@ -54,13 +54,13 @@
 				"bornAt": null,
 				"phone": null,
 				"email": "bia@example.com",
-				"password": "$argon2id$v=19$m=65536,t=2,p=1$zCXbyBjNpAFmwE3zDOdiD6jkyecgK1xlOsv1DkF8Pvc$zhMcjIexD2qufBm6lXc9zEzlmK+YRnvAg0FZOMht0XM",
+				"password": "$argon2id$v=19$m=65536,t=2,p=1$hvzfxGKuv/y6Kgt0BYI0wpWPNI4+RaL9TP1p/EV4GjI$E3cLvnrgckCSxFsiRlGOHHZLDHP2GsCs3sQhUT+6Gmo",
 				"nickname": null
 			},
 			{
-				"id": "01a2c319-a69c-745a-af8a-b79d4a9384a6",
-				"createdAt": "2026-12-29T18:39:27.900Z",
-				"updatedAt": "2026-12-29T18:39:29.421Z",
+				"id": "01a2c335-0a1e-729c-97be-c4be25e24b80",
+				"createdAt": "2026-12-29T19:09:22.846Z",
+				"updatedAt": "2026-12-29T19:09:23.347Z",
 				"deletedAt": null,
 				"version": "2",
 				"name": "Caio Lima",
@@ -73,14 +73,14 @@
 				"bornAt": null,
 				"phone": null,
 				"email": "caio@example.com",
-				"password": "$argon2id$v=19$m=65536,t=2,p=1$hFwYP6cIPuGPsNnIwMZokXN0qdsfrXf+54f8DVi+7h4$uFquNe0SnUGlfNQ+V76glHTAuru4ung0bCOzJK1mOyU",
+				"password": "$argon2id$v=19$m=65536,t=2,p=1$1KLixWpuES4sy+uOdbVZvsFQjljoPxFnye1PBHkAYWI$7hX0nddgebIO+uPqLDKcmtQxEECTHB6rxIgKn1fPu2w",
 				"nickname": null
 			},
 			{
-				"id": "01a2c319-ac7e-75dd-9928-bf20c55dda03",
-				"createdAt": "2026-12-29T18:39:29.406Z",
+				"id": "01a2c335-0bed-720d-885b-4169d5276ee9",
+				"createdAt": "2026-12-29T19:09:23.309Z",
 				"updatedAt": null,
-				"deletedAt": "2026-12-29T18:39:29.433Z",
+				"deletedAt": "2026-12-29T19:09:23.397Z",
 				"version": "2",
 				"name": "Eva",
 				"slug": "eva",
@@ -92,13 +92,13 @@
 				"bornAt": null,
 				"phone": null,
 				"email": "eva@example.com",
-				"password": "$argon2id$v=19$m=65536,t=2,p=1$RWYCWsyq7s7vQD/p4jFcfsw5oz68Dq+tbu7rN3OTKXQ$Zi1FMGuimjJOdec3zbgcZIiSAZ1eUViXj7VY3lMpGTM",
+				"password": "$argon2id$v=19$m=65536,t=2,p=1$oQHCYyTR0V43OiqFrWNnpL/knwlbOoNg9qbpjWH9wcI$V+rAyEsIffRBlwUuwy+4Vw0VgqUhhgXHhQpMze3lVto",
 				"nickname": null
 			},
 			{
-				"id": "01a2c319-aad8-7236-bc30-fce69617b736",
-				"createdAt": "2026-12-29T18:39:28.984Z",
-				"updatedAt": "2026-12-29T18:39:29.453Z",
+				"id": "01a2c335-0ae3-7290-b2f3-7cfedfe2cc09",
+				"createdAt": "2026-12-29T19:09:23.043Z",
+				"updatedAt": "2026-12-29T19:09:23.485Z",
 				"deletedAt": null,
 				"version": "3",
 				"name": "Duda",
@@ -111,37 +111,37 @@
 				"bornAt": null,
 				"phone": null,
 				"email": "duda@example.com",
-				"password": "$argon2id$v=19$m=65536,t=2,p=1$ATh21R2QJhqIh8JsZOeUtiXPJSomXcgDNRno7otYCnw$OP0Ujw4cZYEtE/7tetsYcj653yfkBFwMXjLdfrHguvU",
+				"password": "$argon2id$v=19$m=65536,t=2,p=1$hegw4cLNitSJOM2EWw/Q6lCTJpZIHQ9vQszVTL3ZPHU$Twt39pccL99LTE6VSLsRL9Z+XNnfMMQSXHmMzMNVZns",
 				"nickname": null
 			}
 		],
 		"posts": [
 			{
-				"id": "01a2c319-acbc-72d9-baf1-c017c4d1b28a",
-				"createdAt": "2026-12-29T18:39:29.468Z",
-				"updatedAt": "2026-12-29T18:39:29.491Z",
+				"id": "01a2c335-0cce-76ab-889d-bb4dcfd345af",
+				"createdAt": "2026-12-29T19:09:23.534Z",
+				"updatedAt": "2026-12-29T19:09:23.604Z",
 				"deletedAt": null,
-				"author": "01a2c319-9f65-711b-88c5-58ddaab46dc0",
+				"author": "01a2c335-0881-7134-a41f-d991446dbbd1",
 				"title": "First",
 				"views": "7",
 				"seq": "1"
 			},
 			{
-				"id": "01a2c319-ace2-7327-ad3b-6db4ce6d0885",
-				"createdAt": "2026-12-29T18:39:29.506Z",
+				"id": "01a2c335-0d30-7169-854c-1aa9da12aad0",
+				"createdAt": "2026-12-29T19:09:23.632Z",
 				"updatedAt": null,
 				"deletedAt": null,
-				"author": "01a2c319-9f65-711b-88c5-58ddaab46dc0",
+				"author": "01a2c335-0881-7134-a41f-d991446dbbd1",
 				"title": "Second",
 				"views": "2",
 				"seq": "2"
 			},
 			{
-				"id": "01a2c319-aced-7545-bf54-3e485d7f1494",
-				"createdAt": "2026-12-29T18:39:29.517Z",
+				"id": "01a2c335-0d46-732e-8db1-7391ba5eeca2",
+				"createdAt": "2026-12-29T19:09:23.654Z",
 				"updatedAt": null,
 				"deletedAt": null,
-				"author": "01a2c319-a29a-77d4-9ec1-2e5e4a1d036d",
+				"author": "01a2c335-0951-70df-b6f7-80b3f9f7a80c",
 				"title": "Third",
 				"views": "0",
 				"seq": "3"
@@ -163,16 +163,16 @@
 		],
 		"vouchers": [
 			{
-				"id": "01a2c319-ad23-7352-b7a5-284c7368eef4",
-				"createdAt": "2026-12-29T18:39:29.571Z",
+				"id": "01a2c335-0d6e-711f-8e61-cfd87676d112",
+				"createdAt": "2026-12-29T19:09:23.694Z",
 				"updatedAt": null,
 				"deletedAt": null,
 				"code": "LIVE",
 				"until": "2100-01-01T00:00:00.000Z"
 			},
 			{
-				"id": "01a2c319-ad31-7220-a2af-d2d65dd72fb8",
-				"createdAt": "2026-12-29T18:39:29.585Z",
+				"id": "01a2c335-0d75-763b-80c8-a414ede6fb31",
+				"createdAt": "2026-12-29T19:09:23.701Z",
 				"updatedAt": null,
 				"deletedAt": null,
 				"code": "OVER",
@@ -181,8 +181,8 @@
 		],
 		"notes": [
 			{
-				"id": "01a2c319-ad35-7382-aaa0-8fef03e62b6c",
-				"createdAt": "2026-12-29T18:39:29.589Z",
+				"id": "01a2c335-0d7b-7178-a9f1-2aeaf10dfc69",
+				"createdAt": "2026-12-29T19:09:23.707Z",
 				"updatedAt": null,
 				"deletedAt": null,
 				"title": "Olá",
@@ -190,8 +190,8 @@
 				"schema_version": "2"
 			},
 			{
-				"id": "01a2c319-ad3f-702f-9cf1-09c4d4b7a3b3",
-				"createdAt": "2026-12-29T18:39:29.599Z",
+				"id": "01a2c335-0d83-74d1-b602-6a8e2cd7d2d3",
+				"createdAt": "2026-12-29T19:09:23.715Z",
 				"updatedAt": null,
 				"deletedAt": null,
 				"title": "Second",
@@ -201,8 +201,8 @@
 		],
 		"docs": [
 			{
-				"id": "01a2c319-ad45-7206-b123-4d624ee6198e",
-				"createdAt": "2026-12-29T18:39:29.605Z",
+				"id": "01a2c335-0d87-7340-93de-aa9bdf336751",
+				"createdAt": "2026-12-29T19:09:23.719Z",
 				"updatedAt": null,
 				"deletedAt": null,
 				"projectId": "p1",
@@ -210,15 +210,15 @@
 				"slug": "home",
 				"title": "São Paulo guide",
 				"body": "São Paulo guide: a walking guide of p1",
-				"secret": "afora:enc:1:stored-a:TN9Tssr2VuADcRmU7tB-xGuz4N3jTVRxyMcCQ9YoHx58XTtkhqhnPdh6aO48fFkZ6VM",
-				"notes": "afora:enc:1:stored-a:cgXiyh6TLIHq0IUj9Jl9C441F8B3v-2CcPKCSECWT4_dw9V6wqNXrMhp",
+				"secret": "afora:enc:1:stored-a:oLTm3y5yPHHyMLLl_tGgWOZfeAwbKCRcOF1N2kYIj29gw_24uelwPsNP7ypK7ZnkjBc",
+				"notes": "afora:enc:1:stored-a:PZ-K34_P0McM5mJEMDQwL0cojICfZXIGnaPlH1DFINMaVTwBrhSN6P3a",
 				"title_folded": "sao paulo guide",
 				"title_words": "sao paulo guide",
 				"body_words": "sao paulo guide a walking guide of p1"
 			},
 			{
-				"id": "01a2c319-ad6d-716a-8f1d-57ace2079054",
-				"createdAt": "2026-12-29T18:39:29.645Z",
+				"id": "01a2c335-0dbe-7146-9437-1c57d053b304",
+				"createdAt": "2026-12-29T19:09:23.774Z",
 				"updatedAt": null,
 				"deletedAt": null,
 				"projectId": "p1",
@@ -226,15 +226,15 @@
 				"slug": "about",
 				"title": "Sao Tomé notes",
 				"body": "Sao Tomé notes: a walking guide of p1",
-				"secret": "afora:enc:1:stored-a:jkU3XulROiPkXspDPHLgT5Lu2BKd-G4QP-SOWpJlqzw-oWqK0IsDEfvJNY8jHJiFHCmv",
+				"secret": "afora:enc:1:stored-a:l0TAxR0AosS2nog1a4yfCd47Du0NPJLbCXrhUF0gXcOQAk3sdR6p5Mic5GvCeumE1vX9",
 				"notes": null,
 				"title_folded": "sao tome notes",
 				"title_words": "sao tome notes",
 				"body_words": "sao tome notes a walking guide of p1"
 			},
 			{
-				"id": "01a2c319-ae06-7249-ad1a-f504b2ed923e",
-				"createdAt": "2026-12-29T18:39:29.798Z",
+				"id": "01a2c335-0e59-735f-aca5-5c321aa58c65",
+				"createdAt": "2026-12-29T19:09:23.929Z",
 				"updatedAt": null,
 				"deletedAt": null,
 				"projectId": "p2",
@@ -242,15 +242,15 @@
 				"slug": "home",
 				"title": "São Paulo guide",
 				"body": "São Paulo guide: a walking guide of p2",
-				"secret": "afora:enc:1:stored-b:RTHZSmT4Gl07lSCgHSzybpBDjvpdyHlj81wTuEq-lbHiryCYoTlS0c-el_LJgj93ets",
-				"notes": "afora:enc:1:stored-b:EYWshySCVghtkKGx9cDKpsFbQDa6kslcft9p_jxQn8G5x9rlzaB_8Ivd",
+				"secret": "afora:enc:1:stored-b:s5qBOOPeG1AG8H0yhffZHLFkRc2Xhp1B-qwlzeuUY9mcT0TKjW3tETUk0pviLz8a990",
+				"notes": "afora:enc:1:stored-b:ExnRSWgkSgsmqfjezJ3K84qI6wtAECVoVb6Mhr9_cFYUKcMO8Nw9N181",
 				"title_folded": "sao paulo guide",
 				"title_words": "sao paulo guide",
 				"body_words": "sao paulo guide a walking guide of p2"
 			},
 			{
-				"id": "01a2c319-ae20-767e-ae20-e7636eb6c9f8",
-				"createdAt": "2026-12-29T18:39:29.824Z",
+				"id": "01a2c335-0e70-7153-8b73-2a6781892cb3",
+				"createdAt": "2026-12-29T19:09:23.952Z",
 				"updatedAt": null,
 				"deletedAt": null,
 				"projectId": "p2",
@@ -258,7 +258,7 @@
 				"slug": "about",
 				"title": "Sao Tomé notes",
 				"body": "Sao Tomé notes: a walking guide of p2",
-				"secret": "afora:enc:1:stored-b:vc8j4AB5BFbZgw1CvnnGL0I6-64ZC38JLeGqEJkRyQMSNe4qohabyxEQBQ9-IOZ0HCyI",
+				"secret": "afora:enc:1:stored-b:nGY7eEAWjMPYHsYv7CQ0jPW7ojv2vE3exEHZAX3q6H5oMYbCEJXNv8Z7PzFtvQgRmyQO",
 				"notes": null,
 				"title_folded": "sao tome notes",
 				"title_words": "sao tome notes",
@@ -268,14 +268,14 @@
 		"tickets": [
 			{
 				"id": "1",
-				"createdAt": "2026-12-29T18:39:29.540Z",
+				"createdAt": "2026-12-29T19:09:23.670Z",
 				"updatedAt": null,
 				"deletedAt": null,
 				"title": "one"
 			},
 			{
 				"id": "2",
-				"createdAt": "2026-12-29T18:39:29.554Z",
+				"createdAt": "2026-12-29T19:09:23.683Z",
 				"updatedAt": null,
 				"deletedAt": null,
 				"title": "two"
@@ -286,7 +286,7 @@
 				"entity": "User",
 				"checksum": "11e60bdb846fff837e4916e970d21397cea737dbfc85fc1505e931bf61fffe31",
 				"plan": "{\"entity\":\"User\",\"changes\":[{\"entity\":\"User\",\"key\":\"nickname\",\"change\":\"added-optional\",\"class\":\"automatic\",\"satisfied\":true,\"destructive\":false}],\"destructive\":false}",
-				"applied_at": "2026-12-29T18:39:24.450Z",
+				"applied_at": "2026-12-29T19:09:21.931Z",
 				"position": "1"
 			}
 		]
