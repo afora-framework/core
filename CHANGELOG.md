@@ -7,6 +7,7 @@
 - **A `restore` of a row the entity rejects, or that misses a relation, writes nothing:** it throws `InvalidRepositoryData` as before, and the row stays deleted. It was written alive first (#913).
 - **`EntityLifecycleCycle` has one more member, `"onRestore"`:** a `switch` or a `Record` over it has one more case (#913).
 - **The formula `retrievable` of `@afora/rag` is 1.1.0** and raises `retrievableRestored`. A command whose `publishEvents` has no `events` filter publishes it, and a live route of the entity follows its topic. In `afora.json`, `afora check` reports the new version and `afora upgrade-formula retrievable` records it (#913).
+- **`applicationOf` refuses a filter of a `presentation` that no repository of its entity can serve** (each with `scans: "reject"`), with `InvalidApplicationDeclaration` and the message `validateSpec` already gave. It was accepted in code (#893).
 
 ### Repositories
 

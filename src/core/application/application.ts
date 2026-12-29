@@ -234,6 +234,7 @@ import {
 	UnregisteredRepositoryDependency,
 	UnregisteredUseCaseDependency,
 } from "./exceptions";
+import { assertServedFilters } from "./filters";
 import {
 	type ApplicationIdempotency,
 	bindIdempotentOperations,
@@ -1161,6 +1162,16 @@ function validate(source: string, registry: Registry): void {
 				unregistered(entry.name, "an environment");
 			}
 		}
+	}
+	for (const entry of registry.entities.values()) {
+		assertServedFilters(
+			source,
+			entry.name,
+			entry.value as object,
+			[...registry.repositories.values()]
+				.map(({ value }) => inspectRepository(value) as RepositoryInspection)
+				.filter((info) => info.entity === entry.value),
+		);
 	}
 }
 
