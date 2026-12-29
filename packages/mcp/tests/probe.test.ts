@@ -237,6 +237,45 @@ describe("each check of the probe finds what it is for (#468)", () => {
 		expect(await kinds(async (response) => response)).toEqual([]);
 	}, 60_000);
 
+	test("probe asks for the second factor (#668)", async () => {
+		const spec = example();
+		spec.useCases.CreateEvent.access.secondFactor = true;
+		// The caller the probe lets through signed in with one: nothing is left unchecked.
+		const { data } = await probed(spec);
+		expect(data).toEqual({ ok: true, checks: expect.any(Number) });
+
+		const { generate, loadSpec } = await import("@afora/codegen");
+		const at = join(dir, "factor");
+		await Bun.write(join(at, "afora.json"), JSON.stringify(spec));
+		const loaded = await loadSpec(join(at, "afora.json"));
+		for (const file of generate(loaded.spec, loaded.extended, HONO)) {
+			await Bun.write(join(at, file.path), file.contents);
+		}
+		const { probe } = await import("../src/probe-checks");
+		const { testApplicationOf } = await import(
+			join(ROOT, "src/testing/index.ts")
+		);
+		const Factored = (await import(join(at, "src/domain/index.ts"))).App;
+		const app = await testApplicationOf(Factored, { runtime: { hasher } });
+		const api = app.outputs.Api.build();
+		// An application that lets a sign-in without the factor through.
+		const { failed } = await probe({
+			description: Factored.describe(),
+			env: process.env,
+			handlers: {
+				Api: async (request) => open(403)(await api.fetch(request)),
+			},
+		});
+		expect(failed).toEqual([
+			{
+				check: "access",
+				operation: "BoxOffice.createEvent",
+				expected: "403 for a caller without a second factor",
+				got: expect.any(String),
+			},
+		]);
+	}, 60_000);
+
 	const BROKEN: [
 		kind: string,
 		broken: (response: Response, request: Request) => Promise<Response>,

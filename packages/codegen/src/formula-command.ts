@@ -97,9 +97,15 @@ const isOneAccess = (access: unknown): boolean =>
 	isObject(access) &&
 	Object.keys(access).length > 0 &&
 	Object.keys(access).every((key) =>
-		["public", "scopes", "owner", "context", "tenant", "verified"].includes(
-			key,
-		),
+		[
+			"public",
+			"scopes",
+			"owner",
+			"context",
+			"tenant",
+			"verified",
+			"secondFactor",
+		].includes(key),
 	);
 
 /** What to set in `spec`, as written, for `request`; a text says why it cannot be. */

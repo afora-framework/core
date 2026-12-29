@@ -889,6 +889,10 @@ Since 27.2.0-beta.7 (#675), the `parts` of a use case and of a contract, `onPart
 
 Since 27.2.0-beta.7 (#678), the whole of `@afora/storage/images` and `@afora/storage/images/sharp`, and `memoryImageProcessor` and `imageProcessorContract` of `@afora/storage/testing`, are **experimental**. See [Images](images.md).
 
+## Storage backends
+
+Since 27.2.0-beta.8 (#485), `@afora/storage/s3` is **stable**, and `@afora/storage/std` exports the same objects. `uploadUrl` and `stat` of a storage, with `SignedUpload`, `UploadUrlOptions`, `ObjectStat` and `StorageWithUploads`, stay **experimental**, and so does `localStorage` with its catalog builder. See [File storage](storage.md#limits).
+
 ## `@afora/core/experimental`
 
 Every export of the entry (#305), with the condition its `// promote when:` comment states in `src/experimental.ts`. None is covered by the compatibility policy.

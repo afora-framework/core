@@ -4,8 +4,9 @@
  * interface, `StorageService`, under the service `Storage`; keys are
  * checked by the contract before any backend sees them, and `keyOf` makes
  * one from an id and the checked media type. The in-memory storage and the
- * contract test kit are in `@afora/storage/testing`; the local disk and
- * S3-compatible backends, experimental, in `@afora/storage/std`.
+ * contract test kit are in `@afora/storage/testing`; the S3-compatible
+ * backend in `@afora/storage/s3`; the local disk backend, experimental, in
+ * `@afora/storage/std`.
  */
 import { serviceOf } from "@afora/core";
 import type { StorageService } from "./types";

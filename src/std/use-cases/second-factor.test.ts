@@ -210,6 +210,34 @@ const kept = (ends: readonly PromiseSettledResult<unknown>[]) =>
 	ends.filter(({ status }) => status === "fulfilled").length;
 afterEach(() => resetRuntime());
 
+/** An operation only a sign-in with a second factor runs. */
+class Guarded extends useCaseOf({
+	name: "Guarded",
+	blueprint: blueprintOf(() => ({})),
+	response: blueprintOf((ctx) => ({ done: ctx.boolean })),
+	access: { secondFactor: true },
+}) {
+	override async execute() {
+		return { done: true };
+	}
+}
+const [guarded] = outputOf({
+	name: "Guarded",
+	commands: [commandOf({ name: "Only", useCases: { run: Guarded } })],
+}).operations;
+
+/** Whether the caller `jwt` reads in `token` runs the guarded operation: `true`, or the name of the refusal. */
+const passes = async (token: string | undefined): Promise<true | string> => {
+	const principal = await jwtOf({ secret: named }).verify(token ?? "");
+	return (guarded as NonNullable<typeof guarded>)
+		.invoke({}, { principal })
+		.then(
+			() => true as const,
+			(error: Error) => error.name,
+		);
+};
+const REFUSED = "SecondFactorRequired";
+
 test("the secrets of an entity that lists them in encrypted are stored encrypted, and the second factor works as before (#197)", async () => {
 	configure({
 		cipher: aesGcmCipher({
@@ -885,91 +913,93 @@ test("the schema of login has the challenge, and every key optional (#668)", () 
 	expect(schema.required ?? []).toEqual([]);
 });
 
-describe("the other ways in (#668)", () => {
-	test("a link sent by email answers a challenge too, and opens no session (#668)", async () => {
-		const clock = manualClock("2027-01-01T09:00:00Z");
-		configure({ clock });
-		class Member extends entityOf(
-			blueprintOf((ctx) => ({ proven: ctx.optional.email })),
-			{
-				name: "Member",
-				sensitive: ["proven"],
-				change: ["proven"],
-				plugins: (ctx) => [ctx.authenticatable],
-			},
-		) {}
-		class Link extends entityOf(
-			blueprintOf(() => ({})),
-			{ name: "Link", versioned: true, plugins: (ctx) => [ctx.emailLink] },
-		) {}
-		const { Factors, Devices, provider } = declare();
-		const Members = repositoryOf({
-			entity: Member,
-			actions: ["findById", "findByEmail", "create"],
-		});
-		const Links = repositoryOf({
-			entity: Link,
-			actions: ["findByEmail", "findByDigest", "create", "update"],
-		});
-		const Deliveries = deliveriesOf();
-		const verified = "proven";
-		let sent = "";
-		const Mail = serviceOf<{
-			send(message: { readonly text: string }): Promise<unknown>;
-		}>("mail");
-		const Send = ctx.emailLinkSend(Members, {
-			name: "SendLink",
-			links: Links,
-			mail: Mail,
-			url: "https://app.example/enter",
-			signUp: false,
-			verified,
-		});
-		const both = { token: plainToken, sessions: Devices, factors: Factors };
-		const mine = { factors: Factors, attempts, owner };
-		const Auth = commandOf({
-			name: "Auth",
-			transaction: true,
-			useCases: (ctx) => ({
-				register: ctx.register(Members, { values: { proven: "ana@x.dev" } }),
-				ask: ctx.emailLinkStart(Members, { job: "sendLink" }),
-				enter: ctx.emailLinkFinish(Members, {
-					...both,
-					links: Links,
-					verified,
-				}),
-				verify: ctx.loginVerify(Members, { ...both, attempts }),
-				start: ctx.totpStart(Members, { ...mine, issuer: "Shop" }),
-				confirm: ctx.totpConfirm(Members, mine),
+/** An application that signs in by a link sent by email, with one account registered. */
+async function byLink() {
+	const clock = manualClock("2027-01-01T09:00:00Z");
+	configure({ clock });
+	class Member extends entityOf(
+		blueprintOf((ctx) => ({ proven: ctx.optional.email })),
+		{
+			name: "Member",
+			sensitive: ["proven"],
+			change: ["proven"],
+			plugins: (ctx) => [ctx.authenticatable],
+		},
+	) {}
+	class Link extends entityOf(
+		blueprintOf(() => ({})),
+		{ name: "Link", versioned: true, plugins: (ctx) => [ctx.emailLink] },
+	) {}
+	const { Factors, Devices, provider } = declare();
+	const Members = repositoryOf({
+		entity: Member,
+		actions: ["findById", "findByEmail", "create"],
+	});
+	const Links = repositoryOf({
+		entity: Link,
+		actions: ["findByEmail", "findByDigest", "create", "update"],
+	});
+	const Deliveries = deliveriesOf();
+	const verified = "proven";
+	let sent = "";
+	const Mail = serviceOf<{
+		send(message: { readonly text: string }): Promise<unknown>;
+	}>("mail");
+	const Send = ctx.emailLinkSend(Members, {
+		name: "SendLink",
+		links: Links,
+		mail: Mail,
+		url: "https://app.example/enter",
+		signUp: false,
+		verified,
+	});
+	const both = { token: plainToken, sessions: Devices, factors: Factors };
+	const mine = { factors: Factors, attempts, owner };
+	const Auth = commandOf({
+		name: "Auth",
+		transaction: true,
+		useCases: (ctx) => ({
+			register: ctx.register(Members, { values: { proven: "ana@x.dev" } }),
+			ask: ctx.emailLinkStart(Members, { job: "sendLink" }),
+			enter: ctx.emailLinkFinish(Members, {
+				...both,
+				links: Links,
+				verified,
 			}),
-		});
-		const App = applicationOf({
-			name: "App",
-			provider,
-			entities: {
-				Member,
-				Link,
-				Delivery,
-				Factor: Factors.entity,
-				Device: Devices.entity,
-			},
-			repositories: { Members, Links, Deliveries, Factors, Devices },
-			useCases: { SendLink: Send },
-			commands: { Auth },
-			services: {
-				mail: () => ({
-					send: async ({ text }: { readonly text: string }) => {
-						sent = text;
-					},
-				}),
-			},
-			delivery: { repository: Deliveries },
-			jobs: { sendLink: { run: Send } },
-			runtime: { clock },
-		});
-		const { run } = App.commands.Auth;
-		const email = "ana@x.dev";
-		const { item } = await run("register", { email, password: PASSWORD });
+			verify: ctx.loginVerify(Members, { ...both, attempts }),
+			start: ctx.totpStart(Members, { ...mine, issuer: "Shop" }),
+			confirm: ctx.totpConfirm(Members, mine),
+		}),
+	});
+	const App = applicationOf({
+		name: "App",
+		provider,
+		entities: {
+			Member,
+			Link,
+			Delivery,
+			Factor: Factors.entity,
+			Device: Devices.entity,
+		},
+		repositories: { Members, Links, Deliveries, Factors, Devices },
+		useCases: { SendLink: Send },
+		commands: { Auth },
+		services: {
+			mail: () => ({
+				send: async ({ text }: { readonly text: string }) => {
+					sent = text;
+				},
+			}),
+		},
+		delivery: { repository: Deliveries },
+		jobs: { sendLink: { run: Send } },
+		runtime: { clock },
+	});
+	const { run } = App.commands.Auth;
+	const email = "ana@x.dev";
+	const { item } = await run("register", { email, password: PASSWORD });
+	/** Turns the second factor on, and gives its secret. */
+	const turnOn = async () => {
 		const own = { context: { userId: item.id } };
 		const { secret } = await run(
 			"start",
@@ -979,10 +1009,24 @@ describe("the other ways in (#668)", () => {
 		const code = await totpOf(secret, stepOf(clock.now()));
 		await run("confirm", { id: item.id, code }, own);
 		clock.advance({ seconds: 30 });
+		return secret;
+	};
+	/** Asks for a link and enters with it. */
+	const enter = async () => {
 		const { browser } = await run("ask", { email });
 		await App.deliveries.drain();
 		const link = sent.match(/#token=([\w-]+)/)?.[1] ?? "";
-		const entered = await run("enter", { token: link, browser });
+		return run("enter", { token: link, browser });
+	};
+	return { App, clock, email, turnOn, enter };
+}
+
+describe("the other ways in (#668)", () => {
+	test("a link sent by email answers a challenge too, and opens no session (#668)", async () => {
+		const { App, clock, turnOn, enter } = await byLink();
+		const { run } = App.commands.Auth;
+		const secret = await turnOn();
+		const entered = await enter();
 		expect(Object.keys(JSON.parse(JSON.stringify(entered)))).toEqual([
 			"challenge",
 		]);
@@ -1124,5 +1168,186 @@ describe("every way in goes through it (#668)", () => {
 				issuer: "a:b",
 			}),
 		).toThrow(/issuer/);
+	});
+});
+
+describe("what the session keeps of the second factor (#668)", () => {
+	const second = async (at: ReturnType<typeof build>) => {
+		const { secret, recoveryCodes, ...account } = await at.enrol();
+		const given = await at.Auth.run("verify", {
+			challenge: await at.challengeOf(),
+			code: await at.codeOf(secret),
+		});
+		return { ...account, secret, recoveryCodes, given };
+	};
+
+	/** A sign-in with a second factor in an application that keeps no session. */
+	const secondWithoutSessions = async (
+		options: typeof plainToken | (typeof token & { readonly rotate: true }),
+	) => {
+		const at = build();
+		const { Members, Factors } = declare();
+		const mine = { factors: Factors, attempts, owner };
+		const Stateless = commandOf({
+			name: "Stateless",
+			useCases: (ctx) => ({
+				register: ctx.register(Members, { values: { sessionVersion: 0 } }),
+				login: ctx.login(Members, { token: options, factors: Factors }),
+				verify: ctx.loginVerify(Members, {
+					token: options,
+					factors: Factors,
+					attempts,
+				}),
+				start: ctx.totpStart(Members, { ...mine, issuer: "Shop" }),
+				confirm: ctx.totpConfirm(Members, mine),
+				refresh: ctx.refresh(Members, { token: options }),
+			}),
+		});
+		const email = "eva@x.dev";
+		const { item } = await Stateless.run("register", {
+			email,
+			password: PASSWORD,
+		});
+		const own = at.as(item.id);
+		const { secret } = await Stateless.run(
+			"start",
+			{ id: item.id, currentPassword: PASSWORD },
+			own,
+		);
+		await Stateless.run(
+			"confirm",
+			{ id: item.id, code: await at.codeOf(secret) },
+			own,
+		);
+		const { challenge } = await Stateless.run("login", {
+			email,
+			password: PASSWORD,
+		});
+		const given = await Stateless.run("verify", {
+			challenge: challenge as string,
+			// The code of the confirmation is used.
+			code: await at.codeOf(secret, 1),
+		});
+		const refresh = (refreshToken: string | undefined) =>
+			Stateless.run("refresh", { refreshToken: refreshToken as string });
+		return { given, refresh };
+	};
+
+	test("loginVerify gives a session that passes, with and without sessions (#668)", async () => {
+		const at = build();
+		const { given, recoveryCodes } = await second(at);
+		expect(await passes(given.token)).toBe(true);
+		const recovered = await at.Auth.run("verify", {
+			challenge: await at.challengeOf(),
+			code: recoveryCodes[0] as string,
+		});
+		expect(await passes(recovered.token)).toBe(true);
+
+		const stateless = await secondWithoutSessions(plainToken);
+		expect(await passes(stateless.given.token)).toBe(true);
+		const next = await stateless.refresh(stateless.given.refreshToken);
+		expect(await passes(next.token)).toBe(true);
+	});
+
+	test.each(["sessions", "rotate"] as const)(
+		"refresh keeps it: %s (#668)",
+		async (mode) => {
+			const at = build();
+			const rotating = { ...token, rotate: true } as const;
+			const signed =
+				mode === "rotate" ? await secondWithoutSessions(rotating) : undefined;
+			const refresh =
+				signed?.refresh ??
+				((given: string | undefined) =>
+					at.Auth.run("refresh", { refreshToken: given as string }));
+			let { refreshToken } = signed?.given ?? (await second(at)).given;
+			for (let call = 0; call < 3; call++) {
+				const next = await refresh(refreshToken);
+				expect(await passes(next.token)).toBe(true);
+				refreshToken = next.refreshToken;
+			}
+		},
+	);
+
+	test("an unmarked refresh token never gains it (#668)", async () => {
+		const at = build();
+		const { email, id } = await at.signUp();
+		const before = await at.Auth.run("login", { email, password: PASSWORD });
+		let { refreshToken } = before;
+		expect(await passes(before.token)).toBe(REFUSED);
+		const again = async () => {
+			at.clock.advance({ minutes: 20 });
+			const next = await at.Auth.run("refresh", {
+				refreshToken: refreshToken as string,
+			});
+			refreshToken = next.refreshToken;
+			return passes(next.token);
+		};
+		for (let call = 0; call < 5; call++) expect(await again()).toBe(REFUSED);
+		// Turned on during the session: it stays as it was signed in.
+		const { secret } = await at.Auth.run(
+			"start",
+			{ id, currentPassword: PASSWORD },
+			at.as(id),
+		);
+		await at.Auth.run(
+			"confirm",
+			{ id, code: await at.codeOf(secret) },
+			at.as(id),
+		);
+		for (let call = 0; call < 3; call++) expect(await again()).toBe(REFUSED);
+	});
+
+	test("turning the factor off keeps the mark until the session ends (#668)", async () => {
+		const at = build();
+		const { id, given, recoveryCodes } = await second(at);
+		await at.Auth.run(
+			"stop",
+			{ id, currentPassword: PASSWORD, code: recoveryCodes[0] as string },
+			at.as(id),
+		);
+		const next = await at.Auth.run("refresh", {
+			refreshToken: given.refreshToken as string,
+		});
+		expect(await passes(next.token)).toBe(true);
+		await at.Auth.run(
+			"changePassword",
+			{ id, currentPassword: PASSWORD, password: OTHER },
+			at.as(id),
+		);
+		await expect(
+			at.Auth.run("refresh", { refreshToken: next.refreshToken as string }),
+		).rejects.toMatchObject(refused);
+		const fresh = await at.Auth.run("login", {
+			email: "ana@x.dev",
+			password: OTHER,
+		});
+		expect(await passes(fresh.token)).toBe(REFUSED);
+	});
+
+	test("login, a link and a provider do not give it (#668)", async () => {
+		const { enter, turnOn, clock, App } = await byLink();
+		const linked = await enter();
+		expect(await passes(linked.token)).toBe(REFUSED);
+		const secret = await turnOn();
+		clock.advance({ minutes: 1 });
+		const { challenge, token: none } = await enter();
+		expect(none).toBeUndefined();
+		const { token } = await App.commands.Auth.run("verify", {
+			challenge: challenge ?? "",
+			code: await totpOf(secret, stepOf(clock.now())),
+		});
+		expect(await passes(token)).toBe(true);
+
+		const at = build();
+		const { email } = await at.signUp();
+		const given = await at.Auth.run("login", { email, password: PASSWORD });
+		expect(await passes(given.token)).toBe(REFUSED);
+		const { email: other } = await at.enrol("eva@x.dev");
+		const asked = await at.Auth.run("login", {
+			email: other,
+			password: PASSWORD,
+		});
+		expect(asked.token).toBeUndefined();
 	});
 });

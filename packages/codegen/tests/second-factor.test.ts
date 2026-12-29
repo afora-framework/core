@@ -1,8 +1,11 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
+import { outputOf } from "@afora/core";
+import { operationToolsOf } from "@afora/core/experimental";
 import { Value } from "typebox/value";
 import { stepOf, totpOf } from "../../../src/core/auth/totp";
 import {
+	compactSpec,
 	deriveSpec,
 	extractSpec,
 	generate,
@@ -279,4 +282,131 @@ describe("a second factor in afora.json (#668)", () => {
 		expect(tsc.output).toBe("");
 		expect(normalizeSpec(extractSpec(domain.App))).toEqual(normalizeSpec(spec));
 	}, 120_000);
+});
+
+// `access.secondFactor`.
+
+const strong = { scopes: ["notes:write"], secondFactor: true } as const;
+
+const vault: Spec = {
+	version: 1,
+	name: "vault",
+	output: { dir: "src/domain" },
+	entities: { Note: { fields: { title: "text" } } },
+	repositories: {
+		Notes: {
+			entity: "Note",
+			actions: ["create", "findById", "update", "delete"],
+		},
+	},
+	useCases: {
+		Close: {
+			input: { fields: {} },
+			response: { fields: { closed: "boolean" } },
+			access: strong,
+			implementation: { steps: [{ return: { closed: true } }] },
+		},
+	},
+	commands: {
+		Things: {
+			useCases: { close: "Close" },
+			resources: {
+				Notes: {
+					path: "/notes",
+					actions: ["create", "delete"],
+					access: { secondFactor: true },
+				},
+			},
+		},
+	},
+};
+
+const closing = (given: object) => ({
+	...vault,
+	useCases: { Close: { ...vault.useCases?.Close, access: given } },
+});
+
+describe("afora.json access.secondFactor", () => {
+	test("secondFactor is validated, generated and extracted back (#668)", async () => {
+		expect(validateSpec(vault)).toEqual([]);
+		expect(Value.Check(specSchema, vault)).toBe(true);
+		for (const secondFactor of [false, "true", 1]) {
+			const wrong = closing({ secondFactor });
+			expect(issuesOf(wrong)).toContain(
+				"invalid_access@useCases.Close.access.secondFactor",
+			);
+			expect(Value.Check(specSchema, wrong)).toBe(false);
+		}
+		expect(issuesOf(closing({ public: true, secondFactor: true }))).toContain(
+			"invalid_access@useCases.Close.access",
+		);
+
+		const files = generate(vault);
+		const dir = await makeProject(files, {});
+		projects.push(dir);
+		const checked = await run(dir, "bun", "check");
+		expect(checked.code).toBe(0);
+		const { App } = await import(join(dir, "src/domain/index.ts"));
+		const canonical = (given: Spec) => compactSpec(normalizeSpec(given));
+		const extracted = extractSpec(App);
+		expect(extracted.useCases?.Close).toMatchObject({ access: strong });
+		expect(canonical(extracted)).toEqual(canonical(vault));
+	});
+
+	test("the generated app refuses (#668)", async () => {
+		const dir = await makeProject(generate(vault), {});
+		projects.push(dir);
+		const { App } = await import(join(dir, "src/domain/index.ts"));
+		const tools = operationToolsOf(
+			outputOf({ name: "Api", commands: [App.commands.Things] }).operations,
+		);
+		const ana = { subject: "ana", scopes: ["notes:write"] };
+		const factored = { ...ana, secondFactor: true };
+		for (const [name, input] of [
+			["things_close", {}],
+			["things_create", { title: "a" }],
+		] as const) {
+			expect(await tools.call(name, input, { principal: ana })).toMatchObject({
+				problem: { title: "SecondFactorRequired" },
+			});
+			expect(
+				await tools.call(name, input, { principal: factored }),
+			).toHaveProperty("value");
+		}
+	});
+
+	test("a message is never from a sign-in with a second factor (#668)", () => {
+		const received: Spec = {
+			...vault,
+			queues: { orders: { backend: { use: "pigeon" } } },
+			outputs: {
+				Incoming: {
+					commands: ["Things"],
+					pipe: [
+						{
+							sink: "messages",
+							options: {
+								queue: "orders",
+								operation: "Things.close",
+								principal: { subject: "erp", scopes: ["notes:write"] },
+							},
+						},
+					],
+				},
+			},
+		};
+		expect(
+			validateSpec(
+				received,
+				{},
+				{
+					queues: [
+						{ name: "pigeon", module: "@acme/pigeon", export: "pigeonQueue" },
+					],
+				},
+			).map(({ message }) => message),
+		).toContainEqual(
+			expect.stringContaining("a message is nobody who typed a code"),
+		);
+	});
 });

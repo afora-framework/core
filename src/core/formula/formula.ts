@@ -53,7 +53,14 @@ const FORMULA_CHANGES: readonly FormulaChange[] = [
 const RESERVED_OPTIONS = ["use", "without", "replace", "before", "after"];
 
 /** The keys of an `access`: a use case of one of these names could not be told from it. */
-const ACCESS_KEYS = ["public", "scopes", "owner", "context", "tenant"];
+const ACCESS_KEYS = [
+	"public",
+	"scopes",
+	"owner",
+	"context",
+	"tenant",
+	"secondFactor",
+];
 
 /** What `resourceOf` decides, which no formula adds to an operation. */
 const RESOURCE_OPTIONS = ["route", "name"];

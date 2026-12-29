@@ -60,7 +60,15 @@ function requirement(
 }
 
 /** The keys of an access that `rank` compares; any other is told as unknown. */
-const KNOWN = ["scopes", "owner", "context", "tenant", "verified", "flag"];
+const KNOWN = [
+	"scopes",
+	"owner",
+	"context",
+	"tenant",
+	"verified",
+	"secondFactor",
+	"flag",
+];
 
 function rank(old: Data, next: Data, say: Say): void {
 	const scopes = list(old.scopes);
@@ -78,6 +86,12 @@ function rank(old: Data, next: Data, say: Say): void {
 		"the verified email requirement",
 		old.verified,
 		next.verified,
+		say,
+	);
+	requirement(
+		"the second factor requirement",
+		old.secondFactor,
+		next.secondFactor,
 		say,
 	);
 	const context = data(old.context);
