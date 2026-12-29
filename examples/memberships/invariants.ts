@@ -16,6 +16,9 @@ export const INVARIANTS = {
 	rolledBack: "A call that rolled back publishes and queues nothing",
 	problems: "Errors are problem+json with the right status, never 5xx",
 	access: "Each caller reaches only what is theirs",
+	plan: "A membership has the plan the gateway says was paid",
+	kept: "A paid event is applied once, after any outage or dead job",
+	found: "A cancellation that no event told is found after the period",
 } as const;
 export type Invariant = keyof typeof INVARIANTS;
 export const INVARIANT_IDS = Object.keys(INVARIANTS) as Invariant[];
@@ -187,7 +190,8 @@ const SCENARIOS: Record<
 		const pushed = await world.follow(reader.id);
 		const send = async (one: PaymentEvent) =>
 			world.webhook(await world.gateway.webhookOf([one]));
-		// Two ids for one period, the first of them twice, before any job runs.
+		// Two ids for one period, the first of them twice and its job run once
+		// more, as a job may, all before the event is applied.
 		const renamed = world.gateway.raise(
 			"subscription.started",
 			subscription.id,
@@ -195,6 +199,10 @@ const SCENARIOS: Record<
 		await send(event);
 		await send(event);
 		await send(renamed);
+		await world.app.commands.Gateway.run("readEvent", {
+			eventId: event.id,
+			subscriptionId: subscription.id,
+		});
 		await settle(world, claim);
 		// And once more, after it was recorded.
 		await send(event);
@@ -466,6 +474,97 @@ const SCENARIOS: Record<
 		const fay = await world.writer("fay");
 		const theirs = await edition.schedule(world.now() + HOUR, fay.token);
 		claim("a writer schedules only their own", theirs.status === 404);
+	},
+
+	async plan(world, claim) {
+		const { token } = await world.writer("owner");
+		const add = async (gatewayPlanId: string, price: number) => {
+			const added = await world.fetch("POST", "/plans", {
+				token,
+				body: { name: gatewayPlanId, price, gatewayPlanId },
+			});
+			return added.body.plan.id as string;
+		};
+		const cheap = await add("plan_cheap", 100);
+		const dear = await add("plan_dear", 99_900);
+		const eve = await world.reader("eve");
+		const open = async (planId: string) => {
+			const opened = await world.fetch("POST", "/memberships/subscribe", {
+				token: eve.token,
+				body: { planId },
+			});
+			return opened.body.redirectUrl.split("/").at(-1) as string;
+		};
+		// Two checkouts, and the first is the one paid.
+		const first = await open(cheap);
+		await open(dear);
+		const paid = world.gateway.completeCheckout(first);
+		await world.deliver(world.gateway.raise("subscription.started", paid.id));
+		await settle(world, claim);
+		const membership = await world.stored.Memberships.findById(eve.id);
+		claim("it is active", membership?.status === "active", membership?.status);
+		claim("on the plan paid", membership?.planId === cheap, membership?.planId);
+	},
+
+	async kept(world, claim) {
+		// The gateway is down for days, past every attempt of a job.
+		const ana = await world.subscriber("ana");
+		const told = await world.follow(ana.reader.id);
+		world.outage(true);
+		await world.deliver(ana.event);
+		for (let hour = 0; hour < 72; hour += 1) {
+			await world.drain();
+			world.advance(HOUR);
+		}
+		world.outage(false);
+		// And every job of an event is lost after it was recorded, from an
+		// answer the gateway gave before it saw the payment.
+		const bia = await world.subscriber("bia");
+		const also = await world.follow(bia.reader.id);
+		await world.deliver(bia.event);
+		await world.app.commands.Billing.run("record", {
+			eventId: bia.event.id,
+			membershipId: bia.reader.id,
+			subscriptionId: bia.subscription.id,
+			status: "past_due",
+			plan: bia.subscription.plan,
+			currentPeriodEnd: bia.subscription.currentPeriodEnd?.toISOString(),
+			revision: 0,
+		});
+		for (const row of await world.stored.Deliveries.findMany({
+			where: { queue: "default", status: "pending" },
+		})) {
+			await world.stored.Deliveries.delete(row.id);
+		}
+		for (let hour = 0; hour < 3; hour += 1) {
+			world.advance(HOUR);
+			await world.drain();
+		}
+		for (const [{ reader, event }, frames] of [
+			[ana, told],
+			[bia, also],
+		] as const) {
+			const status = await statusOf(world, reader.id);
+			claim(`${reader.name} is active`, status === "active", status);
+			claim(`${reader.name} is activated once`, activations(frames) === 1);
+			claim(
+				`${reader.name} has the event recorded`,
+				(await recordsOf(world, event.id)) > 0,
+			);
+		}
+	},
+
+	async found(world, claim) {
+		const ana = await world.member("ana");
+		const bia = await world.member("bia");
+		// Cancelled at the gateway, and no webhook ever says it.
+		world.gateway.raise("subscription.cancelled", ana.subscription.id);
+		world.advance(32 * DAY);
+		await settle(world, claim);
+		const gone = await statusOf(world, ana.reader.id);
+		claim("who cancelled is ended", gone === "ended", gone);
+		const stays = await statusOf(world, bia.reader.id);
+		claim("who still pays stays", stays === "active", stays);
 	},
 };
 

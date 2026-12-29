@@ -107,6 +107,7 @@ describe("SQLite", () => {
 			membershipId: reader.id,
 			subscriptionId: subscription.id,
 			status: "active" as const,
+			plan: "plan_monthly",
 			currentPeriodEnd: new Date(world.now() + 30 * DAY).toISOString(),
 			revision: 0,
 		};

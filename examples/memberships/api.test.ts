@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { worldOf } from "./harness.ts";
+import { databaseOf } from "./src/database.ts";
 
 type World = Awaited<ReturnType<typeof worldOf>>;
 
@@ -74,6 +75,58 @@ describe("accounts and plans", () => {
 		expect(signed.body.user.password).toBe("********");
 		expect(mine.body.membership.subscriptionId).toBe("********");
 	});
+
+	test("a title refuses control characters (#344)", async () => {
+		for (const url of [undefined, ":memory:"]) {
+			const world = await worldOf({ store: databaseOf(url) });
+			const { token } = await world.writer();
+			for (const title of [
+				"a\u0000b",
+				"a\r\nBcc: x@y.example",
+				"a\tb",
+				"\u007f",
+			]) {
+				const drafted = await world.fetch("POST", "/editions", {
+					token,
+					body: { title, body: "Two\nlines are a body." },
+				});
+				expect([title, drafted.status]).toEqual([title, 400]);
+			}
+		}
+	});
+
+	test("a gateway plan is added once (#344)", async () => {
+		for (const url of [undefined, ":memory:"]) {
+			const world = await worldOf({ store: databaseOf(url) });
+			const { writer } = await planOf(world);
+			const again = await world.fetch("POST", "/plans", {
+				token: writer,
+				body: { name: "Other", price: 1, gatewayPlanId: "plan_monthly" },
+			});
+			expect(again.status).toBe(409);
+		}
+	});
+
+	test("an empty or short webhook secret refuses the start (#344)", () => {
+		for (const secret of ["", "x", `whsec_${btoa("short")}`]) {
+			// A process of its own: the variables are read once, at its start.
+			const started = Bun.spawnSync(
+				[
+					process.execPath,
+					"-e",
+					'import { App } from "./src/domain"; await App.start();',
+				],
+				{
+					cwd: import.meta.dir,
+					env: { ...process.env, PAYMENTS_WEBHOOK_SECRET: secret },
+				},
+			);
+			const output = started.stderr.toString();
+			expect([secret, started.exitCode === 0]).toEqual([secret, false]);
+			expect(output).toContain("PAYMENTS_WEBHOOK_SECRET");
+			if (secret.length > 1) expect(output).not.toContain(secret);
+		}
+	}, 30_000);
 
 	test("only a writer adds a plan (#344)", async () => {
 		const world = await worldOf();

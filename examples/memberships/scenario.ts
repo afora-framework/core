@@ -27,6 +27,15 @@ export async function fill(world: World) {
 		body: { planId: active.planId },
 	});
 	await world.drain();
+	// An event the gateway does not show: kept, and not handled.
+	const unseen = world.gateway.raise(
+		"subscription.started",
+		ended.subscription.id,
+	);
+	world.hide(ended.subscription.id);
+	await world.deliver(unseen);
+	await world.drain();
+	world.hide(undefined);
 
 	const writer = await world.writer("eve");
 	const written = async (title: string, sendAt?: number) => {
@@ -75,6 +84,10 @@ export async function fill(world: World) {
 		},
 		editions: { draft, scheduled, sent },
 		/** The event of a `Payment` and that of a `BillingNotice`. */
-		events: { payment: active.event.id, notice: unpaid.id },
+		events: {
+			payment: active.event.id,
+			notice: unpaid.id,
+			unhandled: unseen.id,
+		},
 	};
 }

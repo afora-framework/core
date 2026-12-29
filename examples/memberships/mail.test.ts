@@ -35,8 +35,8 @@ describe("mail", () => {
 		const world = await worldOf();
 		await world.member("ana");
 		await world.subscriber("dan");
-		// A line break cannot be in a subject, and must not lose the edition.
-		await scheduled(world, "First\r\nedition");
+		// Runs of spaces are made one in the subject.
+		await scheduled(world, "First   edition");
 		world.advance(HOUR - 1);
 		await world.drain();
 		expect(world.mails.outbox).toEqual([]);

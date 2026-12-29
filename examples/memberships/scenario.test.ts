@@ -26,6 +26,11 @@ describe("scenario", () => {
 			}
 			expect(await PaymentLog.findByEventId(made.events.payment)).toBeDefined();
 			expect(await Notices.findByEventId(made.events.notice)).toBeDefined();
+			const { Inbox } = world.stored;
+			expect((await Inbox.findById(made.events.payment))?.handled).toBe(true);
+			expect((await Inbox.findById(made.events.unhandled))?.handled).toBe(
+				false,
+			);
 			for (const [status, id] of Object.entries(made.editions)) {
 				const edition = await Editions.findById(id);
 				expect(edition?.status as string).toBe(status);

@@ -85,7 +85,7 @@ describe("memberships", () => {
 	test("membership transitions follow the table (#344)", () => {
 		for (const [from, gateway, to, events] of table) {
 			const member = membership(from);
-			expect(member.hear(answer(gateway), NOW)).toBe(true);
+			expect(member.hear(answer(gateway), NOW, "plan")).toBe(true);
 			expect([from, gateway, member.status, raised(member)]).toEqual([
 				from,
 				gateway,
@@ -97,35 +97,35 @@ describe("memberships", () => {
 
 		// what each move keeps
 		const paid = membership("grace");
-		paid.hear(answer("active", "sub_1"), NOW);
+		paid.hear(answer("active", "sub_1"), NOW, "plan");
 		expect(paid.graceUntil).toBeUndefined();
 		expect(paid.paidThrough).toEqual(later(30));
 
 		const lapsing = membership("active");
-		lapsing.hear(answer("past_due"), NOW);
+		lapsing.hear(answer("past_due"), NOW, "plan");
 		expect(lapsing.graceUntil).toEqual(later(7));
 
 		// a lapsed grace ends on any answer but `active`
 		for (const gateway of ["past_due", "incomplete", undefined] as const) {
 			const member = membership("grace", later(0));
-			member.hear(answer(gateway), NOW);
+			member.hear(answer(gateway), NOW, "plan");
 			expect([member.status, raised(member)]).toEqual(["ended", ["ended"]]);
 		}
 		const collected = membership("grace", later(0));
-		collected.hear(answer("active"), NOW);
+		collected.hear(answer("active"), NOW, "plan");
 		expect(collected.status).toBe("active");
 
 		// `pending` and `ended` hear any subscription, and keep it
 		for (const from of ["pending", "ended"] as const) {
 			const member = membership(from);
-			expect(member.hear(answer("active", "sub_2"), NOW)).toBe(true);
+			expect(member.hear(answer("active", "sub_2"), NOW, "plan")).toBe(true);
 			expect(member.subscriptionId).toBe("sub_2");
 		}
 		// `active` and `grace` hear only their own; the revision still moves
 		for (const from of ["active", "grace"] as const) {
 			for (const gateway of ["active", "cancelled", "past_due"] as const) {
 				const member = membership(from);
-				expect(member.hear(answer(gateway, "sub_2"), NOW)).toBe(false);
+				expect(member.hear(answer(gateway, "sub_2"), NOW, "plan")).toBe(false);
 				expect([member.status, member.subscriptionId]).toEqual([from, "sub_1"]);
 				expect(raised(member)).toEqual([]);
 				expect(member.revision).toBe(4);
@@ -133,13 +133,26 @@ describe("memberships", () => {
 		}
 	});
 
+	test("a subscription of a plan the catalog does not have activates nothing (#344)", () => {
+		for (const from of ["pending", "ended", "active"] as const) {
+			const member = membership(from);
+			expect(member.hear(answer("active"), NOW)).toBe(true);
+			expect([member.status, member.planId]).toEqual([from, "plan"]);
+			expect(raised(member)).toEqual([]);
+		}
+		// and a member who is active moves to the plan the gateway says
+		const upgraded = membership("active");
+		upgraded.hear(answer("active"), NOW, "other");
+		expect(upgraded.planId).toBe("other");
+	});
+
 	test("a second payment_failed does not extend the grace (#344)", () => {
 		const member = membership("active");
-		member.hear(answer("past_due"), NOW);
-		member.hear(answer("past_due"), at(3));
+		member.hear(answer("past_due"), NOW, "plan");
+		member.hear(answer("past_due"), at(3), "plan");
 		expect(member.graceUntil).toEqual(later(7));
 		expect(raised(member)).toEqual(["graceStarted"]);
-		member.hear(answer("past_due"), at(7));
+		member.hear(answer("past_due"), at(7), "plan");
 		expect(member.status).toBe("ended");
 	});
 });

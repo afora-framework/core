@@ -71,7 +71,18 @@ export async function worldOf({
 	const gateway: MemoryGateway = memoryGateway({
 		webhookSecret: WEBHOOK_SECRET,
 	});
-	const called = around(gateway);
+	const given = around(gateway);
+	let down = false;
+	let hidden: string | undefined;
+	// The gateway of the test, which can stop answering.
+	const called: MemoryGateway = {
+		...given,
+		findSubscription: async (id) => {
+			if (down) throw new Error("The gateway is down.");
+			// As a gateway that does not show what it just made yet.
+			return given.findSubscription(id === hidden ? `${id}-not-yet` : id);
+		},
+	};
 	const clock = manualClock(Date.now());
 	let failing = false;
 	// The store, with a commit that fails when the test asks.
@@ -294,6 +305,14 @@ export async function worldOf({
 		reader,
 		writer,
 		gateway,
+		/** While `true`, the gateway answers no question about a subscription. */
+		outage: (is: boolean) => {
+			down = is;
+		},
+		/** The gateway does not know this subscription, until told otherwise. */
+		hide: (id: string | undefined) => {
+			hidden = id;
+		},
 		mails,
 		webhook,
 		deliver,

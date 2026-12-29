@@ -8,6 +8,7 @@ import { memoryMail } from "@afora/mail/testing";
 import type { PaymentWebhookRequest } from "@afora/payments";
 import { type Json, worldOf } from "./harness.ts";
 import type { Invariant, World } from "./invariants.ts";
+import { Plan } from "./src/domain/entities";
 import { hub } from "./src/realtime.ts";
 
 export interface Variant {
@@ -111,24 +112,21 @@ export const VARIANTS: readonly Variant[] = [
 		open: () => worldOf({ atomic: false }),
 	},
 	{
-		name: "receive that throws on a subscription it does not know",
+		name: "endpoint that fails on a subscription it does not know",
 		fails: "problems",
-		open: () =>
-			worldOf({
-				replace: {
-					repositories: {
-						// Asked by `receive` for an event with no `Payment`.
-						Notices: {
-							findByEventId: async (eventId: string) => {
-								if (eventId === "evt_unknown") {
-									throw new Error("Unknown subscription.");
-								}
-								return undefined;
-							},
-						},
-					},
+		async open() {
+			const world = await worldOf();
+			return {
+				...world,
+				async webhook(request: PaymentWebhookRequest) {
+					const answer = await world.webhook(request);
+					const sent = new TextDecoder().decode(request.body);
+					return sent.includes("sub_unknown")
+						? { ...answer, status: 500 }
+						: answer;
 				},
-			}),
+			};
+		},
 	},
 	{
 		name: "answer that is another reader's",
@@ -139,6 +137,69 @@ export const VARIANTS: readonly Variant[] = [
 				first ??= body;
 				return first;
 			});
+		},
+	},
+	{
+		name: "lookup that answers the plan chosen last",
+		fails: "plan",
+		async open() {
+			let chosen: Plan | undefined;
+			const world = await worldOf({
+				replace: {
+					repositories: {
+						Plans: {
+							findByGatewayPlanId: async (gatewayPlanId: string) =>
+								chosen ?? new Plan({ name: "Any", price: 0, gatewayPlanId }),
+						},
+					},
+				},
+			});
+			return {
+				...world,
+				async fetch(method, path, settings) {
+					if (path === "/memberships/subscribe") {
+						const { planId } = (settings as { body: Json }).body;
+						chosen = await world.stored.Plans.findById(planId);
+					}
+					return world.fetch(method, path, settings);
+				},
+			};
+		},
+	},
+	{
+		name: "schedule that queues no event again",
+		fails: "kept",
+		open: () =>
+			worldOf({ replace: { useCases: { RequeueEvents: async () => ({}) } } }),
+	},
+	{
+		name: "check that asks the gateway only about memberships in grace",
+		fails: "found",
+		async open() {
+			const world: World = await worldOf({
+				replace: {
+					useCases: {
+						SyncMembership: async ({ membershipId }) => {
+							const found =
+								await world.stored.Memberships.findById(membershipId);
+							if (found?.status !== "grace") return {};
+							const now = await world.gateway.findSubscription(
+								found.subscriptionId as string,
+							);
+							await world.app.commands.Billing.run("record", {
+								membershipId,
+								subscriptionId: now.id,
+								status: now.status,
+								plan: now.plan,
+								currentPeriodEnd: now.currentPeriodEnd?.toISOString(),
+								revision: found.revision,
+							});
+							return {};
+						},
+					},
+				},
+			});
+			return world;
 		},
 	},
 	{
