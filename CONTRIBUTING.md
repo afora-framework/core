@@ -178,6 +178,8 @@ The same command works locally, on a clean checkout of the base: `BRANCH=<base> 
 
 [`scripts/publishers.ts`](scripts/publishers.ts) runs in the release and reads who owns each package on npm. What it cannot read is checked by hand, once the second maintainer is set up ([Continuity](GOVERNANCE.md#continuity)): that both maintainers are still in the GitHub organization, are reviewers of the `npm` environment and can publish a security advisory. A new name on npm goes into the list of the script, and gets each package with `npm owner add <user> <package>`.
 
+Read [Built with afora](docs/built-with.md) too: an entry confirmed more than 12 months ago (`bun run test:packages` warns) is confirmed again or moved to its archive, and one whose link no longer answers is removed.
+
 ### By hand
 
 The manual way still works:

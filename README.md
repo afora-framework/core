@@ -347,6 +347,7 @@ These three files are `examples/interop/from-json`, which `bun run test:interop`
 - [The afora.json guide](docs/afora-json.md) and the [MCP server](packages/mcp/README.md).
 - [API reference](docs/reference/api.md), [FAQ](docs/faq.md), [known limits](docs/limits.md) and [troubleshooting](docs/troubleshooting.md).
 - [Supported versions](VERSIONING.md#supported-versions): which lines get fixes.
+- Built something with afora? [Add it](docs/built-with.md).
 
 <!-- versions:start -->
 

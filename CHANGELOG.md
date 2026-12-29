@@ -98,6 +98,7 @@ An application stops at start when it gives `smtpMail` an option it does not tak
 
 - **One command from a clone to green tests,** `bun run setup`, which CI runs on a clean clone with no cache (#702).
 - **A pull request from outside the maintainers, not a draft and not a bot's, gets a first answer within 7 calendar days.** The kinds of work to start with are in [CONTRIBUTING.md](CONTRIBUTING.md#a-first-contribution), and the changelog template names contributors (#702).
+- **[Built with afora](docs/built-with.md),** a page of applications in production, listed with consent, and the issue form "Add an application". No application is listed yet (#700).
 
 ## 27.2.0-beta.7 — 2026-12-28
 
