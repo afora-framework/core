@@ -380,6 +380,8 @@ const createdOf = (
 /** What a verified refresh token says: its subject and its claims. */
 interface RefreshCaller {
 	readonly subject: unknown;
+	/** Whether the sign-in of the token used a second factor. */
+	readonly secondFactor?: boolean;
 	readonly claims?: Readonly<Record<string, unknown>>;
 }
 /** The same, with when it was issued, in seconds. */
@@ -707,11 +709,15 @@ export function tokensOf(
 	}
 	// With sessions, the steps give the session after the entity; without, the
 	// second argument is the options of the `run` step, never a session.
+	// `factored` is only ever `true` from the two below: a step that runs
+	// `issue` itself is given its own options after the session.
 	const issue = async (
 		entity: Record<string, unknown>,
 		given?: Readonly<Record<string, unknown>>,
+		factored?: unknown,
 	) => {
 		const session = sessions === undefined ? undefined : given;
+		const mark = factored === true ? { secondFactor: true } : {};
 		const held = scopesFrom === undefined ? [] : entity[scopesFrom];
 		const subject = {
 			subject: String(entity.id),
@@ -736,12 +742,13 @@ export function tokensOf(
 		};
 		const created = createdOf(entity);
 		return {
-			token: await jwt.sign(subject),
+			token: await jwt.sign({ ...subject, ...mark }),
 			...(refresh
 				? {
 						refreshToken: await jwt.sign(
 							{
 								subject: subject.subject,
+								...mark,
 								claims: {
 									...(created === undefined ? {} : { [SINCE_CLAIM]: created }),
 									...(version
@@ -782,7 +789,25 @@ export function tokensOf(
 			}).id,
 		};
 	};
-	return { issue, verifyRefresh, refresh: refresh !== undefined, version };
+	/** `issue`, for a sign-in that used a second factor. */
+	const issueFactored = (
+		entity: Record<string, unknown>,
+		given?: Readonly<Record<string, unknown>>,
+	) => issue(entity, given, true);
+	/** `issue` for a refresh: the new tokens say what the one used says. */
+	const reissue = (
+		caller: RefreshCaller,
+		entity: Record<string, unknown>,
+		given?: Readonly<Record<string, unknown>>,
+	) => issue(entity, given, caller.secondFactor === true);
+	return {
+		issue,
+		issueFactored,
+		reissue,
+		verifyRefresh,
+		refresh: refresh !== undefined,
+		version,
+	};
 }
 
 /**
@@ -941,6 +966,8 @@ export function signedInOf(
 	tokens: ReturnType<typeof tokensOf>,
 	sessions: AnyRepository | undefined,
 	device: SessionDevice,
+	/** Whether the sign-in used a second factor, which the tokens then say. */
+	factored?: true,
 ): {
 	readonly response: UseCaseCompilation["response"];
 	readonly steps: readonly Step[];
@@ -970,7 +997,7 @@ export function signedInOf(
 				? [
 						{
 							run: "issueTokens",
-							fn: tokens.issue,
+							fn: factored ? tokens.issueFactored : tokens.issue,
 							args: sessions ? ["$item", "$session"] : ["$item"],
 							as: "tokens",
 						},
@@ -1509,8 +1536,9 @@ export const refresh = useCasePluginOf<"refresh", RefreshMaker>("refresh", {
 					: []),
 				{
 					run: "issueTokens",
-					fn: tokens.issue,
+					fn: tokens.reissue,
 					args: [
+						"$caller",
 						version?.rotate ? "$rotated" : "$item",
 						...(sessions ? ["$session"] : []),
 					],

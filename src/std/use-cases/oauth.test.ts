@@ -1002,6 +1002,44 @@ describe("linking a provider to an account that exists (#340)", () => {
 		);
 	});
 
+	test("a provider does not give a second factor, and loginVerify does (#668)", async () => {
+		const at = members();
+		const { id } = await at.join("ana@example.com");
+		const context = { userId: id };
+		await at.app.commands.Access.run("link", await at.linkFrom(id, ana), {
+			context,
+		});
+		const jwt = jwtOf({ secret: SECRET });
+		const entered = await at.app.commands.Access.run(
+			"back",
+			await at.visit({ sub: "ana" }),
+		);
+		expect(
+			(await jwt.verify(entered.token ?? "")).secondFactor,
+		).toBeUndefined();
+		const { secret } = await at.app.commands.Access.run(
+			"totpStart",
+			{ id, currentPassword: PASSWORD },
+			{ context },
+		);
+		await at.app.commands.Access.run(
+			"totpConfirm",
+			{ id, code: await totpOf(secret, stepOf(clock.now())) },
+			{ context },
+		);
+		clock.advance({ seconds: 30 });
+		const asked = await at.app.commands.Access.run(
+			"back",
+			await at.visit({ sub: "ana" }),
+		);
+		expect(asked.token).toBeUndefined();
+		const signed = await at.app.commands.Access.run("loginVerify", {
+			challenge: asked.challenge ?? "",
+			code: await totpOf(secret, stepOf(clock.now())),
+		});
+		expect((await jwt.verify(signed.token ?? "")).secondFactor).toBe(true);
+	});
+
 	test("a flow links only the account that asked, and a sign-in links none (#340)", async () => {
 		const at = members();
 		const one = await at.join("ana@example.com");
