@@ -32,6 +32,23 @@ describe("workerOf", () => {
 		expect(first[2]).toBe(ctx);
 	});
 
+	// The type of this one is checked by `bun check`.
+	test("takes an app whose context is optional and wider, as Hono's (#337)", async () => {
+		interface Wider extends ExecutionContextLike {
+			passThroughOnException(): void;
+			props: unknown;
+		}
+		const hono: {
+			fetch: (request: Request, env?: unknown, ctx?: Wider) => Response;
+		} = { fetch: () => new Response("ok") };
+		const response = await workerOf(hono).fetch(
+			new Request("https://example.com/"),
+			{},
+			context(),
+		);
+		expect(response.status).toBe(200);
+	});
+
 	test("refuses bad options (#337)", () => {
 		const app = { fetch: () => new Response() };
 		const refused = (run: () => unknown) => {

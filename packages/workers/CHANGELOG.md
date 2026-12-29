@@ -3,3 +3,4 @@
 ## Unreleased
 
 - `workerOf` makes a Cloudflare module worker from any fetch-style app, and starts the application before the first request (#337). Experimental.
+- A failed start is a 500 problem that names, at most, the variables that are missing or rejected, and the next request tries again; a request waits at most `startTimeoutMs` (#337).

@@ -28,3 +28,11 @@ export default workerOf(App.outputs.Http.build(), { start: App });
 ```
 
 The worker needs the `nodejs_compat` flag and a `compatibility_date` of `2025-04-01` or later: with both, the platform puts the string bindings of `env` in `process.env`, where [`environmentOf`](../../docs/environments.md) reads them.
+
+## The start
+
+With `start` (the application), `start.start()` runs before the first request, and requests that arrive meanwhile wait for the same attempt.
+
+- **When it fails,** each waiting request gets a 500 `application/problem+json` that names, at most, the variables of the environment that are missing or rejected, in `variables`; the app is not called. `console.error` gets one line with the name of the error and those names, never a value or a message. The next request tries again; an environment that had loaded is not read again.
+- **When it does not end in time** (`startTimeoutMs`, 30 000 by default), the request gets the 500 without `variables`. The attempt is not abandoned, and a second one is not made: later requests wait for it, and succeed if it ends. An isolate whose start never ends keeps failing until it is evicted, so give the calls of a provider their own timeout.
+- **Once started,** a later `env` is not read again by the environments or the providers. The app still gets the `env` of each request.
