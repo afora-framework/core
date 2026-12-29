@@ -35,7 +35,7 @@ body:
     attributes:
       label: Scope
       description: |
-        The questions of [Scope](https://github.com/afora-framework/core/blob/main/docs/scope.md#the-test-for-an-addition). A short answer to each, and "not sure" is an answer.
+        The questions of [Scope](https://github.com/afora-framework/core/blob/main/docs/scope.md#the-test-for-an-addition). A short answer to each, and "not sure" is an answer. A package outside the core answers 1, 3 and 4.
         1. Does it state a guarantee the runtime can keep?
         2. Can it be declared as data in `afora.json`?
         3. Does it compose with access, tenants and sensitive keys with no special case?

@@ -255,6 +255,8 @@ The keyword `afora-tool` is reserved for the tools of this repository that use a
 
 A search for `keywords:afora-provider` on npm then lists providers. The packages of this repository carry the keyword `afora` and their kind too, so the search shows them beside community ones. `bun run test:packages` checks it for each package under `packages/`. The keyword is the whole mechanism for now: there is no registry and no listing on the site.
 
+The tests of a listed package also run against the next core before it is released: [the ecosystem check](../CONTRIBUTING.md#listing-a-package-in-the-ecosystem-check).
+
 ## What afora does not run for you
 
 - **A package is code the application imports and runs with the application's rights.** afora does not sandbox it, review it or check its provenance. Read what you install.

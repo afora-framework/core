@@ -24,21 +24,21 @@ A proposal that fails a question is not closed by rule. The maintainer answers i
 
 - **The concepts of the core:** properties, blueprints, records, entities, repositories, use cases, commands, outputs, environments, applications, and the exceptions that cross them.
 - **The contracts of services:** what a repository provider, a sink, a mailer, a storage, a cache or a queue must do, with a kit that checks it.
-- **Formulas:** declarations that give an entity its keys, use cases, routes, events and jobs.
+- **Formulas** (experimental): declarations that give an entity its keys, use cases, routes, events and jobs.
 - **The tools that read the spec:** check, generation, extraction, migration and the MCP server.
 
 ## Outside, on purpose
 
 Not in this library or its packages:
 
-- **A query language of its own.** A second language would have its own rules for access and sensitive keys. Instead: `where`, `orderBy` and [`aggregate`](repositories.md#aggregate) on a repository, and your database's own SQL in code of yours when they are not enough.
-- **A programming language inside the spec.** A spec that is data can be checked, described and generated back; a program cannot. [Steps](use-cases.md#what-steps-have-and-when-to-write-code) stop at a sequence with conditions, a list of steps per item, what follows an error, and computed values with no arithmetic. There is no `while`. Instead: a `run` step with an imported function, or the whole use case in code.
+- **A query language of its own.** A second language would have its own rules for access and sensitive keys. Instead: `where`, `orderBy` and [`aggregate`](repositories.md#aggregate) on a repository, and your database's own SQL in code of yours when they are not enough, knowing that such SQL goes around the owner, the tenant and the masking that the repository applies.
+- **A programming language inside the spec.** A spec that is data can be checked, described and generated back; a program cannot. [Steps](use-cases.md#what-steps-have-and-when-to-write-code) stop at a sequence with conditions, a list of steps per item, what follows an error, and computed values with no arithmetic (most of these forms are experimental). There is no `while`. Instead: a `run` step with an imported function, or the whole use case in code.
 - **Hosting.** Where an application runs is a choice the guarantees do not depend on. Instead: your own host, container or function platform, with an output that serves it.
 - **A database of its own.** Storing and querying at scale is the work of a database. Instead: a repository provider over yours, or the in-memory one in tests.
-- **An interface library in the core.** An interface changes with its platform and its design, and the server does not need one. Instead: the library you prefer, with [`@afora/core/client`](client-validators.md) for the same validation and the OpenAPI document for the contract.
+- **An interface library in the core.** An interface changes with its platform and its design, and the server does not need one. Instead: the library you prefer, with [`@afora/core/client`](client-validators.md) for the same validation and the OpenAPI document for the contract. For screens over use cases, [`@afora/mvc`](views.md) holds the state of each call, typed from its contract, and names no view library.
 - **Anything that needs a service of afora to run.** The library has to work on its own. Instead: services you choose, each behind a contract.
+- **Charts, forecasts and the training of models.** They are judged by what the numbers mean to one business, not by a guarantee the runtime can keep. Instead: [`aggregate`](repositories.md#aggregate) for the numbers, and the tools made for the rest.
 - **Other protocols, such as GraphQL or gRPC.** Each would be another surface where every guarantee has to be kept and tested. Instead: the routes, the OpenAPI document, the WebSocket and the MCP tools, or a sink [package](writing-a-package.md) of your own.
-- **Ports to other languages.** A second runtime would have to keep every guarantee the same way. Instead: call the application over HTTP, with a client generated from its OpenAPI document.
 
 ## At the edge
 
@@ -46,8 +46,11 @@ Allowed as a package, not inside the core:
 
 - **Adapters** to a database, a transport, a runtime or a service.
 - **Formulas of one domain**, such as a store.
+- **Anything else built on a contract of the core**, such as an extension.
 
 A package depends on the core, never the other way, and passes the kit of its contract where there is one. Anyone can publish one: see [Writing a package](writing-a-package.md).
+
+Another implementation of `afora.json`, in another language, is not turned away. This repository is TypeScript; a tool or implementation of your own reads `afora.json` and checks itself against the [conformance suite](conformance.md), and reading a spec without TypeScript ([#298](https://github.com/afora-framework/core/issues/298)) and a second implementation that passes the suite ([#375](https://github.com/afora-framework/core/issues/375)) are open issues. Until one exists, call the application over HTTP with a client generated from its OpenAPI document.
 
 ## How it changes
 

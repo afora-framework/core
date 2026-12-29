@@ -1,0 +1,11 @@
+{
+	"name": "afora-ecosystem-fixture",
+	"private": true,
+	"type": "module",
+	"peerDependencies": {
+		"@afora/core": ">=27.0.0"
+	},
+	"devDependencies": {
+		"typebox": "^1"
+	}
+}
