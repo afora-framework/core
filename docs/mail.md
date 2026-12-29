@@ -165,22 +165,6 @@ What it does, and what it will not do:
 
 The options are checked when `smtpMail` is called, with `InvalidMailOptions` for a bad host, port, `name`, `timeout`, variable name or limit.
 
-## Limits
-
-What `smtpMail` does not do:
-
-- **One connection per message.** There is no pool and no PIPELINING.
-- **TLS is required,** implicit (`secure: true`) or by STARTTLS; `insecure: true` is the only way to send without it.
-- **`timeout` is per reply,** 30 seconds by default, and there is no deadline for the whole send. The wait for the reply that accepts the message covers its upload and what the server does with it (a scan, for one), a step RFC 5321 gives 10 minutes: raise `timeout` when you send attachments or the server is slow.
-- **No retry.** The adapter sends once; a [job](jobs.md) retries what failed.
-- **A message can arrive twice.** A connection lost, or a `timeout`, after the message was written leaves it unknown whether the server accepted it. `send` throws `MailTransportFailed`, and sending again may deliver a second copy, with another `Message-ID`.
-- **It needs `node:net` and `node:tls`:** Bun and Node >= 22, not Workers or browsers.
-- **`AUTH PLAIN` and `AUTH LOGIN` only,** with no OAuth.
-- **No DKIM signing.** The server it sends to signs, if anything does.
-- **Not run against any hosted provider.** The kit runs against Mailpit.
-
-It stores nothing: a message is sent and not kept.
-
 ### In `afora.json`
 
 `smtpMail` is a builder of the service catalog: the `"afora".services` field of the package names it (see [Services from a catalog](afora-json.md#services-from-a-catalog)). With the catalog given to codegen (`--services @afora/mail/smtp`), an `afora.json` names it as:
@@ -202,6 +186,22 @@ It stores nothing: a message is sent and not kept.
 	}
 }
 ```
+
+## Limits
+
+What `smtpMail` does not do:
+
+- **One connection per message.** There is no pool and no PIPELINING.
+- **TLS is required,** implicit (`secure: true`) or by STARTTLS; `insecure: true` is the only way to send without it.
+- **`timeout` is per reply,** 30 seconds by default, and there is no deadline for the whole send. The wait for the reply that accepts the message covers its upload and what the server does with it (a scan, for one), a step RFC 5321 gives 10 minutes: raise `timeout` when you send attachments or the server is slow.
+- **No retry.** The adapter sends once; a [job](jobs.md) retries what failed.
+- **A message can arrive twice.** A connection lost, or a `timeout`, after the message was written leaves it unknown whether the server accepted it. `send` throws `MailTransportFailed`, and sending again may deliver a second copy, with another `Message-ID`.
+- **It needs `node:net` and `node:tls`:** Bun and Node >= 22, not Workers or browsers.
+- **`AUTH PLAIN` and `AUTH LOGIN` only,** with no OAuth.
+- **No DKIM signing.** The server it sends to signs, if anything does.
+- **Not run against any hosted provider.** The kit runs against Mailpit.
+
+It stores nothing: a message is sent and not kept.
 
 ## Writing a mail service
 
