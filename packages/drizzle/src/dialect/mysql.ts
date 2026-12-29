@@ -2,7 +2,7 @@
  * MySQL 8 and MariaDB 11 (#681), both under the name "mysql". It has no
  * full-text search.
  */
-import { type Column, is, type SQL, sql } from "drizzle-orm";
+import { type Column, is, SQL, sql } from "drizzle-orm";
 import {
 	bigint,
 	boolean,
@@ -20,6 +20,8 @@ import {
 import type { TableConfig, TableIndex } from "../create-table";
 import { readOf } from "../json-column";
 import type { LanguageKind } from "../localized";
+import { inOwnTransaction } from "../mysql-connection";
+import { readSession } from "../mysql-session";
 import { fittedNameOf } from "../names";
 import type { ColumnKind } from "../table";
 import type { SqlDialect } from ".";
@@ -180,11 +182,13 @@ const schemaNamed = (schema: string | undefined): SQL =>
 
 /** One migration at a time over a database, on the connection that holds the lock. */
 const migrationLock: NonNullable<SqlDialect["migrationLock"]> = (db, work) =>
-	db.transaction(
+	inOwnTransaction(
+		db,
 		async (
 			// biome-ignore lint/suspicious/noExplicitAny: a transaction of MySQL
 			tx: any,
 		) => {
+			await readSession(tx);
 			const name = sql`concat('afora_migrate_', md5(database()))`;
 			const [row] = await rowsOfQuery(
 				tx,
@@ -201,7 +205,6 @@ const migrationLock: NonNullable<SqlDialect["migrationLock"]> = (db, work) =>
 				await tx.execute(sql`do release_lock(${name})`).catch(() => {});
 			}
 		},
-		{ isolationLevel: "read committed" },
 	);
 
 /** A member the provider or `migrate` asks, which they do not for MySQL yet. */
@@ -221,14 +224,29 @@ const TEXT_TYPE =
 
 const isText = (column: Column): boolean => TEXT_TYPE.test(column.getSQLType());
 
+/** The columns found with a collation that is not binary. */
+const loose = new WeakSet<Column>();
+
+/** A text byte for byte, whatever the character set and collation of `column`. */
+const bytes = (column: Column): SQL =>
+	sql`convert(${column} using utf8mb4) collate utf8mb4_0900_bin`;
+
+/** Whether `column` is a text its own collation does not compare byte for byte. */
+const needsCollation = (column: Column): boolean =>
+	isText(column) &&
+	(loose.has(column) || !column.getSQLType().includes(BINARY));
+
 /**
  * `column` as a comparison or an order takes it: a text by code point. One
- * declared with that collation is left alone, so that its index serves.
+ * declared and stored with that collation is left alone, so that its index
+ * serves.
  */
-const collated = (column: Column): SQL =>
-	isText(column) && !column.getSQLType().includes(BINARY)
-		? sql`${column} collate utf8mb4_0900_bin`
-		: sql`${column}`;
+const collated = (column: Column): SQL => {
+	if (!needsCollation(column)) return sql`${column}`;
+	return loose.has(column)
+		? bytes(column)
+		: sql`${column} collate utf8mb4_0900_bin`;
+};
 
 /** Whether `value` is one a driver binds as one value, and writes no SQL of. */
 const isScalar = (value: unknown): boolean =>
@@ -236,6 +254,19 @@ const isScalar = (value: unknown): boolean =>
 	value instanceof Date ||
 	value instanceof Uint8Array ||
 	["string", "number", "bigint", "boolean"].includes(typeof value);
+
+/** Whether `value` is a date or a text of one, of a year the servers hold. */
+function isDate(value: unknown): boolean {
+	if (!(value instanceof Date) && typeof value !== "string") return false;
+	const year = new Date(value).getUTCFullYear();
+	return year >= 0 && year <= 9999;
+}
+
+const isNumber = (value: unknown): boolean =>
+	typeof value === "bigint" || Number.isFinite(value);
+
+const DECIMAL_TEXT = /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/;
+const TIME_TEXT = /^-?\d{1,3}:\d{2}(:\d{2}(\.\d+)?)?$/;
 
 /**
  * Whether `value` is of the kind of `column`. MySQL turns one into the other
@@ -247,20 +278,47 @@ function bindable(column: Column, value: unknown): boolean {
 	if (!isScalar(value)) return false;
 	const type = column.getSQLType();
 	// Drizzle writes a date as its ISO text, which an invalid one has none of.
-	if (column.dataType === "date")
-		return (
-			(value instanceof Date || typeof value === "string") &&
-			!Number.isNaN(new Date(value).getTime())
-		);
+	if (column.dataType === "date") return isDate(value);
 	if (TEXT_TYPE.test(type))
 		return typeof value === "string" || value instanceof Date;
-	if (/^(?:date|timestamp)/i.test(type))
-		return typeof value === "string" || value instanceof Date;
+	if (/^(?:date|timestamp)/i.test(type)) return isDate(value);
+	if (/^time/i.test(type))
+		return typeof value === "string" && TIME_TEXT.test(value);
 	if (column.dataType === "boolean" || /^bool/i.test(type))
 		return typeof value === "boolean";
+	const bytesOrText = typeof value === "string" || value instanceof Uint8Array;
+	if (/^bit/i.test(type))
+		return (
+			typeof value === "boolean" ||
+			isNumber(value) ||
+			value instanceof Uint8Array
+		);
+	if (/^(?:dec|numeric|fixed|year)/i.test(type))
+		return (
+			isNumber(value) || (typeof value === "string" && DECIMAL_TEXT.test(value))
+		);
 	if (/^(?:(?:tiny|small|medium|big)?int|float|double|real|serial)/i.test(type))
-		return typeof value === "bigint" || Number.isFinite(value);
-	return true;
+		return isNumber(value);
+	// A kind not known here takes what no server reads as a number.
+	return bytesOrText;
+}
+
+/**
+ * Whether a write may bind `value`: a column of your own is asked of what its
+ * serialiser gives, and SQL made by the provider is what it is.
+ */
+function writable(column: Column, value: unknown): boolean {
+	if (value === null || value === undefined || is(value, SQL)) return true;
+	if (column.dataType !== "custom" && column.dataType !== "json")
+		return bindable(column, value);
+	let sent: unknown;
+	try {
+		sent = column.mapToDriverValue(value);
+	} catch {
+		return false;
+	}
+	if (is(sent, SQL)) return true;
+	return column.dataType === "json" ? isScalar(sent) : bindable(column, sent);
 }
 
 /** The characters MariaDB sorts whole, its `max_sort_length` being 1024 bytes. */
@@ -439,23 +497,25 @@ export const mysqlDialect: SqlDialect = {
 	run: (exec, query) => exec.execute(query),
 	selection: (column, _ddl, read) => readOf(column, read),
 	collated,
-	grouping: (column) =>
-		isText(column) && !column.getSQLType().includes(BINARY)
-			? collated(column)
-			: undefined,
+	grouping: (column) => (needsCollation(column) ? collated(column) : undefined),
 	sortsWhole,
 	holdsDates: (column) => /^(?:datetime|timestamp)/i.test(column.getSQLType()),
 	tie: (id) => sql`${id}`,
 	plainIdOrder: true,
 	holdsText: () => true,
 	comparesText: isText,
-	equalBytes: (column, value) =>
-		sql`${column} collate utf8mb4_0900_bin = ${value}`,
+	equalBytes: (column, value) => sql`${bytes(column)} = ${value}`,
+	bytes,
+	markLoose: (column) => {
+		loose.add(column);
+	},
+	assertSession: readSession,
 	comparedText: (column, operator, _value, stored, plain) =>
 		isText(column)
 			? sql`${collated(column)} ${sql.raw(operator)} ${sql.param(stored, column)}`
 			: plain(),
-	asText: (column) => sql`${column}`,
+	asText: (column) =>
+		isText(column) ? sql`convert(${column} using utf8mb4)` : sql`${column}`,
 	contains: (text, value) =>
 		sql`instr(${text} collate utf8mb4_0900_bin, ${value}) > 0`,
 	languageValue,
@@ -468,6 +528,7 @@ export const mysqlDialect: SqlDialect = {
 	// MySQL puts a missing value first when ascending, and last when descending.
 	placesNulls: false,
 	bindable,
+	writable,
 	equalJson: (column, value, mariadb) => {
 		const bound = sql.param(value, column);
 		return mariadb
@@ -488,8 +549,7 @@ export const mysqlDialect: SqlDialect = {
 			? sql`cast(${value} as ${sql.raw(DECIMAL)})`
 			: sql`${value} collate utf8mb4_0900_bin`;
 	},
-	grouped: (column, isTextKey) =>
-		isTextKey ? collated(column) : sql`${column}`,
+	grouped: collated,
 	secondOf(column, dateOnly) {
 		if (dateOnly)
 			return sql`timestampdiff(second, '1970-01-01', cast(${column} as date))`;

@@ -171,6 +171,18 @@ export interface SqlDialect {
 	/** `column` equals the text `value`, byte for byte. */
 	equalBytes(column: Column, value: string): SQL;
 	/**
+	 * A column of text read byte for byte, whatever its collation, where an
+	 * equality says it beside the plain one.
+	 */
+	readonly bytes?: (column: Column) => SQL;
+	/** Told that the collation of `column` takes texts that differ for the same. */
+	readonly markLoose?: (column: Column) => void;
+	/** Refuses the session of `exec` when what it writes could not be relied on. */
+	readonly assertSession?: (
+		// biome-ignore lint/suspicious/noExplicitAny: a database or a transaction
+		exec: any,
+	) => Promise<unknown>;
+	/**
 	 * The column of a text compared by code point with `value`, `stored` as the
 	 * column takes it; `plain` is the comparison of the column as it is.
 	 */
@@ -208,6 +220,8 @@ export interface SqlDialect {
 	 * turn any other into one of it, or write an object into the statement.
 	 */
 	readonly bindable?: (column: Column, value: unknown) => boolean;
+	/** Whether a write may bind `value` to `column`: the same, of what it sends. */
+	readonly writable?: (column: Column, value: unknown) => boolean;
 	/** `column`, a JSON one, holds `value`, whatever the order of its keys. */
 	readonly equalJson?: (
 		column: Column,

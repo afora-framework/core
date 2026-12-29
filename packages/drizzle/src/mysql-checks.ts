@@ -9,6 +9,7 @@ import {
 } from "@afora/core";
 import type { RepositoryContext } from "@afora/core/adapters";
 import {
+	type Column,
 	entityKind,
 	getTableName,
 	is,
@@ -18,7 +19,9 @@ import {
 } from "drizzle-orm";
 import { columnNameOf } from "./create-table";
 import { dialectOfDb, dialectOfTable } from "./dialect";
+import { type MysqlServer, readSession } from "./mysql-session";
 import type { DrizzleTable, Mapping, Settings } from "./provider";
+import { SEQUENCES_TABLE } from "./sequences";
 
 const SOURCE = "drizzle";
 
@@ -27,11 +30,6 @@ function invalid(reason: string): never {
 		source: SOURCE,
 		details: { reason },
 	});
-}
-
-/** What the session checks learn of the server. */
-export interface MysqlServer {
-	mariadb: boolean;
 }
 
 /**
@@ -73,68 +71,6 @@ export function assertMysqlDeclaration(
 	}
 }
 
-/** Whether `version` is at least `least`, both as `8.0.21`. */
-function atLeast(version: string, least: readonly number[]): boolean {
-	const parts = (/^\d+(?:\.\d+)*/.exec(version)?.[0] ?? "")
-		.split(".")
-		.map(Number);
-	for (const [index, wanted] of least.entries()) {
-		const found = parts[index] ?? 0;
-		if (found !== wanted) return found > wanted;
-	}
-	return true;
-}
-
-/** What the session of a connection says of itself. */
-export interface MysqlSession {
-	readonly mode: string;
-	readonly charset: string;
-	readonly autocommit: unknown;
-	readonly version: string;
-}
-
-/** The server of `session`, refused when what it writes could not be relied on. */
-export function serverOf({
-	mode,
-	charset,
-	autocommit,
-	version,
-}: MysqlSession): MysqlServer {
-	const modes = mode.toUpperCase().split(",");
-	const mariadb = /mariadb/i.test(version);
-	if (!atLeast(version, mariadb ? [11, 4, 5] : [8, 0, 21]))
-		invalid(
-			`@afora/drizzle needs MySQL 8.0.21 or MariaDB 11.4.5 at least, and the server is ${version}.`,
-		);
-	if (
-		!modes.includes("STRICT_TRANS_TABLES") &&
-		!modes.includes("STRICT_ALL_TABLES")
-	)
-		invalid(
-			"The sql_mode of the session is not strict, so MySQL would cut or change a value without saying: add STRICT_TRANS_TABLES or STRICT_ALL_TABLES.",
-		);
-	if (modes.includes("NO_BACKSLASH_ESCAPES"))
-		invalid(
-			"The sql_mode of the session has NO_BACKSLASH_ESCAPES, under which the escaping of mysql2 does not hold: take it out.",
-		);
-	if (charset !== "utf8mb4")
-		invalid(
-			`The character_set_client of the session is ${charset}: it must be utf8mb4.`,
-		);
-	if (Number(autocommit) !== 1)
-		invalid(
-			"The session has autocommit off, under which a write is not committed: turn it on.",
-		);
-	return { mariadb };
-}
-
-/** The first result of a statement of mysql2: its rows. */
-const rowsFrom = async (
-	exec: { execute(query: SQL): PromiseLike<unknown> },
-	query: SQL,
-): Promise<Record<string, unknown>[]> =>
-	((await exec.execute(query)) as [Record<string, unknown>[]])[0];
-
 /** A collation under which two texts are equal only when they are the same. */
 const isBinary = (collation: unknown): boolean =>
 	// A column with no collation holds no text, or bytes.
@@ -160,11 +96,7 @@ export function mysqlChecksOf(
 		context: RepositoryContext,
 	): Promise<void> => {
 		if (session === undefined) {
-			const [row] = await rowsFrom(
-				exec,
-				sql`select @@sql_mode as mode, @@character_set_client as charset, @@autocommit as autocommit, version() as version`,
-			);
-			session = serverOf(row as unknown as MysqlSession);
+			session = await readSession(exec);
 			server.mariadb = session.mariadb;
 		}
 		const mapping = mappingOf(context);
@@ -172,35 +104,77 @@ export function mysqlChecksOf(
 		const keys = [
 			...new Set(["id", ...context.unique, ...(scope ? [scope] : [])]),
 		];
-		const label = keys.join(",");
+		const numbered = context.sequences !== undefined;
+		const label = `${keys.join(",")}${numbered ? "|sequences" : ""}`;
 		const done = checked.get(mapping.table) ?? new Set<string>();
 		if (done.has(label)) return;
-		const table = getTableName(mapping.table);
-		const { schema } = mapping.dialect.tableConfig(mapping.table);
-		const columns = await rowsFrom(
-			exec,
-			sql`select column_name as name, collation_name as collation from information_schema.columns where table_schema = coalesce(${schema ?? null}, database()) and table_name = ${table}`,
-		);
+		const collationOf = await collationsOf(exec, mapping, mapping.table);
 		// A table that is not there fails its statement, and is looked at again.
-		if (columns.length === 0) return;
+		if (collationOf === undefined) return;
+		// A comparison or an order of the others says its collation.
+		for (const column of [
+			...Object.values(mapping.columns),
+			...mapping.kept.map(({ column }) => column),
+		]) {
+			if (!isBinary(collationOf(columnNameOf(column, settings.dialect))))
+				mapping.dialect.markLoose?.(column);
+		}
+		const refuse = (what: string, collation: unknown) =>
+			invalid(
+				`${what} has the collation ${collation}, which takes texts that differ for the same: use utf8mb4_0900_bin, as drizzleTableOf does.`,
+			);
 		for (const key of keys) {
 			const column = mapping.columns[key];
 			if (column === undefined) continue;
-			const name = mapping.dialect.foldName(
-				columnNameOf(column, settings.dialect),
-			);
-			const found = columns.find(
-				(each) => mapping.dialect.foldName(String(each.name)) === name,
-			);
-			if (found !== undefined && !isBinary(found.collation))
-				invalid(
-					`The column of "${key}" of "${context.name}" has the collation ${found.collation}, which takes texts that differ for the same: use utf8mb4_0900_bin, as drizzleTableOf does.`,
-				);
+			const collation = collationOf(columnNameOf(column, settings.dialect));
+			if (!isBinary(collation))
+				refuse(`The column of "${key}" of "${context.name}"`, collation);
+		}
+		if (numbered) {
+			const counters = settings.tables[SEQUENCES_TABLE];
+			const collation = (
+				await collationsOf(exec, mapping, counters ?? SEQUENCES_TABLE)
+			)?.("counter");
+			if (collation !== undefined && !isBinary(collation))
+				refuse(`The column "counter" of "${SEQUENCES_TABLE}"`, collation);
 		}
 		done.add(label);
 		checked.set(mapping.table, done);
 	};
 }
+
+/**
+ * The collation of each column of `table`, by its SQL name; `undefined` when
+ * the database has no such table.
+ */
+async function collationsOf(
+	exec: { execute(query: SQL): PromiseLike<unknown> },
+	{ dialect }: Mapping,
+	table: DrizzleTable | string,
+): Promise<((name: string) => unknown) | undefined> {
+	const name = typeof table === "string" ? table : getTableName(table);
+	const schema =
+		typeof table === "string" ? undefined : dialect.tableConfig(table).schema;
+	const columns = await rowsFrom(
+		exec,
+		sql`select column_name as name, collation_name as collation from information_schema.columns where table_schema = coalesce(${schema ?? null}, database()) and table_name = ${name}`,
+	);
+	if (columns.length === 0) return undefined;
+	const collations = new Map(
+		columns.map((each) => [
+			dialect.foldName(String(each.name)),
+			each.collation,
+		]),
+	);
+	return (column) => collations.get(dialect.foldName(column));
+}
+
+/** The first result of a statement of mysql2: its rows. */
+const rowsFrom = async (
+	exec: { execute(query: SQL): PromiseLike<unknown> },
+	query: SQL,
+): Promise<Record<string, unknown>[]> =>
+	((await exec.execute(query)) as [Record<string, unknown>[]])[0];
 
 /** The characters a `char` or `varchar` column takes. */
 const lengthOf = (type: string): number | undefined => {
@@ -208,46 +182,60 @@ const lengthOf = (type: string): number | undefined => {
 	return found === undefined ? undefined : Number(found);
 };
 
+/** Refuses a value of `key` before the statement: an output answers 400. */
+export function refuseValue(
+	context: RepositoryContext,
+	key: string,
+	reason: string,
+): never {
+	throw new InvalidRepositoryQuery({
+		source: context.name,
+		details: {
+			reason,
+			issues: [
+				{
+					code: "invalid_value",
+					path: [key],
+					message: reason,
+					source: context.name,
+				},
+			],
+		},
+	});
+}
+
 /**
- * Refuses a text of `row` (by the key of the Drizzle table) longer than its
- * column, before the statement: the error names the key. The server counts
- * characters, not UTF-16 units.
+ * Refuses a value of `row` (by the key of the Drizzle table) that is not of the
+ * kind of its column, or a text longer than it, before the statement: the error
+ * names the key. The server counts characters, not UTF-16 units.
  */
 export function assertFits(
 	context: RepositoryContext,
 	mapping: Mapping,
 	row: Readonly<Record<string, unknown>>,
 ): void {
-	const check = (key: string, property: string, type: string, what: string) => {
+	const check = (
+		key: string,
+		property: string,
+		column: Column,
+		what: string,
+	) => {
 		const value = row[property];
-		const length = lengthOf(type);
+		if (mapping.dialect.writable?.(column, value) === false)
+			refuseValue(context, key, `${what} is not of the kind of its column.`);
+		const length = lengthOf(column.getSQLType());
 		if (typeof value !== "string" || length === undefined) return;
 		if (value.length <= length) return;
 		const characters = [...value].length;
 		if (characters <= length) return;
-		const reason = `${what} has ${characters} characters, and its column takes ${length}.`;
-		throw new InvalidRepositoryQuery({
-			source: context.name,
-			details: {
-				reason,
-				issues: [
-					{
-						code: "invalid_value",
-						path: [key],
-						message: reason,
-						source: context.name,
-					},
-				],
-			},
-		});
+		refuseValue(
+			context,
+			key,
+			`${what} has ${characters} characters, and its column takes ${length}.`,
+		);
 	};
 	for (const [key, column] of Object.entries(mapping.columns))
-		check(
-			key,
-			mapping.property[key] as string,
-			column.getSQLType(),
-			`"${key}"`,
-		);
+		check(key, mapping.property[key] as string, column, `"${key}"`);
 	for (const { key, property, column, what } of mapping.kept)
-		check(key, property, column.getSQLType(), `The ${what} of "${key}"`);
+		check(key, property, column, `The ${what} of "${key}"`);
 }

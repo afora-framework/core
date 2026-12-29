@@ -87,8 +87,8 @@ import { evolutionOf, snakeCaseOf } from "./migrate";
 import {
 	assertFits,
 	assertMysqlDeclaration,
-	type MysqlServer,
 	mysqlChecksOf,
+	refuseValue,
 } from "./mysql-checks";
 import {
 	inOneTransaction,
@@ -96,6 +96,7 @@ import {
 	isMysqlTransaction,
 	mysqlConnection,
 } from "./mysql-connection";
+import type { MysqlServer } from "./mysql-session";
 import {
 	incrementLocked,
 	type LockedRow,
@@ -739,16 +740,30 @@ function conditionOf(
 		!isMissing(value) &&
 		canHold(column, value) &&
 		!isBetweenIntegers(column, value);
-	const equals = (value: unknown): SQL =>
-		equalJson !== undefined && column.dataType === "json"
-			? equalJson(column, value, mapping.server.mariadb)
-			: eq(column, toColumn(column, value));
+	const { bytes } = mapping.dialect;
+	const equals = (value: unknown): SQL => {
+		if (equalJson !== undefined && column.dataType === "json")
+			return equalJson(column, value, mapping.server.mariadb);
+		// Where the collation may take texts that differ for the same.
+		return bytes === undefined
+			? eq(column, toColumn(column, value))
+			: exactly(mapping, column, toColumn(column, value));
+	};
 	if (!isIn(condition)) return held(condition) ? equals(condition) : sql`1 = 0`;
 	const given = condition.in.filter(held);
 	if (equalJson !== undefined && column.dataType === "json")
 		return or(sql`1 = 0`, ...given.map(equals)) as SQL;
 	const present = given.map((value) => toColumn(column, value));
-	return present.length > 0 ? inArray(column, present) : sql`1 = 0`;
+	if (present.length === 0) return sql`1 = 0`;
+	const among = inArray(column, present);
+	if (
+		bytes === undefined ||
+		column.getSQLType() === "uuid" ||
+		!mapping.dialect.comparesText(column)
+	)
+		return among;
+	// The plain one first, which an index of the column serves.
+	return and(among, inArray(bytes(column), present)) as SQL;
 }
 
 /**
@@ -920,6 +935,14 @@ function conditionsOf(
 	});
 }
 
+/** The time of a call as the column of an expiry takes it. */
+function instantOf(mapping: Mapping, column: Column, now: unknown): unknown {
+	const stored = toColumn(column, now);
+	if (mapping.dialect.bindable?.(column, stored) === false)
+		badQuery("now is not a date the column of the expiry takes.");
+	return stored;
+}
+
 function whereOf(
 	mapping: Mapping,
 	context: RepositoryContext,
@@ -948,7 +971,7 @@ function whereOf(
 		// column compares as text, a timestamp column as a date.
 		const column = columnOf(mapping, expiry);
 		const now = query.now ?? new Date().toISOString();
-		parts.push(or(isNull(column), gt(column, toColumn(column, now))));
+		parts.push(or(isNull(column), gt(column, instantOf(mapping, column, now))));
 	}
 	return and(...parts);
 }
@@ -1535,6 +1558,7 @@ function providerOver(
 		}
 		const numbered = { ...data, ...sequences };
 		const row = dataOf(mapping, numbered);
+		if (!mapping.dialect.returning) assertFits(context, mapping, row);
 		yield* uniqueChecks(tx, context, mapping, numbered, false);
 		if (data.id === undefined) delete row[mapping.property.id as string];
 		let assigned: unknown;
@@ -1545,7 +1569,6 @@ function providerOver(
 				.returning({ id: columnOf(mapping, "id") });
 			assigned = stored?.id;
 		} else {
-			assertFits(context, mapping, row);
 			const [header] = (yield tx.insert(mapping.table).values(row)) as [
 				{ readonly insertId: unknown },
 			];
@@ -1772,6 +1795,9 @@ function providerOver(
 			const column = mapping.columns[key];
 			if (!column)
 				invalid(`"${key}" has no column in the table of "${context.name}".`);
+			// It is bound inside the sum, where no later check sees it.
+			if (mapping.dialect.bindable && !Number.isFinite(delta))
+				refuseValue(context, key, `What is added to "${key}" is not a number.`);
 			changes[mapping.property[key] as string] =
 				sql`coalesce(${column}, 0) + ${delta}`;
 		}
@@ -2009,7 +2035,8 @@ function providerOver(
 								isNull(expiryColumn),
 								gt(
 									expiryColumn,
-									toColumn(
+									instantOf(
+										mapping,
 										expiryColumn,
 										options.now ?? new Date().toISOString(),
 									),

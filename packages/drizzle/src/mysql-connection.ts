@@ -26,11 +26,39 @@ export const isMysqlTransaction = (exec: Executor): boolean =>
 /**
  * Runs `work` in a transaction of its own over the database `db`, READ
  * COMMITTED, whatever the server begins one with.
+ *
+ * Drizzle takes a connection of the pool and begins before the `try` that gives
+ * it back, so one that fails to begin would be lost to the pool: the one taken
+ * is noted here, and closed, since what it holds is not known.
  */
-export const inOwnTransaction = <Result>(
+export const inOwnTransaction = async <Result>(
 	db: Executor,
 	work: (tx: Executor) => Promise<Result>,
-): Promise<Result> => db.transaction(work, READ_COMMITTED);
+): Promise<Result> => {
+	const { session } = db;
+	let taken: { destroy(): void } | undefined;
+	let begun = false;
+	const client = {
+		getConnection: async () => {
+			taken = await session.client.getConnection();
+			return taken;
+		},
+	};
+	const own = Object.create(db, {
+		session: {
+			value: Object.create(session, { client: { value: client } }),
+		},
+	});
+	try {
+		return await own.transaction((tx: Executor) => {
+			begun = true;
+			return work(tx);
+		}, READ_COMMITTED);
+	} catch (error) {
+		if (!begun) taken?.destroy();
+		throw error;
+	}
+};
 
 /**
  * Runs `work` in the transaction `exec` is, or else in one of its own: what a

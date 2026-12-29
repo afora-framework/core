@@ -48,7 +48,7 @@ import {
 	drizzleSequencesTable,
 	drizzleTableOf,
 } from "./index";
-import { serverOf } from "./mysql-checks";
+import { serverOf } from "./mysql-session";
 import { sequencesDdlOf } from "./sequences";
 
 // Real servers, and tests that run many statements against them.
@@ -411,7 +411,7 @@ for (const { name: server, url } of MYSQL_SERVERS) {
 				"restored",
 			]);
 			const read = await Memos.findById(id);
-			expect(read.toJSON()).toEqual(restored.toJSON());
+			expect(read?.toJSON()).toEqual(restored.toJSON());
 			expect((await Memos.restore(id)).pullEvents()).toEqual([]);
 		});
 

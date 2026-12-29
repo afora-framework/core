@@ -1076,6 +1076,7 @@ function journalOf(
 	 */
 	const using = <Result>(work: (table: string) => Promise<Result>) =>
 		turn("share", async () => {
+			await engine.assertSession?.(db);
 			const known = ready.size > 0;
 			try {
 				return await work(await journal());
