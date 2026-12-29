@@ -590,6 +590,7 @@
 					"path": "CONTRIBUTING.md",
 					"type": "project"
 				},
+				{ "title": "Governance", "path": "GOVERNANCE.md", "type": "project" },
 				{ "title": "Scope", "path": "docs/scope.md", "type": "project" },
 				{ "title": "Brand", "path": "docs/brand.md", "type": "project" },
 				{

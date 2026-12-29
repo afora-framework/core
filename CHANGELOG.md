@@ -63,6 +63,11 @@ An application stops at start when it gives `smtpMail` an option it does not tak
 
 - [VERSIONING.md](VERSIONING.md#supported-versions) says which lines get fixes, with a table written from this CHANGELOG, and SECURITY.md links it (#697).
 
+### Project
+
+- [GOVERNANCE.md](GOVERNANCE.md) says who decides, who owns each front and how someone becomes an owner or a maintainer (#701).
+- A release reads the npm owners of every package: a prerelease warns, and a stable version is refused, until each one lists two publishers (#701).
+
 ### Docs
 
 - [`examples/memberships`](examples/memberships/README.md): a paid newsletter in one `afora.json`, with payments by webhook, jobs, schedules, subscriptions, the outbox and mail, eleven invariants in memory and on SQLite, and what it does not do (#344).
