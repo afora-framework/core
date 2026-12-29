@@ -10,9 +10,15 @@ import { join } from "node:path";
 import type Anthropic from "@anthropic-ai/sdk";
 import Ajv from "ajv";
 import { reachedCheapPath } from "../eval/cold.ts";
+import { costOfResponse, type Meter } from "./budget.ts";
 import { baseParams, type ModelOptions } from "./claude.ts";
 import type { RecordedCall, ToolResult } from "./mcp.ts";
-import { type TranscriptEntry, usageReport, writeUsageJson } from "./usage.ts";
+import {
+	type ApiUsage,
+	type TranscriptEntry,
+	usageReport,
+	writeUsageJson,
+} from "./usage.ts";
 
 export interface LoopInput {
 	readonly client: Anthropic;
@@ -21,6 +27,8 @@ export interface LoopInput {
 	readonly tools: Anthropic.Beta.BetaTool[];
 	readonly brief: string;
 	readonly maxTurns: number;
+	/** What every response is charged to; once spent, the run stops (scripts/budget.ts). */
+	readonly budget: Meter;
 	readonly dir: string;
 	/** A cold run: the tool the cheap path starts with (eval/cold.ts). */
 	readonly entryTool?: string;
@@ -42,7 +50,7 @@ export interface LoopResult {
 	readonly turns: number;
 	/** The calls in tool-calls.json: for a code mode run, the calls its code made. */
 	readonly calls: number;
-	/** end_turn, max-turns, max_tokens, refusal... */
+	/** end_turn, max-turns, max_tokens, refusal, budget... */
 	readonly stop: string;
 	/** With an `entryTool`: whether the run called it before any `afora_docs` call, from every tool_use block in order. */
 	readonly cheapPath?: boolean;
@@ -133,6 +141,13 @@ function cutAtParseError(
 
 export async function toolLoop(input: LoopInput): Promise<LoopResult> {
 	const { client, options, system, tools, brief, maxTurns, dir, call } = input;
+	const { budget } = input;
+	const charge = (response: { model?: string; usage?: ApiUsage }) => {
+		if (!response.usage) return;
+		budget.charge(
+			costOfResponse(response.model ?? options.model, response.usage),
+		);
+	};
 	const checkers = inputCheckers(tools);
 	// every tool_use of the run in order, rejected ones included (the cheap path)
 	const asked: string[] = [];
@@ -155,6 +170,10 @@ export async function toolLoop(input: LoopInput): Promise<LoopResult> {
 	let failed = false;
 	try {
 		for (; turn < maxTurns; turn++) {
+			if (budget.exhausted) {
+				stop = "budget";
+				break;
+			}
 			const stream = client.beta.messages.stream({
 				...baseParams(options),
 				system,
@@ -180,6 +199,7 @@ export async function toolLoop(input: LoopInput): Promise<LoopResult> {
 					: undefined;
 				if (!seen || !cut || !isToolInputParseError(error)) {
 					if (seen) {
+						charge(seen);
 						await log({
 							role: "assistant",
 							error: error instanceof Error ? error.message : String(error),
@@ -203,6 +223,7 @@ export async function toolLoop(input: LoopInput): Promise<LoopResult> {
 				});
 				message = { ...seen, content: cut.content, stop_reason: "tool_use" };
 			}
+			charge(message);
 			if (unparsed.size === 0) {
 				await log({
 					role: "assistant",
@@ -276,7 +297,8 @@ export async function toolLoop(input: LoopInput): Promise<LoopResult> {
 			await log({ role: "user", content: results });
 		}
 		return {
-			turns: turn + 1,
+			// a run that stops on the budget did not make the request of this turn
+			turns: stop === "budget" ? turn : turn + 1,
 			calls: calls.length,
 			stop,
 			unparsedInputs,

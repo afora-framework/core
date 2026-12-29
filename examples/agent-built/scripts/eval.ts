@@ -3,7 +3,7 @@
  * brief and per database, made with the Claude API, then every run evaluated
  * into eval/RESULTS.md.
  *
- *   bun scripts/eval.ts --runs 20 --models claude-opus-5-5,claude-sonnet-5-5 --briefs 2,3 [--db sqlite]
+ *   bun scripts/eval.ts --runs 20 --models claude-opus-5-5,claude-sonnet-5-5 --briefs 2,3 [--db sqlite] --budget 100
  *   bun scripts/eval.ts ... --dry-run    # prints the plan and a token estimate, calls nothing
  *
  * Without ANTHROPIC_API_KEY (or ANTHROPIC_AUTH_TOKEN) it exits 1 before any
@@ -11,9 +11,14 @@
  * (its directory removed) up to 3 times, then left out and reported; a run
  * that fails for any other reason, or ends without a working app, stays and
  * fails the evaluation.
+ *
+ * No run is made without a budget (scripts/budget.ts): it exits 2 before the
+ * key is read. When the budget stops a run, or leaves a group of runs unmade,
+ * it exits 4, after the secret scan and the evaluation.
  */
 import { existsSync } from "node:fs";
 import {
+	appendFile,
 	mkdir,
 	mkdtemp,
 	readdir,
@@ -27,6 +32,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { tableOf, upsertOfDraft } from "../eval/contract.ts";
 import { CURRENT_HARNESS } from "../eval/harness.ts";
 import { holdsAll, writeResults } from "../eval/run.ts";
+import { Budget, type Meter, NO_BUDGET, unpricedProblem } from "./budget.ts";
 import { buildBaselineRun } from "./build-baseline.ts";
 import {
 	buildAgentRun,
@@ -51,6 +57,7 @@ import {
 	baselineTurns,
 	codeTurns,
 	estimateRun,
+	groupOf,
 	type Job,
 	jobName,
 	jobsOf,
@@ -60,6 +67,7 @@ import {
 	planText,
 	REFERENCE,
 	type RunShape,
+	reservationsOf,
 	USAGE,
 } from "./plan.ts";
 import { baselineInstructions } from "./prompts.ts";
@@ -225,6 +233,7 @@ export async function makeRun(
 	plan: Pick<Plan, "effort" | "maxTurns"> & Partial<Pick<Plan, "context">>,
 	job: Job,
 	name: string,
+	budget: Meter,
 	{ root = ROOT, backoffMs = 5_000 }: MakeRunSettings = {},
 ): Promise<string | undefined> {
 	const parent = job.side === "afora" ? "runs" : "baseline/runs";
@@ -236,6 +245,7 @@ export async function makeRun(
 		db: job.db,
 		maxTurns: plan.maxTurns,
 		context: plan.context ?? "full",
+		budget,
 	};
 	for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
 		try {
@@ -290,15 +300,167 @@ export async function filesHolding(
 	return found.sort();
 }
 
+/** What became of the runs of a plan, by their path (`runs/<name>`). */
+export interface Made {
+	/** Left out after API errors. */
+	readonly missing: string[];
+	/** Stopped by the budget before they ended. */
+	readonly stopped: string[];
+	/** Never made: their group did not fit the budget. */
+	readonly notMade: string[];
+}
+
+const labelOf = (job: Job, stamp: string): string =>
+	`${job.side === "afora" ? "runs" : "baseline/runs"}/${jobName(job, stamp)}`;
+
+async function stoppedOnBudget(dir: string): Promise<boolean> {
+	try {
+		const run = JSON.parse(await readFile(join(dir, "run.json"), "utf8"));
+		return run.budgetStop === true;
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * Makes the runs of `jobs`, `plan.parallel` at a time, each group of them
+ * admitted by `budget` whole or not at all. A group that does not fit while
+ * others hold the budget is tried again once their runs are made.
+ */
+export async function makeRuns(
+	client: Anthropic,
+	plan: Parameters<typeof makeRun>[1] & Pick<Plan, "parallel" | "runCost">,
+	jobs: readonly Job[],
+	budget: Budget,
+	stamp: string,
+	{
+		log = console.log,
+		...settings
+	}: MakeRunSettings & { readonly log?: (line: string) => void } = {},
+): Promise<Made> {
+	const missing: string[] = [];
+	const stopped: string[] = [];
+	const reservations = reservationsOf(jobs, plan.runCost);
+	const left = new Map<string, number>();
+	for (const job of jobs) {
+		left.set(groupOf(job), (left.get(groupOf(job)) ?? 0) + 1);
+	}
+	let done = 0;
+	const pass = async (pending: readonly Job[]): Promise<Job[]> => {
+		const admitted = new Map<string, boolean>();
+		const refused: Job[] = [];
+		let next = 0;
+		const worker = async () => {
+			while (next < pending.length) {
+				const job = pending[next++] as Job;
+				const id = groupOf(job);
+				const reservation = reservations.get(id);
+				if (!admitted.has(id)) {
+					admitted.set(
+						id,
+						reservation !== undefined && budget.admit({ id, reservation }),
+					);
+				}
+				if (!admitted.get(id)) {
+					refused.push(job);
+					continue;
+				}
+				const label = labelOf(job, stamp);
+				log(`${label}: started`);
+				const outcome = await makeRun(
+					client,
+					plan,
+					job,
+					jobName(job, stamp),
+					budget.of({ id }),
+					settings,
+				);
+				done++;
+				if (outcome === undefined) missing.push(label);
+				else if (await stoppedOnBudget(join(settings.root ?? ROOT, label))) {
+					stopped.push(label);
+				}
+				log(
+					`[${done}/${jobs.length}] ${label}: ${outcome ?? "left out after API errors"}`,
+				);
+				const remaining = (left.get(id) ?? 1) - 1;
+				left.set(id, remaining);
+				if (remaining === 0) budget.release({ id });
+			}
+		};
+		await Promise.all(
+			Array.from({ length: Math.min(plan.parallel, pending.length) }, worker),
+		);
+		return refused;
+	};
+	let pending: readonly Job[] = jobs;
+	while (pending.length > 0) {
+		const refused = await pass(pending);
+		if (refused.length === pending.length) break;
+		// in the order of the plan, not in the one the workers refused them in
+		pending = jobs.filter((job) => refused.includes(job));
+	}
+	return {
+		missing,
+		stopped,
+		notMade: pending.map((job) => labelOf(job, stamp)),
+	};
+}
+
+/**
+ * The budget of a plan, or a throw that names the flag at fault: none given,
+ * a model of unknown price with no `--run-cost`, or too small for any group.
+ */
+export function budgetOfPlan(plan: Plan): Budget {
+	if (plan.budget === undefined) throw new Error(NO_BUDGET);
+	const unpriced = unpricedProblem(plan.models, plan.runCost);
+	if (unpriced) throw new Error(unpriced);
+	const smallest = Math.min(
+		...[...reservationsOf(jobsOf(plan), plan.runCost).values()].map(
+			(usd) => usd ?? Number.POSITIVE_INFINITY,
+		),
+	);
+	const budget = new Budget(plan.budget);
+	if (!budget.admit({ id: "smallest", reservation: smallest })) {
+		throw new Error(
+			`--budget $${plan.budget} is below what one group of runs is held to cost, $${smallest.toFixed(4)} (one index of a model, brief and database: each of its sides).`,
+		);
+	}
+	budget.release({ id: "smallest" });
+	return budget;
+}
+
 /** Written when the runs of this invocation hold no secret; the workflow uploads only then. */
 export const SECRET_SCAN_CLEAN = join(ROOT, ".tmp/secret-scan-clean");
 
+/** What the budget left undone, said and counted in the step summary: whether there is any. */
+async function reportBudget(
+	{ stopped, notMade }: Made,
+	budget: Budget,
+): Promise<boolean> {
+	if (stopped.length === 0 && notMade.length === 0) return false;
+	const line = `Budget of $${budget.limit} ($${budget.spent.toFixed(4)} spent): ${stopped.length} run(s) stopped by it, ${notMade.length} run(s) not made.`;
+	console.error(
+		[
+			line,
+			...stopped.map((label) => `stopped: ${label}`),
+			...notMade.map((label) => `not made: ${label}`),
+		].join("\n"),
+	);
+	const summary = process.env.GITHUB_STEP_SUMMARY;
+	if (summary) await appendFile(summary, `${line}\n`);
+	return true;
+}
+
 async function main(): Promise<void> {
 	let plan: Plan;
+	let budget: Budget | undefined;
 	try {
 		plan = planOf(Bun.argv.slice(2));
 		// a wrong AFORA_EVAL_VERSION stops the eval before any model is called
 		aforaVersion();
+		// and so does a missing budget, before the key is read
+		if (!plan.dryRun) budget = budgetOfPlan(plan);
 	} catch (error) {
 		console.error(
 			`${error instanceof Error ? error.message : error}\n${USAGE}`,
@@ -315,25 +477,12 @@ async function main(): Promise<void> {
 	const client = clientOrExit("eval");
 	const stamp = stampOf();
 	const jobs = jobsOf(plan);
-	const missing: string[] = [];
-	let next = 0;
-	let done = 0;
-	const worker = async () => {
-		while (next < jobs.length) {
-			const job = jobs[next++] as Job;
-			const name = jobName(job, stamp);
-			const label = `${job.side === "afora" ? "runs" : "baseline/runs"}/${name}`;
-			console.log(`${label}: started`);
-			const outcome = await makeRun(client, plan, job, name);
-			done++;
-			if (outcome === undefined) missing.push(label);
-			console.log(
-				`[${done}/${jobs.length}] ${label}: ${outcome ?? "left out after API errors"}`,
-			);
-		}
-	};
-	await Promise.all(
-		Array.from({ length: Math.min(plan.parallel, jobs.length) }, worker),
+	const { missing, stopped, notMade } = await makeRuns(
+		client,
+		plan,
+		jobs,
+		budget as Budget,
+		stamp,
 	);
 	// what the runs wrote is uploaded as it is: it must not hold the key
 	await rm(SECRET_SCAN_CLEAN, { force: true });
@@ -361,14 +510,17 @@ async function main(): Promise<void> {
 			`${missing.length} run(s) were left out after ${ATTEMPTS} API errors each; run them again to complete the sample:\n${missing.join("\n")}`,
 		);
 	}
+	const made = { missing, stopped, notMade };
+	const short = await reportBudget(made, budget as Budget);
 	if (!plan.evaluate) {
 		console.log("Done. Evaluate the runs with: bun run eval");
+		if (short) process.exit(4);
 		return;
 	}
 	console.log("Evaluating every run into eval/RESULTS.md...");
 	const results = await writeResults();
-	const made = new Set(jobs.map((job) => jobName(job, stamp)));
-	const mine = results.filter((r) => made.has(r.run));
+	const asked = new Set(jobs.map((job) => jobName(job, stamp)));
+	const mine = results.filter((r) => asked.has(r.run));
 	for (const side of plan.sides) {
 		const runs = mine.filter((r) => r.implementation === side);
 		console.log(
@@ -378,6 +530,7 @@ async function main(): Promise<void> {
 	console.log(
 		"Commit runs/, baseline/runs/ and eval/RESULTS.md together; see eval/RESULTS.md.",
 	);
+	if (short) process.exit(4);
 }
 
 if (import.meta.main) await main();

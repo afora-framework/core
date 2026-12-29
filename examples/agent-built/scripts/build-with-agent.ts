@@ -9,7 +9,7 @@
  *   run.json           the brief, model, effort, database and context of the run, and when it started and finished
  *   afora.json, src/domain/   the spec and the generated code
  *
- *   bun scripts/build-with-agent.ts [--runs 5] [--brief 2] [--db memory|sqlite] [--context full|lean|code|cold|contract] [--model claude-opus-5-5] [--effort high] [--max-turns 60]
+ *   bun scripts/build-with-agent.ts --budget <usd> [--run-cost <usd>] [--runs 5] [--brief 2] [--db memory|sqlite] [--context full|lean|code|cold|contract] [--model claude-opus-5-5] [--effort high] [--max-turns 60]
  *
  * --context is what the system prompt carries besides the instructions: `full`
  * (the default, as every run before it) the guide and the whole catalog, `lean`
@@ -24,6 +24,9 @@
  * server's own instructions and a few lines, for a brief with a route table:
  * the agent compiles it with afora_from_contract (#467).
  *
+ * No run is made without a budget (scripts/budget.ts, exit 2); it exits 4 when
+ * the budget stops a run or leaves one unmade.
+ *
  * scripts/eval.ts runs it for N runs per model, brief and database.
  */
 import { mkdir, writeFile } from "node:fs/promises";
@@ -37,6 +40,7 @@ import {
 	CURRENT_BRIEF,
 	isBriefVersion,
 } from "../eval/invariants.ts";
+import { type Meter, singleRunBudget } from "./budget.ts";
 import {
 	clientOrExit,
 	type ModelOptions,
@@ -132,6 +136,8 @@ export interface AgentRun {
 	readonly brief: BriefVersion;
 	readonly db: Db;
 	readonly maxTurns: number;
+	/** What the requests of the run are charged to (scripts/budget.ts). */
+	readonly budget: Meter;
 	/** `full` by default. */
 	readonly context?: Context;
 }
@@ -258,7 +264,7 @@ export async function codeTools(
 
 export async function buildAgentRun(
 	client: Anthropic,
-	{ options, brief: version, db, maxTurns, context = "full" }: AgentRun,
+	{ options, brief: version, db, maxTurns, budget, context = "full" }: AgentRun,
 	dir: string,
 	{ start = startWorkerd }: { start?: typeof startWorkerd } = {},
 ): Promise<{ turns: number; calls: number; stop: string }> {
@@ -314,6 +320,7 @@ export async function buildAgentRun(
 			tools: toolset.tools,
 			brief,
 			maxTurns,
+			budget,
 			dir,
 			call: toolset.call,
 			...(entryTool ? { entryTool } : {}),
@@ -333,6 +340,7 @@ export async function buildAgentRun(
 			startedAt,
 			finishedAt: new Date().toISOString(),
 			stop: result.stop,
+			...(result.stop === "budget" ? { budgetStop: true as const } : {}),
 			...(codeMode ? { codeMode } : {}),
 			...(error ? { error } : {}),
 		});
@@ -354,10 +362,20 @@ if (import.meta.main) {
 			model: { type: "string" },
 			effort: { type: "string" },
 			"max-turns": { type: "string", default: "60" },
+			budget: { type: "string" },
+			"run-cost": { type: "string" },
 		},
 	});
-	const client = clientOrExit("build-with-agent");
 	const options = modelOptions(values);
+	let budget: ReturnType<typeof singleRunBudget>;
+	try {
+		// before the key is read, and before anything is written
+		budget = singleRunBudget(options.model, values);
+	} catch (error) {
+		console.error(error instanceof Error ? error.message : String(error));
+		process.exit(2);
+	}
+	const client = clientOrExit("build-with-agent");
 	const count = Number(values.runs);
 	const maxTurns = Number(values["max-turns"]);
 	const brief = Number(values.brief);
@@ -371,7 +389,13 @@ if (import.meta.main) {
 		throw new Error("--context must be full, lean, code, cold or contract.");
 	const context = values.context;
 
+	let short = false;
 	for (const name of runNames(count)) {
+		if (budget.exhausted) {
+			console.error(`runs/${name}: not made, the budget is spent.`);
+			short = true;
+			continue;
+		}
 		const dir = join(ROOT, "runs", name);
 		console.log(
 			`runs/${name}: building brief ${brief} (${db}, ${context} context) with ${options.model} (${options.effort})...`,
@@ -379,9 +403,10 @@ if (import.meta.main) {
 		try {
 			const { turns, calls, stop } = await buildAgentRun(
 				client,
-				{ options, brief, db, maxTurns, context },
+				{ options, brief, db, maxTurns, context, budget },
 				dir,
 			);
+			if (stop === "budget") short = true;
 			console.log(
 				`runs/${name}: ${calls} tool calls in ${turns} turns, stopped on ${stop}.`,
 			);
@@ -395,4 +420,5 @@ if (import.meta.main) {
 		}
 	}
 	console.log("Done. Evaluate them with: bun run eval");
+	if (short) process.exit(4);
 }

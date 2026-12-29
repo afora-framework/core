@@ -12,6 +12,7 @@ import {
 	CURRENT_BRIEF,
 	isBriefVersion,
 } from "../eval/invariants.ts";
+import { budgetLimit, runReservation, usdOf } from "./budget.ts";
 import { type Context, isContext } from "./build-with-agent.ts";
 import { DEFAULT_EFFORT, DEFAULT_MODEL, type ModelOptions } from "./claude.ts";
 import type { Db } from "./storage.ts";
@@ -35,6 +36,10 @@ export interface Plan {
 	/** How many runs are made at the same time. */
 	readonly parallel: number;
 	readonly dryRun: boolean;
+	/** `--budget`, or AFORA_EVAL_BUDGET_USD: the dollars the runs may spend. Needed to make any. */
+	readonly budget?: number;
+	/** `--run-cost`: what one run of a model of unknown price is held to cost. */
+	readonly runCost?: number;
 	/** Evaluate every run and write eval/RESULTS.md once the runs are made. */
 	readonly evaluate: boolean;
 }
@@ -65,7 +70,7 @@ function positive(name: string, value: string): number {
 	return number;
 }
 
-export const USAGE = `Usage: bun scripts/eval.ts [--runs 20] [--models claude-opus-5-5,claude-sonnet-5-5] [--briefs 2,3] [--db memory|sqlite|memory,sqlite] [--sides afora,baseline] [--effort high] [--context full|lean|code|cold|contract] [--max-turns 60] [--parallel 4] [--dry-run] [--no-eval]`;
+export const USAGE = `Usage: bun scripts/eval.ts [--runs 20] [--models claude-opus-5-5,claude-sonnet-5-5] [--briefs 2,3] [--db memory|sqlite|memory,sqlite] [--sides afora,baseline] [--effort high] [--context full|lean|code|cold|contract] [--max-turns 60] [--parallel 4] --budget <usd> [--run-cost <usd>] [--dry-run] [--no-eval]`;
 
 /**
  * The plan of `args` (the arguments after the script). Defaults: 20 runs,
@@ -89,6 +94,8 @@ export function planOf(
 			context: { type: "string", default: "full" },
 			"max-turns": { type: "string", default: "60" },
 			parallel: { type: "string", default: "4" },
+			budget: { type: "string" },
+			"run-cost": { type: "string" },
 			"dry-run": { type: "boolean", default: false },
 			"no-eval": { type: "boolean", default: false },
 		},
@@ -137,6 +144,11 @@ export function planOf(
 	}
 	if (sides.length === 0) throw new Error("--sides needs at least one side.");
 	const unique = <T>(items: readonly T[]) => [...new Set(items)];
+	const budget = budgetLimit(values.budget, env);
+	const runCost =
+		values["run-cost"] === undefined
+			? undefined
+			: usdOf("--run-cost", values["run-cost"]);
 	return {
 		runs: positive("runs", values.runs),
 		models: unique(models),
@@ -149,20 +161,30 @@ export function planOf(
 		parallel: positive("parallel", values.parallel),
 		dryRun: values["dry-run"],
 		evaluate: !values["no-eval"],
+		...(budget !== undefined ? { budget } : {}),
+		...(runCost !== undefined ? { runCost } : {}),
 	};
 }
 
-/** Every run of the plan, by model, brief, database, side and index. */
+/**
+ * Every run of the plan, by model, brief, database, side and index. From
+ * brief 6 the index comes before the side, so that the runs of a group are
+ * made one after the other and a budget that runs out leaves whole groups.
+ */
 export function jobsOf(plan: Plan): Job[] {
 	const jobs: Job[] = [];
 	for (const model of plan.models) {
 		for (const brief of plan.briefs) {
 			for (const db of plan.dbs) {
+				const made: Job[] = [];
 				for (const side of plan.sides) {
 					for (let index = 1; index <= plan.runs; index++) {
-						jobs.push({ side, model, brief, db, index });
+						made.push({ side, model, brief, db, index });
 					}
 				}
+				// a stable sort: the sides keep their order within an index
+				if (brief >= 6) made.sort((a, b) => a.index - b.index);
+				jobs.push(...made);
 			}
 		}
 	}
@@ -173,6 +195,48 @@ export function jobsOf(plan: Plan): Job[] {
 export function jobName(job: Job, stamp: string): string {
 	const model = job.model.toLowerCase().replace(/[^a-z0-9.-]+/g, "-");
 	return `${stamp}-${model}-b${job.brief}-${job.db}-${job.index}`;
+}
+
+/** The group of a job: the runs a budget admits together (scripts/budget.ts). */
+export const groupOf = (job: Job): string =>
+	`${job.model} b${job.brief} ${job.db} ${job.index}`;
+
+/**
+ * The reservation of each group of the jobs, in their order; a group of a
+ * model of unknown price, with no `--run-cost`, has none.
+ */
+export function reservationsOf(
+	jobs: readonly Job[],
+	runCost?: number,
+): Map<string, number | undefined> {
+	const groups = new Map<string, number | undefined>();
+	for (const job of jobs) {
+		const id = groupOf(job);
+		const run = runReservation(job.side, job.model, runCost);
+		const held = groups.has(id) ? groups.get(id) : 0;
+		groups.set(
+			id,
+			run === undefined || held === undefined ? undefined : held + run,
+		);
+	}
+	return groups;
+}
+
+/** What --dry-run says of the budget: what guarantees every run of the plan. */
+function budgetLines(plan: Plan): string[] {
+	const reservations = [...reservationsOf(jobsOf(plan), plan.runCost).values()];
+	const known = reservations.filter((usd) => usd !== undefined);
+	if (known.length < reservations.length) {
+		return [
+			"  budget   a model has no price: --run-cost <usd>, what one run is held to cost, is needed, and --budget <usd>",
+		];
+	}
+	const whole = known.reduce((total, usd) => total + usd, 0);
+	// rounded up to the cent, and never by the error of a sum of floats
+	const cents = Math.ceil(whole * 100 - 1e-6) / 100;
+	return [
+		`  budget   $${cents.toFixed(2)} is the budget that guarantees the whole plan${plan.budget === undefined ? "; a run needs --budget <usd>, there is no default" : `; given: $${plan.budget.toFixed(2)}`}`,
+	];
 }
 
 // --- the estimate ---
@@ -352,6 +416,7 @@ export function planText(
 		`  db       ${plan.dbs.join(", ")}`,
 		`  sides    ${plan.sides.join(", ")}`,
 		`  effort   ${plan.effort}, at most ${plan.maxTurns} turns per afora run, ${plan.parallel} runs at a time`,
+		...budgetLines(plan),
 		...(build ? [`  build    ${build}`] : []),
 		`  context  ${plan.context} (afora runs: ${CONTEXT_TEXT[plan.context]})`,
 		"",
