@@ -1018,6 +1018,8 @@ export type AccessSpec =
 			readonly tenant?: { readonly context: string };
 			/** The caller has a verified email. Experimental. */
 			readonly verified?: true;
+			/** The caller signed in with a second factor. Experimental. */
+			readonly secondFactor?: true;
 	  };
 
 /** One of the `limits` of a use case, as the core declares it. */

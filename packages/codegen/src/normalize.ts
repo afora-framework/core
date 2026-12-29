@@ -491,6 +491,9 @@ function canonicalRouting(value: Json): Json {
 						...(access.verified === undefined
 							? {}
 							: { verified: access.verified }),
+						...(access.secondFactor === undefined
+							? {}
+							: { secondFactor: access.secondFactor }),
 					};
 	} else if (access !== undefined) out.access = access;
 	if (value.idempotent !== undefined && value.idempotent !== false) {
