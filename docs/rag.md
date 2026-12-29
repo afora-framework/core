@@ -347,7 +347,7 @@ With the package installed, the formula and the retriever are named in the file.
 
 ## Security of the retriever
 
-- **Who calls comes from the call.** The principal and the tenant are those of the request, never of the input. A caller without the identity, the scopes, the tenant or the verified email the access asks is answered 401 or 403 before anything is embedded, also when the retriever is a dependency of another use case. `access.flag` is not asked there: a [flag](flags.md#a-flag-that-opens-an-operation) is asked by an output, so it holds when the retriever is the operation called, and a use case that depends on it declares the flag in its own `access`.
+- **Who calls comes from the call.** The principal and the tenant are those of the request, never of the input. A caller without the identity, the scopes, the tenant, the verified email or the second factor the access asks is answered 401 or 403 before anything is embedded, also when the retriever is a dependency of another use case. `access.flag` is not asked there: a [flag](flags.md#a-flag-that-opens-an-operation) is asked by an output, so it holds when the retriever is the operation called, and a use case that depends on it declares the flag in its own `access`.
 - **One filter.** The owner, the tenant and your filters are one filter given to the store, and your filters cannot name the first two.
 - **Read again.** Each hit is read from the repository, in the scope of the call, and dropped when the caller does not own it or a filter no longer holds. An index that is behind does not show a row that changed hands.
 - **`ownable`.** A caller finds what they own, unless `owner: false` or a public access says otherwise.
