@@ -40,7 +40,7 @@ Codex reads the `.codex/config.toml` of a project only once you trust the projec
 1. In the project, run `bunx @afora/cli init --agent codex`.
 2. Start `codex` there and trust the project when it asks.
 3. Type `/mcp`: the server `afora` is listed, with its tools.
-4. Ask for a small application, such as "with afora, notes with a title, created and listed over HTTP". The first calls are `afora_spec_read` and `afora_catalog`, then one `afora_spec_write`, and `afora.json` and the generated code are there.
+4. Ask for a small application, such as "with afora, notes with a title, created and listed over HTTP". The request has HTTP routes, so the instructions `init` wrote send the agent to `afora_from_contract` first, after `afora_spec_read` at most, and then to a write of what it drafted. At the end `afora.json` and the generated code are there.
 5. Run `bun run afora:check`: it exits `0`.
 
 A version that is not on npm yet is tried from a checkout of afora, with `bash scripts/codex-session.sh`: it builds the packages, makes a project outside the repository that runs them, and prints these steps with a `session.md` to fill in.

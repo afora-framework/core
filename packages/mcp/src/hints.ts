@@ -49,8 +49,8 @@ const LARGE = 6;
  * The line that points at afora_from_contract after a large new spec with HTTP
  * routes was written whole: that tool drafts one from the route table.
  * `before` is what the file held, with `existed` telling a missing file from
- * one that could not be read; a file that declared no entity and no use case
- * is as new as none. `undefined` for any other write.
+ * one that could not be read; a file that declared no entity, no use case and
+ * no `extends` is as new as none. `undefined` for any other write.
  */
 export function newSpecHint(
 	existed: boolean,
@@ -63,7 +63,14 @@ export function newSpecHint(
 	};
 	const declared = (spec: Spec) =>
 		names(spec, "entities").length + names(spec, "useCases").length;
-	if (existed && (!isObject(before) || declared(before) > 0)) return undefined;
+	if (
+		existed &&
+		(!isObject(before) ||
+			(before as Json).extends !== undefined ||
+			declared(before) > 0)
+	) {
+		return undefined;
+	}
 	const routed = names(after, "useCases").filter(
 		(useCase) => isObject(useCase) && useCase.route !== undefined,
 	);

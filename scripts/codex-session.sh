@@ -33,11 +33,21 @@ repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 if [ -z "$dir" ]; then
 	dir="$(mktemp -d "${TMPDIR:-/tmp}/afora-codex.XXXXXX")"
 fi
-mkdir -p "$dir"
-dir="$(cd "$dir" && pwd -P)"
-case "$dir/" in
+# Resolved before it is made: the nearest directory that exists, then the rest.
+case "$dir" in
+/*) there="$dir" ;;
+*) there="$PWD/$dir" ;;
+esac
+rest=""
+while [ ! -d "$there" ]; do
+	rest="/$(basename "$there")$rest"
+	there="$(dirname "$there")"
+done
+case "$(cd "$there" && pwd -P)$rest/" in
 "$repo"/*) fail "$dir is inside the repository: give a directory outside it" ;;
 esac
+mkdir -p "$dir"
+dir="$(cd "$dir" && pwd -P)"
 [ -z "$(ls -A "$dir")" ] || fail "$dir is not empty"
 
 (cd "$repo" && bun run build:packages)
@@ -45,11 +55,12 @@ esac
 (cd "$dir" && bun "$repo/packages/cli/dist/bin.js" init --agent codex --no-install)
 
 # The packages of this checkout, packed as they would be published. The
-# overrides keep bun from looking on npm for the versions they name.
+# overrides keep bun from looking on npm for the versions they name. No script
+# of the checkout runs: the build ran, and husky would write its git config.
 packs="$dir/.packs"
 mkdir "$packs"
 for package in . packages/rag packages/codegen packages/mcp packages/hono packages/cli; do
-	(cd "$repo/$package" && bun pm pack --destination "$packs" --quiet >/dev/null)
+	(cd "$repo/$package" && bun pm pack --destination "$packs" --ignore-scripts --quiet >/dev/null)
 done
 
 (cd "$dir" && PACKS="$packs" bun -e '

@@ -266,6 +266,13 @@ describe("a large new spec written whole (#463)", () => {
 		expect(
 			await written(specOf(6), { "afora.json": JSON.stringify(SPEC) }),
 		).toBeUndefined();
+		// A root that only extends is an application already.
+		expect(
+			await written(specOf(6), {
+				"afora.json": '{ "version": 1, "extends": ["./blog.json"] }',
+				"blog.json": JSON.stringify(SPEC),
+			}),
+		).toBeUndefined();
 		expect(
 			await written(specOf(6), { "afora.json": "{ not json" }),
 		).toBeUndefined();
