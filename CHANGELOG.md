@@ -13,6 +13,14 @@
 
 - **`onRestore`, a new lifecycle option of an entity,** experimental: queued when the `restore` of a repository has written the row, not `onUpdate`. It is in `describe()`, in the events a formula gives, in subscriptions and in `afora.json` (#913).
 
+### Command line
+
+- **`afora models check` sees the `tools` of the formula `message`:** the alias it names must list `tools` (#491).
+
+### Schedules
+
+- **The `delivery-done` line of a tick holds the counts its job answered,** as `summary`: the finite numbers at the top of the answer, no text and no sensitive key. Nothing is stored (#198).
+
 ### Data and files
 
 - **`s3Storage` is stable,** in a new entry of `@afora/storage`, `@afora/storage/s3`, with `s3StorageService` and `S3Credentials`. `@afora/storage/std` exports the same objects, and an `afora.json` generates the same code. `uploadUrl` and `stat` stay experimental. Its kit runs against MinIO in a CI job of its own. See [File storage](docs/storage.md#limits) (#485).
@@ -37,6 +45,7 @@ An application stops at start when it gives `smtpMail` an option it does not tak
 
 - `access: { secondFactor: true }`, experimental, asks that the caller signed in with a second factor, else a 403 `SecondFactorRequired`. `loginVerify` marks its tokens (the claim `afora_sf`), `refresh` keeps the mark, and a session made before this version counts as made without one. API keys have none, and passkeys are not part of it. `Principal` and `JwtSubject` take `secondFactor`, and `access.secondFactor` is in `afora.json`. Update `@afora/rag` and `@afora/ws` together with the core (#668).
 - **A recipe parses what another API answers** before a use case trusts it, and gives a `502` when it does not fit. See [Parse what another API answers](docs/recipes/parse-another-api.md) (#274).
+- **[Security](docs/security.md), a page on the OWASP API Security Top 10 (2023):** for each risk, what afora does, the test that shows it and what stays with the application (#277).
 
 ### Scope
 
@@ -50,6 +59,10 @@ An application stops at start when it gives `smtpMail` an option it does not tak
 
 - **Every package and entry has a level,** experimental, stable or proven, in `packages/maturity.json`, shown in each README and in the list of packages. [VERSIONING.md](VERSIONING.md#maturity) states the conditions to move up (#695). No level changed.
 - **`check` warns about the experimental parts a spec uses** (`experimental_part`), with the exit code unchanged. The new top-level `experimental` of an `afora.json` lists what the project accepts, and generates nothing (#695).
+
+### `afora.json`
+
+- **`clear: "empty"` on the standard `update`,** experimental: an empty text clears an optional key, besides `null`. In `afora.json` it is an option of the use case (#357).
 
 ### Cloudflare Workers
 

@@ -4,6 +4,7 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 
 ## Entities and records
 
+- **`clear: "empty"` of the standard `update` does not reach a localized key,** nor one that holds a list or an object: `null` clears those. The OpenAPI document describes the input as the value or `null`, not the empty text it also takes. It clears no blank text, and has no `trim`. See [the standard use cases](std-use-cases.md).
 - **A record is not spreadable.** `{ ...user }` is `{}` and `Object.keys(user)` is `[]`. Use `toJSON()` or read the keys. See [Records](records.md).
 - **A record plugin's class cannot use private (`#`) members.** Its constructor does not run for the record either. See [Records](records.md#plugins).
 
@@ -89,6 +90,7 @@ See [Localized fields](localized.md).
 
 ## Commands, events and delivery
 
+- **The answer of a job is not kept.** A scheduled run logs only the finite numbers at the top of it, and none when its queue has a backend. See [Schedules](schedules.md#what-you-can-see).
 - **`transaction` applies to a whole command,** reads included, and every repository it reaches must share one provider. Put the use cases that write to several aggregates in a command of their own. See [Commands](commands.md).
 - **On Postgres a transaction runs at read committed,** so two calls can read the same count. Lock the row the limit belongs to, or use a unique key. See [Commands](commands.md).
 - **By default an event is handled after the commit, so a process that stops in between loses it.** Where an event must not be lost, use [`outboxEvents`](recipes/outbox.md) (experimental).
@@ -298,7 +300,7 @@ Of [`@afora/payments/plans`](plans-and-seats.md):
 - **Two versions per run.** The control and the ref's core: the weekly run uses `dev`, a release pull request its head. Peer ranges are not judged: the built packages are forced over them ([peer ranges](../VERSIONING.md#channels)).
 - **Only the packages built from this repository are replaced.** A listed package that needs another `@afora/*` package is reported as one that [cannot be tested here](../CONTRIBUTING.md#listing-a-package-in-the-ecosystem-check) and blocks nothing.
 - **Flakiness is retried once**, not detected: a test that fails twice by chance reads as a failure ([outcomes](../CONTRIBUTING.md#listing-a-package-in-the-ecosystem-check)).
-- **`examples/agent-built` is not listed.** Its tests import the sources of this repository, so it [cannot be listed](../CONTRIBUTING.md#listing-a-package-in-the-ecosystem-check).
+- **`examples/agent-built` is not listed.** Its `package.json` declares no `@afora/*` package, and its `tsconfig.json` and tests point at the sources of this repository, so a pinned `ref` of it would test the sources of that `ref`, not the next core. It [cannot be listed](../CONTRIBUTING.md#listing-a-package-in-the-ecosystem-check) as it is.
 - **The weekly run starts from `main`.** Until the check is there, only a pull request runs it ([releases](../CONTRIBUTING.md#releases)).
 
 ## Stability

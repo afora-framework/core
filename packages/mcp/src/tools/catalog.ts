@@ -89,7 +89,7 @@ function catalogPart(
 	if (section === undefined && name === undefined) {
 		return {
 			...namesOf(full, sections),
-			note: 'useCases have their options beside them, recordPlugins their keys; `long` counts the lists left out. What a name is: afora_catalog({ about }). The rules of a section: { section }. Everything: section: "all".',
+			note: 'useCases list their options, recordPlugins their keys; `long` counts the lists left out. What a name is: afora_catalog({ about }). The rules of a section: { section }. Everything: section: "all".',
 			...notes,
 		};
 	}

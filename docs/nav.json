@@ -230,6 +230,11 @@
 					"type": "concept"
 				},
 				{ "title": "Access", "path": "docs/auth.md", "type": "concept" },
+				{
+					"title": "Security",
+					"path": "docs/security.md",
+					"type": "concept"
+				},
 				{ "title": "Teams", "path": "docs/teams.md", "type": "concept" },
 				{
 					"title": "Applications",
