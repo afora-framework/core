@@ -1236,7 +1236,9 @@ const lacksSequences = (error: unknown): boolean =>
 	causesOf(error).some(
 		({ message, code }) =>
 			message.includes(SEQUENCES_TABLE) &&
-			(code === "42P01" || /no such table|does not exist/.test(message)),
+			(code === "42P01" ||
+				code === "ER_NO_SUCH_TABLE" ||
+				/no such table|does not exist/.test(message)),
 	);
 
 /** Runs `work` in its turn, with the executor of the scope it runs in. */
@@ -2337,6 +2339,10 @@ export interface Connection {
 	): Promise<Result>;
 	/** Whether the database ended the transaction it is in. */
 	over(): boolean;
+	/** What it ended the transaction with, which everything after fails with. */
+	lost?(): { readonly error: unknown } | undefined;
+	/** Told of each error an operation of the transaction fails with. */
+	failed?(error: unknown): void;
 	/** The same connection through `db`, another Drizzle database over its client. */
 	through?(db: Executor): Connection;
 }
@@ -2447,8 +2453,16 @@ async function assertCommits(
 	}
 }
 
+/** Throws once the database ended the transaction, with what it did so with. */
+const assertKept = ({ connection }: Scope): void => {
+	const lost = connection.lost?.();
+	if (lost) throw driverFailure(lost.error, SOURCE, "transaction");
+	if (connection.over()) throw hasEnded();
+};
+
 const assertOpen = (scope: Scope): void => {
-	if (!scope.alive() || scope.connection.over()) throw hasEnded();
+	if (!scope.alive()) throw hasEnded();
+	assertKept(scope);
 };
 
 /**
@@ -2528,10 +2542,12 @@ async function runAt<Result>(
 	assertOpen(at);
 	at.activity.count++;
 	return at.turns[kind](async () => {
-		if (at.connection.over()) throw hasEnded();
+		assertKept(at);
 		try {
 			return await work(at.connection.exec);
 		} catch (error) {
+			// Before the next one takes its turn.
+			at.connection.failed?.(error);
 			// One that runs alone has a savepoint of its own, undone by now.
 			if (kind === "share") at.failures.push(error);
 			throw error;

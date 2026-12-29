@@ -6,6 +6,39 @@ const UNEXPECTED_ERROR = "UnexpectedError";
 /** A call the database ended to break a deadlock: of Postgres, and of MySQL. */
 const DEADLOCKS: ReadonlySet<string> = new Set(["40P01", "ER_LOCK_DEADLOCK"]);
 
+/**
+ * The errors of MySQL after which its transaction may be gone: a deadlock ends
+ * it, and a lock wait timeout does where the server is set to.
+ */
+const LOSSES: ReadonlySet<string> = new Set([
+	"ER_LOCK_DEADLOCK",
+	"ER_LOCK_WAIT_TIMEOUT",
+]);
+
+/** A number a column does not hold: of Postgres, and of MySQL. */
+const OUT_OF_RANGE: ReadonlySet<string> = new Set([
+	"22003",
+	"ER_WARN_DATA_OUT_OF_RANGE",
+	"ER_DATA_OUT_OF_RANGE",
+]);
+
+/** Whether the code of `error`, or of one of its causes, is one of `codes`. */
+function hasCode(error: unknown, codes: ReadonlySet<string>): boolean {
+	for (
+		let current: unknown = error, depth = 0;
+		current instanceof Error && depth < 6;
+		current = current.cause, depth++
+	) {
+		const code = codeOf(current as unknown as Record<string, unknown>);
+		if (code !== undefined && codes.has(code)) return true;
+	}
+	return false;
+}
+
+/** Whether the transaction `error` failed in can no longer be written in. */
+export const losesTransaction = (error: unknown): boolean =>
+	hasCode(error, LOSSES);
+
 /** What a failed query of a driver keeps: the fields that name the schema, never data. */
 interface DriverFailure {
 	readonly operation: string;
@@ -176,18 +209,9 @@ export function driverFailure(
 	});
 }
 
-/** Whether Postgres refused a number its column does not hold. */
-export function isOutOfRange(error: unknown): boolean {
-	for (
-		let current: unknown = error, depth = 0;
-		current instanceof Error && depth < 6;
-		current = current.cause, depth++
-	) {
-		if (codeOf(current as unknown as Record<string, unknown>) === "22003")
-			return true;
-	}
-	return false;
-}
+/** Whether the database refused a number its column does not hold. */
+export const isOutOfRange = (error: unknown): boolean =>
+	hasCode(error, OUT_OF_RANGE);
 
 /**
  * Whether `error` only wraps the driver error, as the `DrizzleQueryError`
@@ -205,8 +229,10 @@ function isWrapper(error: Error): boolean {
 
 /** What a query of the application says beside the error when a table lacks a column. */
 const adviceOn = (reason: string, code: string | undefined): string =>
-	// 42703 is the code of Postgres for a column that does not exist.
-	code === "42703" || /no such column/i.test(reason)
+	// The codes of Postgres and of MySQL for a column that does not exist.
+	code === "42703" ||
+	code === "ER_BAD_FIELD_ERROR" ||
+	/no such column/i.test(reason)
 		? '. The table lacks a column that its Drizzle table has: add it first, with app.migrate({ mode: "apply", lock }) or a migration of your own.'
 		: "";
 

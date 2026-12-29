@@ -412,7 +412,6 @@ for (const { name: server, url } of MYSQL_SERVERS) {
 				keyset: false,
 				groups: false,
 				operators: [],
-				transactions: false,
 				localized: false,
 				encryption: false,
 				schemaEvolution: false,

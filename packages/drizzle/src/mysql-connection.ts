@@ -2,8 +2,15 @@
  * The transactions of MySQL and MariaDB (#681). Each one is READ COMMITTED: a
  * read sees what others committed, and a locking read holds rows, not the gaps
  * between them.
+ *
+ * After a deadlock the server has rolled the whole transaction back and commits
+ * each statement that follows by itself; after a lock wait timeout it may have
+ * done the same (`innodb_rollback_on_timeout`). Either one loses the
+ * transaction: nothing more of it is sent but a rollback, and it ends with that
+ * error, even if its work caught it.
  */
 import { sql } from "drizzle-orm";
+import { losesTransaction } from "./driver-error";
 import type { Connection } from "./provider";
 
 /** A Drizzle database or transaction of MySQL. */
@@ -55,21 +62,50 @@ export const inSavepoint = async <Result>(
 	}
 };
 
+/** Why the whole transaction is lost, once it is. */
+interface Whole {
+	by?: { readonly error: unknown };
+}
+
+/** Throws what lost the transaction, when something did. */
+const assertKept = ({ by }: Whole): void => {
+	if (by) throw by.error;
+};
+
+/** `work` over a transaction, which fails if it was lost meanwhile. */
+const kept = async <Result>(
+	whole: Whole,
+	work: () => Promise<Result>,
+): Promise<Result> => {
+	const result = await work();
+	assertKept(whole);
+	return result;
+};
+
 /** The connection of a transaction: one nested in it is a savepoint. */
-const nestedConnection = (tx: Executor): Connection => ({
+const nestedConnection = (tx: Executor, whole: Whole): Connection => ({
 	exec: tx,
-	transaction: (work) =>
-		tx.transaction((inner: Executor) => work(nestedConnection(inner))),
-	over: () => false,
+	transaction: async (work) => {
+		assertKept(whole);
+		return inSavepoint(tx, () =>
+			kept(whole, () => work(nestedConnection(tx, whole))),
+		);
+	},
+	over: () => whole.by !== undefined,
+	lost: () => whole.by,
+	failed: (error) => {
+		if (losesTransaction(error)) whole.by ??= { error };
+	},
 });
 
 /** The pool of a mysql2 database, whose transactions are READ COMMITTED. */
 export const mysqlConnection = (db: Executor): Connection => ({
 	exec: db,
-	transaction: (work) =>
-		db.transaction(
-			(tx: Executor) => work(nestedConnection(tx)),
-			READ_COMMITTED,
-		),
+	transaction: (work) => {
+		const whole: Whole = {};
+		return inOwnTransaction(db, (tx) =>
+			kept(whole, () => work(nestedConnection(tx, whole))),
+		);
+	},
 	over: () => false,
 });
