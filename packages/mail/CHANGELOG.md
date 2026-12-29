@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `@afora/mail/smtp`, `smtpMail`, is stable, with no change to its exports, options or behavior. See [Limits](../../docs/mail.md#limits) (#671).
+
 ## 27.2.0-beta.7 — 2026-12-28
 
 A candidate of 27.2.0, with no changes since 27.2.0-beta.6. See the [root CHANGELOG](../../CHANGELOG.md).

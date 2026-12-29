@@ -13,7 +13,7 @@ bun add @afora/core @afora/mail
 | --------------------- | ------------------------------------------------------------------------------------------------- | ------------ |
 | `@afora/mail`         | The contract, `Mail`, the blueprints, `checkMail`, `mailServiceOf`, `renderMail`, the exceptions. | stable       |
 | `@afora/mail/testing` | `memoryMail()` and the contract test kit `mailContract`.                                          | stable       |
-| `@afora/mail/smtp`    | `smtpMail`, a service over SMTP.                                                                  | experimental |
+| `@afora/mail/smtp`    | `smtpMail`, a service over SMTP.                                                                  | stable       |
 
 No module imports a runtime module at load (no `node:` import, no `Buffer`), so the package loads on Bun, Node >= 22, browsers and Workers. Only `smtpMail` needs sockets, and it looks them up when it sends.
 
@@ -127,7 +127,7 @@ mailContract(
 
 ## SMTP: `@afora/mail/smtp`
 
-`smtpMail(options)` is a mail service over SMTP, as the factory of the service `"mail"`. It is **experimental**: it is promoted to stable when `mailContract` also passes against a real SMTP server in CI, not only against the scripted server of its tests. That job exists (`integration` in `.github/workflows/ci.yml`, with Mailpit over STARTTLS and AUTH) and is informative for now. Until the promotion, its options and behavior may change in any release.
+`smtpMail(options)` is a mail service over SMTP, as the factory of the service `"mail"`. It is **stable** since 27.2.0-beta.8: `mailContract` runs against a real SMTP server, Mailpit with STARTTLS and with implicit TLS, in a required job of CI (`mail-smtp` in `.github/workflows/ci.yml`). What it does not do is in [Limits](#limits). The same kit also runs weekly in [Adapters (real services)](https://github.com/afora-framework/core/actions/workflows/adapters-live.yml), which starts once that workflow is on `main`.
 
 ```ts
 import { smtpMail } from "@afora/mail/smtp";
@@ -150,7 +150,7 @@ const mail = smtpMail({
 | `insecure` | `true`: send in the clear, credentials included, when the server offers no STARTTLS.                             |
 | `tls`      | `ca`, PEM certificates to trust besides the system's; `servername`, the name the certificate is checked against. |
 | `name`     | The name given in `EHLO`; `localhost` by default.                                                                |
-| `timeout`  | Milliseconds to wait for each reply; 30000 by default.                                                           |
+| `timeout`  | Milliseconds to wait for each reply; 30000 by default. See [Limits](#limits).                                    |
 | `limits`   | The limits of the checks.                                                                                        |
 
 What it does, and what it will not do:
@@ -164,6 +164,22 @@ What it does, and what it will not do:
 - **Where it runs:** `node:net` and `node:tls` are looked up with `process.getBuiltinModule` when a message is sent. On a runtime without them (Workers, browsers), the module still loads and `send` throws `MailTransportFailed` that says so. A service over a provider's HTTP API is a separate package.
 
 The options are checked when `smtpMail` is called, with `InvalidMailOptions` for a bad host, port, `name`, `timeout`, variable name or limit.
+
+## Limits
+
+What `smtpMail` does not do:
+
+- **One connection per message.** There is no pool and no PIPELINING.
+- **TLS is required,** implicit (`secure: true`) or by STARTTLS; `insecure: true` is the only way to send without it.
+- **`timeout` is per reply,** 30 seconds by default, and there is no deadline for the whole send. The wait for the reply that accepts the message covers its upload and what the server does with it (a scan, for one), a step RFC 5321 gives 10 minutes: raise `timeout` when you send attachments or the server is slow.
+- **No retry.** The adapter sends once; a [job](jobs.md) retries what failed.
+- **A message can arrive twice.** A connection lost, or a `timeout`, after the message was written leaves it unknown whether the server accepted it. `send` throws `MailTransportFailed`, and sending again may deliver a second copy, with another `Message-ID`.
+- **It needs `node:net` and `node:tls`:** Bun and Node >= 22, not Workers or browsers.
+- **`AUTH PLAIN` and `AUTH LOGIN` only,** with no OAuth.
+- **No DKIM signing.** The server it sends to signs, if anything does.
+- **Not run against any hosted provider.** The kit runs against Mailpit.
+
+It stores nothing: a message is sent and not kept.
 
 ### In `afora.json`
 
