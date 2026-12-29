@@ -1,0 +1,226 @@
+{
+	"ddl": [
+		"CREATE TABLE \"users\" (\"id\" text PRIMARY KEY, \"createdAt\" text NOT NULL, \"updatedAt\" text, \"deletedAt\" text, \"version\" integer NOT NULL, \"name\" text NOT NULL, \"slug\" text NOT NULL CONSTRAINT \"users_slug_unique\" UNIQUE, \"age\" integer, \"active\" integer, \"balance\" real, \"tags\" text NOT NULL, \"address\" text, \"bornAt\" text, \"phone\" text, \"email\" text NOT NULL CONSTRAINT \"users_email_unique\" UNIQUE, \"password\" text NOT NULL, \"nickname\" text)",
+		"CREATE TABLE \"posts\" (\"id\" text PRIMARY KEY, \"createdAt\" text NOT NULL, \"updatedAt\" text, \"deletedAt\" text, \"author\" text NOT NULL, \"title\" text NOT NULL, \"views\" integer NOT NULL)",
+		"CREATE TABLE \"tickets\" (\"id\" integer PRIMARY KEY AUTOINCREMENT, \"createdAt\" text NOT NULL, \"updatedAt\" text, \"deletedAt\" text, \"title\" text NOT NULL CONSTRAINT \"tickets_title_unique\" UNIQUE)",
+		"CREATE TABLE \"vouchers\" (\"id\" text PRIMARY KEY, \"createdAt\" text NOT NULL, \"updatedAt\" text, \"deletedAt\" text, \"code\" text NOT NULL CONSTRAINT \"vouchers_code_unique\" UNIQUE, \"until\" text NOT NULL)",
+		"CREATE TABLE \"notes\" (\"id\" text PRIMARY KEY, \"createdAt\" text NOT NULL, \"updatedAt\" text, \"deletedAt\" text, \"title\" text NOT NULL, \"locale\" text NOT NULL, \"schema_version\" integer)",
+		"CREATE TABLE \"afora_migrations\" (\"entity\" text NOT NULL, \"checksum\" text NOT NULL, \"plan\" text NOT NULL, \"applied_at\" text NOT NULL, \"position\" integer NOT NULL, PRIMARY KEY (\"entity\", \"checksum\"))"
+	],
+	"rows": {
+		"users": [
+			{
+				"_rowid_": 1,
+				"id": "01a2c30f-02b9-76a6-b112-8c8ed7a80c6c",
+				"createdAt": "2026-12-29T18:27:50.585Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"version": 1,
+				"name": "Ana",
+				"slug": "ana",
+				"age": 31,
+				"active": 1,
+				"balance": 10.5,
+				"tags": "[\"a\",\"é ç\",\"\"]",
+				"address": "{\"city\":\"Recife\",\"zip\":\"50000-000\"}",
+				"bornAt": "1995-04-01T12:00:00.000Z",
+				"phone": "+55 81 00000-0000",
+				"email": "ana@example.com",
+				"password": "$argon2id$v=19$m=65536,t=2,p=1$sTqM6+MKYV9vcJHYuvV98Pcwlo7IE4TL7m3fWvwNnb4$5m1biU1BsnGPzW3+j2ELUVIWh3X6txIHz8XyCjHMTbc",
+				"nickname": "aninha"
+			},
+			{
+				"_rowid_": 2,
+				"id": "01a2c30f-0445-77c7-adb9-5d10ddab6d81",
+				"createdAt": "2026-12-29T18:27:50.981Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"version": 1,
+				"name": "Bia",
+				"slug": "bia",
+				"age": 25,
+				"active": null,
+				"balance": null,
+				"tags": "[]",
+				"address": null,
+				"bornAt": null,
+				"phone": null,
+				"email": "bia@example.com",
+				"password": "$argon2id$v=19$m=65536,t=2,p=1$kt/kYE06nYk6aAb2pRJnRMzKRVpBEjtdly80rAxZ1bA$N7eIN+8QxDTRlcFMMD/tJzKaPlDp2H/nOzpQq9i4gs0",
+				"nickname": null
+			},
+			{
+				"_rowid_": 3,
+				"id": "01a2c30f-05a4-734e-a47a-bc0eb69dd4e9",
+				"createdAt": "2026-12-29T18:27:51.332Z",
+				"updatedAt": "2026-12-29T18:27:51.924Z",
+				"deletedAt": null,
+				"version": 2,
+				"name": "Caio Lima",
+				"slug": "caio",
+				"age": null,
+				"active": null,
+				"balance": null,
+				"tags": "[]",
+				"address": null,
+				"bornAt": null,
+				"phone": null,
+				"email": "caio@example.com",
+				"password": "$argon2id$v=19$m=65536,t=2,p=1$LuaBS748wQrhgWIxKTP+1o3hsTYqRtSjtaA+F+a9ew0$VpVh76t4VfhLeT3sKMk4uO+q23vlHXqGUOB0me51Quw",
+				"nickname": null
+			},
+			{
+				"_rowid_": 4,
+				"id": "01a2c30f-06c8-7757-8318-841ea3f0913a",
+				"createdAt": "2026-12-29T18:27:51.624Z",
+				"updatedAt": "2026-12-29T18:27:51.938Z",
+				"deletedAt": null,
+				"version": 3,
+				"name": "Duda",
+				"slug": "duda",
+				"age": 40,
+				"active": null,
+				"balance": null,
+				"tags": "[]",
+				"address": null,
+				"bornAt": null,
+				"phone": null,
+				"email": "duda@example.com",
+				"password": "$argon2id$v=19$m=65536,t=2,p=1$jB8opHSMWQ2GMwH3qgavUzw3bNDbbdtYrEWQCo/6IVE$FOtzOR9BaELw+4+nQ9iEUIfnJ4kex3LaD9j6sCKfhv8",
+				"nickname": null
+			},
+			{
+				"_rowid_": 5,
+				"id": "01a2c30f-07ea-723e-b4fc-98feb469efa8",
+				"createdAt": "2026-12-29T18:27:51.914Z",
+				"updatedAt": null,
+				"deletedAt": "2026-12-29T18:27:51.930Z",
+				"version": 2,
+				"name": "Eva",
+				"slug": "eva",
+				"age": 19,
+				"active": null,
+				"balance": null,
+				"tags": "[]",
+				"address": null,
+				"bornAt": null,
+				"phone": null,
+				"email": "eva@example.com",
+				"password": "$argon2id$v=19$m=65536,t=2,p=1$C/vVXPEmxdLZzkdMWg48MBJb/erGPgI6aIwJa+PNZXE$WfJOK+nS4iWHSWvnF1NqF6ZqIlC2wp/cxaJSoa11B60",
+				"nickname": null
+			}
+		],
+		"posts": [
+			{
+				"_rowid_": 1,
+				"id": "01a2c30f-0805-70a0-8d7c-091125fab81b",
+				"createdAt": "2026-12-29T18:27:51.941Z",
+				"updatedAt": "2026-12-29T18:27:51.945Z",
+				"deletedAt": null,
+				"author": "01a2c30f-02b9-76a6-b112-8c8ed7a80c6c",
+				"title": "First",
+				"views": 7
+			},
+			{
+				"_rowid_": 2,
+				"id": "01a2c30f-080d-75a8-bc7e-b72a24bd8555",
+				"createdAt": "2026-12-29T18:27:51.949Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"author": "01a2c30f-02b9-76a6-b112-8c8ed7a80c6c",
+				"title": "Second",
+				"views": 2
+			},
+			{
+				"_rowid_": 3,
+				"id": "01a2c30f-080e-74ba-90b9-13f7dbe5236f",
+				"createdAt": "2026-12-29T18:27:51.950Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"author": "01a2c30f-0445-77c7-adb9-5d10ddab6d81",
+				"title": "Third",
+				"views": 0
+			}
+		],
+		"tickets": [
+			{
+				"_rowid_": 1,
+				"id": 1,
+				"createdAt": "2026-12-29T18:27:51.952Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"title": "one"
+			},
+			{
+				"_rowid_": 2,
+				"id": 2,
+				"createdAt": "2026-12-29T18:27:51.954Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"title": "two"
+			}
+		],
+		"sqlite_sequence": [
+			{
+				"_rowid_": 1,
+				"name": "tickets",
+				"seq": 3
+			}
+		],
+		"vouchers": [
+			{
+				"_rowid_": 1,
+				"id": "01a2c30f-0818-76fa-9c53-7bc1c1e6d64b",
+				"createdAt": "2026-12-29T18:27:51.960Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"code": "LIVE",
+				"until": "2100-01-01T00:00:00.000Z"
+			},
+			{
+				"_rowid_": 2,
+				"id": "01a2c30f-081a-7058-9ded-017d920627c4",
+				"createdAt": "2026-12-29T18:27:51.962Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"code": "OVER",
+				"until": "2000-01-01T00:00:00.000Z"
+			}
+		],
+		"notes": [
+			{
+				"_rowid_": 1,
+				"id": "01a2c30f-081d-740d-8554-154f79708849",
+				"createdAt": "2026-12-29T18:27:51.965Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"title": "Olá",
+				"locale": "en",
+				"schema_version": 2
+			},
+			{
+				"_rowid_": 2,
+				"id": "01a2c30f-081e-751a-a2ff-94d0e0b73c01",
+				"createdAt": "2026-12-29T18:27:51.966Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"title": "Second",
+				"locale": "pt",
+				"schema_version": 2
+			}
+		],
+		"afora_migrations": [
+			{
+				"_rowid_": 1,
+				"entity": "User",
+				"checksum": "11e60bdb846fff837e4916e970d21397cea737dbfc85fc1505e931bf61fffe31",
+				"plan": "{\"entity\":\"User\",\"changes\":[{\"entity\":\"User\",\"key\":\"nickname\",\"change\":\"added-optional\",\"class\":\"automatic\",\"satisfied\":true,\"destructive\":false}],\"destructive\":false}",
+				"applied_at": "2026-12-29T18:27:50.081Z",
+				"position": 1
+			}
+		]
+	},
+	"after": [
+		"CREATE INDEX \"posts_by_author\" ON \"posts\" (\"author\", \"title\")"
+	]
+}

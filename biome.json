@@ -10,6 +10,8 @@
 		"includes": [
 			"**",
 			"!!**/.claude",
+			"!tests/stored/recorders",
+			"!tests/stored/fixtures",
 			"!examples/agent-built/afora.json",
 			"!examples/agent-built/src/domain",
 			"!examples/rental/src/domain",
