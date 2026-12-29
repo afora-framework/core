@@ -1,0 +1,14 @@
+{
+	"name": "stored-recorder-27.2.0-beta.7",
+	"private": true,
+	"type": "module",
+	"dependencies": {
+		"@afora/core": "file:../../tarballs/afora-core-27.2.0-beta.7.tgz",
+		"@afora/drizzle": "file:../../tarballs/afora-drizzle-27.2.0-beta.7.tgz",
+		"@afora/dynamodb": "file:../../tarballs/afora-dynamodb-27.2.0-beta.7.tgz",
+		"@aws-sdk/client-dynamodb": "3.1169.0",
+		"@aws-sdk/lib-dynamodb": "3.1169.0",
+		"drizzle-orm": "0.45.4",
+		"typebox": "1.4.7"
+	}
+}

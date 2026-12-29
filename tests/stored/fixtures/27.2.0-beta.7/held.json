@@ -1,0 +1,1338 @@
+{
+	"encryptionKeys": "stored-b:AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=,stored-a:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+	"lock": {
+		"lockVersion": 1,
+		"entities": {
+			"Doc": {
+				"fields": {
+					"body": {
+						"optional": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					"notes": {
+						"optional": true,
+						"schema": {
+							"items": {
+								"type": "string"
+							},
+							"type": "array"
+						}
+					},
+					"number": {
+						"optional": true,
+						"schema": {
+							"maximum": 9007199254740991,
+							"minimum": 1,
+							"readOnly": true,
+							"type": "integer"
+						}
+					},
+					"projectId": {
+						"optional": false,
+						"schema": {
+							"type": "string"
+						}
+					},
+					"secret": {
+						"optional": false,
+						"schema": {
+							"type": "string"
+						}
+					},
+					"slug": {
+						"optional": false,
+						"schema": {
+							"type": "string"
+						},
+						"unique": true
+					},
+					"title": {
+						"optional": false,
+						"schema": {
+							"type": "string"
+						}
+					}
+				},
+				"previousNames": [],
+				"schemaVersion": 1,
+				"unique": [
+					"slug"
+				]
+			},
+			"Note": {
+				"fields": {
+					"locale": {
+						"fill": "pt",
+						"optional": false,
+						"schema": {
+							"enum": [
+								"pt",
+								"en"
+							]
+						}
+					},
+					"title": {
+						"optional": false,
+						"renamedFrom": "name",
+						"schema": {
+							"minLength": 1,
+							"type": "string"
+						}
+					}
+				},
+				"previousNames": [],
+				"schemaVersion": 2,
+				"unique": []
+			},
+			"Post": {
+				"fields": {
+					"author": {
+						"optional": false,
+						"schema": {
+							"entity": "User",
+							"type": "string"
+						}
+					},
+					"seq": {
+						"optional": true,
+						"schema": {
+							"maximum": 9007199254740991,
+							"minimum": 1,
+							"readOnly": true,
+							"type": "integer"
+						}
+					},
+					"title": {
+						"optional": false,
+						"schema": {
+							"type": "string"
+						}
+					},
+					"views": {
+						"optional": false,
+						"schema": {
+							"type": "integer"
+						}
+					}
+				},
+				"previousNames": [],
+				"schemaVersion": 1,
+				"unique": []
+			},
+			"Ticket": {
+				"fields": {
+					"title": {
+						"optional": false,
+						"schema": {
+							"type": "string"
+						},
+						"unique": true
+					}
+				},
+				"previousNames": [],
+				"schemaVersion": 1,
+				"unique": [
+					"title"
+				]
+			},
+			"User": {
+				"fields": {
+					"active": {
+						"optional": true,
+						"schema": {
+							"type": "boolean"
+						}
+					},
+					"address": {
+						"fields": {
+							"city": {
+								"optional": false,
+								"schema": {
+									"type": "string"
+								}
+							},
+							"zip": {
+								"optional": true,
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"optional": true,
+						"schema": {
+							"type": "object"
+						}
+					},
+					"age": {
+						"optional": true,
+						"schema": {
+							"type": "integer"
+						}
+					},
+					"balance": {
+						"optional": true,
+						"schema": {
+							"type": "number"
+						}
+					},
+					"bornAt": {
+						"optional": true,
+						"schema": {
+							"format": "date-time",
+							"type": "string"
+						}
+					},
+					"name": {
+						"optional": false,
+						"schema": {
+							"type": "string"
+						}
+					},
+					"nickname": {
+						"optional": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					"phone": {
+						"optional": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					"slug": {
+						"optional": false,
+						"schema": {
+							"maxLength": 255,
+							"pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+							"type": "string"
+						},
+						"unique": true
+					},
+					"tags": {
+						"optional": false,
+						"schema": {
+							"items": {
+								"type": "string"
+							},
+							"type": "array"
+						}
+					}
+				},
+				"previousNames": [],
+				"schemaVersion": 1,
+				"unique": [
+					"slug"
+				]
+			},
+			"Voucher": {
+				"fields": {
+					"code": {
+						"optional": false,
+						"schema": {
+							"type": "string"
+						},
+						"unique": true
+					},
+					"until": {
+						"optional": false,
+						"schema": {
+							"format": "date-time",
+							"type": "string"
+						}
+					}
+				},
+				"previousNames": [],
+				"schemaVersion": 1,
+				"unique": [
+					"code"
+				]
+			}
+		}
+	},
+	"sqlite": {
+		"users": [
+			{
+				"id": "01a2c319-8e15-74f7-b85f-cafdc336c483",
+				"createdAt": "2026-12-29T18:39:21.621Z",
+				"version": 1,
+				"name": "Ana",
+				"slug": "ana",
+				"age": 31,
+				"active": true,
+				"balance": 10.5,
+				"tags": [
+					"a",
+					"é ç",
+					""
+				],
+				"address": {
+					"city": "Recife",
+					"zip": "50000-000"
+				},
+				"bornAt": "1995-04-01T12:00:00.000Z",
+				"phone": "********",
+				"nickname": "aninha",
+				"email": "ana@example.com",
+				"password": "********"
+			},
+			{
+				"id": "01a2c319-8f8b-73fb-a064-5f4897534c88",
+				"createdAt": "2026-12-29T18:39:21.995Z",
+				"version": 1,
+				"name": "Bia",
+				"slug": "bia",
+				"age": 25,
+				"tags": [],
+				"email": "bia@example.com",
+				"password": "********"
+			},
+			{
+				"id": "01a2c319-91af-75e3-95d3-b31836b0a392",
+				"createdAt": "2026-12-29T18:39:22.543Z",
+				"updatedAt": "2026-12-29T18:39:22.819Z",
+				"version": 3,
+				"name": "Duda",
+				"slug": "duda",
+				"age": 40,
+				"tags": [],
+				"email": "duda@example.com",
+				"password": "********"
+			},
+			{
+				"id": "01a2c319-92af-7071-a09e-15d7e5490e51",
+				"createdAt": "2026-12-29T18:39:22.799Z",
+				"deletedAt": "2026-12-29T18:39:22.811Z",
+				"version": 2,
+				"name": "Eva",
+				"slug": "eva",
+				"age": 19,
+				"tags": [],
+				"email": "eva@example.com",
+				"password": "********"
+			},
+			{
+				"id": "01a2c319-9098-7408-8fcb-8ec051603c63",
+				"createdAt": "2026-12-29T18:39:22.264Z",
+				"updatedAt": "2026-12-29T18:39:22.805Z",
+				"version": 2,
+				"name": "Caio Lima",
+				"slug": "caio",
+				"tags": [],
+				"email": "caio@example.com",
+				"password": "********"
+			}
+		],
+		"posts": [
+			{
+				"id": "01a2c319-92c6-72b4-9be4-bc5ce2b89349",
+				"createdAt": "2026-12-29T18:39:22.822Z",
+				"updatedAt": "2026-12-29T18:39:22.836Z",
+				"author": {
+					"id": "01a2c319-8e15-74f7-b85f-cafdc336c483",
+					"createdAt": "2026-12-29T18:39:21.621Z",
+					"version": 1,
+					"name": "Ana",
+					"slug": "ana",
+					"age": 31,
+					"active": true,
+					"balance": 10.5,
+					"tags": [
+						"a",
+						"é ç",
+						""
+					],
+					"address": {
+						"city": "Recife",
+						"zip": "50000-000"
+					},
+					"bornAt": "1995-04-01T12:00:00.000Z",
+					"phone": "********",
+					"nickname": "aninha",
+					"email": "ana@example.com",
+					"password": "********"
+				},
+				"title": "First",
+				"views": 7,
+				"seq": 1
+			},
+			{
+				"id": "01a2c319-92d8-76d8-94c8-707a1343296a",
+				"createdAt": "2026-12-29T18:39:22.840Z",
+				"author": {
+					"id": "01a2c319-8e15-74f7-b85f-cafdc336c483",
+					"createdAt": "2026-12-29T18:39:21.621Z",
+					"version": 1,
+					"name": "Ana",
+					"slug": "ana",
+					"age": 31,
+					"active": true,
+					"balance": 10.5,
+					"tags": [
+						"a",
+						"é ç",
+						""
+					],
+					"address": {
+						"city": "Recife",
+						"zip": "50000-000"
+					},
+					"bornAt": "1995-04-01T12:00:00.000Z",
+					"phone": "********",
+					"nickname": "aninha",
+					"email": "ana@example.com",
+					"password": "********"
+				},
+				"title": "Second",
+				"views": 2,
+				"seq": 2
+			},
+			{
+				"id": "01a2c319-92dd-7677-9f60-bd507a9c3045",
+				"createdAt": "2026-12-29T18:39:22.845Z",
+				"author": {
+					"id": "01a2c319-8f8b-73fb-a064-5f4897534c88",
+					"createdAt": "2026-12-29T18:39:21.995Z",
+					"version": 1,
+					"name": "Bia",
+					"slug": "bia",
+					"age": 25,
+					"tags": [],
+					"email": "bia@example.com",
+					"password": "********"
+				},
+				"title": "Third",
+				"views": 0,
+				"seq": 3
+			}
+		],
+		"vouchers": [
+			{
+				"id": "01a2c319-9305-76e0-87fe-9900ec069adc",
+				"createdAt": "2026-12-29T18:39:22.885Z",
+				"code": "LIVE",
+				"until": "2100-01-01T00:00:00.000Z"
+			},
+			{
+				"id": "01a2c319-9309-7298-b6db-70a8b73055df",
+				"createdAt": "2026-12-29T18:39:22.889Z",
+				"code": "OVER",
+				"until": "2000-01-01T00:00:00.000Z"
+			}
+		],
+		"liveVouchers": [
+			{
+				"id": "01a2c319-9305-76e0-87fe-9900ec069adc",
+				"createdAt": "2026-12-29T18:39:22.885Z",
+				"code": "LIVE",
+				"until": "2100-01-01T00:00:00.000Z"
+			}
+		],
+		"notes": [
+			{
+				"id": "01a2c319-930c-74a9-a81b-e9b5052d0da8",
+				"createdAt": "2026-12-29T18:39:22.892Z",
+				"title": "Olá",
+				"locale": "en"
+			},
+			{
+				"id": "01a2c319-9314-77cc-b536-07471f7bde95",
+				"createdAt": "2026-12-29T18:39:22.900Z",
+				"title": "Second",
+				"locale": "pt"
+			}
+		],
+		"tickets": [
+			{
+				"id": 1,
+				"createdAt": "2026-12-29T18:39:22.848Z",
+				"title": "one"
+			},
+			{
+				"id": 2,
+				"createdAt": "2026-12-29T18:39:22.868Z",
+				"title": "two"
+			}
+		],
+		"deletedHighest": 3,
+		"cursors": [
+			{
+				"repository": "Users",
+				"query": {
+					"orderBy": [
+						{
+							"key": "name"
+						}
+					],
+					"limit": 2
+				},
+				"after": "eyJ2IjoxLCJrIjpbIm5hbWU6YXNjIiwiaWQ6YXNjIl0sImEiOlsiQmlhIiwiMDFhMmMzMTktOGY4Yi03M2ZiLWEwNjQtNWY0ODk3NTM0Yzg4Il19",
+				"ids": [
+					"01a2c319-9098-7408-8fcb-8ec051603c63",
+					"01a2c319-91af-75e3-95d3-b31836b0a392"
+				]
+			},
+			{
+				"repository": "Users",
+				"query": {
+					"orderBy": [
+						{
+							"key": "age",
+							"direction": "desc"
+						}
+					],
+					"limit": 2
+				},
+				"after": "eyJ2IjoxLCJrIjpbImFnZTpkZXNjIiwiaWQ6YXNjIl0sImEiOlszMSwiMDFhMmMzMTktOGUxNS03NGY3LWI4NWYtY2FmZGMzMzZjNDgzIl19",
+				"ids": [
+					"01a2c319-8f8b-73fb-a064-5f4897534c88",
+					"01a2c319-9098-7408-8fcb-8ec051603c63"
+				]
+			},
+			{
+				"repository": "Posts",
+				"query": {
+					"orderBy": [
+						{
+							"key": "createdAt",
+							"direction": "desc"
+						}
+					],
+					"limit": 1
+				},
+				"after": "eyJ2IjoxLCJrIjpbImNyZWF0ZWRBdDpkZXNjIiwiaWQ6YXNjIl0sImEiOlsiMjAyNi0xMi0yOVQxODozOToyMi44NDVaIiwiMDFhMmMzMTktOTJkZC03Njc3LTlmNjAtYmQ1MDdhOWMzMDQ1Il19",
+				"ids": [
+					"01a2c319-92d8-76d8-94c8-707a1343296a"
+				]
+			}
+		],
+		"docs": {
+			"p1": {
+				"items": [
+					{
+						"id": "01a2c319-9319-7515-8eab-5955582266e3",
+						"createdAt": "2026-12-29T18:39:22.905Z",
+						"projectId": "p1",
+						"number": 1,
+						"slug": "home",
+						"title": "São Paulo guide",
+						"body": "São Paulo guide: a walking guide of p1",
+						"secret": "secret of home in p1",
+						"notes": [
+							"first",
+							"ç"
+						]
+					},
+					{
+						"id": "01a2c319-9325-74ba-8eeb-eebc554ddf36",
+						"createdAt": "2026-12-29T18:39:22.917Z",
+						"projectId": "p1",
+						"number": 2,
+						"slug": "about",
+						"title": "Sao Tomé notes",
+						"body": "Sao Tomé notes: a walking guide of p1",
+						"secret": "secret of about in p1",
+						"notes": null
+					}
+				],
+				"startsWithSao": [
+					"01a2c319-9319-7515-8eab-5955582266e3",
+					"01a2c319-9325-74ba-8eeb-eebc554ddf36"
+				],
+				"search": [
+					"01a2c319-9319-7515-8eab-5955582266e3",
+					"01a2c319-9325-74ba-8eeb-eebc554ddf36"
+				],
+				"cursor": {
+					"query": {
+						"orderBy": [
+							{
+								"key": "number"
+							}
+						],
+						"limit": 1
+					},
+					"after": "eyJ2IjoxLCJrIjpbIm51bWJlcjphc2MiLCJpZDphc2MiXSwiYSI6WzEsIjAxYTJjMzE5LTkzMTktNzUxNS04ZWFiLTU5NTU1ODIyNjZlMyJdfQ",
+					"ids": [
+						"01a2c319-9325-74ba-8eeb-eebc554ddf36"
+					]
+				},
+				"deletedHighest": 3
+			},
+			"p2": {
+				"items": [
+					{
+						"id": "01a2c319-935a-7578-afd7-f2cd0f557057",
+						"createdAt": "2026-12-29T18:39:22.970Z",
+						"projectId": "p2",
+						"number": 1,
+						"slug": "home",
+						"title": "São Paulo guide",
+						"body": "São Paulo guide: a walking guide of p2",
+						"secret": "secret of home in p2",
+						"notes": [
+							"first",
+							"ç"
+						]
+					},
+					{
+						"id": "01a2c319-9360-7505-9dd3-0e15e8d8485f",
+						"createdAt": "2026-12-29T18:39:22.976Z",
+						"projectId": "p2",
+						"number": 2,
+						"slug": "about",
+						"title": "Sao Tomé notes",
+						"body": "Sao Tomé notes: a walking guide of p2",
+						"secret": "secret of about in p2",
+						"notes": null
+					}
+				],
+				"startsWithSao": [
+					"01a2c319-935a-7578-afd7-f2cd0f557057",
+					"01a2c319-9360-7505-9dd3-0e15e8d8485f"
+				],
+				"search": [
+					"01a2c319-935a-7578-afd7-f2cd0f557057",
+					"01a2c319-9360-7505-9dd3-0e15e8d8485f"
+				],
+				"cursor": {
+					"query": {
+						"orderBy": [
+							{
+								"key": "number"
+							}
+						],
+						"limit": 1
+					},
+					"after": "eyJ2IjoxLCJrIjpbIm51bWJlcjphc2MiLCJpZDphc2MiXSwiYSI6WzEsIjAxYTJjMzE5LTkzNWEtNzU3OC1hZmQ3LWYyY2QwZjU1NzA1NyJdfQ",
+					"ids": [
+						"01a2c319-9360-7505-9dd3-0e15e8d8485f"
+					]
+				},
+				"deletedHighest": 3
+			}
+		},
+		"accounts": {
+			"userId": "01a2c319-8e15-74f7-b85f-cafdc336c483",
+			"email": "ana@example.com",
+			"password": "Not-a-real-password-27"
+		}
+	},
+	"postgres": {
+		"users": [
+			{
+				"id": "01a2c319-9f65-711b-88c5-58ddaab46dc0",
+				"createdAt": "2026-12-29T18:39:26.053Z",
+				"version": 1,
+				"name": "Ana",
+				"slug": "ana",
+				"age": 31,
+				"active": true,
+				"balance": 10.5,
+				"tags": [
+					"a",
+					"é ç",
+					""
+				],
+				"address": {
+					"city": "Recife",
+					"zip": "50000-000"
+				},
+				"bornAt": "1995-04-01T12:00:00.000Z",
+				"phone": "********",
+				"nickname": "aninha",
+				"email": "ana@example.com",
+				"password": "********"
+			},
+			{
+				"id": "01a2c319-a29a-77d4-9ec1-2e5e4a1d036d",
+				"createdAt": "2026-12-29T18:39:26.874Z",
+				"version": 1,
+				"name": "Bia",
+				"slug": "bia",
+				"age": 25,
+				"tags": [],
+				"email": "bia@example.com",
+				"password": "********"
+			},
+			{
+				"id": "01a2c319-a69c-745a-af8a-b79d4a9384a6",
+				"createdAt": "2026-12-29T18:39:27.900Z",
+				"updatedAt": "2026-12-29T18:39:29.421Z",
+				"version": 2,
+				"name": "Caio Lima",
+				"slug": "caio",
+				"tags": [],
+				"email": "caio@example.com",
+				"password": "********"
+			},
+			{
+				"id": "01a2c319-aad8-7236-bc30-fce69617b736",
+				"createdAt": "2026-12-29T18:39:28.984Z",
+				"updatedAt": "2026-12-29T18:39:29.453Z",
+				"version": 3,
+				"name": "Duda",
+				"slug": "duda",
+				"age": 40,
+				"tags": [],
+				"email": "duda@example.com",
+				"password": "********"
+			},
+			{
+				"id": "01a2c319-ac7e-75dd-9928-bf20c55dda03",
+				"createdAt": "2026-12-29T18:39:29.406Z",
+				"deletedAt": "2026-12-29T18:39:29.433Z",
+				"version": 2,
+				"name": "Eva",
+				"slug": "eva",
+				"age": 19,
+				"tags": [],
+				"email": "eva@example.com",
+				"password": "********"
+			}
+		],
+		"posts": [
+			{
+				"id": "01a2c319-acbc-72d9-baf1-c017c4d1b28a",
+				"createdAt": "2026-12-29T18:39:29.468Z",
+				"updatedAt": "2026-12-29T18:39:29.491Z",
+				"author": {
+					"id": "01a2c319-9f65-711b-88c5-58ddaab46dc0",
+					"createdAt": "2026-12-29T18:39:26.053Z",
+					"version": 1,
+					"name": "Ana",
+					"slug": "ana",
+					"age": 31,
+					"active": true,
+					"balance": 10.5,
+					"tags": [
+						"a",
+						"é ç",
+						""
+					],
+					"address": {
+						"city": "Recife",
+						"zip": "50000-000"
+					},
+					"bornAt": "1995-04-01T12:00:00.000Z",
+					"phone": "********",
+					"nickname": "aninha",
+					"email": "ana@example.com",
+					"password": "********"
+				},
+				"title": "First",
+				"views": 7,
+				"seq": 1
+			},
+			{
+				"id": "01a2c319-ace2-7327-ad3b-6db4ce6d0885",
+				"createdAt": "2026-12-29T18:39:29.506Z",
+				"author": {
+					"id": "01a2c319-9f65-711b-88c5-58ddaab46dc0",
+					"createdAt": "2026-12-29T18:39:26.053Z",
+					"version": 1,
+					"name": "Ana",
+					"slug": "ana",
+					"age": 31,
+					"active": true,
+					"balance": 10.5,
+					"tags": [
+						"a",
+						"é ç",
+						""
+					],
+					"address": {
+						"city": "Recife",
+						"zip": "50000-000"
+					},
+					"bornAt": "1995-04-01T12:00:00.000Z",
+					"phone": "********",
+					"nickname": "aninha",
+					"email": "ana@example.com",
+					"password": "********"
+				},
+				"title": "Second",
+				"views": 2,
+				"seq": 2
+			},
+			{
+				"id": "01a2c319-aced-7545-bf54-3e485d7f1494",
+				"createdAt": "2026-12-29T18:39:29.517Z",
+				"author": {
+					"id": "01a2c319-a29a-77d4-9ec1-2e5e4a1d036d",
+					"createdAt": "2026-12-29T18:39:26.874Z",
+					"version": 1,
+					"name": "Bia",
+					"slug": "bia",
+					"age": 25,
+					"tags": [],
+					"email": "bia@example.com",
+					"password": "********"
+				},
+				"title": "Third",
+				"views": 0,
+				"seq": 3
+			}
+		],
+		"vouchers": [
+			{
+				"id": "01a2c319-ad23-7352-b7a5-284c7368eef4",
+				"createdAt": "2026-12-29T18:39:29.571Z",
+				"code": "LIVE",
+				"until": "2100-01-01T00:00:00.000Z"
+			},
+			{
+				"id": "01a2c319-ad31-7220-a2af-d2d65dd72fb8",
+				"createdAt": "2026-12-29T18:39:29.585Z",
+				"code": "OVER",
+				"until": "2000-01-01T00:00:00.000Z"
+			}
+		],
+		"liveVouchers": [
+			{
+				"id": "01a2c319-ad23-7352-b7a5-284c7368eef4",
+				"createdAt": "2026-12-29T18:39:29.571Z",
+				"code": "LIVE",
+				"until": "2100-01-01T00:00:00.000Z"
+			}
+		],
+		"notes": [
+			{
+				"id": "01a2c319-ad3f-702f-9cf1-09c4d4b7a3b3",
+				"createdAt": "2026-12-29T18:39:29.599Z",
+				"title": "Second",
+				"locale": "pt"
+			},
+			{
+				"id": "01a2c319-ad35-7382-aaa0-8fef03e62b6c",
+				"createdAt": "2026-12-29T18:39:29.589Z",
+				"title": "Olá",
+				"locale": "en"
+			}
+		],
+		"tickets": [
+			{
+				"id": 1,
+				"createdAt": "2026-12-29T18:39:29.540Z",
+				"title": "one"
+			},
+			{
+				"id": 2,
+				"createdAt": "2026-12-29T18:39:29.554Z",
+				"title": "two"
+			}
+		],
+		"deletedHighest": 3,
+		"cursors": [
+			{
+				"repository": "Users",
+				"query": {
+					"orderBy": [
+						{
+							"key": "name"
+						}
+					],
+					"limit": 2
+				},
+				"after": "eyJ2IjoxLCJrIjpbIm5hbWU6YXNjIiwiaWQ6YXNjIl0sImEiOlsiQmlhIiwiMDFhMmMzMTktYTI5YS03N2Q0LTllYzEtMmU1ZTRhMWQwMzZkIl19",
+				"ids": [
+					"01a2c319-a69c-745a-af8a-b79d4a9384a6",
+					"01a2c319-aad8-7236-bc30-fce69617b736"
+				]
+			},
+			{
+				"repository": "Users",
+				"query": {
+					"orderBy": [
+						{
+							"key": "age",
+							"direction": "desc"
+						}
+					],
+					"limit": 2
+				},
+				"after": "eyJ2IjoxLCJrIjpbImFnZTpkZXNjIiwiaWQ6YXNjIl0sImEiOlszMSwiMDFhMmMzMTktOWY2NS03MTFiLTg4YzUtNThkZGFhYjQ2ZGMwIl19",
+				"ids": [
+					"01a2c319-a29a-77d4-9ec1-2e5e4a1d036d",
+					"01a2c319-a69c-745a-af8a-b79d4a9384a6"
+				]
+			},
+			{
+				"repository": "Posts",
+				"query": {
+					"orderBy": [
+						{
+							"key": "createdAt",
+							"direction": "desc"
+						}
+					],
+					"limit": 1
+				},
+				"after": "eyJ2IjoxLCJrIjpbImNyZWF0ZWRBdDpkZXNjIiwiaWQ6YXNjIl0sImEiOlsiMjAyNi0xMi0yOVQxODozOToyOS41MTdaIiwiMDFhMmMzMTktYWNlZC03NTQ1LWJmNTQtM2U0ODVkN2YxNDk0Il19",
+				"ids": [
+					"01a2c319-ace2-7327-ad3b-6db4ce6d0885"
+				]
+			}
+		],
+		"docs": {
+			"p1": {
+				"items": [
+					{
+						"id": "01a2c319-ad6d-716a-8f1d-57ace2079054",
+						"createdAt": "2026-12-29T18:39:29.645Z",
+						"projectId": "p1",
+						"number": 2,
+						"slug": "about",
+						"title": "Sao Tomé notes",
+						"body": "Sao Tomé notes: a walking guide of p1",
+						"secret": "secret of about in p1",
+						"notes": null
+					},
+					{
+						"id": "01a2c319-ad45-7206-b123-4d624ee6198e",
+						"createdAt": "2026-12-29T18:39:29.605Z",
+						"projectId": "p1",
+						"number": 1,
+						"slug": "home",
+						"title": "São Paulo guide",
+						"body": "São Paulo guide: a walking guide of p1",
+						"secret": "secret of home in p1",
+						"notes": [
+							"first",
+							"ç"
+						]
+					}
+				],
+				"startsWithSao": [
+					"01a2c319-ad45-7206-b123-4d624ee6198e",
+					"01a2c319-ad6d-716a-8f1d-57ace2079054"
+				],
+				"search": [
+					"01a2c319-ad45-7206-b123-4d624ee6198e",
+					"01a2c319-ad6d-716a-8f1d-57ace2079054"
+				],
+				"cursor": {
+					"query": {
+						"orderBy": [
+							{
+								"key": "number"
+							}
+						],
+						"limit": 1
+					},
+					"after": "eyJ2IjoxLCJrIjpbIm51bWJlcjphc2MiLCJpZDphc2MiXSwiYSI6WzEsIjAxYTJjMzE5LWFkNDUtNzIwNi1iMTIzLTRkNjI0ZWU2MTk4ZSJdfQ",
+					"ids": [
+						"01a2c319-ad6d-716a-8f1d-57ace2079054"
+					]
+				},
+				"deletedHighest": 3
+			},
+			"p2": {
+				"items": [
+					{
+						"id": "01a2c319-ae06-7249-ad1a-f504b2ed923e",
+						"createdAt": "2026-12-29T18:39:29.798Z",
+						"projectId": "p2",
+						"number": 1,
+						"slug": "home",
+						"title": "São Paulo guide",
+						"body": "São Paulo guide: a walking guide of p2",
+						"secret": "secret of home in p2",
+						"notes": [
+							"first",
+							"ç"
+						]
+					},
+					{
+						"id": "01a2c319-ae20-767e-ae20-e7636eb6c9f8",
+						"createdAt": "2026-12-29T18:39:29.824Z",
+						"projectId": "p2",
+						"number": 2,
+						"slug": "about",
+						"title": "Sao Tomé notes",
+						"body": "Sao Tomé notes: a walking guide of p2",
+						"secret": "secret of about in p2",
+						"notes": null
+					}
+				],
+				"startsWithSao": [
+					"01a2c319-ae06-7249-ad1a-f504b2ed923e",
+					"01a2c319-ae20-767e-ae20-e7636eb6c9f8"
+				],
+				"search": [
+					"01a2c319-ae06-7249-ad1a-f504b2ed923e",
+					"01a2c319-ae20-767e-ae20-e7636eb6c9f8"
+				],
+				"cursor": {
+					"query": {
+						"orderBy": [
+							{
+								"key": "number"
+							}
+						],
+						"limit": 1
+					},
+					"after": "eyJ2IjoxLCJrIjpbIm51bWJlcjphc2MiLCJpZDphc2MiXSwiYSI6WzEsIjAxYTJjMzE5LWFlMDYtNzI0OS1hZDFhLWY1MDRiMmVkOTIzZSJdfQ",
+					"ids": [
+						"01a2c319-ae20-767e-ae20-e7636eb6c9f8"
+					]
+				},
+				"deletedHighest": 3
+			}
+		},
+		"accounts": {
+			"userId": "01a2c319-9f65-711b-88c5-58ddaab46dc0",
+			"email": "ana@example.com",
+			"password": "Not-a-real-password-27"
+		}
+	},
+	"dynamodb": {
+		"users": [
+			{
+				"id": "01a2c319-b3b5-71d5-8520-2c3068773e2f",
+				"createdAt": "2026-12-29T18:39:31.253Z",
+				"version": 1,
+				"name": "Ana",
+				"slug": "ana",
+				"age": 31,
+				"active": true,
+				"balance": 10.5,
+				"tags": [
+					"a",
+					"é ç",
+					""
+				],
+				"address": {
+					"city": "Recife",
+					"zip": "50000-000"
+				},
+				"bornAt": "1995-04-01T12:00:00.000Z",
+				"phone": "********",
+				"nickname": "aninha",
+				"email": "ana@example.com",
+				"password": "********"
+			},
+			{
+				"id": "01a2c319-b4e5-728f-b48a-430778c8a1f3",
+				"createdAt": "2026-12-29T18:39:31.557Z",
+				"version": 1,
+				"name": "Bia",
+				"slug": "bia",
+				"age": 25,
+				"tags": [],
+				"email": "bia@example.com",
+				"password": "********"
+			},
+			{
+				"id": "01a2c319-b7a5-731f-a15b-c1c035b094b0",
+				"createdAt": "2026-12-29T18:39:32.261Z",
+				"updatedAt": "2026-12-29T18:39:32.865Z",
+				"version": 3,
+				"name": "Duda",
+				"slug": "duda",
+				"age": 40,
+				"tags": [],
+				"email": "duda@example.com",
+				"password": "********"
+			},
+			{
+				"id": "01a2c319-b9ac-75a3-8adf-7f8f676537ca",
+				"createdAt": "2026-12-29T18:39:32.780Z",
+				"deletedAt": "2026-12-29T18:39:32.827Z",
+				"version": 2,
+				"name": "Eva",
+				"slug": "eva",
+				"age": 19,
+				"tags": [],
+				"email": "eva@example.com",
+				"password": "********"
+			},
+			{
+				"id": "01a2c319-b676-76e6-8123-99759024d664",
+				"createdAt": "2026-12-29T18:39:31.958Z",
+				"updatedAt": "2026-12-29T18:39:32.807Z",
+				"version": 2,
+				"name": "Caio Lima",
+				"slug": "caio",
+				"tags": [],
+				"email": "caio@example.com",
+				"password": "********"
+			}
+		],
+		"posts": [
+			{
+				"id": "01a2c319-ba5d-71b9-b574-4667847df373",
+				"createdAt": "2026-12-29T18:39:32.957Z",
+				"author": {
+					"id": "01a2c319-b3b5-71d5-8520-2c3068773e2f",
+					"createdAt": "2026-12-29T18:39:31.253Z",
+					"version": 1,
+					"name": "Ana",
+					"slug": "ana",
+					"age": 31,
+					"active": true,
+					"balance": 10.5,
+					"tags": [
+						"a",
+						"é ç",
+						""
+					],
+					"address": {
+						"city": "Recife",
+						"zip": "50000-000"
+					},
+					"bornAt": "1995-04-01T12:00:00.000Z",
+					"phone": "********",
+					"nickname": "aninha",
+					"email": "ana@example.com",
+					"password": "********"
+				},
+				"title": "Second",
+				"views": 2,
+				"seq": 2
+			},
+			{
+				"id": "01a2c319-ba13-726e-9d8e-960d644c4d28",
+				"createdAt": "2026-12-29T18:39:32.883Z",
+				"updatedAt": "2026-12-29T18:39:32.942Z",
+				"author": {
+					"id": "01a2c319-b3b5-71d5-8520-2c3068773e2f",
+					"createdAt": "2026-12-29T18:39:31.253Z",
+					"version": 1,
+					"name": "Ana",
+					"slug": "ana",
+					"age": 31,
+					"active": true,
+					"balance": 10.5,
+					"tags": [
+						"a",
+						"é ç",
+						""
+					],
+					"address": {
+						"city": "Recife",
+						"zip": "50000-000"
+					},
+					"bornAt": "1995-04-01T12:00:00.000Z",
+					"phone": "********",
+					"nickname": "aninha",
+					"email": "ana@example.com",
+					"password": "********"
+				},
+				"title": "First",
+				"views": 7,
+				"seq": 1
+			},
+			{
+				"id": "01a2c319-ba72-77f4-91d6-b070ce73031a",
+				"createdAt": "2026-12-29T18:39:32.978Z",
+				"author": {
+					"id": "01a2c319-b4e5-728f-b48a-430778c8a1f3",
+					"createdAt": "2026-12-29T18:39:31.557Z",
+					"version": 1,
+					"name": "Bia",
+					"slug": "bia",
+					"age": 25,
+					"tags": [],
+					"email": "bia@example.com",
+					"password": "********"
+				},
+				"title": "Third",
+				"views": 0,
+				"seq": 3
+			}
+		],
+		"vouchers": [
+			{
+				"id": "01a2c319-ba87-751d-9b9d-d86972a57508",
+				"createdAt": "2026-12-29T18:39:32.999Z",
+				"code": "LIVE",
+				"until": "2100-01-01T00:00:00.000Z"
+			},
+			{
+				"id": "01a2c319-ba92-7480-a251-f7c0863a7b08",
+				"createdAt": "2026-12-29T18:39:33.010Z",
+				"code": "OVER",
+				"until": "2000-01-01T00:00:00.000Z"
+			}
+		],
+		"liveVouchers": [
+			{
+				"id": "01a2c319-ba87-751d-9b9d-d86972a57508",
+				"createdAt": "2026-12-29T18:39:32.999Z",
+				"code": "LIVE",
+				"until": "2100-01-01T00:00:00.000Z"
+			}
+		],
+		"notes": [
+			{
+				"id": "01a2c319-baac-7137-a2ca-ba8e4fca28a2",
+				"createdAt": "2026-12-29T18:39:33.036Z",
+				"title": "Olá",
+				"locale": "en"
+			},
+			{
+				"id": "01a2c319-bab8-7508-af4f-b8f62c86da2a",
+				"createdAt": "2026-12-29T18:39:33.048Z",
+				"title": "Second",
+				"locale": "pt"
+			}
+		],
+		"cursors": [
+			{
+				"repository": "Users",
+				"query": {
+					"orderBy": [
+						{
+							"key": "name"
+						}
+					],
+					"limit": 2
+				},
+				"after": "eyJ2IjoxLCJrIjpbIm5hbWU6YXNjIiwiaWQ6YXNjIl0sImEiOlsiQmlhIiwiMDFhMmMzMTktYjRlNS03MjhmLWI0OGEtNDMwNzc4YzhhMWYzIl19",
+				"ids": [
+					"01a2c319-b676-76e6-8123-99759024d664",
+					"01a2c319-b7a5-731f-a15b-c1c035b094b0"
+				]
+			},
+			{
+				"repository": "Users",
+				"query": {
+					"orderBy": [
+						{
+							"key": "age",
+							"direction": "desc"
+						}
+					],
+					"limit": 2
+				},
+				"after": "eyJ2IjoxLCJrIjpbImFnZTpkZXNjIiwiaWQ6YXNjIl0sImEiOlszMSwiMDFhMmMzMTktYjNiNS03MWQ1LTg1MjAtMmMzMDY4NzczZTJmIl19",
+				"ids": [
+					"01a2c319-b4e5-728f-b48a-430778c8a1f3",
+					"01a2c319-b676-76e6-8123-99759024d664"
+				]
+			},
+			{
+				"repository": "Posts",
+				"query": {
+					"orderBy": [
+						{
+							"key": "createdAt",
+							"direction": "desc"
+						}
+					],
+					"limit": 1
+				},
+				"after": "eyJ2IjoxLCJrIjpbImNyZWF0ZWRBdDpkZXNjIiwiaWQ6YXNjIl0sImEiOlsiMjAyNi0xMi0yOVQxODozOTozMi45NzhaIiwiMDFhMmMzMTktYmE3Mi03N2Y0LTkxZDYtYjA3MGNlNzMwMzFhIl19",
+				"ids": [
+					"01a2c319-ba5d-71b9-b574-4667847df373"
+				]
+			}
+		],
+		"docs": {
+			"p1": {
+				"items": [
+					{
+						"id": "01a2c319-baca-7719-80f7-29710aa0d605",
+						"createdAt": "2026-12-29T18:39:33.066Z",
+						"projectId": "p1",
+						"number": 1,
+						"slug": "home",
+						"title": "São Paulo guide",
+						"body": "São Paulo guide: a walking guide of p1",
+						"secret": "secret of home in p1",
+						"notes": [
+							"first",
+							"ç"
+						]
+					},
+					{
+						"id": "01a2c319-bb33-77e7-858b-c48c062310ec",
+						"createdAt": "2026-12-29T18:39:33.171Z",
+						"projectId": "p1",
+						"number": 2,
+						"slug": "about",
+						"title": "Sao Tomé notes",
+						"body": "Sao Tomé notes: a walking guide of p1",
+						"secret": "secret of about in p1",
+						"notes": null
+					}
+				],
+				"startsWithSao": [
+					"01a2c319-baca-7719-80f7-29710aa0d605",
+					"01a2c319-bb33-77e7-858b-c48c062310ec"
+				],
+				"cursor": {
+					"query": {
+						"orderBy": [
+							{
+								"key": "number"
+							}
+						],
+						"limit": 1
+					},
+					"after": "eyJ2IjoxLCJrIjpbIm51bWJlcjphc2MiLCJpZDphc2MiXSwiYSI6WzEsIjAxYTJjMzE5LWJhY2EtNzcxOS04MGY3LTI5NzEwYWEwZDYwNSJdfQ",
+					"ids": [
+						"01a2c319-bb33-77e7-858b-c48c062310ec"
+					]
+				},
+				"deletedHighest": 3
+			},
+			"p2": {
+				"items": [
+					{
+						"id": "01a2c319-bbe6-74fa-91c0-71c0ad4dd14c",
+						"createdAt": "2026-12-29T18:39:33.350Z",
+						"projectId": "p2",
+						"number": 1,
+						"slug": "home",
+						"title": "São Paulo guide",
+						"body": "São Paulo guide: a walking guide of p2",
+						"secret": "secret of home in p2",
+						"notes": [
+							"first",
+							"ç"
+						]
+					},
+					{
+						"id": "01a2c319-bc0f-7521-848d-3c9c31c593ca",
+						"createdAt": "2026-12-29T18:39:33.391Z",
+						"projectId": "p2",
+						"number": 2,
+						"slug": "about",
+						"title": "Sao Tomé notes",
+						"body": "Sao Tomé notes: a walking guide of p2",
+						"secret": "secret of about in p2",
+						"notes": null
+					}
+				],
+				"startsWithSao": [
+					"01a2c319-bbe6-74fa-91c0-71c0ad4dd14c",
+					"01a2c319-bc0f-7521-848d-3c9c31c593ca"
+				],
+				"cursor": {
+					"query": {
+						"orderBy": [
+							{
+								"key": "number"
+							}
+						],
+						"limit": 1
+					},
+					"after": "eyJ2IjoxLCJrIjpbIm51bWJlcjphc2MiLCJpZDphc2MiXSwiYSI6WzEsIjAxYTJjMzE5LWJiZTYtNzRmYS05MWMwLTcxYzBhZDRkZDE0YyJdfQ",
+					"ids": [
+						"01a2c319-bc0f-7521-848d-3c9c31c593ca"
+					]
+				},
+				"deletedHighest": 3
+			}
+		},
+		"accounts": {
+			"userId": "01a2c319-b3b5-71d5-8520-2c3068773e2f",
+			"email": "ana@example.com",
+			"password": "Not-a-real-password-27"
+		}
+	}
+}

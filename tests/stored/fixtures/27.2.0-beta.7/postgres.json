@@ -1,0 +1,379 @@
+{
+	"ddl": [
+		"CREATE TABLE \"users\" (\"id\" text NOT NULL, \"createdAt\" text NOT NULL, \"updatedAt\" text, \"deletedAt\" text, \"version\" bigint NOT NULL, \"name\" text NOT NULL, \"slug\" text NOT NULL, \"age\" bigint, \"active\" boolean, \"balance\" double precision, \"tags\" jsonb NOT NULL, \"address\" jsonb, \"bornAt\" text, \"phone\" text, \"email\" text NOT NULL, \"password\" text NOT NULL, \"nickname\" text, CONSTRAINT \"users_email_unique\" UNIQUE (email), CONSTRAINT \"users_pkey\" PRIMARY KEY (id), CONSTRAINT \"users_slug_unique\" UNIQUE (slug))",
+		"CREATE TABLE \"posts\" (\"id\" text NOT NULL, \"createdAt\" text NOT NULL, \"updatedAt\" text, \"deletedAt\" text, \"author\" text NOT NULL, \"title\" text NOT NULL, \"views\" bigint NOT NULL, \"seq\" bigint, CONSTRAINT \"posts_pkey\" PRIMARY KEY (id))",
+		"CREATE TABLE \"afora_sequences\" (\"counter\" text NOT NULL, \"value\" bigint NOT NULL, CONSTRAINT \"afora_sequences_pkey\" PRIMARY KEY (counter))",
+		"CREATE TABLE \"vouchers\" (\"id\" text NOT NULL, \"createdAt\" text NOT NULL, \"updatedAt\" text, \"deletedAt\" text, \"code\" text NOT NULL, \"until\" text NOT NULL, CONSTRAINT \"vouchers_code_unique\" UNIQUE (code), CONSTRAINT \"vouchers_pkey\" PRIMARY KEY (id))",
+		"CREATE TABLE \"notes\" (\"id\" text NOT NULL, \"createdAt\" text NOT NULL, \"updatedAt\" text, \"deletedAt\" text, \"title\" text NOT NULL, \"locale\" text NOT NULL, \"schema_version\" bigint, CONSTRAINT \"notes_pkey\" PRIMARY KEY (id))",
+		"CREATE TABLE \"docs\" (\"id\" text NOT NULL, \"createdAt\" text NOT NULL, \"updatedAt\" text, \"deletedAt\" text, \"projectId\" text NOT NULL, \"number\" bigint, \"slug\" text NOT NULL, \"title\" text NOT NULL, \"body\" text, \"secret\" text NOT NULL, \"notes\" text, \"title_folded\" text, \"title_words\" text, \"body_words\" text, CONSTRAINT \"docs_pkey\" PRIMARY KEY (id))",
+		"CREATE TABLE \"tickets\" (\"id\" bigint GENERATED ALWAYS AS IDENTITY NOT NULL, \"createdAt\" text NOT NULL, \"updatedAt\" text, \"deletedAt\" text, \"title\" text NOT NULL, CONSTRAINT \"tickets_pkey\" PRIMARY KEY (id), CONSTRAINT \"tickets_title_unique\" UNIQUE (title))",
+		"CREATE TABLE \"afora_migrations\" (\"entity\" text NOT NULL, \"checksum\" text NOT NULL, \"plan\" text NOT NULL, \"applied_at\" text NOT NULL, \"position\" integer NOT NULL, CONSTRAINT \"afora_migrations_pkey\" PRIMARY KEY (entity, checksum))",
+		"CREATE INDEX posts_by_author ON public.posts USING btree (author, title COLLATE \"C\" NULLS FIRST, id COLLATE \"C\")",
+		"CREATE INDEX docs_by_title ON public.docs USING btree (\"projectId\", title_folded COLLATE \"C\" NULLS FIRST, id COLLATE \"C\")",
+		"CREATE INDEX docs_by_number ON public.docs USING btree (\"projectId\", number NULLS FIRST, id COLLATE \"C\")",
+		"CREATE INDEX docs_title_folded_pending ON public.docs USING btree (id) WHERE ((title IS NOT NULL) AND (title_folded IS NULL))",
+		"CREATE INDEX docs_title_words_pending ON public.docs USING btree (id) WHERE ((title IS NOT NULL) AND (title_words IS NULL))",
+		"CREATE INDEX docs_body_words_pending ON public.docs USING btree (id) WHERE ((body IS NOT NULL) AND (body_words IS NULL))",
+		"CREATE INDEX docs_search_29d8b33e ON public.docs USING gin (to_tsvector('english'::regconfig, ((COALESCE(title_words, ''::text) || ' '::text) || COALESCE(body_words, ''::text))))",
+		"CREATE UNIQUE INDEX \"docs_projectId_slug_unique\" ON public.docs USING btree (\"projectId\", slug)"
+	],
+	"rows": {
+		"users": [
+			{
+				"id": "01a2c319-9f65-711b-88c5-58ddaab46dc0",
+				"createdAt": "2026-12-29T18:39:26.053Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"version": "1",
+				"name": "Ana",
+				"slug": "ana",
+				"age": "31",
+				"active": "true",
+				"balance": "10.5",
+				"tags": "\"[\\\"a\\\",\\\"é ç\\\",\\\"\\\"]\"",
+				"address": "\"{\\\"city\\\":\\\"Recife\\\",\\\"zip\\\":\\\"50000-000\\\"}\"",
+				"bornAt": "1995-04-01T12:00:00.000Z",
+				"phone": "+55 81 00000-0000",
+				"email": "ana@example.com",
+				"password": "$argon2id$v=19$m=65536,t=2,p=1$AurtXFSbKMvAdpIf+G1tsD73/vqcEt3UNAyRh5icfbg$REmZM4sm4lgt6eDAN2G3yiAjqxLrRwILACJr6ywdGvM",
+				"nickname": "aninha"
+			},
+			{
+				"id": "01a2c319-a29a-77d4-9ec1-2e5e4a1d036d",
+				"createdAt": "2026-12-29T18:39:26.874Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"version": "1",
+				"name": "Bia",
+				"slug": "bia",
+				"age": "25",
+				"active": null,
+				"balance": null,
+				"tags": "\"[]\"",
+				"address": null,
+				"bornAt": null,
+				"phone": null,
+				"email": "bia@example.com",
+				"password": "$argon2id$v=19$m=65536,t=2,p=1$zCXbyBjNpAFmwE3zDOdiD6jkyecgK1xlOsv1DkF8Pvc$zhMcjIexD2qufBm6lXc9zEzlmK+YRnvAg0FZOMht0XM",
+				"nickname": null
+			},
+			{
+				"id": "01a2c319-a69c-745a-af8a-b79d4a9384a6",
+				"createdAt": "2026-12-29T18:39:27.900Z",
+				"updatedAt": "2026-12-29T18:39:29.421Z",
+				"deletedAt": null,
+				"version": "2",
+				"name": "Caio Lima",
+				"slug": "caio",
+				"age": null,
+				"active": null,
+				"balance": null,
+				"tags": "\"[]\"",
+				"address": null,
+				"bornAt": null,
+				"phone": null,
+				"email": "caio@example.com",
+				"password": "$argon2id$v=19$m=65536,t=2,p=1$hFwYP6cIPuGPsNnIwMZokXN0qdsfrXf+54f8DVi+7h4$uFquNe0SnUGlfNQ+V76glHTAuru4ung0bCOzJK1mOyU",
+				"nickname": null
+			},
+			{
+				"id": "01a2c319-ac7e-75dd-9928-bf20c55dda03",
+				"createdAt": "2026-12-29T18:39:29.406Z",
+				"updatedAt": null,
+				"deletedAt": "2026-12-29T18:39:29.433Z",
+				"version": "2",
+				"name": "Eva",
+				"slug": "eva",
+				"age": "19",
+				"active": null,
+				"balance": null,
+				"tags": "\"[]\"",
+				"address": null,
+				"bornAt": null,
+				"phone": null,
+				"email": "eva@example.com",
+				"password": "$argon2id$v=19$m=65536,t=2,p=1$RWYCWsyq7s7vQD/p4jFcfsw5oz68Dq+tbu7rN3OTKXQ$Zi1FMGuimjJOdec3zbgcZIiSAZ1eUViXj7VY3lMpGTM",
+				"nickname": null
+			},
+			{
+				"id": "01a2c319-aad8-7236-bc30-fce69617b736",
+				"createdAt": "2026-12-29T18:39:28.984Z",
+				"updatedAt": "2026-12-29T18:39:29.453Z",
+				"deletedAt": null,
+				"version": "3",
+				"name": "Duda",
+				"slug": "duda",
+				"age": "40",
+				"active": null,
+				"balance": null,
+				"tags": "\"[]\"",
+				"address": null,
+				"bornAt": null,
+				"phone": null,
+				"email": "duda@example.com",
+				"password": "$argon2id$v=19$m=65536,t=2,p=1$ATh21R2QJhqIh8JsZOeUtiXPJSomXcgDNRno7otYCnw$OP0Ujw4cZYEtE/7tetsYcj653yfkBFwMXjLdfrHguvU",
+				"nickname": null
+			}
+		],
+		"posts": [
+			{
+				"id": "01a2c319-acbc-72d9-baf1-c017c4d1b28a",
+				"createdAt": "2026-12-29T18:39:29.468Z",
+				"updatedAt": "2026-12-29T18:39:29.491Z",
+				"deletedAt": null,
+				"author": "01a2c319-9f65-711b-88c5-58ddaab46dc0",
+				"title": "First",
+				"views": "7",
+				"seq": "1"
+			},
+			{
+				"id": "01a2c319-ace2-7327-ad3b-6db4ce6d0885",
+				"createdAt": "2026-12-29T18:39:29.506Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"author": "01a2c319-9f65-711b-88c5-58ddaab46dc0",
+				"title": "Second",
+				"views": "2",
+				"seq": "2"
+			},
+			{
+				"id": "01a2c319-aced-7545-bf54-3e485d7f1494",
+				"createdAt": "2026-12-29T18:39:29.517Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"author": "01a2c319-a29a-77d4-9ec1-2e5e4a1d036d",
+				"title": "Third",
+				"views": "0",
+				"seq": "3"
+			}
+		],
+		"afora_sequences": [
+			{
+				"counter": "posts:[\"seq\",[]]",
+				"value": "3"
+			},
+			{
+				"counter": "docs:[\"number\",[[\"projectId\",\"p1\"]]]",
+				"value": "3"
+			},
+			{
+				"counter": "docs:[\"number\",[[\"projectId\",\"p2\"]]]",
+				"value": "3"
+			}
+		],
+		"vouchers": [
+			{
+				"id": "01a2c319-ad23-7352-b7a5-284c7368eef4",
+				"createdAt": "2026-12-29T18:39:29.571Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"code": "LIVE",
+				"until": "2100-01-01T00:00:00.000Z"
+			},
+			{
+				"id": "01a2c319-ad31-7220-a2af-d2d65dd72fb8",
+				"createdAt": "2026-12-29T18:39:29.585Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"code": "OVER",
+				"until": "2000-01-01T00:00:00.000Z"
+			}
+		],
+		"notes": [
+			{
+				"id": "01a2c319-ad35-7382-aaa0-8fef03e62b6c",
+				"createdAt": "2026-12-29T18:39:29.589Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"title": "Olá",
+				"locale": "en",
+				"schema_version": "2"
+			},
+			{
+				"id": "01a2c319-ad3f-702f-9cf1-09c4d4b7a3b3",
+				"createdAt": "2026-12-29T18:39:29.599Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"title": "Second",
+				"locale": "pt",
+				"schema_version": "2"
+			}
+		],
+		"docs": [
+			{
+				"id": "01a2c319-ad45-7206-b123-4d624ee6198e",
+				"createdAt": "2026-12-29T18:39:29.605Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"projectId": "p1",
+				"number": "1",
+				"slug": "home",
+				"title": "São Paulo guide",
+				"body": "São Paulo guide: a walking guide of p1",
+				"secret": "afora:enc:1:stored-a:TN9Tssr2VuADcRmU7tB-xGuz4N3jTVRxyMcCQ9YoHx58XTtkhqhnPdh6aO48fFkZ6VM",
+				"notes": "afora:enc:1:stored-a:cgXiyh6TLIHq0IUj9Jl9C441F8B3v-2CcPKCSECWT4_dw9V6wqNXrMhp",
+				"title_folded": "sao paulo guide",
+				"title_words": "sao paulo guide",
+				"body_words": "sao paulo guide a walking guide of p1"
+			},
+			{
+				"id": "01a2c319-ad6d-716a-8f1d-57ace2079054",
+				"createdAt": "2026-12-29T18:39:29.645Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"projectId": "p1",
+				"number": "2",
+				"slug": "about",
+				"title": "Sao Tomé notes",
+				"body": "Sao Tomé notes: a walking guide of p1",
+				"secret": "afora:enc:1:stored-a:jkU3XulROiPkXspDPHLgT5Lu2BKd-G4QP-SOWpJlqzw-oWqK0IsDEfvJNY8jHJiFHCmv",
+				"notes": null,
+				"title_folded": "sao tome notes",
+				"title_words": "sao tome notes",
+				"body_words": "sao tome notes a walking guide of p1"
+			},
+			{
+				"id": "01a2c319-ae06-7249-ad1a-f504b2ed923e",
+				"createdAt": "2026-12-29T18:39:29.798Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"projectId": "p2",
+				"number": "1",
+				"slug": "home",
+				"title": "São Paulo guide",
+				"body": "São Paulo guide: a walking guide of p2",
+				"secret": "afora:enc:1:stored-b:RTHZSmT4Gl07lSCgHSzybpBDjvpdyHlj81wTuEq-lbHiryCYoTlS0c-el_LJgj93ets",
+				"notes": "afora:enc:1:stored-b:EYWshySCVghtkKGx9cDKpsFbQDa6kslcft9p_jxQn8G5x9rlzaB_8Ivd",
+				"title_folded": "sao paulo guide",
+				"title_words": "sao paulo guide",
+				"body_words": "sao paulo guide a walking guide of p2"
+			},
+			{
+				"id": "01a2c319-ae20-767e-ae20-e7636eb6c9f8",
+				"createdAt": "2026-12-29T18:39:29.824Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"projectId": "p2",
+				"number": "2",
+				"slug": "about",
+				"title": "Sao Tomé notes",
+				"body": "Sao Tomé notes: a walking guide of p2",
+				"secret": "afora:enc:1:stored-b:vc8j4AB5BFbZgw1CvnnGL0I6-64ZC38JLeGqEJkRyQMSNe4qohabyxEQBQ9-IOZ0HCyI",
+				"notes": null,
+				"title_folded": "sao tome notes",
+				"title_words": "sao tome notes",
+				"body_words": "sao tome notes a walking guide of p2"
+			}
+		],
+		"tickets": [
+			{
+				"id": "1",
+				"createdAt": "2026-12-29T18:39:29.540Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"title": "one"
+			},
+			{
+				"id": "2",
+				"createdAt": "2026-12-29T18:39:29.554Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"title": "two"
+			}
+		],
+		"afora_migrations": [
+			{
+				"entity": "User",
+				"checksum": "11e60bdb846fff837e4916e970d21397cea737dbfc85fc1505e931bf61fffe31",
+				"plan": "{\"entity\":\"User\",\"changes\":[{\"entity\":\"User\",\"key\":\"nickname\",\"change\":\"added-optional\",\"class\":\"automatic\",\"satisfied\":true,\"destructive\":false}],\"destructive\":false}",
+				"applied_at": "2026-12-29T18:39:24.450Z",
+				"position": "1"
+			}
+		]
+	},
+	"types": {
+		"users": {
+			"id": "text",
+			"createdAt": "text",
+			"updatedAt": "text",
+			"deletedAt": "text",
+			"version": "bigint",
+			"name": "text",
+			"slug": "text",
+			"age": "bigint",
+			"active": "boolean",
+			"balance": "double precision",
+			"tags": "jsonb",
+			"address": "jsonb",
+			"bornAt": "text",
+			"phone": "text",
+			"email": "text",
+			"password": "text",
+			"nickname": "text"
+		},
+		"posts": {
+			"id": "text",
+			"createdAt": "text",
+			"updatedAt": "text",
+			"deletedAt": "text",
+			"author": "text",
+			"title": "text",
+			"views": "bigint",
+			"seq": "bigint"
+		},
+		"afora_sequences": {
+			"counter": "text",
+			"value": "bigint"
+		},
+		"vouchers": {
+			"id": "text",
+			"createdAt": "text",
+			"updatedAt": "text",
+			"deletedAt": "text",
+			"code": "text",
+			"until": "text"
+		},
+		"notes": {
+			"id": "text",
+			"createdAt": "text",
+			"updatedAt": "text",
+			"deletedAt": "text",
+			"title": "text",
+			"locale": "text",
+			"schema_version": "bigint"
+		},
+		"docs": {
+			"id": "text",
+			"createdAt": "text",
+			"updatedAt": "text",
+			"deletedAt": "text",
+			"projectId": "text",
+			"number": "bigint",
+			"slug": "text",
+			"title": "text",
+			"body": "text",
+			"secret": "text",
+			"notes": "text",
+			"title_folded": "text",
+			"title_words": "text",
+			"body_words": "text"
+		},
+		"tickets": {
+			"id": "bigint",
+			"createdAt": "text",
+			"updatedAt": "text",
+			"deletedAt": "text",
+			"title": "text"
+		},
+		"afora_migrations": {
+			"entity": "text",
+			"checksum": "text",
+			"plan": "text",
+			"applied_at": "text",
+			"position": "integer"
+		}
+	},
+	"sequences": [
+		"SELECT setval(pg_get_serial_sequence('\"tickets\"', 'id'), 3, true)"
+	]
+}

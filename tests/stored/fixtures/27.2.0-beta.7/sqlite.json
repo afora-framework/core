@@ -1,0 +1,547 @@
+{
+	"ddl": [
+		"CREATE TABLE \"users\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"createdAt\" text NOT NULL,\n\t\"updatedAt\" text,\n\t\"deletedAt\" text,\n\t\"version\" integer NOT NULL,\n\t\"name\" text NOT NULL,\n\t\"slug\" text NOT NULL,\n\t\"age\" integer,\n\t\"active\" integer,\n\t\"balance\" real,\n\t\"tags\" text NOT NULL,\n\t\"address\" text,\n\t\"bornAt\" text,\n\t\"phone\" text,\n\t\"email\" text NOT NULL,\n\t\"password\" text NOT NULL\n, \"nickname\" text)",
+		"CREATE TABLE \"posts\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"createdAt\" text NOT NULL,\n\t\"updatedAt\" text,\n\t\"deletedAt\" text,\n\t\"author\" text NOT NULL,\n\t\"title\" text NOT NULL,\n\t\"views\" integer NOT NULL,\n\t\"seq\" integer\n)",
+		"CREATE TABLE \"afora_sequences\" (\n\t\"counter\" text PRIMARY KEY NOT NULL,\n\t\"value\" integer NOT NULL\n)",
+		"CREATE TABLE \"vouchers\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"createdAt\" text NOT NULL,\n\t\"updatedAt\" text,\n\t\"deletedAt\" text,\n\t\"code\" text NOT NULL,\n\t\"until\" text NOT NULL\n)",
+		"CREATE TABLE \"notes\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"createdAt\" text NOT NULL,\n\t\"updatedAt\" text,\n\t\"deletedAt\" text,\n\t\"title\" text NOT NULL,\n\t\"locale\" text NOT NULL,\n\t\"schema_version\" integer\n)",
+		"CREATE TABLE \"docs\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"createdAt\" text NOT NULL,\n\t\"updatedAt\" text,\n\t\"deletedAt\" text,\n\t\"projectId\" text NOT NULL,\n\t\"number\" integer,\n\t\"slug\" text NOT NULL,\n\t\"title\" text NOT NULL,\n\t\"body\" text,\n\t\"secret\" text NOT NULL,\n\t\"notes\" text,\n\t\"title_folded\" text,\n\t\"title_words\" text,\n\t\"body_words\" text\n)",
+		"CREATE VIRTUAL TABLE \"docs_search_096eb7a3\" USING fts5(\"title_words\", \"body_words\", tokenize = 'ascii')",
+		"CREATE TABLE \"docs_search_096eb7a3_ids\" (\"n\" INTEGER PRIMARY KEY, \"id\" text NOT NULL UNIQUE)",
+		"CREATE TABLE \"tickets\" (\n\t\"id\" integer PRIMARY KEY AUTOINCREMENT NOT NULL,\n\t\"createdAt\" text NOT NULL,\n\t\"updatedAt\" text,\n\t\"deletedAt\" text,\n\t\"title\" text NOT NULL\n)",
+		"CREATE TABLE \"afora_migrations\" (\"entity\" text NOT NULL, \"checksum\" text NOT NULL, \"plan\" text NOT NULL, \"applied_at\" text NOT NULL, \"position\" integer NOT NULL, PRIMARY KEY (\"entity\", \"checksum\"))"
+	],
+	"rows": {
+		"users": [
+			{
+				"_rowid_": 1,
+				"id": "01a2c319-8e15-74f7-b85f-cafdc336c483",
+				"createdAt": "2026-12-29T18:39:21.621Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"version": 1,
+				"name": "Ana",
+				"slug": "ana",
+				"age": 31,
+				"active": 1,
+				"balance": 10.5,
+				"tags": "[\"a\",\"é ç\",\"\"]",
+				"address": "{\"city\":\"Recife\",\"zip\":\"50000-000\"}",
+				"bornAt": "1995-04-01T12:00:00.000Z",
+				"phone": "+55 81 00000-0000",
+				"email": "ana@example.com",
+				"password": "$argon2id$v=19$m=65536,t=2,p=1$TY94cM5x1pPgEdRWKH8u2YdaUheFaplTjGj9GK4ZSA4$MrXMuCJqR/BBQs6eBToNEINql3lzEGXFr3VXX6qFK7I",
+				"nickname": "aninha"
+			},
+			{
+				"_rowid_": 2,
+				"id": "01a2c319-8f8b-73fb-a064-5f4897534c88",
+				"createdAt": "2026-12-29T18:39:21.995Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"version": 1,
+				"name": "Bia",
+				"slug": "bia",
+				"age": 25,
+				"active": null,
+				"balance": null,
+				"tags": "[]",
+				"address": null,
+				"bornAt": null,
+				"phone": null,
+				"email": "bia@example.com",
+				"password": "$argon2id$v=19$m=65536,t=2,p=1$rg6exxWnNVjktBj7ZMHG1tLoo4Q5eocZ7fBctDEQnvs$6m950eQ4f1YgvGTtIZgLRxBNn1ELwA4tMnz+azXuyS0",
+				"nickname": null
+			},
+			{
+				"_rowid_": 3,
+				"id": "01a2c319-9098-7408-8fcb-8ec051603c63",
+				"createdAt": "2026-12-29T18:39:22.264Z",
+				"updatedAt": "2026-12-29T18:39:22.805Z",
+				"deletedAt": null,
+				"version": 2,
+				"name": "Caio Lima",
+				"slug": "caio",
+				"age": null,
+				"active": null,
+				"balance": null,
+				"tags": "[]",
+				"address": null,
+				"bornAt": null,
+				"phone": null,
+				"email": "caio@example.com",
+				"password": "$argon2id$v=19$m=65536,t=2,p=1$4eWICPwrNps6QCK2wBksjD1q8sWnzheQ/QcXPbY5FQg$t/OkwS4yOjeTR5EshO+o7pwECfHxof52HuPvgcr1u6c",
+				"nickname": null
+			},
+			{
+				"_rowid_": 4,
+				"id": "01a2c319-91af-75e3-95d3-b31836b0a392",
+				"createdAt": "2026-12-29T18:39:22.543Z",
+				"updatedAt": "2026-12-29T18:39:22.819Z",
+				"deletedAt": null,
+				"version": 3,
+				"name": "Duda",
+				"slug": "duda",
+				"age": 40,
+				"active": null,
+				"balance": null,
+				"tags": "[]",
+				"address": null,
+				"bornAt": null,
+				"phone": null,
+				"email": "duda@example.com",
+				"password": "$argon2id$v=19$m=65536,t=2,p=1$4/EKbVjPywvOWu9SM/P9fZeP8x4XnWmypZ2XpRMBzvE$RrunOpiqNdQ2lkhJyCMGBFsj7UpIWMoPDeKBCbADlyw",
+				"nickname": null
+			},
+			{
+				"_rowid_": 5,
+				"id": "01a2c319-92af-7071-a09e-15d7e5490e51",
+				"createdAt": "2026-12-29T18:39:22.799Z",
+				"updatedAt": null,
+				"deletedAt": "2026-12-29T18:39:22.811Z",
+				"version": 2,
+				"name": "Eva",
+				"slug": "eva",
+				"age": 19,
+				"active": null,
+				"balance": null,
+				"tags": "[]",
+				"address": null,
+				"bornAt": null,
+				"phone": null,
+				"email": "eva@example.com",
+				"password": "$argon2id$v=19$m=65536,t=2,p=1$5Q0g6cPGlNddf7qeh2lzn39MHJFvPkpp9MwrfM+MR1Y$+yyCx4WfAQ0V9xGZmYem1C01g3nLT++I9cYdIahT1CA",
+				"nickname": null
+			}
+		],
+		"posts": [
+			{
+				"_rowid_": 1,
+				"id": "01a2c319-92c6-72b4-9be4-bc5ce2b89349",
+				"createdAt": "2026-12-29T18:39:22.822Z",
+				"updatedAt": "2026-12-29T18:39:22.836Z",
+				"deletedAt": null,
+				"author": "01a2c319-8e15-74f7-b85f-cafdc336c483",
+				"title": "First",
+				"views": 7,
+				"seq": 1
+			},
+			{
+				"_rowid_": 2,
+				"id": "01a2c319-92d8-76d8-94c8-707a1343296a",
+				"createdAt": "2026-12-29T18:39:22.840Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"author": "01a2c319-8e15-74f7-b85f-cafdc336c483",
+				"title": "Second",
+				"views": 2,
+				"seq": 2
+			},
+			{
+				"_rowid_": 3,
+				"id": "01a2c319-92dd-7677-9f60-bd507a9c3045",
+				"createdAt": "2026-12-29T18:39:22.845Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"author": "01a2c319-8f8b-73fb-a064-5f4897534c88",
+				"title": "Third",
+				"views": 0,
+				"seq": 3
+			}
+		],
+		"afora_sequences": [
+			{
+				"_rowid_": 1,
+				"counter": "posts:[\"seq\",[]]",
+				"value": 3
+			},
+			{
+				"_rowid_": 2,
+				"counter": "docs:[\"number\",[[\"projectId\",\"p1\"]]]",
+				"value": 3
+			},
+			{
+				"_rowid_": 3,
+				"counter": "docs:[\"number\",[[\"projectId\",\"p2\"]]]",
+				"value": 3
+			}
+		],
+		"vouchers": [
+			{
+				"_rowid_": 1,
+				"id": "01a2c319-9305-76e0-87fe-9900ec069adc",
+				"createdAt": "2026-12-29T18:39:22.885Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"code": "LIVE",
+				"until": "2100-01-01T00:00:00.000Z"
+			},
+			{
+				"_rowid_": 2,
+				"id": "01a2c319-9309-7298-b6db-70a8b73055df",
+				"createdAt": "2026-12-29T18:39:22.889Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"code": "OVER",
+				"until": "2000-01-01T00:00:00.000Z"
+			}
+		],
+		"notes": [
+			{
+				"_rowid_": 1,
+				"id": "01a2c319-930c-74a9-a81b-e9b5052d0da8",
+				"createdAt": "2026-12-29T18:39:22.892Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"title": "Olá",
+				"locale": "en",
+				"schema_version": 2
+			},
+			{
+				"_rowid_": 2,
+				"id": "01a2c319-9314-77cc-b536-07471f7bde95",
+				"createdAt": "2026-12-29T18:39:22.900Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"title": "Second",
+				"locale": "pt",
+				"schema_version": 2
+			}
+		],
+		"docs": [
+			{
+				"_rowid_": 1,
+				"id": "01a2c319-9319-7515-8eab-5955582266e3",
+				"createdAt": "2026-12-29T18:39:22.905Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"projectId": "p1",
+				"number": 1,
+				"slug": "home",
+				"title": "São Paulo guide",
+				"body": "São Paulo guide: a walking guide of p1",
+				"secret": "afora:enc:1:stored-a:Wwu8YWy46xYz-h_zWEwpgfQR3vyG3ViTKNvcna79xhJmdq7mWSralyXWIP_a28ZsXuo",
+				"notes": "afora:enc:1:stored-a:mE_hqN6sle7WmepPuBx5L7-yeWSMuQ5E9tVtKNfi9P7jSIaGf8X7PYno",
+				"title_folded": "sao paulo guide",
+				"title_words": "sao paulo guide",
+				"body_words": "sao paulo guide a walking guide of p1"
+			},
+			{
+				"_rowid_": 2,
+				"id": "01a2c319-9325-74ba-8eeb-eebc554ddf36",
+				"createdAt": "2026-12-29T18:39:22.917Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"projectId": "p1",
+				"number": 2,
+				"slug": "about",
+				"title": "Sao Tomé notes",
+				"body": "Sao Tomé notes: a walking guide of p1",
+				"secret": "afora:enc:1:stored-a:yOP1Lusn46HiC8dM2471cTThmutnIDBeO2ciKjaTD14YQ6tmZB8FuqaWFdrn8D8cYh7I",
+				"notes": null,
+				"title_folded": "sao tome notes",
+				"title_words": "sao tome notes",
+				"body_words": "sao tome notes a walking guide of p1"
+			},
+			{
+				"_rowid_": 3,
+				"id": "01a2c319-935a-7578-afd7-f2cd0f557057",
+				"createdAt": "2026-12-29T18:39:22.970Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"projectId": "p2",
+				"number": 1,
+				"slug": "home",
+				"title": "São Paulo guide",
+				"body": "São Paulo guide: a walking guide of p2",
+				"secret": "afora:enc:1:stored-b:sFE4BkXZ8-g4OWYsDEox_0TEfw1VE5c32W4hmloyvbMAf6QpbbAspZi6UJJDstOtDQU",
+				"notes": "afora:enc:1:stored-b:Nf5QYJ427KYPqagAfOQIinIzHvTz76xOAK_vZwF1FL-Ls3zDTimAr_8b",
+				"title_folded": "sao paulo guide",
+				"title_words": "sao paulo guide",
+				"body_words": "sao paulo guide a walking guide of p2"
+			},
+			{
+				"_rowid_": 4,
+				"id": "01a2c319-9360-7505-9dd3-0e15e8d8485f",
+				"createdAt": "2026-12-29T18:39:22.976Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"projectId": "p2",
+				"number": 2,
+				"slug": "about",
+				"title": "Sao Tomé notes",
+				"body": "Sao Tomé notes: a walking guide of p2",
+				"secret": "afora:enc:1:stored-b:ZOHMST9i-e4e5rrc8oltEUjQeY_WPsQ1No6D2DHYD7XLzAVhIkkB4vhT1Yv7g6uvTq-P",
+				"notes": null,
+				"title_folded": "sao tome notes",
+				"title_words": "sao tome notes",
+				"body_words": "sao tome notes a walking guide of p2"
+			}
+		],
+		"docs_search_096eb7a3_data": [
+			{
+				"_rowid_": 1,
+				"id": 1,
+				"block": {
+					"base64": "BAwg"
+				}
+			},
+			{
+				"_rowid_": 10,
+				"id": 10,
+				"block": {
+					"base64": "AAAAAAEICAAIAQEBAgEBAwEBBAEBBQEBBgEBBwEBCAEB"
+				}
+			},
+			{
+				"_rowid_": 137438953473,
+				"id": 137438953473,
+				"block": {
+					"base64": "AAAAUQIwYQEGAQEFAQVndWlkZQEKBAEBBAUBAm9mAQYBAQgBAnAxAQYBAQkCBGF1bG8BCAMBAQMBA3NhbwEIAgEBAgEHd2Fsa2luZwEGAQEGBAgOCQkMCw=="
+				}
+			},
+			{
+				"_rowid_": 274877906945,
+				"id": 274877906945,
+				"block": {
+					"base64": "AAAAXAIwYQIGAQEFAQVndWlkZQIGAQEHAQVub3RlcwIIBAEBBAECb2YCBgEBCAECcDECBgEBCQEDc2FvAggCAQECAQR0b21lAggDAQEDAQd3YWxraW5nAgYBAQYECAwNCQkLDA=="
+				}
+			},
+			{
+				"_rowid_": 412316860417,
+				"id": 412316860417,
+				"block": {
+					"base64": "AAAAUgIwYQMGAQEEAQVndWlkZQMGAQEGAQJvZgMGAQEHAQJwMQMGAQEIAgNhZ2UDCAMBAQMBB3JlbW92ZWQDCAIBAQIBB3dhbGtpbmcDBgEBBQQIDAkJCw8="
+				}
+			},
+			{
+				"_rowid_": 549755813889,
+				"id": 549755813889,
+				"block": {
+					"base64": "AAAAOwIwYQMBAQVndWlkZQMBAQJvZgMBAQJwMQMBAgNhZ2UDAQEHcmVtb3ZlZAMBAQd3YWxraW5nAwEEBQkGBgcL"
+				}
+			},
+			{
+				"_rowid_": 687194767361,
+				"id": 687194767361,
+				"block": {
+					"base64": "AAAAUQIwYQMGAQEFAQVndWlkZQMKBAEBBAUBAm9mAwYBAQgBAnAyAwYBAQkCBGF1bG8DCAMBAQMBA3NhbwMIAgEBAgEHd2Fsa2luZwMGAQEGBAgOCQkMCw=="
+				}
+			},
+			{
+				"_rowid_": 824633720833,
+				"id": 824633720833,
+				"block": {
+					"base64": "AAAAXAIwYQQGAQEFAQVndWlkZQQGAQEHAQVub3RlcwQIBAEBBAECb2YEBgEBCAECcDIEBgEBCQEDc2FvBAgCAQECAQR0b21lBAgDAQEDAQd3YWxraW5nBAYBAQYECAwNCQkLDA=="
+				}
+			},
+			{
+				"_rowid_": 962072674305,
+				"id": 962072674305,
+				"block": {
+					"base64": "AAAAUgIwYQUGAQEEAQVndWlkZQUGAQEGAQJvZgUGAQEHAQJwMgUGAQEIAgNhZ2UFCAMBAQMBB3JlbW92ZWQFCAIBAQIBB3dhbGtpbmcFBgEBBQQIDAkJCw8="
+				}
+			},
+			{
+				"_rowid_": 1099511627777,
+				"id": 1099511627777,
+				"block": {
+					"base64": "AAAAOwIwYQUBAQVndWlkZQUBAQJvZgUBAQJwMgUBAgNhZ2UFAQEHcmVtb3ZlZAUBAQd3YWxraW5nBQEEBQkGBgcL"
+				}
+			}
+		],
+		"docs_search_096eb7a3_idx": [
+			{
+				"segid": 1,
+				"term": {
+					"base64": ""
+				},
+				"pgno": 2
+			},
+			{
+				"segid": 2,
+				"term": {
+					"base64": ""
+				},
+				"pgno": 2
+			},
+			{
+				"segid": 3,
+				"term": {
+					"base64": ""
+				},
+				"pgno": 2
+			},
+			{
+				"segid": 4,
+				"term": {
+					"base64": ""
+				},
+				"pgno": 2
+			},
+			{
+				"segid": 5,
+				"term": {
+					"base64": ""
+				},
+				"pgno": 2
+			},
+			{
+				"segid": 6,
+				"term": {
+					"base64": ""
+				},
+				"pgno": 2
+			},
+			{
+				"segid": 7,
+				"term": {
+					"base64": ""
+				},
+				"pgno": 2
+			},
+			{
+				"segid": 8,
+				"term": {
+					"base64": ""
+				},
+				"pgno": 2
+			}
+		],
+		"docs_search_096eb7a3_content": [
+			{
+				"_rowid_": 1,
+				"id": 1,
+				"c0": "sao paulo guide",
+				"c1": "sao paulo guide a walking guide of p1"
+			},
+			{
+				"_rowid_": 2,
+				"id": 2,
+				"c0": "sao tome notes",
+				"c1": "sao tome notes a walking guide of p1"
+			},
+			{
+				"_rowid_": 3,
+				"id": 3,
+				"c0": "sao paulo guide",
+				"c1": "sao paulo guide a walking guide of p2"
+			},
+			{
+				"_rowid_": 4,
+				"id": 4,
+				"c0": "sao tome notes",
+				"c1": "sao tome notes a walking guide of p2"
+			}
+		],
+		"docs_search_096eb7a3_docsize": [
+			{
+				"_rowid_": 1,
+				"id": 1,
+				"sz": {
+					"base64": "Awg="
+				}
+			},
+			{
+				"_rowid_": 2,
+				"id": 2,
+				"sz": {
+					"base64": "Awg="
+				}
+			},
+			{
+				"_rowid_": 3,
+				"id": 3,
+				"sz": {
+					"base64": "Awg="
+				}
+			},
+			{
+				"_rowid_": 4,
+				"id": 4,
+				"sz": {
+					"base64": "Awg="
+				}
+			}
+		],
+		"docs_search_096eb7a3_config": [
+			{
+				"k": "version",
+				"v": 4
+			}
+		],
+		"docs_search_096eb7a3_ids": [
+			{
+				"_rowid_": 1,
+				"n": 1,
+				"id": "01a2c319-9319-7515-8eab-5955582266e3"
+			},
+			{
+				"_rowid_": 2,
+				"n": 2,
+				"id": "01a2c319-9325-74ba-8eeb-eebc554ddf36"
+			},
+			{
+				"_rowid_": 3,
+				"n": 3,
+				"id": "01a2c319-935a-7578-afd7-f2cd0f557057"
+			},
+			{
+				"_rowid_": 4,
+				"n": 4,
+				"id": "01a2c319-9360-7505-9dd3-0e15e8d8485f"
+			}
+		],
+		"tickets": [
+			{
+				"_rowid_": 1,
+				"id": 1,
+				"createdAt": "2026-12-29T18:39:22.848Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"title": "one"
+			},
+			{
+				"_rowid_": 2,
+				"id": 2,
+				"createdAt": "2026-12-29T18:39:22.868Z",
+				"updatedAt": null,
+				"deletedAt": null,
+				"title": "two"
+			}
+		],
+		"sqlite_sequence": [
+			{
+				"_rowid_": 1,
+				"name": "tickets",
+				"seq": 3
+			}
+		],
+		"afora_migrations": [
+			{
+				"_rowid_": 1,
+				"entity": "User",
+				"checksum": "11e60bdb846fff837e4916e970d21397cea737dbfc85fc1505e931bf61fffe31",
+				"plan": "{\"entity\":\"User\",\"changes\":[{\"entity\":\"User\",\"key\":\"nickname\",\"change\":\"added-optional\",\"class\":\"automatic\",\"satisfied\":true,\"destructive\":false}],\"destructive\":false}",
+				"applied_at": "2026-12-29T18:39:21.363Z",
+				"position": 1
+			}
+		]
+	},
+	"after": [
+		"CREATE UNIQUE INDEX \"users_slug_unique\" ON \"users\" (\"slug\")",
+		"CREATE UNIQUE INDEX \"users_email_unique\" ON \"users\" (\"email\")",
+		"CREATE INDEX \"posts_by_author\" ON \"posts\" (\"author\", \"title\")",
+		"CREATE UNIQUE INDEX \"vouchers_code_unique\" ON \"vouchers\" (\"code\")",
+		"CREATE INDEX \"docs_by_title\" ON \"docs\" (\"projectId\", \"title_folded\")",
+		"CREATE INDEX \"docs_by_number\" ON \"docs\" (\"projectId\", \"number\")",
+		"CREATE INDEX \"docs_title_folded_pending\" ON \"docs\" (\"id\") WHERE (\"title\" is not null and \"title_folded\" is null)",
+		"CREATE INDEX \"docs_title_words_pending\" ON \"docs\" (\"id\") WHERE (\"title\" is not null and \"title_words\" is null)",
+		"CREATE INDEX \"docs_body_words_pending\" ON \"docs\" (\"id\") WHERE (\"body\" is not null and \"body_words\" is null)",
+		"CREATE UNIQUE INDEX \"docs_projectId_slug_unique\" ON \"docs\" (\"projectId\", \"slug\")",
+		"CREATE TRIGGER \"docs_search_096eb7a3_insert\" AFTER INSERT ON \"docs\" BEGIN DELETE FROM \"docs_search_096eb7a3\" WHERE rowid = (SELECT \"n\" FROM \"docs_search_096eb7a3_ids\" WHERE \"id\" = new.\"id\"); DELETE FROM \"docs_search_096eb7a3_ids\" WHERE \"id\" = new.\"id\"; INSERT INTO \"docs_search_096eb7a3_ids\" (\"id\") VALUES (new.\"id\"); INSERT INTO \"docs_search_096eb7a3\" (rowid, \"title_words\", \"body_words\") VALUES ((SELECT \"n\" FROM \"docs_search_096eb7a3_ids\" WHERE \"id\" = new.\"id\"), coalesce(new.\"title_words\", ''), coalesce(new.\"body_words\", '')); END",
+		"CREATE TRIGGER \"docs_search_096eb7a3_update\" AFTER UPDATE OF \"id\", \"title_words\", \"body_words\" ON \"docs\" BEGIN DELETE FROM \"docs_search_096eb7a3\" WHERE rowid = (SELECT \"n\" FROM \"docs_search_096eb7a3_ids\" WHERE \"id\" = old.\"id\"); DELETE FROM \"docs_search_096eb7a3_ids\" WHERE \"id\" = old.\"id\"; INSERT INTO \"docs_search_096eb7a3_ids\" (\"id\") VALUES (new.\"id\"); INSERT INTO \"docs_search_096eb7a3\" (rowid, \"title_words\", \"body_words\") VALUES ((SELECT \"n\" FROM \"docs_search_096eb7a3_ids\" WHERE \"id\" = new.\"id\"), coalesce(new.\"title_words\", ''), coalesce(new.\"body_words\", '')); END",
+		"CREATE TRIGGER \"docs_search_096eb7a3_delete\" AFTER DELETE ON \"docs\" BEGIN DELETE FROM \"docs_search_096eb7a3\" WHERE rowid = (SELECT \"n\" FROM \"docs_search_096eb7a3_ids\" WHERE \"id\" = old.\"id\"); DELETE FROM \"docs_search_096eb7a3_ids\" WHERE \"id\" = old.\"id\"; END",
+		"CREATE UNIQUE INDEX \"tickets_title_unique\" ON \"tickets\" (\"title\")"
+	]
+}

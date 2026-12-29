@@ -1,0 +1,1007 @@
+{
+	"table": {
+		"KeySchema": [
+			{
+				"AttributeName": "pk",
+				"KeyType": "HASH"
+			},
+			{
+				"AttributeName": "sk",
+				"KeyType": "RANGE"
+			}
+		],
+		"AttributeDefinitions": [
+			{
+				"AttributeName": "pk",
+				"AttributeType": "S"
+			},
+			{
+				"AttributeName": "sk",
+				"AttributeType": "S"
+			},
+			{
+				"AttributeName": "gsi1pk",
+				"AttributeType": "S"
+			},
+			{
+				"AttributeName": "gsi1sk",
+				"AttributeType": "S"
+			},
+			{
+				"AttributeName": "gsi2pk",
+				"AttributeType": "S"
+			},
+			{
+				"AttributeName": "gsi2sk",
+				"AttributeType": "S"
+			}
+		],
+		"GlobalSecondaryIndexes": [
+			{
+				"IndexName": "gsi1",
+				"KeySchema": [
+					{
+						"AttributeName": "gsi1pk",
+						"KeyType": "HASH"
+					},
+					{
+						"AttributeName": "gsi1sk",
+						"KeyType": "RANGE"
+					}
+				],
+				"Projection": {
+					"ProjectionType": "ALL"
+				}
+			},
+			{
+				"IndexName": "gsi2",
+				"KeySchema": [
+					{
+						"AttributeName": "gsi2pk",
+						"KeyType": "HASH"
+					},
+					{
+						"AttributeName": "gsi2sk",
+						"KeyType": "RANGE"
+					}
+				],
+				"Projection": {
+					"ProjectionType": "ALL"
+				}
+			}
+		]
+	},
+	"items": [
+		{
+			"data": {
+				"M": {
+					"createdAt": {
+						"S": "2026-12-29T18:39:33.066Z"
+					},
+					"number": {
+						"N": "1"
+					},
+					"notes": {
+						"S": "afora:enc:1:stored-a:cFEXwnAZkROKfJ1gZER41INbuSy5oc4bENWJiNreFSJYvl_1b0ptar2t"
+					},
+					"id": {
+						"S": "01a2c319-baca-7719-80f7-29710aa0d605"
+					},
+					"secret": {
+						"S": "afora:enc:1:stored-a:QK-P4SfbrRkoPCKt4RS1YLn09znS-M14qbPlVwhasrrU6VRVrNfJm2bHyAniFDrPqA4"
+					},
+					"title": {
+						"S": "São Paulo guide"
+					},
+					"body": {
+						"S": "São Paulo guide: a walking guide of p1"
+					},
+					"projectId": {
+						"S": "p1"
+					},
+					"slug": {
+						"S": "home"
+					}
+				}
+			},
+			"gsi1sk": {
+				"S": "3sao paulo guide\u0001\u000101a2c319-baca-7719-80f7-29710aa0d605"
+			},
+			"gsi2sk": {
+				"S": "1bff0000000000000\u000101a2c319-baca-7719-80f7-29710aa0d605"
+			},
+			"gsi1pk": {
+				"S": "I#DocRepository#byTitle#[\"p1\"]"
+			},
+			"sk": {
+				"S": "01a2c319-baca-7719-80f7-29710aa0d605"
+			},
+			"gsi2pk": {
+				"S": "I#DocRepository#byNumber#[\"p1\"]"
+			},
+			"pk": {
+				"S": "E#DocRepository"
+			},
+			"m": {
+				"S": "[\"projectId\",\"p1\",{\"slug\":\"\\\"home\\\"\"}]"
+			}
+		},
+		{
+			"data": {
+				"M": {
+					"createdAt": {
+						"S": "2026-12-29T18:39:33.171Z"
+					},
+					"number": {
+						"N": "2"
+					},
+					"id": {
+						"S": "01a2c319-bb33-77e7-858b-c48c062310ec"
+					},
+					"secret": {
+						"S": "afora:enc:1:stored-a:5HX6yddMZoKXVmwTCJSnmzoUpl3iDPVZfBUbFXmJhrUwZLNIC5WPyvyuqlHP2ibD_pah"
+					},
+					"title": {
+						"S": "Sao Tomé notes"
+					},
+					"body": {
+						"S": "Sao Tomé notes: a walking guide of p1"
+					},
+					"projectId": {
+						"S": "p1"
+					},
+					"slug": {
+						"S": "about"
+					}
+				}
+			},
+			"gsi1sk": {
+				"S": "3sao tome notes\u0001\u000101a2c319-bb33-77e7-858b-c48c062310ec"
+			},
+			"gsi2sk": {
+				"S": "1c000000000000000\u000101a2c319-bb33-77e7-858b-c48c062310ec"
+			},
+			"gsi1pk": {
+				"S": "I#DocRepository#byTitle#[\"p1\"]"
+			},
+			"sk": {
+				"S": "01a2c319-bb33-77e7-858b-c48c062310ec"
+			},
+			"gsi2pk": {
+				"S": "I#DocRepository#byNumber#[\"p1\"]"
+			},
+			"pk": {
+				"S": "E#DocRepository"
+			},
+			"m": {
+				"S": "[\"projectId\",\"p1\",{\"slug\":\"\\\"about\\\"\"}]"
+			}
+		},
+		{
+			"data": {
+				"M": {
+					"createdAt": {
+						"S": "2026-12-29T18:39:33.350Z"
+					},
+					"number": {
+						"N": "1"
+					},
+					"notes": {
+						"S": "afora:enc:1:stored-b:8K3vZ6fFW_jcCxLsUrtLFAO9zQdO5swkPzkdDA5SD7Cbnr0ou9Or-r79"
+					},
+					"id": {
+						"S": "01a2c319-bbe6-74fa-91c0-71c0ad4dd14c"
+					},
+					"secret": {
+						"S": "afora:enc:1:stored-b:D78yHxaKHa0DeNEJJHzKDVA-tjfFBwkUYvrizc5T1t8stO2FCrQ2xxmAGzOpyYGdNiU"
+					},
+					"title": {
+						"S": "São Paulo guide"
+					},
+					"body": {
+						"S": "São Paulo guide: a walking guide of p2"
+					},
+					"projectId": {
+						"S": "p2"
+					},
+					"slug": {
+						"S": "home"
+					}
+				}
+			},
+			"gsi1sk": {
+				"S": "3sao paulo guide\u0001\u000101a2c319-bbe6-74fa-91c0-71c0ad4dd14c"
+			},
+			"gsi2sk": {
+				"S": "1bff0000000000000\u000101a2c319-bbe6-74fa-91c0-71c0ad4dd14c"
+			},
+			"gsi1pk": {
+				"S": "I#DocRepository#byTitle#[\"p2\"]"
+			},
+			"sk": {
+				"S": "01a2c319-bbe6-74fa-91c0-71c0ad4dd14c"
+			},
+			"gsi2pk": {
+				"S": "I#DocRepository#byNumber#[\"p2\"]"
+			},
+			"pk": {
+				"S": "E#DocRepository"
+			},
+			"m": {
+				"S": "[\"projectId\",\"p2\",{\"slug\":\"\\\"home\\\"\"}]"
+			}
+		},
+		{
+			"data": {
+				"M": {
+					"createdAt": {
+						"S": "2026-12-29T18:39:33.391Z"
+					},
+					"number": {
+						"N": "2"
+					},
+					"id": {
+						"S": "01a2c319-bc0f-7521-848d-3c9c31c593ca"
+					},
+					"secret": {
+						"S": "afora:enc:1:stored-b:PNKLJeyrOrLHhWAo5Fqm93YOA4SubuP8VbuhBkZm09WhfUIVHr7ZNedOUwQj1_KW1nZ9"
+					},
+					"title": {
+						"S": "Sao Tomé notes"
+					},
+					"body": {
+						"S": "Sao Tomé notes: a walking guide of p2"
+					},
+					"projectId": {
+						"S": "p2"
+					},
+					"slug": {
+						"S": "about"
+					}
+				}
+			},
+			"gsi1sk": {
+				"S": "3sao tome notes\u0001\u000101a2c319-bc0f-7521-848d-3c9c31c593ca"
+			},
+			"gsi2sk": {
+				"S": "1c000000000000000\u000101a2c319-bc0f-7521-848d-3c9c31c593ca"
+			},
+			"gsi1pk": {
+				"S": "I#DocRepository#byTitle#[\"p2\"]"
+			},
+			"sk": {
+				"S": "01a2c319-bc0f-7521-848d-3c9c31c593ca"
+			},
+			"gsi2pk": {
+				"S": "I#DocRepository#byNumber#[\"p2\"]"
+			},
+			"pk": {
+				"S": "E#DocRepository"
+			},
+			"m": {
+				"S": "[\"projectId\",\"p2\",{\"slug\":\"\\\"about\\\"\"}]"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c319-baac-7137-a2ca-ba8e4fca28a2"
+			},
+			"pk": {
+				"S": "E#NoteRepository"
+			},
+			"data": {
+				"M": {
+					"createdAt": {
+						"S": "2026-12-29T18:39:33.036Z"
+					},
+					"$v": {
+						"N": "2"
+					},
+					"id": {
+						"S": "01a2c319-baac-7137-a2ca-ba8e4fca28a2"
+					},
+					"title": {
+						"S": "Olá"
+					},
+					"locale": {
+						"S": "en"
+					}
+				}
+			},
+			"m": {
+				"S": "{}"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c319-bab8-7508-af4f-b8f62c86da2a"
+			},
+			"pk": {
+				"S": "E#NoteRepository"
+			},
+			"data": {
+				"M": {
+					"createdAt": {
+						"S": "2026-12-29T18:39:33.048Z"
+					},
+					"$v": {
+						"N": "2"
+					},
+					"id": {
+						"S": "01a2c319-bab8-7508-af4f-b8f62c86da2a"
+					},
+					"title": {
+						"S": "Second"
+					},
+					"locale": {
+						"S": "pt"
+					}
+				}
+			},
+			"m": {
+				"S": "{}"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c319-ba13-726e-9d8e-960d644c4d28"
+			},
+			"pk": {
+				"S": "E#PostRepository"
+			},
+			"data": {
+				"M": {
+					"createdAt": {
+						"S": "2026-12-29T18:39:32.883Z"
+					},
+					"author": {
+						"S": "01a2c319-b3b5-71d5-8520-2c3068773e2f"
+					},
+					"id": {
+						"S": "01a2c319-ba13-726e-9d8e-960d644c4d28"
+					},
+					"title": {
+						"S": "First"
+					},
+					"seq": {
+						"N": "1"
+					},
+					"views": {
+						"N": "7"
+					},
+					"updatedAt": {
+						"S": "2026-12-29T18:39:32.942Z"
+					}
+				}
+			},
+			"gsi1sk": {
+				"S": "3First\u0001\u000101a2c319-ba13-726e-9d8e-960d644c4d28"
+			},
+			"m": {
+				"S": "{}"
+			},
+			"gsi1pk": {
+				"S": "I#PostRepository#byAuthor#[\"01a2c319-b3b5-71d5-8520-2c3068773e2f\"]"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c319-ba5d-71b9-b574-4667847df373"
+			},
+			"pk": {
+				"S": "E#PostRepository"
+			},
+			"data": {
+				"M": {
+					"createdAt": {
+						"S": "2026-12-29T18:39:32.957Z"
+					},
+					"id": {
+						"S": "01a2c319-ba5d-71b9-b574-4667847df373"
+					},
+					"title": {
+						"S": "Second"
+					},
+					"author": {
+						"S": "01a2c319-b3b5-71d5-8520-2c3068773e2f"
+					},
+					"views": {
+						"N": "2"
+					},
+					"seq": {
+						"N": "2"
+					}
+				}
+			},
+			"gsi1sk": {
+				"S": "3Second\u0001\u000101a2c319-ba5d-71b9-b574-4667847df373"
+			},
+			"m": {
+				"S": "{}"
+			},
+			"gsi1pk": {
+				"S": "I#PostRepository#byAuthor#[\"01a2c319-b3b5-71d5-8520-2c3068773e2f\"]"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c319-ba72-77f4-91d6-b070ce73031a"
+			},
+			"pk": {
+				"S": "E#PostRepository"
+			},
+			"data": {
+				"M": {
+					"createdAt": {
+						"S": "2026-12-29T18:39:32.978Z"
+					},
+					"id": {
+						"S": "01a2c319-ba72-77f4-91d6-b070ce73031a"
+					},
+					"title": {
+						"S": "Third"
+					},
+					"author": {
+						"S": "01a2c319-b4e5-728f-b48a-430778c8a1f3"
+					},
+					"views": {
+						"N": "0"
+					},
+					"seq": {
+						"N": "3"
+					}
+				}
+			},
+			"gsi1sk": {
+				"S": "3Third\u0001\u000101a2c319-ba72-77f4-91d6-b070ce73031a"
+			},
+			"m": {
+				"S": "{}"
+			},
+			"gsi1pk": {
+				"S": "I#PostRepository#byAuthor#[\"01a2c319-b4e5-728f-b48a-430778c8a1f3\"]"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c319-b3b5-71d5-8520-2c3068773e2f"
+			},
+			"pk": {
+				"S": "E#UserRepository"
+			},
+			"data": {
+				"M": {
+					"address": {
+						"M": {
+							"zip": {
+								"S": "50000-000"
+							},
+							"city": {
+								"S": "Recife"
+							}
+						}
+					},
+					"active": {
+						"BOOL": true
+					},
+					"version": {
+						"N": "1"
+					},
+					"tags": {
+						"L": [
+							{
+								"S": "a"
+							},
+							{
+								"S": "é ç"
+							},
+							{
+								"S": ""
+							}
+						]
+					},
+					"bornAt": {
+						"S": "1995-04-01T12:00:00.000Z"
+					},
+					"createdAt": {
+						"S": "2026-12-29T18:39:31.253Z"
+					},
+					"password": {
+						"S": "$argon2id$v=19$m=65536,t=2,p=1$pEkvDNKbdXfzACiI2LBOLtzDwe0SBi78MVMO4PS0kXI$j9PE3gJmvHq+xaC8MawYyLzNbvu9nEFz80gXeEfQcEA"
+					},
+					"balance": {
+						"N": "10.5"
+					},
+					"phone": {
+						"S": "+55 81 00000-0000"
+					},
+					"name": {
+						"S": "Ana"
+					},
+					"nickname": {
+						"S": "aninha"
+					},
+					"id": {
+						"S": "01a2c319-b3b5-71d5-8520-2c3068773e2f"
+					},
+					"slug": {
+						"S": "ana"
+					},
+					"age": {
+						"N": "31"
+					},
+					"email": {
+						"S": "ana@example.com"
+					}
+				}
+			},
+			"m": {
+				"S": "{\"slug\":\"\\\"ana\\\"\",\"email\":\"\\\"ana@example.com\\\"\"}"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c319-b4e5-728f-b48a-430778c8a1f3"
+			},
+			"pk": {
+				"S": "E#UserRepository"
+			},
+			"data": {
+				"M": {
+					"createdAt": {
+						"S": "2026-12-29T18:39:31.557Z"
+					},
+					"password": {
+						"S": "$argon2id$v=19$m=65536,t=2,p=1$CmdQ7il4g0PPUywEkbCTKdJfoJKkhPY2oJOR3XQkgYQ$UQF87rCczoeXzUCRZkMRzqM12Pizl4ulOYJJ/tU+O80"
+					},
+					"name": {
+						"S": "Bia"
+					},
+					"id": {
+						"S": "01a2c319-b4e5-728f-b48a-430778c8a1f3"
+					},
+					"version": {
+						"N": "1"
+					},
+					"slug": {
+						"S": "bia"
+					},
+					"age": {
+						"N": "25"
+					},
+					"email": {
+						"S": "bia@example.com"
+					},
+					"tags": {
+						"L": []
+					}
+				}
+			},
+			"m": {
+				"S": "{\"slug\":\"\\\"bia\\\"\",\"email\":\"\\\"bia@example.com\\\"\"}"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c319-b676-76e6-8123-99759024d664"
+			},
+			"pk": {
+				"S": "E#UserRepository"
+			},
+			"data": {
+				"M": {
+					"createdAt": {
+						"S": "2026-12-29T18:39:31.958Z"
+					},
+					"password": {
+						"S": "$argon2id$v=19$m=65536,t=2,p=1$QCynRWksOMPCA4Gx0Q4hBslBYSSnyDjwtgHkKGPZVtU$JuSzADA0U6hStpQX+Jl3WMBhRahU/OwpIRRmLkDmSek"
+					},
+					"name": {
+						"S": "Caio Lima"
+					},
+					"id": {
+						"S": "01a2c319-b676-76e6-8123-99759024d664"
+					},
+					"version": {
+						"N": "2"
+					},
+					"slug": {
+						"S": "caio"
+					},
+					"email": {
+						"S": "caio@example.com"
+					},
+					"tags": {
+						"L": []
+					},
+					"updatedAt": {
+						"S": "2026-12-29T18:39:32.807Z"
+					}
+				}
+			},
+			"m": {
+				"S": "{\"slug\":\"\\\"caio\\\"\",\"email\":\"\\\"caio@example.com\\\"\"}"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c319-b7a5-731f-a15b-c1c035b094b0"
+			},
+			"pk": {
+				"S": "E#UserRepository"
+			},
+			"data": {
+				"M": {
+					"createdAt": {
+						"S": "2026-12-29T18:39:32.261Z"
+					},
+					"password": {
+						"S": "$argon2id$v=19$m=65536,t=2,p=1$qbbEoo+ItBIXSVjyaq69RMg4PiS5253+yRLMcYt5C28$zs3tyGOVq3R2e0xH2dvfXQTX1NcVQPzQ+NIIisLFPQY"
+					},
+					"name": {
+						"S": "Duda"
+					},
+					"id": {
+						"S": "01a2c319-b7a5-731f-a15b-c1c035b094b0"
+					},
+					"version": {
+						"N": "3"
+					},
+					"slug": {
+						"S": "duda"
+					},
+					"age": {
+						"N": "40"
+					},
+					"email": {
+						"S": "duda@example.com"
+					},
+					"tags": {
+						"L": []
+					},
+					"updatedAt": {
+						"S": "2026-12-29T18:39:32.865Z"
+					}
+				}
+			},
+			"m": {
+				"S": "{\"slug\":\"\\\"duda\\\"\",\"email\":\"\\\"duda@example.com\\\"\"}"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c319-b9ac-75a3-8adf-7f8f676537ca"
+			},
+			"pk": {
+				"S": "E#UserRepository"
+			},
+			"data": {
+				"M": {
+					"createdAt": {
+						"S": "2026-12-29T18:39:32.780Z"
+					},
+					"password": {
+						"S": "$argon2id$v=19$m=65536,t=2,p=1$+Pg7TnZfHD2ajA8PkRNmtcwsX8HIzsc9uo+Gg3AKjPU$C8McQnImO/LlPBnMWFZBI4MBL/p0s7MR6yEcgJKoBA0"
+					},
+					"deletedAt": {
+						"S": "2026-12-29T18:39:32.827Z"
+					},
+					"name": {
+						"S": "Eva"
+					},
+					"id": {
+						"S": "01a2c319-b9ac-75a3-8adf-7f8f676537ca"
+					},
+					"version": {
+						"N": "2"
+					},
+					"slug": {
+						"S": "eva"
+					},
+					"age": {
+						"N": "19"
+					},
+					"email": {
+						"S": "eva@example.com"
+					},
+					"tags": {
+						"L": []
+					}
+				}
+			},
+			"m": {
+				"S": "{\"slug\":\"\\\"eva\\\"\",\"email\":\"\\\"eva@example.com\\\"\"}"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c319-ba87-751d-9b9d-d86972a57508"
+			},
+			"pk": {
+				"S": "E#VoucherRepository"
+			},
+			"data": {
+				"M": {
+					"createdAt": {
+						"S": "2026-12-29T18:39:32.999Z"
+					},
+					"until": {
+						"S": "2100-01-01T00:00:00.000Z"
+					},
+					"id": {
+						"S": "01a2c319-ba87-751d-9b9d-d86972a57508"
+					},
+					"code": {
+						"S": "LIVE"
+					}
+				}
+			},
+			"m": {
+				"S": "{\"code\":\"\\\"LIVE\\\"\"}"
+			}
+		},
+		{
+			"sk": {
+				"S": "01a2c319-ba92-7480-a251-f7c0863a7b08"
+			},
+			"pk": {
+				"S": "E#VoucherRepository"
+			},
+			"data": {
+				"M": {
+					"createdAt": {
+						"S": "2026-12-29T18:39:33.010Z"
+					},
+					"until": {
+						"S": "2000-01-01T00:00:00.000Z"
+					},
+					"id": {
+						"S": "01a2c319-ba92-7480-a251-f7c0863a7b08"
+					},
+					"code": {
+						"S": "OVER"
+					}
+				}
+			},
+			"m": {
+				"S": "{\"code\":\"\\\"OVER\\\"\"}"
+			}
+		},
+		{
+			"sk": {
+				"S": "n"
+			},
+			"n": {
+				"N": "3"
+			},
+			"pk": {
+				"S": "S#[\"DocRepository\",\"[\\\"number\\\",[[\\\"projectId\\\",\\\"p1\\\"]]]\"]"
+			}
+		},
+		{
+			"sk": {
+				"S": "n"
+			},
+			"n": {
+				"N": "3"
+			},
+			"pk": {
+				"S": "S#[\"DocRepository\",\"[\\\"number\\\",[[\\\"projectId\\\",\\\"p2\\\"]]]\"]"
+			}
+		},
+		{
+			"sk": {
+				"S": "n"
+			},
+			"pk": {
+				"S": "S#[\"DocRepository\",[\"number\",[\"projectId\"]]]"
+			}
+		},
+		{
+			"sk": {
+				"S": "n"
+			},
+			"filled": {
+				"BOOL": true
+			},
+			"pk": {
+				"S": "S#[\"DocRepository\",[\"text\",\"byTitle\",\"gsi1\",\"title\",\"projectId\"]]"
+			}
+		},
+		{
+			"sk": {
+				"S": "n"
+			},
+			"n": {
+				"N": "3"
+			},
+			"pk": {
+				"S": "S#[\"PostRepository\",\"[\\\"seq\\\",[]]\"]"
+			}
+		},
+		{
+			"sk": {
+				"S": "n"
+			},
+			"pk": {
+				"S": "S#[\"PostRepository\",[\"seq\",[]]]"
+			}
+		},
+		{
+			"sk": {
+				"S": "\"about\""
+			},
+			"pk": {
+				"S": "T#[\"DocRepository\",\"slug\",\"projectId\",\"p1\"]"
+			},
+			"id": {
+				"S": "01a2c319-bb33-77e7-858b-c48c062310ec"
+			}
+		},
+		{
+			"sk": {
+				"S": "\"home\""
+			},
+			"pk": {
+				"S": "T#[\"DocRepository\",\"slug\",\"projectId\",\"p1\"]"
+			},
+			"id": {
+				"S": "01a2c319-baca-7719-80f7-29710aa0d605"
+			}
+		},
+		{
+			"sk": {
+				"S": "\"about\""
+			},
+			"pk": {
+				"S": "T#[\"DocRepository\",\"slug\",\"projectId\",\"p2\"]"
+			},
+			"id": {
+				"S": "01a2c319-bc0f-7521-848d-3c9c31c593ca"
+			}
+		},
+		{
+			"sk": {
+				"S": "\"home\""
+			},
+			"pk": {
+				"S": "T#[\"DocRepository\",\"slug\",\"projectId\",\"p2\"]"
+			},
+			"id": {
+				"S": "01a2c319-bbe6-74fa-91c0-71c0ad4dd14c"
+			}
+		},
+		{
+			"sk": {
+				"S": "\"ana@example.com\""
+			},
+			"pk": {
+				"S": "U#UserRepository#email"
+			},
+			"id": {
+				"S": "01a2c319-b3b5-71d5-8520-2c3068773e2f"
+			}
+		},
+		{
+			"sk": {
+				"S": "\"bia@example.com\""
+			},
+			"pk": {
+				"S": "U#UserRepository#email"
+			},
+			"id": {
+				"S": "01a2c319-b4e5-728f-b48a-430778c8a1f3"
+			}
+		},
+		{
+			"sk": {
+				"S": "\"caio@example.com\""
+			},
+			"pk": {
+				"S": "U#UserRepository#email"
+			},
+			"id": {
+				"S": "01a2c319-b676-76e6-8123-99759024d664"
+			}
+		},
+		{
+			"sk": {
+				"S": "\"duda@example.com\""
+			},
+			"pk": {
+				"S": "U#UserRepository#email"
+			},
+			"id": {
+				"S": "01a2c319-b7a5-731f-a15b-c1c035b094b0"
+			}
+		},
+		{
+			"sk": {
+				"S": "\"eva@example.com\""
+			},
+			"pk": {
+				"S": "U#UserRepository#email"
+			},
+			"id": {
+				"S": "01a2c319-b9ac-75a3-8adf-7f8f676537ca"
+			}
+		},
+		{
+			"sk": {
+				"S": "\"ana\""
+			},
+			"pk": {
+				"S": "U#UserRepository#slug"
+			},
+			"id": {
+				"S": "01a2c319-b3b5-71d5-8520-2c3068773e2f"
+			}
+		},
+		{
+			"sk": {
+				"S": "\"bia\""
+			},
+			"pk": {
+				"S": "U#UserRepository#slug"
+			},
+			"id": {
+				"S": "01a2c319-b4e5-728f-b48a-430778c8a1f3"
+			}
+		},
+		{
+			"sk": {
+				"S": "\"caio\""
+			},
+			"pk": {
+				"S": "U#UserRepository#slug"
+			},
+			"id": {
+				"S": "01a2c319-b676-76e6-8123-99759024d664"
+			}
+		},
+		{
+			"sk": {
+				"S": "\"duda\""
+			},
+			"pk": {
+				"S": "U#UserRepository#slug"
+			},
+			"id": {
+				"S": "01a2c319-b7a5-731f-a15b-c1c035b094b0"
+			}
+		},
+		{
+			"sk": {
+				"S": "\"eva\""
+			},
+			"pk": {
+				"S": "U#UserRepository#slug"
+			},
+			"id": {
+				"S": "01a2c319-b9ac-75a3-8adf-7f8f676537ca"
+			}
+		},
+		{
+			"sk": {
+				"S": "\"LIVE\""
+			},
+			"pk": {
+				"S": "U#VoucherRepository#code"
+			},
+			"id": {
+				"S": "01a2c319-ba87-751d-9b9d-d86972a57508"
+			}
+		},
+		{
+			"sk": {
+				"S": "\"OVER\""
+			},
+			"pk": {
+				"S": "U#VoucherRepository#code"
+			},
+			"id": {
+				"S": "01a2c319-ba92-7480-a251-f7c0863a7b08"
+			}
+		}
+	]
+}
