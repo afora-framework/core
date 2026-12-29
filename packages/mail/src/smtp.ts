@@ -1,10 +1,8 @@
 /**
- * `@afora/mail/smtp`: a mail service over SMTP, **experimental**. It is
- * promoted to stable when `mailContract` also passes against a real SMTP
- * server in CI (the `integration` job of `.github/workflows/ci.yml`, with
- * Mailpit over STARTTLS and AUTH), and not only against the scripted
- * server of the tests. Until then its options and behavior may change in
- * any release.
+ * `@afora/mail/smtp`: a mail service over SMTP. `mailContract` runs against a
+ * real server (Mailpit, with STARTTLS and with implicit TLS) in the required
+ * `mail-smtp` job of `.github/workflows/ci.yml`. It has not run against a
+ * hosted provider. See the limits in `docs/mail.md`.
  *
  * `node:net` and `node:tls` are looked up when a message is sent, so the
  * module loads anywhere; sending throws `MailTransportFailed` on a runtime
@@ -12,6 +10,7 @@
  */
 import { blueprintOf, environmentOf, type ServiceFactory } from "@afora/core";
 import { serviceFactoryOf } from "@afora/core/adapters";
+import { checkMail } from "./checks";
 import { InvalidMailOptions } from "./exceptions";
 import { checkLimits, mailServiceOf } from "./service";
 import {
@@ -59,7 +58,12 @@ export interface SmtpMailOptions {
 	};
 	/** The name the client gives in `EHLO`; `localhost` by default. */
 	readonly name?: string;
-	/** Milliseconds to wait for each reply; 30000 by default. */
+	/**
+	 * Milliseconds to wait for each reply; 30000 by default. There is no
+	 * deadline for the whole send. The wait for the reply that accepts the
+	 * message covers its upload too: raise it for large attachments. At most
+	 * 2147483647.
+	 */
 	readonly timeout?: number;
 	/** The limits of the checks before sending. */
 	readonly limits?: Partial<MailLimits>;
@@ -74,12 +78,53 @@ const invalid = (reason: string): never => {
 	throw new InvalidMailOptions({ source: "smtpMail", details: { reason } });
 };
 
+/** The largest delay a timer holds; a larger one fires at once. */
+const MAX_TIMEOUT = 2_147_483_647;
+const OPTION_KEYS = [
+	"host",
+	"port",
+	"secure",
+	"auth",
+	"from",
+	"insecure",
+	"tls",
+	"name",
+	"timeout",
+	"limits",
+];
+
+/** Refuses a key of `value` that is none of `keys`, by its name. */
+function onlyKnown(value: unknown, keys: readonly string[], prefix = ""): void {
+	if (typeof value !== "object" || value === null) return;
+	const unknown = Object.keys(value).find((key) => !keys.includes(key));
+	if (unknown !== undefined)
+		invalid(`smtpMail takes no "${prefix}${unknown}".`);
+}
+
+/** Refuses a default sender no message could be sent from. */
+function checkFrom(from: MailAddress): void {
+	const { issues = [] } = checkMail(
+		{ to: "to@example.com", subject: "", text: "" },
+		{ from },
+	);
+	if (issues.some((issue) => issue.path[0] === "from")) {
+		invalid("from must be an email address, or { name, address }.");
+	}
+}
+
 /** The options checked and with their defaults; throws `InvalidMailOptions`. */
 function configOf(options: SmtpMailOptions): SmtpConfig {
 	if (typeof options !== "object" || options === null) {
 		invalid("smtpMail takes an object of options.");
 	}
+	onlyKnown(options, OPTION_KEYS);
 	const { host, port, secure = false, insecure = false, tls = {} } = options;
+	if (typeof tls !== "object" || tls === null || Array.isArray(tls)) {
+		invalid("tls must be an object.");
+	}
+	onlyKnown(tls, ["ca", "servername"], "tls.");
+	onlyKnown(options.auth, ["user", "pass"], "auth.");
+	if (options.from !== undefined) checkFrom(options.from);
 	const name = options.name ?? "localhost";
 	const timeout = options.timeout ?? 30_000;
 	if (typeof host !== "string" || !HOST.test(host)) {
@@ -96,8 +141,8 @@ function configOf(options: SmtpMailOptions): SmtpConfig {
 	if (typeof name !== "string" || !EHLO_NAME.test(name)) {
 		invalid("name must be a domain name or an address in brackets.");
 	}
-	if (!Number.isInteger(timeout) || timeout < 1) {
-		invalid("timeout must be a positive integer of milliseconds.");
+	if (!Number.isInteger(timeout) || timeout < 1 || timeout > MAX_TIMEOUT) {
+		invalid(`timeout must be an integer of 1 to ${MAX_TIMEOUT} milliseconds.`);
 	}
 	const ca = tls.ca;
 	if (
@@ -140,7 +185,11 @@ function configOf(options: SmtpMailOptions): SmtpConfig {
  * is verified. The user and password come from an environment of the
  * process variables `auth` names, never from the options. Options are
  * checked here (`InvalidMailOptions`); a message is checked before any
- * connection opens (`InvalidMail`). Experimental.
+ * connection opens (`InvalidMail`).
+ *
+ * The adapter does not retry. When the connection is lost or times out after
+ * the message was written, it is not known whether the server accepted it:
+ * sending again may deliver it twice.
  *
  * @example
  * ```ts
@@ -223,7 +272,7 @@ export const services = [
 		export: "smtpMail",
 		methods: { send: 1 },
 		description:
-			"A mail service over SMTP with TLS required, implicit or by STARTTLS (experimental). The user and password are read from the process variables auth names.",
+			"A mail service over SMTP with TLS required, implicit or by STARTTLS. The user and password come from the process variables auth names.",
 		options: {
 			type: "object",
 			additionalProperties: false,
@@ -254,7 +303,7 @@ export const services = [
 					},
 				},
 				name: { type: "string" },
-				timeout: { type: "integer", minimum: 1 },
+				timeout: { type: "integer", minimum: 1, maximum: MAX_TIMEOUT },
 				limits: {
 					type: "object",
 					additionalProperties: false,
