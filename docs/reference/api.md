@@ -6865,7 +6865,7 @@ What a number of a sequence is counted by, as `sequenceCounterOf` gives it.
 How `describe` gives a service: the application that declared it and,
 for a factory made by `serviceFactoryOf`, `kind: "catalog"` with the name
 a catalog knows it by (`use`) and its JSON options. A factory written by
-hand has no `kind`.
+hand has no `kind`, and has `methods` when `serviceWithMethodsOf` made it.
 
 ### ServiceFactorySettings
 
@@ -7510,7 +7510,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 373 exports.
+Tier: experimental (may change in any release). 375 exports.
 
 ### AbstractProperty
 
@@ -7741,6 +7741,16 @@ The type of {@link CurrentDelivery}.
 *interface* · tier: experimental · `import type { CurrentDeliveryInfo } from "@afora/core/experimental"`
 
 The delivery a use case runs for: the same `id` on every attempt.
+
+### DeclaredServiceMethods
+
+*type* · tier: experimental · `import type { DeclaredServiceMethods } from "@afora/core/experimental"`
+
+The methods of a service and how many arguments each takes: a count, or
+`[fewest, most]`. Only the functions the value has, and of a union those
+every member has; an optional one counts, and so does one that only some
+object literals of an inferred return have, which TypeScript makes
+optional. A value that is `any` or `unknown` accepts any name.
 
 ### Delivery
 
@@ -10211,6 +10221,31 @@ The path of the first sensitive key of `blueprint`, at any depth of
 blueprints, lists, variants and records; `undefined` when it has none.
 Sensitive is what a record or a response of it would mask, and what the
 input of a standard use case takes as a secret. With `only`, looks below those keys of `blueprint` alone.
+
+### serviceWithMethodsOf
+
+*function* · tier: experimental · `import { serviceWithMethodsOf } from "@afora/core/experimental"`
+
+A service factory written by hand that says which methods its value has
+and how many arguments each takes. It makes the same value as `factory`,
+and `describe()` gives the service as `{ from, methods }`, so it can be
+written in an `afora.json` (`{ "import": ..., "methods": {...} }`), where
+`check` verifies each `service` step against them. A factory of
+{@link serviceFactoryOf} is described this way too, not as one of the
+catalog.
+
+**Throws** {
+
+**Example**
+
+```ts
+import { serviceWithMethodsOf } from "@afora/core/experimental";
+
+const search = serviceWithMethodsOf(
+	() => ({ index: (title: string) => title }),
+	{ index: 1 },
+);
+```
 
 ### sitemap
 

@@ -1333,8 +1333,20 @@ export interface ServiceUseSpec {
 	readonly options?: Readonly<Record<string, unknown>>;
 }
 
+/** A service whose factory is written by hand. */
+export interface ServiceImportSpec extends ImportRef {
+	/**
+	 * Experimental. The methods of its value and how many arguments each
+	 * takes, a count or `[fewest, most]`, which `check` verifies the `service`
+	 * steps against.
+	 */
+	readonly methods?: Readonly<
+		Record<string, number | readonly [number, number]>
+	>;
+}
+
 /** A service: its factory written by hand, or a builder of the catalog. */
-export type ServiceSpec = ImportRef | ServiceUseSpec;
+export type ServiceSpec = ServiceImportSpec | ServiceUseSpec;
 
 /** An environment variable the generated code reads at each call: credentials never sit in a spec. */
 export interface EnvRef {

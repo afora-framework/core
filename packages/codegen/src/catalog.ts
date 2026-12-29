@@ -616,7 +616,7 @@ const GENERIC_OPTIONS: Readonly<Record<string, readonly string[]>> = {
 	import: IMPORT_OPTIONS,
 	importRun: IMPORT_OPTIONS,
 	transferStatus: ["owner", "requester", "storage"],
-	update: ["as", "owner", "omit", "relations", ...GENERIC_HOOKS],
+	update: ["as", "owner", "omit", "relations", "clear", ...GENERIC_HOOKS],
 	delete: ["as", "owner", ...GENERIC_HOOKS],
 	restore: ["as", "owner", ...GENERIC_HOOKS],
 	publish: ["as", "owner", "set", ...GENERIC_HOOKS],

@@ -4,6 +4,7 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 
 ## Entities and records
 
+- **`clear: "empty"` of the standard `update` does not reach a localized key,** nor one that holds a list or an object: `null` clears those. The OpenAPI document describes the input as the value or `null`, not the empty text it also takes. It clears no blank text, and has no `trim`. See [the standard use cases](std-use-cases.md).
 - **A record is not spreadable.** `{ ...user }` is `{}` and `Object.keys(user)` is `[]`. Use `toJSON()` or read the keys. See [Records](records.md).
 - **A record plugin's class cannot use private (`#`) members.** Its constructor does not run for the record either. See [Records](records.md#plugins).
 
@@ -90,6 +91,7 @@ See [Localized fields](localized.md).
 
 ## Commands, events and delivery
 
+- **The answer of a job is not kept.** A scheduled run logs only the finite numbers at the top of it, and none when its queue has a backend. See [Schedules](schedules.md#what-you-can-see).
 - **`transaction` applies to a whole command,** reads included, and every repository it reaches must share one provider. Put the use cases that write to several aggregates in a command of their own. See [Commands](commands.md).
 - **On Postgres a transaction runs at read committed,** so two calls can read the same count. Lock the row the limit belongs to, or use a unique key. See [Commands](commands.md).
 - **By default an event is handled after the commit, so a process that stops in between loses it.** Where an event must not be lost, use [`outboxEvents`](recipes/outbox.md) (experimental).
@@ -153,6 +155,8 @@ See [Localized fields](localized.md).
 - **The docs indexes of older versions stay** in `.afora/rag` until you delete them. See [Search by meaning](../packages/mcp/README.md#search-by-meaning).
 - **The hits of the project name the file, not the line,** and a section of the docs longer than the model reads is matched by meaning from its start only. See [Search by meaning](../packages/mcp/README.md#search-by-meaning).
 
+
+- **`check` knows the methods of a service only when they are listed,** in `methods` beside `import` or in the catalog entry of `use`. Without them, for a [remote](afora-json.md#deployed-applications-as-services) or for a `use` inherited through `extends`, the compiler alone checks a `service` step, and the types of its arguments are its work in every case. See [Calling a service from a step](afora-json.md#calling-a-service-from-a-step).
 
 ## Sitemap and feed
 
@@ -297,13 +301,14 @@ Of [`@afora/payments/plans`](plans-and-seats.md):
 - **Two versions per run.** The control and the ref's core: the weekly run uses `dev`, a release pull request its head. Peer ranges are not judged: the built packages are forced over them ([peer ranges](../VERSIONING.md#channels)).
 - **Only the packages built from this repository are replaced.** A listed package that needs another `@afora/*` package is reported as one that [cannot be tested here](../CONTRIBUTING.md#listing-a-package-in-the-ecosystem-check) and blocks nothing.
 - **Flakiness is retried once**, not detected: a test that fails twice by chance reads as a failure ([outcomes](../CONTRIBUTING.md#listing-a-package-in-the-ecosystem-check)).
-- **`examples/agent-built` is not listed.** Its tests import the sources of this repository, so it [cannot be listed](../CONTRIBUTING.md#listing-a-package-in-the-ecosystem-check).
+- **`examples/agent-built` is not listed.** Its `package.json` declares no `@afora/*` package, and its `tsconfig.json` and tests point at the sources of this repository, so a pinned `ref` of it would test the sources of that `ref`, not the next core. It [cannot be listed](../CONTRIBUTING.md#listing-a-package-in-the-ecosystem-check) as it is.
 - **The weekly run starts from `main`.** Until the check is there, only a pull request runs it ([releases](../CONTRIBUTING.md#releases)).
 
 ## Stability
 
 An experimental part may change in any release, outside [the compatibility policy](../VERSIONING.md#what-is-not-the-contract). Pin the version if you depend on one. [API tiers](api-tiers.md) lists the tier of every export.
 
+- **A quiet `check` does not mean a supported version.** It asks no registry and knows only the end dates its `@afora/codegen` was published with, so an installation is usually never told that its line ended later. It warns on a patch published after that, or when the `check` that runs is newer than the project's core allows (`npx`, a global install). See [The warning of `check`](../VERSIONING.md#the-warning-of-check).
 - **`check` sees only the experimental parts a spec names.** A TypeScript export of an experimental entry used by hand is not told, nor is an application with no `afora.json`, outgoing webhooks, a repository action such as `aggregate` or `patchMany` that no step runs, or what code of your own does. A package that is not installed (or `--no-discover`) has no catalog, so its entries are not known. See [Experimental parts](afora-json.md#experimental-parts).
 - **A level is of a package entry, not of each export.** `@afora/storage` and its `./testing` are stable entries with experimental exports, which their pages say. See [Maturity](../VERSIONING.md#maturity).
 - **Experimental in the core:** [feature flags](flags.md), [formulas](formulas.md), [teams](teams.md), [full-text search](repositories.md#full-text-search), [`aggregate`](repositories.md#aggregate), [writes over many rows](repositories.md#writes-over-many-rows), jobs, schedules, deliveries, subscriptions and idempotency ([#670](https://github.com/afora-framework/core/issues/670), [tiers](api-tiers.md)), outgoing webhooks, the newer [accounts features](auth.md) (password reset, verified email, the sessions of a caller, the second factor, API keys, sign-in with an identity provider), [encrypted keys](entities.md#encrypted-keys), the [audit log](audit.md), [export and import](std-use-cases.md#files-export-and-import), [queues with a backend](jobs.md#a-queue-outside-the-database), [messages from another system](queue-messages.md), [presentation](presentation.md), `limits` and `attempts`, views and `include`, and the newer [forms of steps](use-cases.md).

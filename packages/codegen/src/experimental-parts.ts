@@ -258,12 +258,16 @@ export const PART_DETECTORS: Readonly<
 	limits: inSection("useCases", keyOf("limits")),
 	live: inSection("useCases", keyOf("live")),
 	parts: inSection("useCases", keyOf("parts")),
-	steps: inSection("useCases", (useCase) => {
-		const found = everyStepOf(useCase.implementation).find(({ step }) =>
-			newStep(step),
-		);
-		return found && ["implementation", ...found.path];
-	}),
+	steps: firstOf(
+		inSection("useCases", (useCase) => {
+			const found = everyStepOf(useCase.implementation).find(({ step }) =>
+				newStep(step),
+			);
+			return found && ["implementation", ...found.path];
+		}),
+		// the methods a service declares, for its `service` steps
+		inSection("services", keyOf("methods")),
+	),
 	account: firstOf(
 		standard(ACCOUNT, {
 			login: ["attempts", "verified", "device", "factors"],

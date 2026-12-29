@@ -108,7 +108,9 @@ const BUDGET = {
 		// Raised from 28_122 with `experimental` (#695) and `events.onRestore` (#913).
 		// Raised from 28_242 with `access.secondFactor` (#668).
 		// Raised with the standard use case `report` and `give` on an include (#663).
-		"afora://spec/schema": 28_395,
+		// Raised from 28_304 with `methods` of a service (#356).
+		// Raised from 28_416 with the standard use case `report` and `give` on an include (#663).
+		"afora://spec/schema": 28_507,
 		// Raised from 6_100 with the kind `holds` (#363).
 		// Raised from 6_110 with the kind `sequence` (#353).
 		// Raised from 6_180 with the plugin and the three use cases of the email link (#560).
