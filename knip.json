@@ -172,6 +172,7 @@
 				"src/index.ts",
 				"src/testing.ts",
 				"src/std.ts",
+				"src/s3.ts",
 				"src/images.ts",
 				"src/images/sharp.ts",
 				"tests/sharp-node.entry.ts",

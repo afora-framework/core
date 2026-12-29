@@ -159,6 +159,7 @@
 		"test:stored": "bun install --frozen-lockfile --ignore-scripts --cwd tests/stored/recorders/27.1.0-rc.4 && bun test ./tests/stored --timeout 120000",
 		"test:release": "bun test ./scripts/release-channel.test.ts",
 		"test:packages": "bun test ./scripts/packages.test.ts ./scripts/maturity.test.ts",
+		"test:ecosystem": "bun test ./scripts/ecosystem.test.ts",
 		"test:examples-index": "bun test ./scripts/examples.test.ts",
 		"release:version": "bun scripts/release-channel.ts version"
 	},
