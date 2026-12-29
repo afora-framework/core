@@ -200,3 +200,95 @@ test("application binding preserves deletion mode and describes it", async () =>
 	expect(await App.repositories.Items.count()).toBe(0);
 	expect(await App.repositories.Items.findById(item.id)).toBeUndefined();
 });
+
+test.each([false, true])(
+	"a rejected row stays deleted (#913)",
+	async (versioned) => {
+		class Row extends entityOf(
+			blueprintOf((ctx) => ({ name: ctx.string })),
+			{ versioned },
+		) {}
+		const provider = inMemoryProvider();
+		let stored: Record<string, unknown> | undefined;
+		let updates = 0;
+		let outdated = false;
+		const Rows = repositoryOf({
+			entity: Row,
+			actions: ["create", "delete", "restore"],
+			deletion: "soft",
+			provider: {
+				...provider,
+				// the row as an older version of the class left it
+				findOne: async (context, query) => {
+					const found = await provider.findOne?.(context, query);
+					stored =
+						found === undefined || !outdated ? found : { ...found, gone: 1 };
+					return stored as typeof found;
+				},
+				update: async (context, data, options) => {
+					updates += 1;
+					await provider.update?.(context, data, options);
+				},
+			},
+		});
+		const row = await Rows.create({ name: "a" });
+		await Rows.delete(row.id);
+		updates = 0;
+		outdated = true;
+		await expect(Rows.restore(row.id)).rejects.toMatchObject({
+			name: "InvalidRepositoryData",
+		});
+		expect(updates).toBe(0);
+		expect(stored?.deletedAt).toBeDefined();
+	},
+);
+
+test("a missing relation writes nothing (#913)", async () => {
+	const provider = inMemoryProvider();
+	const Items = repositoryOf({
+		entity: Item,
+		actions,
+		provider,
+		deletion: "hard",
+	});
+	class Holder extends entityOf(blueprintOf(() => ({ item: Item }))) {}
+	let updates = 0;
+	const Holders = repositoryOf({
+		entity: Holder,
+		actions: ["create", "delete", "restore"],
+		relations: [Items],
+		deletion: "soft",
+		provider: {
+			...provider,
+			update: async (context, data, options) => {
+				updates += 1;
+				await provider.update?.(context, data, options);
+			},
+		},
+	});
+	const item = await Items.create({ name: "a", email: "a@example.com" });
+	const holder = await Holders.create({ item });
+	await Holders.delete(holder.id);
+	await Items.delete(item);
+	updates = 0;
+	await expect(Holders.restore(holder.id)).rejects.toMatchObject({
+		name: "InvalidRepositoryData",
+	});
+	expect(updates).toBe(0);
+});
+
+test("restore gives the version it wrote (#913)", async () => {
+	class Row extends entityOf(
+		blueprintOf((ctx) => ({ name: ctx.string })),
+		{ versioned: true },
+	) {}
+	const Rows = repositoryOf({
+		entity: Row,
+		actions: ["create", "delete", "restore", "findById"],
+		deletion: "soft",
+	});
+	const row = await Rows.create({ name: "a" });
+	await Rows.delete(row.id);
+	const restored = await Rows.restore(row.id);
+	expect(restored.version).toBe((await Rows.findById(row.id))?.version);
+});
