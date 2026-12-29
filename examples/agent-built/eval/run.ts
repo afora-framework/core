@@ -69,6 +69,8 @@ export interface RunMeta {
 	readonly failure?: string;
 	/** What an afora run was given in its prompt (`"context"`): `full` (guide and catalog) when it names none; `code` is the guide in code mode. */
 	readonly context?: Context;
+	/** The variant of the run (`"formulas"`), from brief 6. */
+	readonly formulas?: "on" | "off";
 	/** A cold run: the first tool of the server's list (`"entryTool"`). */
 	readonly entryTool?: string;
 	/** A cold run: whether it called `entryTool` before any `afora_docs` call, a call the loop rejected included (eval/cold.ts). */
@@ -144,6 +146,9 @@ export async function metaOf(dir: string): Promise<RunMeta> {
 		scripted: json.scripted === true,
 		...(typeof json.error === "string" ? { failure: json.error } : {}),
 		...(isContext(json.context) ? { context: json.context } : {}),
+		...(json.formulas === "on" || json.formulas === "off"
+			? { formulas: json.formulas }
+			: {}),
 		...coldOf(json),
 		...(typeof json.unparsedInputs === "number"
 			? { unparsedInputs: json.unparsedInputs }
@@ -470,6 +475,7 @@ export async function evaluateAfora(
 				db: meta.db,
 				brief: meta.brief,
 				repairs: repairsOf(meta),
+				...(meta.formulas === "off" ? { formulas: "off" as const } : {}),
 			}),
 		);
 		const left = Math.max(1_000, timeoutMs - (Date.now() - started));

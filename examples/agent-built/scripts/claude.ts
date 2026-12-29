@@ -197,6 +197,10 @@ export interface ScriptedRunJson {
 		readonly innerCalls: number;
 		readonly problems: Readonly<Record<string, number>>;
 	};
+	/** From brief 6: whether the run could use formulas. */
+	readonly formulas?: "on" | "off";
+	/** From brief 6: the formulas of the spec the run ended with. */
+	readonly formulasUsed?: readonly string[];
 	/** The budget was spent before the run ended (scripts/budget.ts): it is in no rate. */
 	readonly budgetStop?: true;
 	/** Why the run failed while it was made: it fails every invariant (eval/run.ts). */
@@ -325,6 +329,8 @@ export async function writeRunJson(
 		codeMode,
 		error,
 		budgetStop,
+		formulas,
+		formulasUsed,
 	} = run;
 	// the transcript can be too large for git: run.json keeps its hash, so a
 	// transcript kept elsewhere (a workflow artifact, a release asset) can be checked
@@ -345,6 +351,6 @@ export async function writeRunJson(
 		: undefined;
 	await writeFile(
 		join(dir, "run.json"),
-		`${JSON.stringify({ brief, db, checks: CURRENT_CHECKS, harness: CURRENT_HARNESS, model, effort: other ? "provider-default" : effort, ...other, scripted: true, ...(version ? { aforaVersion: version } : {}), ...labelled, ...(commit ? { commit } : {}), repairs: await serverRepairs(), ...(context ? { context } : {}), ...(entryTool ? { entryTool } : {}), ...(cheapPath !== undefined ? { cheapPath } : {}), ...(unparsedInputs ? { unparsedInputs } : {}), ...(contractTool !== undefined ? { contractTool } : {}), ...(startedAt ? { startedAt } : {}), ...(finishedAt ? { finishedAt } : {}), ...(stop ? { stop } : {}), ...(codeMode ? { codeMode } : {}), ...(budgetStop ? { budgetStop } : {}), ...(error ? { error } : {}), ...(sha ? { transcriptSha256: sha } : {}), ...(await usageFields(dir)) })}\n`,
+		`${JSON.stringify({ brief, db, checks: CURRENT_CHECKS, harness: CURRENT_HARNESS, model, effort: other ? "provider-default" : effort, ...other, scripted: true, ...(version ? { aforaVersion: version } : {}), ...labelled, ...(commit ? { commit } : {}), repairs: await serverRepairs(), ...(context ? { context } : {}), ...(formulas ? { formulas } : {}), ...(formulasUsed ? { formulasUsed } : {}), ...(entryTool ? { entryTool } : {}), ...(cheapPath !== undefined ? { cheapPath } : {}), ...(unparsedInputs ? { unparsedInputs } : {}), ...(contractTool !== undefined ? { contractTool } : {}), ...(startedAt ? { startedAt } : {}), ...(finishedAt ? { finishedAt } : {}), ...(stop ? { stop } : {}), ...(codeMode ? { codeMode } : {}), ...(budgetStop ? { budgetStop } : {}), ...(error ? { error } : {}), ...(sha ? { transcriptSha256: sha } : {}), ...(await usageFields(dir)) })}\n`,
 	);
 }

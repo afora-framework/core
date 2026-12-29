@@ -33,7 +33,14 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import Anthropic from "@anthropic-ai/sdk";
-import { calledContract, withoutContract } from "../eval/contract.ts";
+import {
+	calledContract,
+	type FormulasVariant,
+	formulasUsedIn,
+	NO_FORMULAS_LINE,
+	withoutContract,
+	withoutFormulas,
+} from "../eval/contract.ts";
 import {
 	BRIEFS_TEXT,
 	type BriefVersion,
@@ -83,6 +90,7 @@ export async function systemPrompt(
 	db: Db = "memory",
 	brief: BriefVersion = CURRENT_BRIEF,
 	context: Context = "full",
+	formulas: FormulasVariant = "on",
 ): Promise<string> {
 	if (context === "cold" || context === "contract") {
 		const instructions = mcp.client.getInstructions();
@@ -96,9 +104,9 @@ export async function systemPrompt(
 			: `${instructions}\n\n${contractInstructions(db)}`;
 	}
 	const guide = await mcp.readResource("afora://spec/guide");
-	const instructions = agentInstructions(db, brief, {
-		code: context === "code",
-	});
+	const told = agentInstructions(db, brief, { code: context === "code" });
+	const instructions =
+		formulas === "off" ? `${told}\n${NO_FORMULAS_LINE}` : told;
 	const prompt = `${instructions}\n\n<resource uri="afora://spec/guide">\n${guide}\n</resource>`;
 	if (context !== "full") return prompt;
 	const catalog = await mcp.readResource("afora://catalog");
@@ -140,6 +148,8 @@ export interface AgentRun {
 	readonly budget: Meter;
 	/** `full` by default. */
 	readonly context?: Context;
+	/** `on` by default; recorded from brief 6. */
+	readonly formulas?: FormulasVariant;
 }
 
 /** What a code mode run did with execute_code, for its run.json. */
@@ -264,7 +274,15 @@ export async function codeTools(
 
 export async function buildAgentRun(
 	client: Anthropic,
-	{ options, brief: version, db, maxTurns, budget, context = "full" }: AgentRun,
+	{
+		options,
+		brief: version,
+		db,
+		maxTurns,
+		budget,
+		context = "full",
+		formulas = "on",
+	}: AgentRun,
 	dir: string,
 	{ start = startWorkerd }: { start?: typeof startWorkerd } = {},
 ): Promise<{ turns: number; calls: number; stop: string }> {
@@ -276,24 +294,28 @@ export async function buildAgentRun(
 	);
 	const brief = userPrompt(await briefText(version, db), context);
 	await copyStart(version, "afora", dir);
+	// the briefs with a variant say which one the run is of
+	const variant = version >= 6 ? { formulas } : {};
 	const startedAt = new Date().toISOString();
 	await writeRunJson(dir, {
 		brief: version,
 		db,
 		...options,
 		context,
+		...variant,
 		startedAt,
 	});
 	if (db === "sqlite") await writeDbModule(dir);
 	const connected = await connectMcp(dir, db);
 	// Only `cold` and `contract` are offered afora_from_contract (#467).
-	const mcp =
+	const known =
 		context === "cold" || context === "contract"
 			? connected
 			: withoutContract(connected);
+	const mcp = formulas === "off" ? withoutFormulas(known, dir) : known;
 	let toolset: Toolset | undefined;
 	try {
-		const system = await systemPrompt(mcp, db, version, context);
+		const system = await systemPrompt(mcp, db, version, context, formulas);
 		toolset =
 			context === "code" ? await codeTools(mcp, start) : await directTools(mcp);
 		// a cold run is to find the cheap path by the first tool of the list
@@ -306,6 +328,7 @@ export async function buildAgentRun(
 			db,
 			...options,
 			context,
+			...variant,
 			...(entryTool ? { entryTool } : {}),
 			startedAt,
 		});
@@ -331,6 +354,8 @@ export async function buildAgentRun(
 			db,
 			...options,
 			context,
+			...variant,
+			...(version >= 6 ? { formulasUsed: await formulasUsedIn(dir) } : {}),
 			...(entryTool ? { entryTool } : {}),
 			...(result.cheapPath !== undefined
 				? { cheapPath: result.cheapPath }
