@@ -1,5 +1,11 @@
 # @afora/elysia
 
+<!-- maturity:start -->
+
+[![afora: stable](https://img.shields.io/badge/afora-stable-4E7C5B)](https://github.com/afora-framework/core/blob/main/VERSIONING.md#maturity)
+
+<!-- maturity:end -->
+
 An [Elysia](https://elysiajs.com) sink for [`@afora/core`](../../README.md) outputs. It turns the operations of an output into an Elysia app: the route each use case declares, validated input (from the body, the query, the path, headers and cookies), the access each use case declares, the response with its status (sensitive values masked), RFC 9457 `application/problem+json` errors, and an OpenAPI document of the same routes.
 
 ```bash
@@ -89,7 +95,7 @@ All options are JSON, so the stage can live in an `afora.json` (`{ "sink": "elys
 | `sitemap`, `feed` | The stages `sitemap({ … })` and `feed({ … })` (`feed` takes one or a list), served with `HEAD` and conditional requests: [Sitemap and feed](../../docs/feeds.md). Experimental. |
 | `debug`     | `true` adds the `trace` to problems and the real `detail` to 5xx ones. Off by default.                                                                                                                                                              |
 | `context`   | `{ headers?: { [contextKey]: headerName }, variables?: { [contextKey]: name } }`: the context of an operation from request headers and from what a plugin put in the context of the request (`derive`, `resolve`, `decorate`), else in the `store`. |
-| `auth`      | `{ jwt: { secret: { env }, issuer?, audience?, algorithm?, header?, cookie? } }`: authenticates callers from a JSON Web Token. Experimental: see [Tokens and sessions](../../docs/auth.md#tokens-and-sessions).                                     |
+| `auth`      | `{ jwt: { secret: { env }, issuer?, audience?, algorithm?, header?, cookie? } }`: authenticates callers from a JSON Web Token. See [Tokens and sessions](../../docs/auth.md#tokens-and-sessions).                                     |
 | `webhooks`  | `{ [operationId]: { scheme, secret, ... } }`: verifies the signature of each request to these operations over the raw body before parsing it. See [Webhooks](../../docs/outputs.md#webhooks).                                                       |
 
 What JSON cannot hold goes in a second argument, the hooks: `elysia(options, { authenticator, middlewares, app })`. The type `ElysiaHooks` is exported.

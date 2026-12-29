@@ -1,5 +1,13 @@
 # @afora/codegen
 
+<!-- maturity:start -->
+
+[![afora: stable](https://img.shields.io/badge/afora-stable-4E7C5B)](https://github.com/afora-framework/core/blob/main/VERSIONING.md#maturity)
+
+Entries: `./chunks` experimental.
+
+<!-- maturity:end -->
+
 Describe a domain in an `afora.json` and generate the idiomatic [`@afora/core`](../../README.md) TypeScript for it: the code someone would write by hand (`blueprintOf`, `entityOf`, `recordOf`, `repositoryOf`, `environmentOf`, `applicationOf`), committed, readable and reviewable. It is codegen, not interpretation at runtime. The inverse works too: `extractSpec(app)` gives the `afora.json` of an `Application`. The workflow, the catalogs and the limitations are collected in the [afora.json guide](../../docs/afora-json.md); the quick start of the [README](../../README.md#the-same-app-as-an-aforajson) is a complete example.
 
 ```bash
@@ -315,6 +323,8 @@ export const Api = outputOf({
 **A client of the contracts.** `afora-codegen client --from <url | afora.json>` writes, in `src/client` or `--out`, `contracts.ts` (a `contractOf` per use case with a route, with the blueprints, the JSON of the records and entities, and the exceptions it names) and `client.ts` (`client({ transport })`, `clientOf` of them all), importing only `@afora/core/client`. The URL is the `contracts` route an HTTP sink serves ([Outputs](../../docs/outputs.md#serving-the-contracts)); it is fetched as JSON (`https:`, or `http:` to the machine itself; a redirect only to the same origin), at most 1,000,000 bytes unless `--max-bytes` and 30 seconds unless `--timeout`, refused when it holds code (`remote_code`), and validated as any spec, with the catalog flags of `generate`; nothing is loaded or run from it, and it may not `extends` another spec. An answer that is not a 2xx, not JSON, too large, with code or invalid exits `1` and writes nothing. A use case the client cannot call (a standard one, one without a route) is reported, and the command exits `1` after writing the rest, unless `--allow-skipped`. A use case with no `implementation` is a contract: `generate` writes it as `contractOf`, and a command that names it or a use case that depends on it is a `contract_only` issue. `generateClient(spec, extended?, { dir?, providers?, stages?, policies?, services? })` gives the files and the issues without writing (a `GeneratedClient`), and throws `InvalidSpecError` for a spec that does not validate. See [Command line](../../docs/cli.md#afora-client).
 
 **Deployed applications as services.** `"remotes": { "payments": { "spec": "https://payments.example.com/.afora/contracts", "baseUrl": "https://payments.example.com" } }` names another afora application by the URL of its contracts (or a JSON file of the project). `afora-codegen generate` is the command that reads it, through the fetch path of `client --from`: it refuses a document with code (`remote_code`), validates it, writes `remotes/<name>.contracts.ts` and a `remoteServiceOf` service in `remotes/<name>.ts`, binds it in `application.ts`, and pins the document with its sha256 in `afora.remotes.lock.json` beside the spec. `check` and `generate --check` read the pin, never the network, and print a diff for a file that differs. `generate(spec, extended, { remotes })` takes the pinned documents by remote name and reads nothing itself (`remote_unpinned` for a remote it was not given); `remoteDocumentsOfPin(remotes, text, pinName, command)` reads them from the text of a pin, `remotePinPath(specFile)` says where the pin is, `remoteDocumentIssues(document, name)` and `remoteCodeIssues(document)` check a document as data, `remoteSkippedIssues(remotes, documents)` lists the use cases a service leaves out, and `documentHash(document)` is the hash a pin holds. See [Deployed applications as services](../../docs/afora-json.md#deployed-applications-as-services).
+
+**Experimental parts.** `check` warns once (`experimental_part`, exit code unchanged) for each experimental part or package entry a spec uses that its top-level `experimental` does not list; see [Experimental parts](../../docs/afora-json.md#experimental-parts). `generate`, `specWarnings` and the MCP server do not.
 
 ## API
 

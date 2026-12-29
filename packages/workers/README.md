@@ -1,5 +1,11 @@
 # @afora/workers
 
+<!-- maturity:start -->
+
+[![afora: experimental](https://img.shields.io/badge/afora-experimental-E4572E)](https://github.com/afora-framework/core/blob/main/VERSIONING.md#maturity)
+
+<!-- maturity:end -->
+
 Runs an afora application as a Cloudflare module worker. `workerOf` takes anything with a `fetch(request, env, ctx)` (the Hono app an [`@afora/hono`](../hono/README.md) output builds, or any other) and returns the `{ fetch }` a module worker exports. It starts the application once per isolate.
 
 ```bash
@@ -9,7 +15,7 @@ bun add @afora/core @afora/hono @afora/workers hono typebox
 
 `@afora/core` and `typebox` are peer dependencies. The package imports no runtime module (no `node:*`, no `Buffer`).
 
-Experimental: it becomes stable once a maintainer has deployed the recipe.
+Experimental: it becomes stable once a maintainer has deployed the recipe and a release had no breaking change.
 
 ## Example
 
