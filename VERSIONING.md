@@ -99,13 +99,15 @@ A mark does not change the level, and nothing is removed without a [deprecation]
 
 ## Supported versions
 
-Fixes are for security vulnerabilities and data loss, and this is what a project of few maintainers can keep up: no response time is promised here.
+This is sized to a project of few maintainers: no response time is promised here.
 
-- **The current stable minor gets them.** A minor stops getting fixes the day the next minor's `.0` is released.
-- **The last minor of a major** gets them for 3 more months after the next major is released (the last 27.x, after 28.0.0).
-- **Prereleases get none**, except an open release candidate, which gets [blocking](#what-blocks-a-release) fixes.
+- **The current stable minor gets bug fixes,** those for security and data loss included. A minor stops getting fixes when the next minor's `.0` is released.
+- **After a new major,** the last minor of the one before (the last 27.x, after 28.0.0) gets fixes for security and data loss only, for 3 more months.
+- **Prereleases get none,** except an open release candidate, which gets [blocking](#what-blocks-a-release) fixes.
 
 To stay on a supported line, install the newer version. Within a major nothing in the contract breaks; a new major has `### Migration` blocks in the [CHANGELOG](CHANGELOG.md). A security advisory names the lines that got the fix.
+
+The end dates below are those of the CHANGELOG headings, which are written when a release is prepared and can be earlier than its publication.
 
 <!-- versions:start -->
 
@@ -118,7 +120,14 @@ Written from the CHANGELOG when a release is prepared; npm has the versions publ
 
 <!-- versions:end -->
 
-`afora check` warns (`unsupported_core_version`) when the installed `@afora/core` is on a line with an end date. It uses no network, so it knows only the dates known when the installed `@afora/codegen` was published: an old installation checked by its own old CLI stays quiet.
+### The warning of `check`
+
+`afora check` warns (`unsupported_core_version`) when the installed `@afora/core` is on a line with an end date. It asks no registry: it knows the dates its own `@afora/codegen` was published with. A codegen of your project's own dependencies requires a core of at least its own minor, so most installations are never warned, even long after their line ended. The warning appears:
+
+- on a patch of a line published after the release that ended it, such as a 27.x patch after 28.0.0;
+- when the `check` that runs is newer than the project's core allows, such as one started with `npx` or installed globally.
+
+So do not read a quiet `check` as a supported version: the table above, in this file on GitHub, is what says it.
 
 ## Supported ranges
 
@@ -247,7 +256,7 @@ Each version is published under the npm dist-tag of its channel. Every channel i
 | RC          | `27.1.0-rc.2`      | `rc`           | `main` or `release/27.1` | The release as it will ship: only fixes land between two candidates.                        |
 | Beta        | `27.1.0-beta.1`    | `beta`         | `main`              | The features of the next minor or major, to try out. It may still break from one beta to the next. |
 | Next        | `27.1.0-alpha.<n>` | `next`         | every push to `dev` | What is on `dev` right now, published on its own. It may break at any time.                        |
-| Maintenance | `27.0.4`           | `release-27.0` | `release/27.0`      | Patches of an older line, published while `dev` moves on. Only fixes.                            |
+| Maintenance | `27.0.4`           | `release-27.0` | `release/27.0`      | Patches of a line, published while `dev` moves on, while it [gets fixes](#supported-versions). Only fixes.                            |
 
 ```bash
 npm install @afora/core          # stable (latest)

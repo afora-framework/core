@@ -1,35 +1,56 @@
 import { expect, test } from "bun:test";
 import {
-	cpSync,
 	mkdirSync,
 	mkdtempSync,
-	readdirSync,
 	readFileSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { VERSION_LINES } from "../packages/codegen/src/versions-data";
 import { linesOfReleases, releasesOf, writeVersions } from "./gen-versions";
 
 const root = join(import.meta.dir, "..");
-const read = (path: string) => readFileSync(join(root, path), "utf8");
 const lines = (changelog: string) => linesOfReleases(releasesOf(changelog));
 const ends = (changelog: string) =>
 	Object.fromEntries(lines(changelog).map((row) => [row.line, row.ends]));
 
+/** A project of fixtures, with what the generator and `prepare` read. */
+function fixture(changelog: string, version = "27.1.0-rc.1") {
+	const copy = mkdtempSync(join(tmpdir(), "afora-versions-"));
+	const write = (file: string, text: string) => {
+		mkdirSync(dirname(join(copy, file)), { recursive: true });
+		writeFileSync(join(copy, file), text);
+	};
+	const markers = "<!-- versions:start -->\n<!-- versions:end -->\n";
+	const manifest = { name: "@afora/core", version };
+	write("package.json", `${JSON.stringify(manifest, null, "\t")}\n`);
+	write("CHANGELOG.md", changelog);
+	write("README.md", markers);
+	write("VERSIONING.md", markers);
+	write("packages/codegen/src/versions-data.ts", "");
+	return copy;
+}
+
+const table = (copy: string) =>
+	readFileSync(join(copy, "VERSIONING.md"), "utf8");
+
 test("every dated release is in a row (#697)", () => {
-	const dated = [
-		...read("CHANGELOG.md").matchAll(
-			/^## (\d+\.\d+)\.\d+ — \d{4}-\d{2}-\d{2}$/gm,
-		),
-	].map((match) => match[1] as string);
-	expect(dated.length).toBeGreaterThan(0);
-	expect(VERSION_LINES.map((row) => row.line).sort()).toEqual(
-		[...new Set(dated)].sort(),
+	const copy = fixture(
+		"## Unreleased\n\n## 28.0.0 — 2028-01-10\n## 27.1.0 — 2027-01-07\n## 27.1.0-rc.4 — 2026-12-26\n## 27.0.0 — 2026-12-01\n## 0.0.13 — 2026-11-16\n",
 	);
-	expect(writeVersions(root, true)).toEqual([]);
+	writeVersions(copy);
+	for (const row of [
+		"| 28.0 | 28.0.0 | — |",
+		"| 27.1 | 27.1.0 | 2028-04-10 |",
+		"| 27.0 | 27.0.0 | 2027-01-07 |",
+		"| 0.0 | 0.0.13 | 2026-12-01 |",
+	]) {
+		expect(table(copy)).toContain(row);
+	}
+	expect(table(copy)).not.toContain("rc.4");
+	expect(writeVersions(copy, true)).toEqual([]);
+	rmSync(copy, { recursive: true, force: true });
 });
 
 test("a minor ends when the next one ships (#697)", () => {
@@ -64,59 +85,29 @@ test("the last minor of a major ends 3 months after the next major (#697)", () =
 	).toEqual({ "28.0": null, "27.1": "2028-02-29", "27.0": "2027-02-01" });
 });
 
-test("prepare leaves the table current (#697)", () => {
-	const copy = mkdtempSync(join(tmpdir(), "afora-versions-"));
-	const files = [
-		"package.json",
-		"CHANGELOG.md",
-		"README.md",
-		"VERSIONING.md",
-		"packages/codegen/src/versions-data.ts",
-		...readdirSync(join(root, "packages"), { withFileTypes: true })
-			.filter((entry) => entry.isDirectory())
-			.flatMap((entry) =>
-				["package.json", "CHANGELOG.md"].map(
-					(file) => `packages/${entry.name}/${file}`,
-				),
-			),
-	];
-	for (const file of files) {
-		mkdirSync(dirname(join(copy, file)), { recursive: true });
-		try {
-			cpSync(join(root, file), join(copy, file));
-		} catch {
-			// not every package has a changelog
-		}
-	}
-	const { version } = JSON.parse(read("package.json"));
-	const next = "99.0.0-beta.1";
-	const stable = version.replace(/-.*$/, "");
-	writeFileSync(
-		join(copy, "CHANGELOG.md"),
-		`## Unreleased\n\n- ${next}\n\n${read("CHANGELOG.md").replace("## Unreleased", "## Earlier")}`,
-	);
+/** `bun scripts/release-channel.ts prepare` in `copy`, without git or npm. */
+function prepare(
+	copy: string,
+	{ channel, version, branch, tag, lines = "" }: Record<string, string>,
+) {
 	const run = Bun.spawnSync(
 		[
 			process.execPath,
 			join(root, "scripts/release-channel.ts"),
 			"prepare",
-			"--channel",
-			"stable",
-			"--version",
-			stable,
-			"--branch",
-			"dev",
-			"--date",
-			"2027-02-01",
+			`--channel=${channel}`,
+			`--version=${version}`,
+			`--branch=${branch}`,
+			"--date=2027-02-01",
 			"--no-install",
 		],
 		{
 			cwd: copy,
 			env: {
 				...process.env,
-				TAGS: `v${version}`,
+				TAGS: tag,
 				DIST_TAGS: "{}",
-				RELEASE_LINES: "",
+				RELEASE_LINES: lines,
 				GITHUB_OUTPUT: "",
 			},
 			stdout: "pipe",
@@ -125,10 +116,39 @@ test("prepare leaves the table current (#697)", () => {
 	);
 	expect(run.stderr.toString()).not.toContain("error:");
 	expect(run.exitCode).toBe(0);
-	const line = stable.split(".").slice(0, 2).join(".");
-	expect(readFileSync(join(copy, "VERSIONING.md"), "utf8")).toContain(
-		`| ${line} | ${stable} | — |`,
-	);
+}
+
+test("prepare leaves the table current (#697)", () => {
+	const copy = fixture("## Unreleased\n\n- x\n\n## 27.0.0 — 2026-12-01\n");
+	prepare(copy, {
+		channel: "stable",
+		version: "27.1.0",
+		branch: "dev",
+		tag: "v27.1.0-rc.1",
+	});
+	expect(table(copy)).toContain("| 27.1 | 27.1.0 | — |");
+	expect(table(copy)).toContain("| 27.0 | 27.0.0 | 2027-02-01 |");
 	expect(writeVersions(copy, true)).toEqual([]);
+	rmSync(copy, { recursive: true, force: true });
+});
+
+// CONTRIBUTING, "Maintenance branches": the heading of the release that ended a
+// line is copied to the end of its CHANGELOG, so that its patches know the date
+test("a heading copied to the end of a line's CHANGELOG ends it (#697)", () => {
+	const copy = fixture(
+		"## Unreleased\n\n- x\n\n## 27.2.0 — 2027-02-01\n\n- y\n\n## 28.0.0 — 2028-01-10\n",
+		"27.2.0",
+	);
+	prepare(copy, {
+		channel: "patch",
+		version: "27.2.1",
+		branch: "release/27.2",
+		tag: "v27.2.0",
+		lines: "27.2",
+	});
+	expect(table(copy)).toContain("| 27.2 | 27.2.1 | 2028-04-10 |");
+	expect(readFileSync(join(copy, "CHANGELOG.md"), "utf8")).toStartWith(
+		"## 27.2.1 — 2027-02-01",
+	);
 	rmSync(copy, { recursive: true, force: true });
 });

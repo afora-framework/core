@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { main } from "../src/main";
 import { versionNoticeOf } from "../src/version-notice";
-import type { VersionLine } from "../src/versions-data";
+import { VERSION_LINES, type VersionLine } from "../src/versions-data";
 
 const made: string[] = [];
 afterAll(() => {
@@ -43,7 +43,12 @@ test("check says once that a line ended (#697)", async () => {
 		},
 	]);
 
-	// through `check`, with the data of this repository: 0.0.x has ended
+	// through `check`, with the dates this package holds, whichever they are:
+	// 0.0.x has ended, and one line has no end date
+	const old = VERSION_LINES.find((row) => row.line === "0.0");
+	const open = VERSION_LINES.find((row) => row.ends === null);
+	if (!old?.ends || !open)
+		throw new Error("expected an ended and an open line");
 	const checked = async (version: string) => {
 		const app = project(version);
 		const spec = join(app, "afora.json");
@@ -61,14 +66,16 @@ test("check says once that a line ended (#697)", async () => {
 				if (event.kind === "warnings") warnings.push(...event.warnings);
 			},
 		});
-		const told = warnings.filter((each) => each.code === "unsupported_core_version");
+		const told = warnings.filter(
+			(each) => each.code === "unsupported_core_version",
+		);
 		return { code, told };
 	};
-	const ended = await checked("0.0.13");
-	const current = await checked("27.0.0");
+	const ended = await checked(old.latest);
+	const current = await checked(open.latest);
 	expect(ended.told).toHaveLength(1);
 	expect(ended.told[0]?.message).toContain(
-		"stopped getting fixes on 2026-12-01",
+		`stopped getting fixes on ${old.ends}`,
 	);
 	expect(current.told).toEqual([]);
 	// the warning changes no exit code
