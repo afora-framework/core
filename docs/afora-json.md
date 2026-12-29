@@ -436,7 +436,7 @@ A use case of the same spec can name `Deliveries` in its `dependencies`, for its
 
 `check` warns (`experimental_part`) once for each experimental part a spec, or what it extends, uses, and for each experimental package entry it takes from a catalog: a service, a provider, a queue backend, a stage, a policy or a formula. The warning does not change the exit code. List what the project accepts:
 
-```json
+```json afora
 {
 	"version": 1,
 	"experimental": ["jobs", "queues", "delivery", "@afora/mail/smtp"]
