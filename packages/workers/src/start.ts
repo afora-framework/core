@@ -1,8 +1,4 @@
-import {
-	Exception,
-	InvalidApplicationEnvironment,
-	InvalidEnvironment,
-} from "@afora/core";
+import { InvalidApplicationEnvironment, InvalidEnvironment } from "@afora/core";
 import type { ExecutionContextLike } from "./handler";
 
 /** Why a request cannot reach the app: the names of the variables, if any. */
@@ -13,22 +9,48 @@ export interface StartFailure {
 /**
  * The names of the variables a failed start rejected, sorted, each once;
  * `undefined` when the error is not one of an environment.
+ *
+ * The class of the error itself decides, not that of a cause: the `details`
+ * of an exception of the application over one of these are not names.
  */
 function variablesOf(error: unknown): string[] | undefined {
-	if (!(error instanceof Exception)) return undefined;
-	let names: readonly string[];
-	if (error.is(InvalidApplicationEnvironment)) {
-		const { environments } = error.details as {
-			environments: Readonly<Record<string, readonly string[]>>;
-		};
-		names = Object.values(environments).flat();
-	} else if (error.is(InvalidEnvironment)) {
-		names = (error.details as { keys: readonly string[] }).keys;
-	} else {
+	try {
+		let names: unknown[];
+		if (error instanceof InvalidApplicationEnvironment) {
+			const { environments } = error.details as { environments: object };
+			names = Object.values(environments).flat();
+		} else if (error instanceof InvalidEnvironment) {
+			names = [...(error.details as { keys: unknown[] }).keys];
+		} else {
+			return undefined;
+		}
+		// `""` is the issue of a blueprint as a whole, which names no variable.
+		const strings = names.filter(
+			(name): name is string => typeof name === "string" && name !== "",
+		);
+		return [...new Set(strings)].sort();
+	} catch {
+		// The handler never rejects for what was thrown.
 		return undefined;
 	}
-	// `""` is the issue of a blueprint as a whole, which names no variable.
-	return [...new Set(names)].filter((name) => name !== "").sort();
+}
+
+/**
+ * The name of an error, when it is a plain identifier: any other may hold a
+ * value, or forge a line of the console.
+ */
+function nameOf(error: unknown): string {
+	try {
+		if (error instanceof Error) {
+			const { name } = error as { name: unknown };
+			if (typeof name === "string" && /^[\w.$-]{1,100}$/.test(name)) {
+				return name;
+			}
+		}
+	} catch {
+		// A getter or a proxy that throws.
+	}
+	return "UnknownError";
 }
 
 /**
@@ -95,7 +117,7 @@ export function startOnce(
 					attempt = undefined;
 					const variables = variablesOf(error);
 					report(
-						error instanceof Error ? error.name : "UnknownError",
+						nameOf(error),
 						variables ?? [],
 						variables !== undefined && unfilled(env),
 					);

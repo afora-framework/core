@@ -35,6 +35,9 @@ const freePort = () => {
 
 /** What the worker called, as `<isolate>/<what>`. */
 const calls: string[] = [];
+/** What the next `connect` of an isolate does in place of succeeding. */
+const next = new Map<string, () => Promise<Response>>();
+
 const outside = Bun.serve({
 	port: 0,
 	hostname: "127.0.0.1",
@@ -42,7 +45,12 @@ const outside = Bun.serve({
 		const [, isolate, what] = new URL(request.url).pathname.split("/");
 		calls.push(`${isolate}/${what}`);
 		// A start that takes a while.
-		if (what === "connect") await Bun.sleep(1_000);
+		if (what === "connect") {
+			const planned = next.get(isolate as string);
+			next.delete(isolate as string);
+			if (planned !== undefined) return planned();
+			await Bun.sleep(1_000);
+		}
 		return new Response("done");
 	},
 });
@@ -144,6 +152,12 @@ const OK = {
 	body: { database: "https://db.example.com", greeting: "hello" },
 };
 
+/** The problem of a start that failed for no variable. */
+const FAILED = {
+	status: 500,
+	body: { type: "about:blank", title: "Internal Server Error", status: 500 },
+};
+
 const until = async (done: () => boolean) => {
 	for (let i = 0; i < 100 && !done(); i++) await Bun.sleep(20);
 };
@@ -197,6 +211,41 @@ describe("workerOf in workerd", () => {
 				const during = Promise.all([ask(url), ask(url), ask(url)]);
 				expect(await first).toBe("TimeoutError");
 				expect(await during).toEqual([OK, OK, OK]);
+				expect(await ask(url)).toEqual(OK);
+				expect(callsOf(isolate, "connect")).toBe(1);
+			}, 20_000);
+
+			test("in workerd a failed start answers each waiter and the next request tries again (#337)", async () => {
+				const { isolate, url } = await start(date);
+				next.set(isolate, async () => {
+					await Bun.sleep(1_000);
+					return new Response("down", { status: 503 });
+				});
+				const first = ask(url, { ms: 300 });
+				await until(() => callsOf(isolate, "connect") === 1);
+				const during = Promise.all(Array.from({ length: 5 }, () => ask(url)));
+				expect(await first).toBe("TimeoutError");
+				expect(await during).toEqual(Array.from({ length: 5 }, () => FAILED));
+				expect(callsOf(isolate, "connect")).toBe(1);
+				expect(await ask(url)).toEqual(OK);
+				expect(callsOf(isolate, "connect")).toBe(2);
+			}, 20_000);
+
+			test("in workerd a hung start answers each waiter and is not started twice (#337)", async () => {
+				const { isolate, url } = await start(date);
+				let connect = () => {};
+				const held = new Promise<Response>((resolve) => {
+					connect = () => resolve(new Response("done"));
+				});
+				next.set(isolate, () => held);
+				const headers = { "x-impatient": "yes" };
+				const waiters = await Promise.all(
+					Array.from({ length: 5 }, () => ask(url, { headers })),
+				);
+				expect(waiters).toEqual(Array.from({ length: 5 }, () => FAILED));
+				expect(await ask(url, { headers })).toEqual(FAILED);
+				expect(callsOf(isolate, "connect")).toBe(1);
+				connect();
 				expect(await ask(url)).toEqual(OK);
 				expect(callsOf(isolate, "connect")).toBe(1);
 			}, 20_000);

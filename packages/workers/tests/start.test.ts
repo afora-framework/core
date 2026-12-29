@@ -2,7 +2,11 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import {
 	applicationOf,
 	blueprintOf,
+	ExceptionLayers,
 	environmentOf,
+	exceptionOf,
+	InvalidApplicationEnvironment,
+	InvalidEnvironment,
 	inMemoryProvider,
 	providerFrom,
 	resetApplication,
@@ -216,6 +220,111 @@ describe("the start", () => {
 
 	test("a provider error leaks nothing in the body or the console (#337)", () =>
 		leaksNothing(workerOf));
+
+	const failingWith = (error: unknown) =>
+		workerOf(app, { start: { start: () => Promise.reject(error) } });
+
+	const Wrapper = exceptionOf({
+		layer: ExceptionLayers.UseCase,
+		name: "KeyRingFailed",
+		message: "no key ring",
+	});
+	const causes = {
+		InvalidEnvironment: new InvalidEnvironment({
+			source: "environment",
+			details: { keys: ["A"] },
+		}),
+		InvalidApplicationEnvironment: new InvalidApplicationEnvironment({
+			source: "app",
+			details: { environments: { Env: ["A"] } },
+		}),
+	};
+
+	for (const [kind, cause] of Object.entries(causes)) {
+		test(`an exception over ${kind} publishes none of its details (#337)`, async () => {
+			const secret = "sk_live_SECRET";
+			const wrapped = [
+				new Wrapper({
+					source: "p",
+					details: { keys: [secret], environments: { e: [secret] } } as never,
+					cause,
+				}),
+				cause.propagate({
+					layer: ExceptionLayers.UseCase,
+					source: "p",
+					name: "Outer",
+					details: { keys: [secret], environments: { e: [secret] } },
+				}),
+				new Wrapper({ source: "p", cause }),
+			];
+			for (const error of wrapped)
+				await isProblem(await get(failingWith(error)));
+			expect(logged).toHaveLength(3);
+			expect(logged.join()).not.toContain(secret);
+		});
+	}
+
+	test("an environment error passed to an upper layer still names its variables (#337)", async () => {
+		const error = causes.InvalidEnvironment.propagate({
+			layer: ExceptionLayers.UseCase,
+			source: "p",
+		});
+		await isProblem(await get(failingWith(error)), ["A"]);
+	});
+
+	test("only strings that are not empty are names of variables (#337)", async () => {
+		const error = new InvalidEnvironment({
+			source: "environment",
+			details: { keys: ["B", "", 1, { url: "s3cret" }, null, "A"] as never },
+		});
+		await isProblem(await get(failingWith(error)), ["A", "B"]);
+	});
+
+	test("a name that is not a plain identifier is not logged (#337)", async () => {
+		const throwing = new Error("s3cret");
+		Object.defineProperty(throwing, "name", {
+			get: () => {
+				throw new Error("s3cret");
+			},
+		});
+		const odd = [
+			"Error\nforged s3cret",
+			"postgres://admin:s3cret@db",
+			"a".repeat(101),
+			"",
+			Symbol("s3cret"),
+			{ toString: () => "s3cret" },
+		].map((name) => Object.assign(new Error("s3cret"), { name }));
+		for (const error of [...odd, throwing]) {
+			await isProblem(await get(failingWith(error)));
+		}
+		expect(logged).toHaveLength(odd.length + 1);
+		for (const line of logged) {
+			expect(line).toContain("the start failed: UnknownError");
+			expect(line).not.toContain("s3cret");
+		}
+	});
+
+	test("an error that cannot be read is still a 500 (#337)", async () => {
+		const trapped = new Proxy(new Error("s3cret"), {
+			getPrototypeOf: () => {
+				throw new Error("s3cret");
+			},
+		});
+		const unreadable = new InvalidEnvironment({
+			source: "environment",
+			details: { keys: ["A"] },
+		});
+		Object.defineProperty(unreadable, "details", {
+			get: () => {
+				throw new Error("s3cret");
+			},
+		});
+		for (const error of [trapped, unreadable]) {
+			await isProblem(await get(failingWith(error)));
+		}
+		expect(logged.join()).not.toContain("s3cret");
+	});
 
 	test("a thrown value that is not an error is not printed (#337)", async () => {
 		const worker = workerOf(app, {

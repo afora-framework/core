@@ -58,7 +58,9 @@ const App = applicationOf({
 	environments: { Variables },
 	// The start does real I/O, as a connection to a database does.
 	provider: providerFrom(Variables, async ({ OUTSIDE }) => {
-		await (await fetch(`${OUTSIDE}connect`)).text();
+		const connected = await fetch(`${OUTSIDE}connect`);
+		await connected.text();
+		if (!connected.ok) throw new Error("cannot connect with s3cret");
 		return inMemoryProvider();
 	}),
 	useCases: { Read },
@@ -88,7 +90,10 @@ const App = applicationOf({
 	},
 });
 
-const worker = workerOf<Env>(App.outputs.Http.build(), { start: App });
+const api = App.outputs.Http.build();
+const worker = workerOf<Env>(api, { start: App });
+// The same application, for requests that do not wait long for its start.
+const impatient = workerOf<Env>(api, { start: App, startTimeoutMs: 1_500 });
 
 export default {
 	fetch(request: Request, env: Env, ctx: ExecutionContextLike) {
@@ -99,6 +104,7 @@ export default {
 		const without = request.headers.get("x-without");
 		if (without === null) process.env.DATABASE_URL = env.DATABASE_URL;
 		else delete process.env[without];
-		return worker.fetch(request, env, ctx);
+		const chosen = request.headers.has("x-impatient") ? impatient : worker;
+		return chosen.fetch(request, env, ctx);
 	},
 };
