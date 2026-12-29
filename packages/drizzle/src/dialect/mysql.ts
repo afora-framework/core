@@ -2,7 +2,7 @@
  * MySQL 8 and MariaDB 11 (#681), both under the name "mysql". What the provider
  * and `migrate` ask of it is not made yet.
  */
-import { is, type SQL, sql } from "drizzle-orm";
+import { type Column, is, type SQL, sql } from "drizzle-orm";
 import {
 	bigint,
 	boolean,
@@ -167,6 +167,48 @@ const hexOf = (text: string): string =>
 		byte.toString(16).padStart(2, "0"),
 	).join("");
 
+/** What a column of text is, by its SQL type. */
+const TEXT_TYPE =
+	/^(?:(?:var)?char|(?:tiny|medium|long)?text|enum|set|uuid)\b/i;
+
+const isText = (column: Column): boolean => TEXT_TYPE.test(column.getSQLType());
+
+/**
+ * `column` as a comparison or an order takes it: a text by code point. One
+ * declared with that collation is left alone, so that its index serves.
+ */
+const collated = (column: Column): SQL =>
+	isText(column) && !column.getSQLType().includes(BINARY)
+		? sql`${column} collate utf8mb4_0900_bin`
+		: sql`${column}`;
+
+/** Whether `value` is one a driver binds as one value, and writes no SQL of. */
+const isScalar = (value: unknown): boolean =>
+	value === null ||
+	value instanceof Date ||
+	value instanceof Uint8Array ||
+	["string", "number", "bigint", "boolean"].includes(typeof value);
+
+/**
+ * Whether `value` is of the kind of `column`. MySQL turns one into the other
+ * (`'1abc' = 1`), and mysql2 writes an object or a list into the statement.
+ */
+function bindable(column: Column, value: unknown): boolean {
+	// Drizzle binds it as the text of its JSON.
+	if (column.dataType === "json") return true;
+	if (!isScalar(value)) return false;
+	const type = column.getSQLType();
+	if (TEXT_TYPE.test(type))
+		return typeof value === "string" || value instanceof Date;
+	if (/^(?:date|timestamp)/i.test(type))
+		return typeof value === "string" || value instanceof Date;
+	if (column.dataType === "boolean" || /^bool/i.test(type))
+		return typeof value === "boolean";
+	if (/^(?:(?:tiny|small|medium|big)?int|float|double|real|serial)/i.test(type))
+		return typeof value === "bigint" || Number.isFinite(value);
+	return true;
+}
+
 const quote = (identifier: string): string =>
 	`\`${identifier.replaceAll("`", "``")}\``;
 
@@ -248,21 +290,41 @@ export const mysqlDialect: SqlDialect = {
 	searchIndexes: () => [],
 	run: (exec, query) => exec.execute(query),
 	selection: (column, _ddl, read) => readOf(column, read),
-	collated: later,
+	collated,
 	tie: (id) => sql`${id}`,
 	plainIdOrder: true,
 	holdsText: () => true,
-	comparesText: later,
-	equalBytes: later,
-	comparedText: later,
-	asText: later,
-	contains: later,
+	comparesText: isText,
+	equalBytes: (column, value) =>
+		sql`${column} collate utf8mb4_0900_bin = ${value}`,
+	comparedText: (column, operator, _value, stored, plain) =>
+		isText(column)
+			? sql`${collated(column)} ${sql.raw(operator)} ${sql.param(stored, column)}`
+			: plain(),
+	asText: (column) => sql`${column}`,
+	contains: (text, value) =>
+		sql`instr(${text} collate utf8mb4_0900_bin, ${value}) > 0`,
 	languageValue: later,
 	boundBoolean: (value) => value,
 	rowLocks: true,
 	// MySQL has one strength of `for update`.
 	hold: (builder) => builder.for("update"),
 	searchCatalog: later,
+	returning: false,
+	// MySQL puts a missing value first when ascending, and last when descending.
+	placesNulls: false,
+	bindable,
+	equalJson: (column, value, mariadb) => {
+		const bound = sql.param(value, column);
+		return mariadb
+			? sql`json_equals(${column}, ${bound})`
+			: sql`${column} = cast(${bound} as json)`;
+	},
+	// The name ends the message, after the value, which may hold anything.
+	duplicateIndex: ({ code, message }) =>
+		code === "ER_DUP_ENTRY"
+			? (/ for key '(?:[^'.]*\.)?([^'.]+)'$/.exec(message)?.[1] ?? "")
+			: undefined,
 	searchNoun: "index",
 	conflictOnIdOnly: false,
 	abortsTransaction: false,

@@ -187,6 +187,26 @@ export interface SqlDialect {
 		readonly from: SQL;
 		readonly where: SQL;
 	};
+	/** Whether a write gives the rows it wrote (`RETURNING`). */
+	readonly returning: boolean;
+	/** Whether an order says where missing values go (`NULLS FIRST` and `LAST`). */
+	readonly placesNulls: boolean;
+	/**
+	 * Whether `value` is of the kind `column` holds, for a database that would
+	 * turn any other into one of it, or write an object into the statement.
+	 */
+	readonly bindable?: (column: Column, value: unknown) => boolean;
+	/** `column`, a JSON one, holds `value`, whatever the order of its keys. */
+	readonly equalJson?: (
+		column: Column,
+		value: unknown,
+		mariadb: boolean,
+	) => SQL;
+	/** The name of the index a unique violation names; `undefined` for any other error. */
+	readonly duplicateIndex?: (cause: {
+		readonly code: string;
+		readonly message: string;
+	}) => string | undefined;
 	/** What a search is called in a message. */
 	readonly searchNoun: string;
 	/**

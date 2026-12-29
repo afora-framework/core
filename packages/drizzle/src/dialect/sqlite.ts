@@ -153,6 +153,8 @@ export const sqliteDialect: SqlDialect = {
 		from: sql`sqlite_master`,
 		where: inArray(sql`name`, names),
 	}),
+	returning: true,
+	placesNulls: true,
 	searchNoun: "FTS5 table",
 	conflictOnIdOnly: false,
 	abortsTransaction: false,

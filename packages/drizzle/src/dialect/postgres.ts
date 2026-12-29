@@ -176,6 +176,8 @@ export const postgresDialect: SqlDialect = {
 		from: sql`pg_class`,
 		where: sql`oid = to_regclass(${postgresDialect.quote(names[0] as string)}::text)`,
 	}),
+	returning: true,
+	placesNulls: true,
 	searchNoun: "index",
 	// `ON CONFLICT (id)` does not cover the other unique indexes.
 	conflictOnIdOnly: true,

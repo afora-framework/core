@@ -46,10 +46,15 @@ import {
 	type SQL,
 	sql,
 } from "drizzle-orm";
+import type { MySqlDatabase } from "drizzle-orm/mysql-core";
 import type { PgDatabase } from "drizzle-orm/pg-core";
 import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core";
 import { aggregateStatementOf } from "./aggregate";
-import { columnNameOf, type DdlDialect } from "./create-table";
+import {
+	columnNameOf,
+	type DdlDialect,
+	declaredIndexesOf,
+} from "./create-table";
 import { dialectOfColumns, dialectOfDb, type SqlDialect } from "./dialect";
 import { postgresDialect } from "./dialect/postgres";
 import { driverFailure, isOutOfRange, shielded } from "./driver-error";
@@ -78,6 +83,12 @@ import {
 } from "./localized";
 import { manyWrittenBy, OutsideBounds, PAST_LIMIT } from "./many";
 import { evolutionOf, snakeCaseOf } from "./migrate";
+import {
+	assertFits,
+	assertMysqlDeclaration,
+	type MysqlServer,
+	mysqlChecksOf,
+} from "./mysql-checks";
 import { distinctUniqueNameOf, uniqueNameOf } from "./names";
 import {
 	hasEnded,
@@ -95,19 +106,23 @@ import {
 	runIn,
 	tellsPlaces,
 } from "./place";
-import { scopeOfTable } from "./scope-registry";
+import { scopeOfTable, textOfTable } from "./scope-registry";
 import { drizzleSequencesTable, SEQUENCES_TABLE } from "./sequences";
 import { type Turn, type Turns, turnsOf, turnsOfClient } from "./turns";
 import { searchObjectsOf, searchStatementOf } from "./words";
 
-/** The Drizzle databases the provider supports: SQLite (any driver) and Postgres (any driver). */
+/**
+ * The Drizzle databases the provider supports: SQLite (any driver), Postgres
+ * (any driver) and, for MySQL and MariaDB, a mysql2 pool.
+ */
 // biome-ignore-start lint/suspicious/noExplicitAny: the generics of Drizzle databases are driver specific
 export type DrizzleDatabase =
 	| BaseSQLiteDatabase<any, any, any, any>
-	| PgDatabase<any, any, any>;
+	| PgDatabase<any, any, any>
+	| MySqlDatabase<any, any, any, any>;
 // biome-ignore-end lint/suspicious/noExplicitAny: see above
 
-/** A Drizzle table of either dialect. */
+/** A Drizzle table of any dialect. */
 // biome-ignore lint/suspicious/noExplicitAny: tables are checked at runtime
 export type DrizzleTable = any;
 
@@ -176,6 +191,8 @@ export interface Settings {
 	readonly json: JsonReader;
 	/** The dialect of the database, which names the columns. */
 	readonly dialect: DdlDialect;
+	/** The server of a MySQL database, once its session was checked. */
+	readonly server: MysqlServer;
 	/** The keys whose folded text the tables written by hand keep. */
 	readonly text: DeclaredText;
 	/** The keys of each table whose rows were all found with their folded text. */
@@ -355,7 +372,7 @@ const capabilitiesOf = (db: Executor): DrizzleProvider["capabilities"] =>
 		atomic: true,
 		patch: true,
 		aggregates: true,
-		search: true,
+		search: dialectOfDb(db).name !== "mysql",
 		expiry: true,
 		generatedIds: true,
 		scopes: true,
@@ -381,6 +398,8 @@ export interface Mapping {
 	readonly schemaKey: string;
 	/** The dialect of the table. */
 	readonly dialect: SqlDialect;
+	/** The server of a MySQL database. */
+	readonly server: MysqlServer;
 	/** What a read selects, by data key. */
 	readonly selection: Readonly<Record<string, Column | SQL>>;
 }
@@ -529,6 +548,9 @@ function mappingOfTable(
 	const folded = foldedColumnsOf(table, context.entity, declared, settings);
 	const kept = keptColumnsOf(table, declared, folded);
 	const beside = new Set(kept.map(({ property }) => property));
+	// The generated columns of the rows to fill are neither read nor written.
+	for (const property of textOfTable.get(table)?.pending ?? [])
+		beside.add(property);
 	for (const [key, column] of Object.entries(declared)) {
 		if (beside.has(key)) continue;
 		const dataKey = key === version ? schemaKey : key;
@@ -545,6 +567,7 @@ function mappingOfTable(
 		kept,
 		schemaKey,
 		dialect,
+		server: settings.server,
 		selection: selectionOf(columns, dialect, settings),
 	};
 	settings.mappings.set(table, mapping);
@@ -663,8 +686,13 @@ const INTEGER_BITS: Readonly<Record<string, number>> = {
 	PgBigSerial64: 64,
 };
 
-/** Whether a row can hold `value` in `column`: not a number out of the range of its integer type. */
+/**
+ * Whether a row can hold `value` in `column`: not a number out of the range of
+ * its integer type nor, on MySQL, a value of another kind.
+ */
 function canHold(column: Column, value: unknown): boolean {
+	const { bindable } = dialectOfColumns([column]);
+	if (bindable !== undefined) return bindable(column, value);
 	const bits = INTEGER_BITS[column.columnType];
 	if (
 		bits === undefined ||
@@ -685,20 +713,27 @@ const isBetweenIntegers = (column: Column, value: unknown): value is number =>
 const isRow = (column: Column, id: string | number): SQL =>
 	canHold(column, id) ? eq(column, id) : sql`1 = 0`;
 
-function conditionOf(column: Column, condition: unknown): SQL {
+function conditionOf(
+	mapping: Mapping,
+	column: Column,
+	condition: unknown,
+): SQL {
+	const { equalJson } = mapping.dialect;
 	// A missing value (`undefined` or `null`), also inside `in`, matches no row,
 	// and neither does one the column cannot hold.
 	const held = (value: unknown) =>
 		!isMissing(value) &&
 		canHold(column, value) &&
 		!isBetweenIntegers(column, value);
-	if (!isIn(condition))
-		return held(condition)
-			? eq(column, toColumn(column, condition))
-			: sql`1 = 0`;
-	const present = condition.in
-		.filter(held)
-		.map((value) => toColumn(column, value));
+	const equals = (value: unknown): SQL =>
+		equalJson !== undefined && column.dataType === "json"
+			? equalJson(column, value, mapping.server.mariadb)
+			: eq(column, toColumn(column, value));
+	if (!isIn(condition)) return held(condition) ? equals(condition) : sql`1 = 0`;
+	const given = condition.in.filter(held);
+	if (equalJson !== undefined && column.dataType === "json")
+		return or(sql`1 = 0`, ...given.map(equals)) as SQL;
+	const present = given.map((value) => toColumn(column, value));
 	return present.length > 0 ? inArray(column, present) : sql`1 = 0`;
 }
 
@@ -708,6 +743,8 @@ function conditionOf(column: Column, condition: unknown): SQL {
  * itself or not at all.
  */
 function fits(column: Column, value: unknown): boolean {
+	const { bindable } = dialectOfColumns([column]);
+	if (bindable !== undefined) return bindable(column, value);
 	if (column.dataType === "string") return typeof value === "string";
 	if (column.dataType === "number" || column.dataType === "bigint")
 		return (
@@ -842,7 +879,7 @@ function conditionsOf(
 		const matching = (values: unknown): SQL =>
 			key === context.scope?.key
 				? scopeConditionOf(mapping, column, strictly(column, values))
-				: conditionOf(column, values);
+				: conditionOf(mapping, column, values);
 		switch (condition.kind) {
 			case "range":
 				return rangeOf(mapping, context, key, condition);
@@ -939,6 +976,11 @@ function orderOf(
 		const collated =
 			languageOf(mapping, context, key)?.value ??
 			mapping.dialect.collated(columnOf(mapping, key));
+		if (!mapping.dialect.placesNulls) {
+			order.push(direction === "desc" ? sql`${collated} DESC` : collated);
+			if (key === "id") return order;
+			continue;
+		}
 		if (mapping.dialect.plainIdOrder && key === "id") {
 			order.push(direction === "desc" ? sql`${collated} DESC` : collated);
 			// No two rows share an id, so nothing after it changes the order.
@@ -965,6 +1007,8 @@ function compare(
 	value: unknown,
 ): SQL {
 	if (!canHold(column, value)) {
+		// A value of another kind is on no side of any.
+		if (mapping.dialect.bindable !== undefined) return sql`1 = 0`;
 		const beyond = value as number | bigint;
 		return (operator.startsWith("<") ? beyond > 0 : beyond < 0)
 			? isNotNull(column)
@@ -1084,6 +1128,32 @@ export function violatedKey(
 		return keys.find((key) => key !== scope) ?? keys[0];
 	};
 	const table = getTableName(mapping.table);
+	const { duplicateIndex, foldName, madeName } = mapping.dialect;
+	if (duplicateIndex !== undefined) {
+		// Only the message of the driver names the index: another may hold values.
+		const name = causesOf(error)
+			.map(duplicateIndex)
+			.find((found) => found !== undefined);
+		if (name === undefined) return undefined;
+		const same = (other: string) => foldName(other) === foldName(name);
+		if (same("primary")) return "id";
+		const declared = dialect
+			? declaredIndexesOf(mapping.table, dialect).find(
+					(index) => index.unique && same(index.name),
+				)
+			: undefined;
+		if (declared !== undefined)
+			return plain(declared.columns.filter((column) => column !== null));
+		const tenant = scope === undefined ? undefined : mapping.columns[scope];
+		const named = Object.entries(mapping.columns).find(
+			([key, column]) =>
+				key !== scope &&
+				[[column.name], ...(tenant ? [[tenant.name, column.name]] : [])].some(
+					(columns) => same(madeName(uniqueNameOf(table, columns))),
+				),
+		);
+		return named?.[0] ?? "id";
+	}
 	for (const { message, detail, code } of causesOf(error)) {
 		const sqlite = /UNIQUE constraint failed: ([^\n]+)/.exec(message);
 		if (sqlite?.[1])
@@ -1180,6 +1250,12 @@ function providerOver(
 		inTransaction: () => boolean;
 	},
 ): Over {
+	const checks =
+		dialectOfDb(exec).name === "mysql"
+			? mysqlChecksOf(settings, settings.server, (context) =>
+					mappingOf(settings, context),
+				)
+			: undefined;
 	const select = async (
 		context: RepositoryContext,
 		query: KeysetQuery,
@@ -1188,6 +1264,8 @@ function providerOver(
 		const mapping = mappingOf(settings, context);
 		const limit = one ? Math.min(query.limit ?? 1, 1) : query.limit;
 		if (limit === 0 || query.group?.limit === 0) return [];
+		if (query.search && !mapping.dialect.hasSearch)
+			badQuery("search is not supported on MySQL.");
 		const search =
 			query.search && searchStatementOf(context.name, mapping, query.search);
 		const searched = new Set<string>(search?.properties);
@@ -1505,12 +1583,18 @@ function providerOver(
 		operation: string,
 		work: (exec: Executor) => Promise<Result>,
 		alone = false,
-	): Promise<Result> =>
-		shielded(context.name, operation, () =>
-			alone && hooks.alone !== undefined
-				? hooks.alone(work)
-				: hooks.guard(work),
+	): Promise<Result> => {
+		const run =
+			checks === undefined
+				? work
+				: async (at: Executor) => {
+						await checks(at, context);
+						return work(at);
+					};
+		return shielded(context.name, operation, () =>
+			alone && hooks.alone !== undefined ? hooks.alone(run) : hooks.guard(run),
 		);
+	};
 
 	const notFound = (context: RepositoryContext, id: string | number) =>
 		new RepositoryEntityNotFound({ source: context.name, details: { id } });
@@ -1585,6 +1669,8 @@ function providerOver(
 			guarded(context, "count", async () => {
 				const mapping = mappingOf(settings, context);
 				const { search: asked } = query;
+				if (asked && !mapping.dialect.hasSearch)
+					badQuery("search is not supported on MySQL.");
 				const search = asked && searchStatementOf(context.name, mapping, asked);
 				const searched = new Set<string>(search?.properties);
 				const matching = and(
@@ -1657,11 +1743,20 @@ function providerOver(
 				: guarded(context, "insert", async () => {
 						const mapping = mappingOf(settings, context);
 						const row = dataOf(mapping, data);
+						if (!mapping.dialect.returning) assertFits(context, mapping, row);
 						await assertUnique(context, mapping, data, false);
 						if (data.id === undefined) {
 							// The database assigns the id (an auto-increment, serial or
 							// identity column): the row goes without one.
 							delete row[mapping.property.id as string];
+							if (!mapping.dialect.returning) {
+								const [header] = (await write(context, mapping, () =>
+									exec.insert(mapping.table).values(row),
+								)) as [{ readonly insertId: unknown }];
+								return {
+									id: assignedIdOf(header.insertId) as string | number,
+								};
+							}
 							const [made] = (await write(context, mapping, () =>
 								exec
 									.insert(mapping.table)
@@ -2398,7 +2493,8 @@ function isSyncSqlite(db: Executor): boolean {
 }
 
 /**
- * A repository provider over a Drizzle database (SQLite or Postgres) and the
+ * A repository provider over a Drizzle database (SQLite, Postgres, MySQL or
+ * MariaDB) and the
  * table of each repository. See the package README for the mapping rules.
  *
  * The provider is not made with `providerOf`: its `db` and `tables` are not
@@ -2437,6 +2533,7 @@ export function drizzleProvider(
 	const { transactions = "lazy" } = options;
 	if (transactions !== "lazy" && transactions !== "eager")
 		invalid('Expected transactions to be "lazy" or "eager".');
+	assertMysqlDeclaration(db, tables);
 	const settings: Settings = {
 		tables,
 		schemaVersionColumn: options.schemaVersionColumn ?? SCHEMA_VERSION_COLUMN,
@@ -2445,6 +2542,7 @@ export function drizzleProvider(
 		text: declaredTextOf(options.text, tables),
 		json: jsonReaderOf(db),
 		dialect: (db as Executor).dialect,
+		server: { mariadb: false },
 	};
 	const eager = transactionsOver(settings, connectionOf(db), undefined);
 	const single = isSyncSqlite(db) ? singleConnection(settings, db) : undefined;

@@ -3,11 +3,20 @@ import { ExceptionLayers } from "../exception/enums/exception-layers";
 import { exceptionOf } from "../exception/exception";
 import type { Issue } from "../parse/types/parse.interface";
 
-/** A query contains unsupported keys, ordering or pagination. */
+/**
+ * A query contains unsupported keys, ordering or pagination. One with
+ * `issues` names the values of a write that the store cannot hold, so an
+ * output answers it as invalid input.
+ */
 export const InvalidRepositoryQuery = exceptionOf({
 	layer: ExceptionLayers.Repository,
 	name: "InvalidRepositoryQuery",
-	message: ({ reason }: { readonly reason: string }) => reason,
+	message: ({
+		reason,
+	}: {
+		readonly reason: string;
+		readonly issues?: readonly Issue[];
+	}) => reason,
 });
 
 /**
