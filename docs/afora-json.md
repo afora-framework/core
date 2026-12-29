@@ -432,6 +432,19 @@ A command's `events` can name an event policy of the catalog with JSON options, 
 
 A use case of the same spec can name `Deliveries` in its `dependencies`, for its code to read; no step can use it, and it holds the events of [every tenant](deliveries.md#where-they-are-stored). What the spec does not tell is checked when the application is declared, with `InvalidCommandDeclaration`: the provider of an inherited repository or `delivery`, and whether a policy given with `--policies` stores deliveries, and so needs `transaction` and `delivery`.
 
+## Experimental parts
+
+`check` warns (`experimental_part`) once for each experimental part a spec, or what it extends, uses, and for each experimental package entry it takes from a catalog: a service, a provider, a queue backend, a stage, a policy or a formula. The warning does not change the exit code. List what the project accepts:
+
+```json
+{
+	"version": 1,
+	"experimental": ["jobs", "queues", "delivery", "@afora/mail/smtp"]
+}
+```
+
+The id is the one in the warning; the parts are those of [`packages/maturity.json`](../packages/maturity.json). A string that matches nothing is ignored, so a part that is promoted leaves no noise behind; a typo leaves the part listed in the warnings. Only the list of the spec you check counts, not that of a spec it extends. It generates nothing and is not in `describe()`, so a spec written again by `extract` does not have it.
+
 ## Jobs and queues
 
 `jobs` (experimental) names use cases that run later, through the deliveries of the application, and `queues` says how many run at once ([Jobs](jobs.md)). Both need the top-level `delivery` (`missing_delivery`):

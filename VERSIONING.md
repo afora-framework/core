@@ -15,6 +15,7 @@ Versions are `YY.minor.patch`, for example `27.1.3`, with an optional prerelease
 ## What is the contract
 
 - The runtime behavior documented in `README.md` and the docs.
+- For the packages of this repository, the entries [`packages/maturity.json`](packages/maturity.json) marks stable or proven ([Maturity](#maturity)).
 - Every exported value and type of these entries, except what is listed below as not the contract:
   - `@afora/core` (`src/index.ts`): the stable API, what application code imports;
   - `@afora/core/client` (`src/client.ts`): the part of the stable API a client needs to declare blueprints and parse values, the same objects as `@afora/core`; that it reaches none of the code of records, entities, repositories, use cases or outputs is part of the contract too (`src/client.test.ts` names the few leaf modules of those folders it shares, such as the check of a declared name);
@@ -79,6 +80,22 @@ Something in the contract is not removed at once. First it is deprecated:
 3. The CHANGELOG lists it under "Deprecated".
 
 It is removed only in a major, and no sooner than the next year's major.
+
+## Maturity
+
+[`packages/maturity.json`](packages/maturity.json) holds the level of every package, of each entry it exports, and of the experimental parts an `afora.json` can use. The READMEs show it, and `check` warns about the experimental parts a spec uses until its [`experimental`](docs/afora-json.md#experimental-parts) lists them. A level is given to a package entry, not to each export of it.
+
+- **Experimental:** may change or be removed in any release.
+- **To stable**, all five:
+  1. *Kit:* the contract kit of its kind (its tests, when no kit exists) passes in a CI job that is required; an adapter of an outside system runs against real server software, a container counting and a recording or fake not.
+  2. *A release:* it was published on npm (alpha excluded) in an earlier version, with no **Breaking.** change since.
+  3. *What it stores:* a test reads with this version what an earlier release wrote, or it stores no format of its own, said why.
+  4. *Docs:* a page with its limits.
+  5. *Owner:* a person in CODEOWNERS.
+- **To proven:** stable, and run by the reference application of the repository and by one application outside the project, listed in the page of [#700](https://github.com/afora-framework/core/issues/700) and confirmed by the maintainer.
+- **Going down:** an entry that loses its owner or fails its bar is marked with a date.
+
+A mark does not change the level, and nothing is removed without a [deprecation](#deprecation). The bar judges moves: what was stable before it carries no record of it.
 
 ## Supported ranges
 

@@ -324,6 +324,8 @@ export const Api = outputOf({
 
 **Deployed applications as services.** `"remotes": { "payments": { "spec": "https://payments.example.com/.afora/contracts", "baseUrl": "https://payments.example.com" } }` names another afora application by the URL of its contracts (or a JSON file of the project). `afora-codegen generate` is the command that reads it, through the fetch path of `client --from`: it refuses a document with code (`remote_code`), validates it, writes `remotes/<name>.contracts.ts` and a `remoteServiceOf` service in `remotes/<name>.ts`, binds it in `application.ts`, and pins the document with its sha256 in `afora.remotes.lock.json` beside the spec. `check` and `generate --check` read the pin, never the network, and print a diff for a file that differs. `generate(spec, extended, { remotes })` takes the pinned documents by remote name and reads nothing itself (`remote_unpinned` for a remote it was not given); `remoteDocumentsOfPin(remotes, text, pinName, command)` reads them from the text of a pin, `remotePinPath(specFile)` says where the pin is, `remoteDocumentIssues(document, name)` and `remoteCodeIssues(document)` check a document as data, `remoteSkippedIssues(remotes, documents)` lists the use cases a service leaves out, and `documentHash(document)` is the hash a pin holds. See [Deployed applications as services](../../docs/afora-json.md#deployed-applications-as-services).
 
+**Experimental parts.** `check` warns once (`experimental_part`, exit code unchanged) for each experimental part or package entry a spec uses that its top-level `experimental` does not list; see [Experimental parts](../../docs/afora-json.md#experimental-parts). `generate`, `specWarnings` and the MCP server do not.
+
 ## API
 
 <!-- docs:code context

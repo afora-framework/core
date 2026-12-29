@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `check` warns once for each experimental part and package entry a spec uses (`experimental_part`), with the exit code unchanged (#695).
+- A spec takes `experimental`, the parts it accepts: in the schema and validated (`invalid_experimental`); it generates nothing and is not extracted (#695).
+
 ## 27.2.0-beta.7 — 2026-12-28
 
 - A formula of a package that takes options, listed by its name alone, is generated as a call (`name({})`): it was generated as the bare factory, which threw `InvalidFormula` when the application loaded (#372).
