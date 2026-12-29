@@ -13711,7 +13711,7 @@ exports[`afora.json schema 1`] = `
             },
             "transaction": {
               "default": false,
-              "description": "Runs every call in a transaction of the provider of the repositories (checked when the code runs: the provider must support it). Set it on a command whose use cases read and then write on what they read: in memory and synchronous SQLite run the calls one at a time; Postgres uses its default isolation, MySQL and MariaDB read committed (hold a limit there with a lock or a unique key); DynamoDB refuses it.",
+              "description": "Runs every call in a transaction of the provider of the repositories (checked when the code runs: the provider must support it). Set it on a command whose use cases read and then write on what they read: in memory and synchronous SQLite run the calls one at a time; Postgres uses its default, MySQL read committed (hold a limit with a lock or a unique key); DynamoDB refuses it.",
               "type": "boolean",
             },
             "useCases": {
