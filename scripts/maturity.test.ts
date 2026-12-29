@@ -1,0 +1,198 @@
+import { afterAll, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import {
+	checkMaturity,
+	type Entry,
+	type Maturity,
+	readMaturity,
+} from "./maturity";
+
+const root = join(import.meta.dir, "..");
+const made: string[] = [];
+afterAll(() => {
+	for (const folder of made) rmSync(folder, { recursive: true, force: true });
+});
+
+const CI = `jobs:
+  kit:
+    steps:
+      - run: bun test packages/demo/tests/kit.test.ts
+  relative:
+    steps:
+      - run: bun test --cwd packages/demo tests/kit.test.ts
+  informative:
+    continue-on-error: true
+    steps:
+      - run: bun test packages/demo/tests/kit.test.ts
+  soft:
+    steps:
+      - run: bun test packages/demo/tests/kit.test.ts
+        continue-on-error: true
+`;
+
+const CHANGELOG = `# Changelog
+
+## Unreleased
+
+- **Breaking.** \`@afora/demo/other\` lost an option.
+
+## 27.2.0-beta.2 — unreleased
+
+## 27.2.0-beta.1 — 2026-12-19
+
+## 27.2.0-alpha.1 — 2026-12-10
+
+## 27.1.0 — 2026-12-01
+
+- **Breaking.** \`@afora/demo\` changed before this release.
+`;
+
+/** A repository of the core and one package, `@afora/demo`. */
+function fixture(changelog = CHANGELOG): string {
+	const folder = mkdtempSync(join(tmpdir(), "afora-maturity-"));
+	made.push(folder);
+	const files: Record<string, string> = {
+		"package.json": JSON.stringify({
+			name: "@afora/core",
+			exports: { ".": "./index.js", "./package.json": "./package.json" },
+		}),
+		"packages/demo/package.json": JSON.stringify({
+			name: "@afora/demo",
+			exports: { ".": "./index.js", "./package.json": "./package.json" },
+		}),
+		"packages/demo/tests/kit.test.ts": "",
+		"docs/demo.md": "# Demo\n\n## Limits\n",
+		".github/CODEOWNERS": "/packages/ @someone\n",
+		".github/workflows/ci.yml": CI,
+		"CHANGELOG.md": changelog,
+	};
+	for (const [name, content] of Object.entries(files)) {
+		mkdirSync(dirname(join(folder, name)), { recursive: true });
+		writeFileSync(join(folder, name), content);
+	}
+	return folder;
+}
+
+const PROMOTED: Entry = {
+	level: "stable",
+	next: null,
+	promoted: "27.2.0-beta.8",
+	bar: {
+		kit: { job: "kit", test: "packages/demo/tests/kit.test.ts" },
+		release: "27.2.0-beta.1",
+		stores: "none: it stores nothing",
+		docs: "docs/demo.md#limits",
+	},
+};
+
+const dataOf = (entry: Entry, owner = "someone"): Maturity => ({
+	packages: {
+		"@afora/core": {
+			owner: "someone",
+			entries: { ".": { level: "stable", next: null } },
+		},
+		"@afora/demo": { owner, entries: { ".": entry } },
+	},
+	parts: {},
+});
+
+const problemsOf = (entry: Entry, folder = fixture()) =>
+	checkMaturity(folder, dataOf(entry)).join("\n");
+
+const barWith = (bar: Partial<NonNullable<Entry["bar"]>>): Entry => ({
+	...PROMOTED,
+	bar: { ...(PROMOTED.bar as NonNullable<Entry["bar"]>), ...bar },
+});
+
+test("every package and entry has a level (#695)", () => {
+	const data = readMaturity(root);
+	expect(checkMaturity(root, data)).toEqual([]);
+
+	const folder = fixture();
+	const short = dataOf(PROMOTED);
+	delete short.packages["@afora/demo"];
+	expect(checkMaturity(folder, short).join("\n")).toContain("@afora/demo");
+	const extra = dataOf(PROMOTED);
+	(extra.packages["@afora/demo"] as { entries: object }).entries = {
+		"./gone": { level: "stable", next: null },
+	};
+	const problems = checkMaturity(folder, extra).join("\n");
+	expect(problems).toContain('@afora/demo: the export "." has no entry');
+	expect(problems).toContain('@afora/demo: "./gone" is not an export');
+	expect(problemsOf({ level: "beta" as Entry["level"], next: null })).toContain(
+		"level",
+	);
+});
+
+test("no entry is proven without usedBy (#695)", () => {
+	const data = readMaturity(root);
+	const all = [
+		...Object.values(data.packages).flatMap(({ entries }) =>
+			Object.values(entries),
+		),
+		...Object.values(data.parts),
+	];
+	expect(all.filter(({ level }) => level === "proven")).toEqual([]);
+
+	expect(problemsOf({ level: "proven", next: null })).toContain("usedBy");
+	expect(problemsOf({ ...PROMOTED, level: "proven" })).toContain("usedBy");
+});
+
+test("a promotion without its evidence is refused (#695)", () => {
+	expect(problemsOf(PROMOTED)).toBe("");
+	expect(
+		problemsOf(
+			barWith({
+				kit: { job: "relative", test: "packages/demo/tests/kit.test.ts" },
+			}),
+		),
+	).toBe("");
+
+	const kit = (job: string, path = "packages/demo/tests/kit.test.ts") =>
+		problemsOf(barWith({ kit: { job, test: path } }));
+	expect(kit("absent")).toContain('no job "absent"');
+	expect(kit("informative")).toContain("continue-on-error");
+	expect(kit("soft")).toContain("continue-on-error");
+	expect(kit("kit", "packages/demo/tests/other.test.ts")).toContain(
+		"no run of",
+	);
+
+	expect(problemsOf(barWith({ release: "27.2.0-beta.2" }))).toContain(
+		"27.2.0-beta.2",
+	);
+	expect(problemsOf(barWith({ release: "27.2.0-alpha.1" }))).toContain("alpha");
+	const broken = CHANGELOG.replace("demo/other`", "demo`");
+	expect(problemsOf(PROMOTED, fixture(broken))).toContain("Breaking");
+
+	expect(
+		checkMaturity(fixture(), dataOf(PROMOTED, "nobody")).join("\n"),
+	).toContain("@nobody");
+	expect(
+		problemsOf(barWith({ stores: { test: "packages/demo/tests/gone.ts" } })),
+	).toContain("gone.ts");
+	expect(problemsOf(barWith({ stores: "nothing" }))).toContain("stores");
+	expect(problemsOf(barWith({ docs: "docs/gone.md#limits" }))).toContain(
+		"gone.md",
+	);
+	expect(problemsOf(barWith({ docs: "docs/demo.md#gone" }))).toContain("#gone");
+	expect(problemsOf({ ...PROMOTED, bar: undefined })).toContain("bar");
+});
+
+test("a mark says when, why and in which issue (#695)", () => {
+	const marked = (mark: object) =>
+		problemsOf({
+			level: "stable",
+			next: null,
+			marked: mark as NonNullable<Entry["marked"]>,
+		});
+	expect(marked({ date: "2027-01-02", reason: "owner", issue: 701 })).toBe("");
+	expect(marked({ date: "soon", reason: "owner", issue: 701 })).toContain(
+		"date",
+	);
+	expect(marked({ date: "2027-01-02", reason: "old", issue: 701 })).toContain(
+		"reason",
+	);
+	expect(marked({ date: "2027-01-02", reason: "bar" })).toContain("issue");
+});
