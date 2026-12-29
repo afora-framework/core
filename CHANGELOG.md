@@ -17,6 +17,17 @@
 - **`s3Storage` is stable,** in a new entry of `@afora/storage`, `@afora/storage/s3`, with `s3StorageService` and `S3Credentials`. `@afora/storage/std` exports the same objects, and an `afora.json` generates the same code. `uploadUrl` and `stat` stay experimental. Its kit runs against MinIO in a CI job of its own. See [File storage](docs/storage.md#limits) (#485).
 - **An empty `AWS_SESSION_TOKEN` is no token,** and the default endpoint of a `cn-` region is under `.amazonaws.com.cn` (#485).
 - **`check` tells a step that calls `uploadUrl` or `stat` of an `s3Storage`,** as the experimental part `storage-uploads` (#485).
+### Mail and payments
+
+- **`smtpMail` of `@afora/mail/smtp` is stable,** with no change to its exports or options. Its kit runs against Mailpit, with STARTTLS and with implicit TLS, in a required CI job. What it does not do, a send that may arrive twice among it, is in [Limits](docs/mail.md#limits) (#671).
+- **`smtpMail` refuses more when the service is made,** with `InvalidMailOptions`: an option it does not take (in `tls` and `auth` too), an invalid `from`, a `tls` that is not an object and a `timeout` above 2147483647, which the catalog schema bounds too. See Migration below (#671).
+- **`send` waits at most a second for the answer to `QUIT`,** after the message is accepted (#671).
+- **A weekly run of the adapters against real services** (`.github/workflows/adapters-live.yml`), which starts once it is on `main`. The Stripe and API Pix adapters stay experimental: they have not run against their services, and their jobs are skipped without the secrets (#671).
+
+#### Migration
+
+An application stops at start when it gives `smtpMail` an option it does not take, which was ignored, or a `from` that is not an address, which failed only for a message with no sender of its own. Remove the option, or correct the address (#671).
+
 ### The agent-built evaluation
 
 - **The evaluation has three more applications** (a store, workspaces with seats, a back office), runs models of OpenRouter too, can make an afora run without formulas, and starts no run without a budget. No model has been run on any of this yet. See [the agent-built example](examples/agent-built/README.md#not-yet-run) (#699).
@@ -25,6 +36,10 @@
 
 - `access: { secondFactor: true }`, experimental, asks that the caller signed in with a second factor, else a 403 `SecondFactorRequired`. `loginVerify` marks its tokens (the claim `afora_sf`), `refresh` keeps the mark, and a session made before this version counts as made without one. API keys have none, and passkeys are not part of it. `Principal` and `JwtSubject` take `secondFactor`, and `access.secondFactor` is in `afora.json`. Update `@afora/rag` and `@afora/ws` together with the core (#668).
 - **A recipe parses what another API answers** before a use case trusts it, and gives a `502` when it does not fit. See [Parse what another API answers](docs/recipes/parse-another-api.md) (#274).
+
+### Scope
+
+- **[docs/scope.md](docs/scope.md) says what belongs in afora, what does not and what to do instead,** with the questions an addition answers. The feature request template asks them (#706).
 
 ### The entry for an agent
 

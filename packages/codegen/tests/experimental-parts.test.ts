@@ -145,22 +145,26 @@ describe("check", () => {
 	test("a service of an experimental entry is listed (#695)", () => {
 		const options: CodegenOptions = {
 			services: [
-				{ name: "smtpMail", module: "@afora/mail/smtp", export: "smtpMail" },
+				{
+					name: "stripe",
+					module: "@afora/payments/std",
+					export: "stripePayments",
+				},
 				{ name: "mine", module: "@acme/mail", export: "mine" },
 			],
 		};
 		const spec = {
 			...PLAIN,
-			services: { mail: { use: "smtpMail" }, other: { use: "mine" } },
+			services: { payments: { use: "stripe" }, other: { use: "mine" } },
 		};
 		const [warning, ...rest] = experimentalPartsOf(spec, {}, options);
 		expect(rest).toEqual([]);
-		expect(warning?.path).toEqual(["services", "mail"]);
+		expect(warning?.path).toEqual(["services", "payments"]);
 		expect(warning?.message).toContain(
-			'"@afora/mail/smtp" is experimental: it may change in any release (#671).',
+			'"@afora/payments/std" is experimental: it may change in any release (#671).',
 		);
 		expect(
-			ids({ ...spec, experimental: ["@afora/mail/smtp"] }, options),
+			ids({ ...spec, experimental: ["@afora/payments/std"] }, options),
 		).toEqual([]);
 		// a package that is not installed is unknown, so nothing is said of it
 		expect(ids(spec)).toEqual([]);
