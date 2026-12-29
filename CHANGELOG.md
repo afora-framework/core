@@ -44,6 +44,10 @@
 
 - The tests of the packages listed in `ecosystem.json` run against the next core, in containers with no secret and, for the test, no network: every week against `dev` and on a release pull request. A package that passes with the published core and fails with the new one turns the check red, which blocks a release once the maintainers require `ecosystem / Ecosystem`; the weekly run opens one issue with the commits since its last pass. See [how a package is added](CONTRIBUTING.md#listing-a-package-in-the-ecosystem-check) (#345).
 
+### Docs
+
+- [`examples/memberships`](examples/memberships/README.md): a paid newsletter in one `afora.json`, with payments by webhook, jobs, schedules, subscriptions, the outbox and mail, eleven invariants in memory and on SQLite, and what it does not do (#344).
+
 ### `afora.json`
 
 - **`check` knows the methods of a service the project declares,** experimental: `"methods": { "index": 1, "remove": [1, 2] }` beside `import`, so a `service` step naming another method, or with another number of `args`, is reported (`unknown_method`, `invalid_args`), in the specs that extend it too. In code, `serviceWithMethodsOf` of `@afora/core/experimental` declares them, and `describe()` gives them. A spec without `methods` generates the same code; earlier versions refuse one with them (#356).
