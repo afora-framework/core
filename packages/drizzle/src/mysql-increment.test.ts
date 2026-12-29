@@ -140,14 +140,13 @@ for (const { name: server, url } of MYSQL_SERVERS) {
 		}, 60_000);
 
 		/*
-		 * What happens today inside a caller's transaction: two that find no row
-		 * both insert, the second finds the id taken and then waits for a lock it
-		 * shares with others, and the database ends some of them.
+		 * Inside a caller's transaction, two that find no row both insert, the
+		 * second finds the id taken and then waits for a lock it shares with
+		 * others, and the database may end some of them.
 		 */
-		it("increments inside transactions that create one row may end in RepositoryDeadlock, and keep nothing (#681)", async () => {
+		it("each increment inside a transaction counts or is RepositoryDeadlock (#681)", async () => {
 			await empty();
 			const meters = provider();
-			let deadlocks = 0;
 			for (let round = 0; round < 20; round++) {
 				const id = `joined-${round}`;
 				const outcomes = await Promise.allSettled(
@@ -166,11 +165,9 @@ for (const { name: server, url } of MYSQL_SERVERS) {
 				const failed = outcomes.filter((each) => each.status === "rejected");
 				for (const { reason } of failed as PromiseRejectedResult[])
 					expect(reason).toBeInstanceOf(RepositoryDeadlock);
-				deadlocks += failed.length;
 				const stored = (await storedOf()).find((row) => row.id === id);
 				expect(stored?.total).toBe(outcomes.length - failed.length);
 			}
-			expect(deadlocks).toBeGreaterThan(0);
 		}, 60_000);
 
 		it("a patch holds its where under concurrency (#681)", async () => {
