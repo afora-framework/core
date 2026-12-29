@@ -1,4 +1,7 @@
 import { type EventDefinition, eventOf } from "../../core/entity/event";
+import { recordPluginOf } from "../../core/record/plugin";
+import { recordOf } from "../../core/record/record";
+import { limitsTeam } from "../../core/team/limits";
 import { blueprintOf } from "../../std/blueprint";
 import { Delivery, DeliveryIndexes } from "../../std/delivery";
 import { entityOf } from "../../std/entity";
@@ -123,6 +126,36 @@ export function memberOf(): typeof Member {
 	return GuaranteeMember as typeof Member;
 }
 
+class SizedRecord extends recordOf(
+	blueprintOf((ctx) => ({ seats: ctx.integer })),
+) {}
+const Sized = limitsTeam(recordPluginOf("sized", SizedRecord), {
+	seats: ({ seats }) => seats,
+});
+
+/** A team whose row says how many it takes. */
+export class Hall extends entityOf(
+	blueprintOf(() => ({})),
+	{ name: "GuaranteeHall", plugins: [Sized] },
+) {}
+
+const invitationEntity = () =>
+	entityOf(
+		blueprintOf(() => ({})),
+		{
+			name: "GuaranteeInvitation",
+			versioned: true,
+			plugins: (ctx) => [ctx.teamInvitation],
+		},
+	);
+export class Invitation extends invitationEntity() {}
+
+/** The invitations of one more team, as `memberOf` for its members. */
+export function invitationOf(): typeof Invitation {
+	class GuaranteeInvitation extends invitationEntity() {}
+	return GuaranteeInvitation as typeof Invitation;
+}
+
 /** An account with a password: versioned, as a reset and a change of email ask. */
 export class User extends entityOf(
 	blueprintOf((ctx) => ({ sessionVersion: ctx.integer, note: ctx.string })),
@@ -188,6 +221,8 @@ export const guaranteeEntities: readonly GuaranteeEntity[] = Object.freeze([
 	{ name: "GuaranteeSession", entity: Session },
 	{ name: "GuaranteeTeam", entity: Team },
 	{ name: "GuaranteeMember", entity: Member },
+	{ name: "GuaranteeHall", entity: Hall },
+	{ name: "GuaranteeInvitation", entity: Invitation },
 	{ name: "GuaranteeUser", entity: User },
 	{ name: "GuaranteeAccountLink", entity: AccountLink },
 	{ name: "GuaranteeKeeper", entity: Keeper },

@@ -39,6 +39,7 @@ describe("the list", () => {
 	test("has an entry for stock and seats (#691)", () => {
 		const ids = guarantees.map(({ id }) => id);
 		expect(ids).toContain("stock");
+		expect(ids).toContain("seats");
 	});
 
 	test("each guarantee has a check with calls at once or a failure, and what its careless variant does (#691)", () => {
@@ -195,6 +196,53 @@ describe("runGuarantees", () => {
 			) as IRepositoryProvider;
 		};
 		const [report] = await runGuarantees(plain, { only: ["stock"] });
+		expect(report?.state).toBe("not-offered");
+	});
+
+	test("tells a provider whose transactions do not hold the team (#691)", async () => {
+		// No lock on the row, and transactions that run side by side. A slow
+		// count, so that every caller counts before one of them writes.
+		const provider = () => {
+			const loose: IRepositoryProvider = wrapProvider(inMemoryProvider(), {
+				around: async ({ operation, args }, next) => {
+					if (operation === "findOne") {
+						delete (args[0] as { lock?: boolean }).lock;
+					}
+					const result = await next();
+					if (operation === "count") await Bun.sleep(50);
+					return result as never;
+				},
+			});
+			const open: IRepositoryProvider = Object.defineProperties(
+				{},
+				{
+					...Object.getOwnPropertyDescriptors(loose),
+					transaction: {
+						value: (run: (child: IRepositoryProvider) => unknown) => run(open),
+					},
+				},
+			) as IRepositoryProvider;
+			return open;
+		};
+		const [report] = await runGuarantees(provider, { only: ["seats"] });
+		const join = report?.checks.find(({ id }) => id === "join");
+		expect(join?.state).toBe("broken");
+		expect(join?.reason).toStartWith("GuaranteeBroken: members: expected 3");
+	});
+
+	test("seats is not offered without locks (#691)", async () => {
+		const plain = () => {
+			const provider = inMemoryProvider();
+			const { locks: _, ...capabilities } = provider.capabilities;
+			return Object.defineProperties(
+				{},
+				{
+					...Object.getOwnPropertyDescriptors(provider),
+					capabilities: { value: capabilities },
+				},
+			) as IRepositoryProvider;
+		};
+		const [report] = await runGuarantees(plain, { only: ["seats"] });
 		expect(report?.state).toBe("not-offered");
 	});
 
