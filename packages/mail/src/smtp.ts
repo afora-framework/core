@@ -272,7 +272,7 @@ export const services = [
 		export: "smtpMail",
 		methods: { send: 1 },
 		description:
-			"A mail service over SMTP with TLS required, implicit or by STARTTLS. The user and password are read from the process variables auth names.",
+			"A mail service over SMTP with TLS required, implicit or by STARTTLS. The user and password come from the process variables auth names.",
 		options: {
 			type: "object",
 			additionalProperties: false,
