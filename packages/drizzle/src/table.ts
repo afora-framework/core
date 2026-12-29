@@ -30,7 +30,10 @@ import { entityNameOf } from "./provider";
 import { scopeOfTable, searchOfTable, textOfTable } from "./scope-registry";
 import { searchNameOf, wordsNameOf } from "./words";
 
-/** The SQL dialects `drizzleTableOf` builds a table for. */
+/**
+ * The SQL dialects `drizzleTableOf` builds a table for. `"mysql"` is MySQL and
+ * MariaDB, and is experimental.
+ */
 export type DrizzleDialect = "sqlite" | "postgres" | "mysql";
 
 /** A repository index, as `repositoryOf({ indexes })` declares it. */

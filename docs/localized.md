@@ -93,7 +93,7 @@ await Posts.findMany({ where: { "title.pt": "Olá" }, orderBy: [{ key: "title.pt
 A row without a value in that language matches nothing and is ordered as any absent optional value is. There is no fallback in a query.
 
 - `startsWith` and `contains` on a path take `exact: true`: no `text` option names a path.
-- `@afora/drizzle` keeps the field in a JSON column and indexes a language as an expression, on SQLite and Postgres. `app.migrate` adds no index to a table that exists, this one included: write it with `drizzle-kit generate`, or a migration of your own.
+- `@afora/drizzle` keeps the field in a JSON column and indexes a language as an expression, on SQLite and Postgres. On [MySQL and MariaDB](../packages/drizzle/README.md#mysql-and-mariadb) a path is queried but not indexed, and on MariaDB an order by it needs a `maxLength` of 255 at most. `app.migrate` adds no index to a table that exists, this one included: write it with `drizzle-kit generate`, or a migration of your own.
 - `@afora/dynamodb` serves a path as it does a plain key: only what a declared index serves.
 - An encrypted localized field is stored as one encrypted text and is not queried. A sensitive one is refused where a plain sensitive key is.
 

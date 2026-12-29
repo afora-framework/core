@@ -19,7 +19,7 @@ See [Localized fields](localized.md).
 - **A query reads one language by a path only in `where`, `orderBy` and `indexes`,** with no fallback. The `where` and `orderBy` of a standard use case and of a step, `findManyBy<Key>`, the keys of `aggregate` and full-text search take keys. See [Localized fields](localized.md).
 - **`startsWith` and `contains` on a path take `exact: true`.** See [Localized fields](localized.md#query).
 - **`app.migrate` adds no index on a language to a table that exists,** as it adds no other index there. See [Localized fields](localized.md#query).
-- **MySQL is not one of the dialects of `@afora/drizzle`,** so there is no localized query there. See [Localized fields](localized.md#query).
+- **On MySQL and MariaDB a language of a localized field has no index,** and on MariaDB an order or a group by it needs a `maxLength` of 255 at most. See [MySQL and MariaDB](../packages/drizzle/README.md#mysql-and-mariadb).
 
 ## Queries and repositories
 
@@ -58,7 +58,16 @@ See [Localized fields](localized.md).
 
 ## `@afora/drizzle`
 
-- **MySQL is not supported** ([#681](https://github.com/afora-framework/core/issues/681)). Use Postgres or SQLite. See [the package](../packages/drizzle/README.md).
+- **MySQL and MariaDB are experimental,** from 8.0.21 and 11.4.5, over a `mysql2` pool only: no single connection, PlanetScale or TiDB. See [MySQL and MariaDB](../packages/drizzle/README.md#mysql-and-mariadb).
+- **No full-text search and no index on a localized language** on MySQL and MariaDB. See [MySQL and MariaDB](../packages/drizzle/README.md#mysql-and-mariadb).
+- **A text in an index or a unique key takes 768 characters at most,** 255 without a `maxLength`, and the keys of one index share 3072 bytes. A row takes 65,535 bytes. See [MySQL and MariaDB](../packages/drizzle/README.md#mysql-and-mariadb).
+- **On MariaDB, no order, group or cursor over a text that may have more than 255 characters,** since it sorts only the first 1024 bytes. See [MySQL and MariaDB](../packages/drizzle/README.md#mysql-and-mariadb).
+- **On MySQL a sorted read over very large JSON can fail** (error 1038) when no index serves the order. Declare the index. See [MySQL and MariaDB](../packages/drizzle/README.md#mysql-and-mariadb).
+- **A sum of numbers that are not integers takes values from 1e-13 to under 1e34** in size, and zero, on MySQL and MariaDB. See [MySQL and MariaDB](../packages/drizzle/README.md#mysql-and-mariadb).
+- **`app.migrate` is not atomic on MySQL and MariaDB,** which commit each statement of DDL by itself. It goes on where it stopped, under a lock another process waits for up to 3600 seconds. See [MySQL and MariaDB](../packages/drizzle/README.md#mysql-and-mariadb).
+- **A lock or a claim is `for update` on MySQL and MariaDB,** so an insert that refers to the row by a foreign key waits. See [MySQL and MariaDB](../packages/drizzle/README.md#mysql-and-mariadb).
+- **`increment` with `create` inside a transaction of the caller can end in `RepositoryDeadlock`** under contention on MySQL and MariaDB. Run the transaction again, or call it outside one. See [MySQL and MariaDB](../packages/drizzle/README.md#mysql-and-mariadb).
+- **The session of a MySQL or MariaDB pool is checked once,** on one connection: set `sql_mode`, `utf8mb4` and `autocommit` for all of them. See [MySQL and MariaDB](../packages/drizzle/README.md#mysql-and-mariadb).
 - **`app.migrate` does not add the column of a record plugin,** nor `version` or `expiresAt` of an entity that starts to use them: the schema lock has the keys of the blueprint alone. Add the column with a migration of your own, and fill it, before the version that needs it runs. See [The first run of a project](../packages/drizzle/README.md#the-first-run-of-a-project).
 - **`createTables` leaves a table that exists as it is,** and does not create on it an index added later. Use drizzle-kit or a migration of your own. See [The first run of a project](../packages/drizzle/README.md#the-first-run-of-a-project).
 - **A cursor far into a long list reads the rows before it** on Postgres and leaves them out, though it sorts nothing. Give the query a range of the key it is ordered by. See [what an index serves](../packages/drizzle/README.md#an-index-with-an-orderby-on-postgres).

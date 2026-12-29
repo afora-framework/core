@@ -6,14 +6,14 @@
 
 <!-- maturity:end -->
 
-A repository provider for [`@afora/core`](../../README.md) on [Drizzle ORM](https://orm.drizzle.team). It implements the provider v2 contract (queries with `where` equality and `in`, `orderBy`, `limit` / `offset`, `withDeleted`, `count`, unique keys, transactions) and passes the `providerContract` kit of `@afora/core/testing` on SQLite (`bun:sqlite`) and Postgres (PGlite). The contract and the kit are described in [docs/repositories.md](../../docs/repositories.md) and [Testing a provider](../../docs/repositories.md#testing-a-provider).
+A repository provider for [`@afora/core`](../../README.md) on [Drizzle ORM](https://orm.drizzle.team). It implements the provider v2 contract (queries with `where` equality and `in`, `orderBy`, `limit` / `offset`, `withDeleted`, `count`, unique keys, transactions) and passes the `providerContract` kit of `@afora/core/testing` on SQLite (`bun:sqlite`), Postgres (PGlite), MySQL 8.4 and MariaDB 11.8. The contract and the kit are described in [docs/repositories.md](../../docs/repositories.md) and [Testing a provider](../../docs/repositories.md#testing-a-provider).
 
 ```bash
 bun add @afora/core typebox drizzle-orm @afora/drizzle
 # or: npm install @afora/core typebox drizzle-orm @afora/drizzle
 ```
 
-`@afora/core` and `drizzle-orm` (`^0.45.4`) are peer dependencies. SQLite and Postgres databases are supported, with any Drizzle driver. MySQL is not (the provider relies on `RETURNING` and `NULLS FIRST/LAST`).
+`@afora/core` and `drizzle-orm` (`^0.45.4`) are peer dependencies. SQLite and Postgres databases are supported, with any Drizzle driver. [MySQL and MariaDB](#mysql-and-mariadb) are supported too, experimental, through `drizzle-orm/mysql2` over a pool.
 
 ## Example
 
@@ -143,7 +143,7 @@ A read with [`include`](../../docs/repositories.md#include) works too (`capabili
 
 A key is `NOT NULL` unless it is optional, and a unique key is `.unique()`. Each column is named as its key; the table is named after the entity in snake_case (`BlogPost`: `blog_post`) unless `name` says otherwise.
 
-- `dialect`: `"sqlite"` or `"postgres"`. The same entity gives both, for an application that runs SQLite in development and Postgres in production.
+- `dialect`: `"sqlite"`, `"postgres"` or `"mysql"` ([experimental](#mysql-and-mariadb)). The same entity gives each, for an application that runs SQLite in development and another in production.
 - `scope`: the `scope` key of the repository, for unique keys unique within the tenant (see [Scoped repositories](#scoped-repositories)).
 - `indexes`: the `indexes` of the repository, each one an index named `<table>_<name in snake_case>` on its `where` keys, then its `orderBy` key (see [Indexes](#indexes)). On Postgres an index with an `orderBy` ends as the query reads it, so that it serves the order without a sort: see [An index with an `orderBy` on Postgres](#an-index-with-an-orderby-on-postgres).
 - `overrides`: by key, `{ name }` for the SQL name of the derived column, or a Drizzle column of your own, for an existing database (`createdAt: timestamp("created_at", { mode: "date", withTimezone: true }).notNull()`). The keys of the table stay those of the entity.
@@ -231,7 +231,7 @@ const Posts = repositoryOf({ entity: Post, provider, indexes, actions: ["search"
 
 ### An index with an `orderBy` on Postgres
 
-On Postgres, `drizzleTableOf` declares an index with an `orderBy` as the provider orders: `("team", "name" COLLATE "C" ASC NULLS FIRST, "id" COLLATE "C")`, the `where` keys first, then the `orderBy` key ascending with missing values first, then the `id` that breaks ties. `COLLATE "C"` is on `text`, `varchar` and `char` columns only; a number or a date has no collation (`"rank" NULLS FIRST`). The `id` is never missing, so it says nothing about missing values, and an index whose `orderBy` is the `id` is `("team", "id" COLLATE "C")`. SQLite is unchanged (its default collation is already bytewise and it reads `rowid`), and MySQL is not a dialect of this package.
+On Postgres, `drizzleTableOf` declares an index with an `orderBy` as the provider orders: `("team", "name" COLLATE "C" ASC NULLS FIRST, "id" COLLATE "C")`, the `where` keys first, then the `orderBy` key ascending with missing values first, then the `id` that breaks ties. `COLLATE "C"` is on `text`, `varchar` and `char` columns only; a number or a date has no collation (`"rank" NULLS FIRST`). The `id` is never missing, so it says nothing about missing values, and an index whose `orderBy` is the `id` is `("team", "id" COLLATE "C")`. SQLite is unchanged (its default collation is already bytewise and it reads `rowid`), and MySQL has no expression in this order: see [MySQL and MariaDB](#mysql-and-mariadb).
 
 What such an index serves, for a query with equality on every `where` key of it:
 
@@ -374,11 +374,57 @@ One table serves every entity. It has two columns, `counter` (`text`, the primar
 - An operation that the work started and did not wait for ends before the commit. A nested one still open by then is rejected and rolled back. This and the previous item hold on a synchronous SQLite driver too.
 - On Postgres a statement that fails aborts its transaction, also when the work catches the error: the call rejects with that error, whatever the driver says of the commit. Put what may fail in a nested one (a `try` step) to go on after it.
 
-The provider sets no isolation level: a transaction runs at the default of the database. On a synchronous SQLite driver transactions run one at a time, so a use case that reads and then writes on what it read (seats sold against a capacity) cannot interleave with another call. On Postgres (read committed) two transactions can read the same count and both write, so a limit there needs a lock or a unique key (one row per seat). An asynchronous SQLite driver (libsql) goes through `db.transaction`, and the provider does not run its transactions one at a time, so a unique key holds a limit there.
+The provider sets no isolation level, except on [MySQL and MariaDB](#mysql-and-mariadb): a transaction runs at the default of the database. On a synchronous SQLite driver transactions run one at a time, so a use case that reads and then writes on what it read (seats sold against a capacity) cannot interleave with another call. On Postgres (read committed) two transactions can read the same count and both write, so a limit there needs a lock or a unique key (one row per seat). An asynchronous SQLite driver (libsql) goes through `db.transaction`, and the provider does not run its transactions one at a time, so a unique key holds a limit there.
 
 **Locks.** `findById(id, { lock: true })` and any `findBy<Key>` read `FOR UPDATE` on Postgres: other calls that lock the row wait for the commit or the rollback, then read it as it was left. On synchronous SQLite it is the plain read. Calls that lock two rows in opposite orders may end with `RepositoryDeadlock`. `capabilities.locks` is `false` on an asynchronous SQLite driver and on `neon-http`, `xata-http`, `pg-proxy`, `durable-sqlite` and `prisma/pg`, which hold nothing from one query to the next: they refuse a lock. See [Lock a row](../../docs/repositories.md#lock-a-row).
 
 **Two processes on one SQLite file.** Turns are taken within one client, and what `lock` gives holds within it too: it does not hold the row against another process, or another client, on the same file. SQLite itself keeps them apart. When one of them writes after a command read and before it writes, the command fails with `database is locked` (an `UnexpectedError`), whatever `busy_timeout` says: waiting could not help, as what the command read is no longer current. Nothing of it is stored, so the call can be repeated. `busy_timeout` does help a write that only waits for its turn, so set it. It helps the backfill of `app.migrate` too, which takes the write lock before it reads (`BEGIN IMMEDIATE`): without it, either fails at once while the other process writes.
+
+## MySQL and MariaDB
+
+Experimental. Both are the dialect `"mysql"`: `drizzleTableOf(User, { dialect: "mysql" })`, `drizzleSequencesTable("mysql")`, `drizzleCatalogOf("mysql")`. `create-afora` makes a project with it: `--template drizzle --database mysql`.
+
+```bash
+bun add @afora/drizzle drizzle-orm mysql2
+```
+
+<!-- docs:code skip: needs a server -->
+```ts
+import { drizzle } from "drizzle-orm/mysql2";
+import { createPool } from "mysql2/promise";
+
+const db = drizzle(createPool(process.env.DATABASE_URL as string));
+const provider = drizzleProvider({ db, tables: { User: users } });
+```
+
+What this README says of Postgres holds on MySQL too, except where this section says otherwise.
+
+**What it takes.** MySQL 8.0.21 or MariaDB 11.4.5 at least, and a `mysql2` pool: a single connection, a transaction given as `db`, PlanetScale, TiDB and the proxy driver are refused with `InvalidRepositoryDeclaration`. The session is checked at the first operation, once for each provider, on the connection it uses: `sql_mode` strict (`STRICT_TRANS_TABLES` or `STRICT_ALL_TABLES`) and without `NO_BACKSLASH_ESCAPES`, `character_set_client` `utf8mb4`, `autocommit` on. Set them for every connection of the pool. A column of an `id`, a unique key or the `scope` must compare byte for byte (`utf8mb4_0900_bin`, a `_nopad_bin` collation or a binary type), or two values that differ would be one.
+
+**Columns of `drizzleTableOf`.** Texts are `utf8mb4` with `utf8mb4_0900_bin`: case, accents and trailing spaces tell two values apart.
+
+| Key of the entity | MySQL and MariaDB |
+| --- | --- |
+| `id`, a unique key, the scope, a key of `indexes` | `varchar(n)`: its `maxLength` up to 768 characters, else 255. Keys of one index share 3072 bytes (4 a character), and one that would take under 255 is refused |
+| an `enumOf` | `varchar(255)`, or as long as its longest value |
+| another string with a `maxLength` of 255 or less | `varchar(n)` |
+| any other string, an encrypted one included | `longtext` |
+| a date and time | `datetime(3)`, stored in UTC and read back with milliseconds: an offset is normalized and finer digits are cut |
+| a date | `varchar(10)` |
+| an integer, a number, a boolean | `bigint`, `double`, `boolean` |
+| JSON | `json` (a checked `longtext` on MariaDB) |
+
+A table written by hand follows the same rules; a `timestamp` column is not supported. A text longer than its column is refused before the statement with `InvalidRepositoryQuery`, whose `details.issues` name the key, so an output answers 400. A row may hold 65,535 bytes, so a table with many long `varchar` columns cannot be made: give some a shorter `maxLength`, or none and no index.
+
+**Queries.** `capabilities.search` is `false`: there is no full-text search, and an index with `search`, or on a language of a localized field, is refused. Ties of an order are broken by `id`. A value of `where`, of a cursor or of an `id` that is not of the kind of its column matches nothing, since MySQL would turn one into the other. MariaDB sorts only the first 1024 bytes of a value, so there an order, a group or a cursor takes a text of 255 characters at most (give it a `maxLength`), also a language of a localized field; MySQL takes any. On MySQL, a sorted read over rows with JSON of hundreds of kilobytes can fail with error 1038 when no index serves the order: declare the index. A sum of numbers that are not integers takes values from 1e-13 to under 1e34 in size, and zero, and is refused past that, as it would not be exact. A pool with `decimalNumbers: true` does not change the sums, which are read as text.
+
+**Transactions and locks.** A transaction of the provider is `read committed`, and a nested one a savepoint. MySQL has one strength of `for update`, so a lock, and a claim of a delivery or of an idempotency key, also makes an insert that refers to the row by a foreign key wait. A deadlock is `RepositoryDeadlock`; a lock wait timeout is an `UnexpectedError`. Either loses the whole transaction: later operations in it reject with the same error, and nothing of it is stored. Run the whole command again, or give the `call` a `retry: { times: 2, when: ["RepositoryDeadlock"] }`. A connection lost during a commit leaves unknown whether it was written, and deliveries are at least once: make handlers idempotent.
+
+**`increment` with `create` inside a transaction of the caller.** When several transactions create the same row at once, some end in `RepositoryDeadlock` and have to be run again. With 50 transactions on one new row, 20 times: 329 to 419 of 1000 on MySQL 8.4, 74 to 108 on MariaDB 11.8. Outside a transaction of the caller the provider starts over by itself, and every call counts. Where a counter is contended, call `increment` outside the transaction.
+
+**Unique keys** are told by the name of the index in the error of the server. Keep the names `drizzleTableOf` gives, or those of the table you write. Names longer than 64 characters that afora makes end in a digest. Table names are compared without case, as servers on macOS and Windows do.
+
+**Schema changes.** MySQL commits each statement of DDL by itself, so `app.migrate` is not atomic: it runs one statement at a time under a lock of the database, which another process waits for up to 3600 seconds, and a run that stops goes on in the next one. A new table gets its unique keys and indexes inside `CREATE TABLE`, so a later run does not add an index that is missing there. A unique key that is new over a column that is `longtext` (MySQL makes none, MariaDB one of hashes) is refused with the statement that changes the column first.
 
 ## The first run of a project
 

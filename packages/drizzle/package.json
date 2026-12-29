@@ -10,7 +10,9 @@
 		"repository",
 		"provider",
 		"sqlite",
-		"postgres"
+		"postgres",
+		"mysql",
+		"mariadb"
 	],
 	"author": "Alan Reis <alanreisanjo@gmail.com> (https://github.com/Hoyasumii)",
 	"license": "MIT",
