@@ -3,8 +3,8 @@ import { Exception, ExceptionLayers, RepositoryDeadlock } from "@afora/core";
 /** The name `@afora/core` gives an error that is not an exception once wrapped. */
 const UNEXPECTED_ERROR = "UnexpectedError";
 
-/** The SQLSTATE of a call the database ended to break a deadlock. */
-const DEADLOCK = "40P01";
+/** A call the database ended to break a deadlock: of Postgres, and of MySQL. */
+const DEADLOCKS: ReadonlySet<string> = new Set(["40P01", "ER_LOCK_DEADLOCK"]);
 
 /** What a failed query of a driver keeps: the fields that name the schema, never data. */
 interface DriverFailure {
@@ -160,7 +160,7 @@ export function driverFailure(
 		.split("\n")
 		.filter((line) => /^\s+at /.test(line));
 	cause.stack = [`${cause.name}: ${reason}`, ...frames].join("\n");
-	if (code === DEADLOCK)
+	if (code !== undefined && DEADLOCKS.has(code))
 		return new RepositoryDeadlock({
 			source,
 			details: { operation },

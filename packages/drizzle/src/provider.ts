@@ -89,8 +89,19 @@ import {
 	type MysqlServer,
 	mysqlChecksOf,
 } from "./mysql-checks";
-import { mysqlConnection } from "./mysql-connection";
-import { type LockedRow, writeLocked } from "./mysql-writes";
+import {
+	inOneTransaction,
+	inSavepoint,
+	isMysqlTransaction,
+	mysqlConnection,
+} from "./mysql-connection";
+import {
+	incrementLocked,
+	type LockedRow,
+	nextNumber,
+	patchLocked,
+	writeLocked,
+} from "./mysql-writes";
 import { distinctUniqueNameOf, uniqueNameOf } from "./names";
 import {
 	hasEnded,
@@ -1423,25 +1434,20 @@ function providerOver(
 			const { id, where } = sequenceCounterOf(context, key, data);
 			const counter = `${schema === undefined ? "" : `${schema}.`}${table}:${id}`;
 			const given = sequenceNumberOf(data[key]);
+			const { returning } = mapping.dialect;
+			const last = { value: counters.value };
 			if (given !== undefined) {
 				// A row moved with its number: the next ones are higher.
-				yield tx
+				const raised = tx
 					.update(counters)
 					.set({ value: given })
-					.where(and(eq(counters.counter, counter), lt(counters.value, given)))
-					.returning({ value: counters.value });
+					.where(and(eq(counters.counter, counter), lt(counters.value, given)));
+				yield returning ? raised.returning(last) : raised;
 				sequences[key] = given;
 				continue;
 			}
-			const next = { value: sql`${counters.value} + 1` };
-			const last = { value: counters.value };
-			let [made] = yield tx
-				.update(counters)
-				.set(next)
-				.where(eq(counters.counter, counter))
-				.returning(last);
-			if (!made) {
-				// The first number follows the highest one stored.
+			/** The first number follows the highest one stored. */
+			const first = (): SQL => {
 				const { renamedFrom = {} } = context.sequences?.[key] ?? {};
 				// The column a key had before it was renamed, while the table has it.
 				const older = (name: string): Column | undefined =>
@@ -1462,12 +1468,22 @@ function providerOver(
 					before === undefined || before === column
 						? column
 						: sql`COALESCE(${column}, ${before})`;
+				return sql`(SELECT COALESCE(MAX(${numbers}), 0) + 1 FROM ${mapping.table}${rows === undefined ? sql`` : sql` WHERE ${rows}`})`;
+			};
+			if (!returning) {
+				sequences[key] = yield* nextNumber(tx, counters, counter, first());
+				continue;
+			}
+			const next = { value: sql`${counters.value} + 1` };
+			let [made] = yield tx
+				.update(counters)
+				.set(next)
+				.where(eq(counters.counter, counter))
+				.returning(last);
+			if (!made) {
 				[made] = yield tx
 					.insert(counters)
-					.values({
-						counter,
-						value: sql`(SELECT COALESCE(MAX(${numbers}), 0) + 1 FROM ${mapping.table}${rows === undefined ? sql`` : sql` WHERE ${rows}`})`,
-					})
+					.values({ counter, value: first() })
 					.onConflictDoUpdate({ target: counters.counter, set: next })
 					.returning(last);
 			}
@@ -1477,12 +1493,22 @@ function providerOver(
 		const row = dataOf(mapping, numbered);
 		yield* uniqueChecks(tx, context, mapping, numbered, false);
 		if (data.id === undefined) delete row[mapping.property.id as string];
-		const [stored] = yield tx
-			.insert(mapping.table)
-			.values(row)
-			.returning({ id: columnOf(mapping, "id") });
+		let assigned: unknown;
+		if (mapping.dialect.returning) {
+			const [stored] = yield tx
+				.insert(mapping.table)
+				.values(row)
+				.returning({ id: columnOf(mapping, "id") });
+			assigned = stored?.id;
+		} else {
+			assertFits(context, mapping, row);
+			const [header] = (yield tx.insert(mapping.table).values(row)) as [
+				{ readonly insertId: unknown },
+			];
+			assigned = header.insertId;
+		}
 		return {
-			id: (data.id ?? assignedIdOf(stored?.id)) as string | number,
+			id: (data.id ?? assignedIdOf(assigned)) as string | number,
 			sequences,
 		};
 	}
@@ -1492,6 +1518,13 @@ function providerOver(
 		exec: Executor,
 		work: (tx: Executor) => Statements<Result>,
 	): Promise<Result> => {
+		// On MySQL a transaction is READ COMMITTED, and a savepoint is our own:
+		// that of Drizzle tells its own error once a deadlock undid everything.
+		if (dialectOfDb(exec).name === "mysql") {
+			return isMysqlTransaction(exec)
+				? await inSavepoint(exec, () => inTurn(work(exec)))
+				: await inOneTransaction(exec, (tx) => inTurn(work(tx)));
+		}
 		if (!isSyncSqlite(exec)) {
 			return await exec.transaction((tx: Executor) => inTurn(work(tx)));
 		}
@@ -1933,6 +1966,44 @@ function providerOver(
 									),
 								),
 							);
+				if (!mapping.dialect.returning) {
+					const idProperty = mapping.property.id as string;
+					const create =
+						options.create === undefined
+							? undefined
+							: dataOf(mapping, { ...options.create, id });
+					assertFits(context, mapping, changes);
+					if (create) assertFits(context, mapping, create);
+					const takenId = () =>
+						new RepositoryUniqueViolation({
+							source: context.name,
+							details: { key: "id" },
+						});
+					const stored = await incrementLocked(exec, {
+						table: mapping.table,
+						id: idColumn,
+						idProperty,
+						row: isRow(idColumn, id),
+						selection: mapping.selection,
+						tenant: tenant && {
+							selected: tenant.selected,
+							refuses: tenant.refuses,
+							mismatch: () => tenant.mismatch(id),
+						},
+						deleted,
+						fresh,
+						changes,
+						create,
+						notFound: () => notFound(context, id),
+						takenId,
+						isTakenId: (error) =>
+							error instanceof RepositoryUniqueViolation &&
+							(error.details as { readonly key: string }).key === "id",
+						write: (statement) =>
+							write(context, mapping, async () => statement()),
+					});
+					return dataFromRow(stored);
+				}
 				// The row is read first: a tenant column may compare more loosely in SQL than here.
 				await refusedRow();
 				const increased = async () => {
@@ -2020,7 +2091,39 @@ function providerOver(
 						? undefined
 						: exactly(mapping, columnOf(mapping, scope.key), scope.value),
 				);
-				if (context.unique.some((key) => !isMissing(set[key]))) {
+				const unique = context.unique.some((key) => !isMissing(set[key]));
+				const own = scope === undefined ? {} : { [scope.key]: scope.value };
+				if (!mapping.dialect.returning) {
+					assertFits(context, mapping, changes);
+					const row = isRow(idColumn, id);
+					const stored = await patchLocked(
+						exec,
+						{
+							table: mapping.table,
+							id: idColumn,
+							row,
+							matches,
+							selection: mapping.selection,
+						},
+						async (tx) => {
+							if (unique)
+								await inTurn(
+									uniqueChecks(
+										tx,
+										context,
+										mapping,
+										{ ...own, ...set, id },
+										true,
+									),
+								);
+							await write(context, mapping, () =>
+								tx.update(mapping.table).set(changes).where(row),
+							);
+						},
+					);
+					return stored === undefined ? undefined : dataFromRow(stored);
+				}
+				if (unique) {
 					// A unique key, for a table with no unique index of it.
 					const [found] = await exec
 						.select({ id: idColumn })
@@ -2028,7 +2131,6 @@ function providerOver(
 						.where(matches)
 						.limit(1);
 					if (!found) return undefined;
-					const own = scope === undefined ? {} : { [scope.key]: scope.value };
 					await assertUnique(context, mapping, { ...own, ...set, id }, true);
 				}
 				const [stored] = (await write(context, mapping, () =>

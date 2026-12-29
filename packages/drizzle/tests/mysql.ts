@@ -41,3 +41,16 @@ export async function scratchDatabase(
 		},
 	};
 }
+
+/** Waits until a statement in the database of `pool` waits for a lock. */
+export async function lockWait(pool: Pool): Promise<void> {
+	// MySQL reads innodb_trx anew only after 100 ms without a read of it.
+	for (let tries = 0; tries < 40; tries++) {
+		const [rows] = await pool.query(
+			"select count(*) as total from information_schema.innodb_trx t join information_schema.processlist p on p.id = t.trx_mysql_thread_id where t.trx_state = 'LOCK WAIT' and p.db = database()",
+		);
+		if (Number((rows as { total: unknown }[])[0]?.total) > 0) return;
+		await Bun.sleep(150);
+	}
+	throw new Error("nothing waited for a lock");
+}

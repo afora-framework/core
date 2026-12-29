@@ -26,13 +26,20 @@ import { drizzle } from "drizzle-orm/mysql2";
 import { sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { createConnection, createPool, type Pool } from "mysql2/promise";
 import {
+	lockWait,
 	MYSQL_SERVERS,
 	type ScratchDatabase,
 	scratchDatabase,
 } from "../tests/mysql";
 import { createStatementsOf } from "./create-table";
-import { drizzleProvider, drizzleTableOf } from "./index";
+import { mysqlDialect } from "./dialect/mysql";
+import {
+	drizzleProvider,
+	drizzleSequencesTable,
+	drizzleTableOf,
+} from "./index";
 import { serverOf } from "./mysql-checks";
+import { sequencesDdlOf } from "./sequences";
 
 /* The provider over MySQL and MariaDB (#681). */
 
@@ -68,6 +75,15 @@ const contractTables = () => ({
 		name: varchar("name", { length: 255 }),
 	}),
 	ScopedAccounts: scopedTable(),
+	NumberedAccounts: mysqlTable("numbered_accounts", {
+		id: varchar("id", { length: 255 }).primaryKey(),
+		tenantId: varchar("tenantId", { length: 255 }),
+		parentId: varchar("parentId", { length: 255 }),
+		name: varchar("name", { length: 255 }),
+		number: int("number"),
+		deletedAt: varchar("deletedAt", { length: 30 }),
+	}),
+	afora_sequences: drizzleSequencesTable("mysql"),
 });
 
 const scopedTable = () =>
@@ -87,6 +103,8 @@ const CONTRACT_DDL = [
 	accountDdl("one"),
 	accountDdl("two"),
 	"CREATE TABLE serials (id int PRIMARY KEY AUTO_INCREMENT, email varchar(255), name varchar(255), UNIQUE KEY serials_email_unique (email)) COLLATE utf8mb4_0900_bin",
+	"CREATE TABLE numbered_accounts (id varchar(255) PRIMARY KEY, tenantId varchar(255), parentId varchar(255), name varchar(255), number int, deletedAt varchar(30)) COLLATE utf8mb4_0900_bin",
+	sequencesDdlOf(mysqlDialect),
 	"CREATE TABLE scoped_accounts (id varchar(255) PRIMARY KEY, tenantId varchar(255), email varchar(255), name varchar(255), visits int, version int, deletedAt varchar(30), expiresAt varchar(30), UNIQUE KEY scoped_accounts_tenantId_email_unique (tenantId, email)) COLLATE utf8mb4_0900_bin",
 ];
 
@@ -156,6 +174,8 @@ for (const { name: server, url } of MYSQL_SERVERS) {
 				"two",
 				"serials",
 				"scoped_accounts",
+				"numbered_accounts",
+				"afora_sequences",
 			])
 				await scratch.pool.query(`delete from \`${table}\``);
 		};
@@ -176,19 +196,6 @@ for (const { name: server, url } of MYSQL_SERVERS) {
 		const provider = (pool: Pool = scratch.pool) =>
 			drizzleProvider({ db: drizzle(pool), tables: contractTables() });
 
-		/** Waits until a statement of another connection waits for a lock. */
-		const lockWait = async () => {
-			// MySQL reads innodb_trx anew only after 100 ms without a read of it.
-			for (let tries = 0; tries < 40; tries++) {
-				const [rows] = await scratch.pool.query(
-					"select count(*) as total from information_schema.innodb_trx t join information_schema.processlist p on p.id = t.trx_mysql_thread_id where t.trx_state = 'LOCK WAIT' and p.db = database()",
-				);
-				if (Number((rows as { total: unknown }[])[0]?.total) > 0) return;
-				await Bun.sleep(150);
-			}
-			throw new Error("nothing waited for a lock");
-		};
-
 		/**
 		 * Runs `write` while another connection holds what `statements` did and
 		 * has not committed, then commits them; gives what `write` threw.
@@ -205,7 +212,7 @@ for (const { name: server, url } of MYSQL_SERVERS) {
 					() => undefined,
 					(error: unknown) => error,
 				);
-				await lockWait();
+				await lockWait(scratch.pool);
 				await other.commit();
 				return await outcome;
 			} finally {
@@ -406,9 +413,6 @@ for (const { name: server, url } of MYSQL_SERVERS) {
 				groups: false,
 				operators: [],
 				transactions: false,
-				atomic: false,
-				patch: false,
-				sequences: false,
 				localized: false,
 				encryption: false,
 				schemaEvolution: false,
