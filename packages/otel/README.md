@@ -1,5 +1,11 @@
 # @afora/otel
 
+<!-- maturity:start -->
+
+[![afora: stable](https://img.shields.io/badge/afora-stable-4E7C5B)](https://github.com/afora-framework/core/blob/main/VERSIONING.md#maturity)
+
+<!-- maturity:end -->
+
 [OpenTelemetry](https://opentelemetry.io) tracing for [`@afora/core`](../../README.md) applications: one trace per request, with a span for the output, the command, each use case, step, repository call, service call and event handler, nested as the calls are, with the exception layer and name on failure and no input, response or sensitive value in any span. What the spans are and carry is in [docs/tracing.md](../../docs/tracing.md).
 
 ```bash

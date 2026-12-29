@@ -1,5 +1,13 @@
 # @afora/mail
 
+<!-- maturity:start -->
+
+[![afora: stable](https://img.shields.io/badge/afora-stable-4E7C5B)](https://github.com/afora-framework/core/blob/main/VERSIONING.md#maturity)
+
+Entries: `./smtp` experimental.
+
+<!-- maturity:end -->
+
 The contract of a mail service for [`@afora/core`](../../README.md), independent of the way a message is sent. A use case sends through one interface, `MailService`; the service behind it can be SMTP, a provider's API, or one in memory in tests, without touching the use case. Every service runs the same checks before it sends, so a line break in a header, an address that is not one or a reserved header is refused before any connection opens. The whole guide is in [Mail](../../docs/mail.md).
 
 ```bash

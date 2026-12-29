@@ -1,5 +1,11 @@
 # @afora/fastify
 
+<!-- maturity:start -->
+
+[![afora: stable](https://img.shields.io/badge/afora-stable-4E7C5B)](https://github.com/afora-framework/core/blob/main/VERSIONING.md#maturity)
+
+<!-- maturity:end -->
+
 A [Fastify](https://fastify.dev) sink for [`@afora/core`](../../README.md) outputs. It turns the operations of an output into a Fastify instance: the route each use case declares, validated input (from the body, the query, the path, headers and cookies), the access each use case declares, the response with its status (sensitive values masked), RFC 9457 `application/problem+json` errors, and an OpenAPI document of the same routes.
 
 ```bash

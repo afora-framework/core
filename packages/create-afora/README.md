@@ -1,5 +1,11 @@
 # create-afora
 
+<!-- maturity:start -->
+
+[![afora: stable](https://img.shields.io/badge/afora-stable-4E7C5B)](https://github.com/afora-framework/core/blob/main/VERSIONING.md#maturity)
+
+<!-- maturity:end -->
+
 Starts an [afora](../../README.md) project: `bun create afora` and `npm create afora` run this package, which copies a template into a new directory. Each template is a small, complete project with the domain of the [quick start](../../README.md#quick-start), a `User` registered through a use case and served on Hono, already generated and tested.
 
 ```bash

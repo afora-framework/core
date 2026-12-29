@@ -12,6 +12,10 @@
   <a href="https://standardschema.dev"><img alt="Standard Schema V1" src="https://img.shields.io/badge/Standard%20Schema-V1-3178c6"></a>
   <img alt="Bun >= 1.4.4 and Node >= 22" src="https://img.shields.io/badge/runtime-Bun%20%3E%3D%201.4.4%20%7C%20Node%20%3E%3D%2022-555">
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/github/license/afora-framework/core"></a>
+  <!-- maturity:start -->
+  <a href="https://github.com/afora-framework/core/blob/main/VERSIONING.md#maturity"><img alt="afora: stable" src="https://img.shields.io/badge/afora-stable-4E7C5B"></a>
+  <br>Entries: <code>./experimental</code>, <code>./steps</code> experimental.
+  <!-- maturity:end -->
 </p>
 
 <p align="center">
@@ -345,35 +349,35 @@ These three files are `examples/interop/from-json`, which `bun run test:interop`
 
 ## Packages
 
-| Package                                                    | What it does                                                      |
-| ---------------------------------------------------------- | ----------------------------------------------------------------- |
-| [`@afora/core`](https://www.npmjs.com/package/@afora/core) | The framework: from properties to outputs (this repository).      |
-| [`@afora/cli`](packages/cli/README.md)                     | The `afora` command line: check, generate, extract, mcp...        |
-| [`create-afora`](packages/create-afora/README.md)          | `bun create afora`: a project from a template, tested.            |
-| [`@afora/codegen`](packages/codegen/README.md)             | `afora.json` to TypeScript, and an application back to its spec.  |
-| [`@afora/mcp`](packages/mcp/README.md)                     | An MCP server that lets an agent build the domain.                |
-| [`@afora/hono`](packages/hono/README.md)                   | Serves the operations on Hono, with an optional OpenAPI document. |
-| [`@afora/fastify`](packages/fastify/README.md)             | The same on Fastify.                                              |
-| [`@afora/express`](packages/express/README.md)             | The same on Express 5.                                            |
-| [`@afora/elysia`](packages/elysia/README.md)               | The same on Elysia.                                               |
-| [`@afora/ws`](packages/ws/README.md)                       | Operations over WebSocket, and events, live queries and rooms.    |
-| [`@afora/drizzle`](packages/drizzle/README.md)             | Repositories on Drizzle ORM (SQLite and Postgres).                |
-| [`@afora/dynamodb`](packages/dynamodb/README.md)           | Repositories on one DynamoDB table.                               |
-| [`@afora/otel`](packages/otel/README.md)                   | OpenTelemetry spans per command, use case and repository call.    |
-| [`@afora/mvc`](packages/mvc/README.md)                     | Use-case contracts bound to views, with typed call states.        |
-| [`@afora/payments`](packages/payments/README.md)           | Payments over any gateway, card and Pix, with a test kit.         |
-| [`@afora/store`](packages/store/README.md)                 | Stock, carts and paid orders as formulas (experimental).          |
-| [`@afora/content`](packages/content/README.md)             | Revisions, publication at a time and page trees (experimental).   |
-| [`@afora/mail`](packages/mail/README.md)                   | Sends mail in memory or over SMTP, with a test kit.               |
-| [`@afora/notifications`](packages/notifications/README.md) | One notice over mail, a box, web push and SMS (experimental).     |
-| [`@afora/storage`](packages/storage/README.md)             | File storage in memory, on a disk or on S3, with a test kit.      |
-| [`@afora/sqs`](packages/sqs/README.md)                     | Runs jobs on Amazon SQS, with no AWS SDK (experimental).          |
-| [`@afora/cache`](packages/cache/README.md)                 | A cache in memory or on Redis, with a test kit (experimental).    |
-| [`@afora/ai`](packages/ai/README.md)                       | Calls a language model, and keeps chat threads (experimental).    |
-| [`@afora/rag`](packages/rag/README.md)                     | Retrieval by words and vectors, with its ports (experimental).    |
-| [`@afora/embed-local`](packages/embed-local/README.md)     | Embedders on your machine, or on Ollama (experimental).           |
-| [`@afora/vector-sqlite`](packages/vector-sqlite/README.md) | A vector store on SQLite with sqlite-vec (experimental).          |
-| [`@afora/lambda`](packages/lambda/README.md)               | Runs the application on AWS Lambda (experimental).                |
+| Package                                                    | Level        | What it does                                                      |
+| ---------------------------------------------------------- | ------------ | ----------------------------------------------------------------- |
+| [`@afora/core`](https://www.npmjs.com/package/@afora/core) | stable       | The framework: from properties to outputs (this repository).      |
+| [`@afora/cli`](packages/cli/README.md)                     | stable       | The `afora` command line: check, generate, extract, mcp...        |
+| [`create-afora`](packages/create-afora/README.md)          | stable       | `bun create afora`: a project from a template, tested.            |
+| [`@afora/codegen`](packages/codegen/README.md)             | stable       | `afora.json` to TypeScript, and an application back to its spec.  |
+| [`@afora/mcp`](packages/mcp/README.md)                     | stable       | An MCP server that lets an agent build the domain.                |
+| [`@afora/hono`](packages/hono/README.md)                   | stable       | Serves the operations on Hono, with an optional OpenAPI document. |
+| [`@afora/fastify`](packages/fastify/README.md)             | stable       | The same on Fastify.                                              |
+| [`@afora/express`](packages/express/README.md)             | stable       | The same on Express 5.                                            |
+| [`@afora/elysia`](packages/elysia/README.md)               | stable       | The same on Elysia.                                               |
+| [`@afora/ws`](packages/ws/README.md)                       | stable       | Operations over WebSocket, and events, live queries and rooms.    |
+| [`@afora/drizzle`](packages/drizzle/README.md)             | stable       | Repositories on Drizzle ORM (SQLite and Postgres).                |
+| [`@afora/dynamodb`](packages/dynamodb/README.md)           | stable       | Repositories on one DynamoDB table.                               |
+| [`@afora/otel`](packages/otel/README.md)                   | stable       | OpenTelemetry spans per command, use case and repository call.    |
+| [`@afora/mvc`](packages/mvc/README.md)                     | stable       | Use-case contracts bound to views, with typed call states.        |
+| [`@afora/payments`](packages/payments/README.md)           | stable       | Payments over any gateway, card and Pix, with a test kit.         |
+| [`@afora/store`](packages/store/README.md)                 | experimental | Stock, carts and paid orders as formulas (experimental).          |
+| [`@afora/content`](packages/content/README.md)             | experimental | Revisions, publication at a time and page trees (experimental).   |
+| [`@afora/mail`](packages/mail/README.md)                   | stable       | Sends mail in memory or over SMTP, with a test kit.               |
+| [`@afora/notifications`](packages/notifications/README.md) | experimental | One notice over mail, a box, web push and SMS (experimental).     |
+| [`@afora/storage`](packages/storage/README.md)             | stable       | File storage in memory, on a disk or on S3, with a test kit.      |
+| [`@afora/sqs`](packages/sqs/README.md)                     | experimental | Runs jobs on Amazon SQS, with no AWS SDK (experimental).          |
+| [`@afora/cache`](packages/cache/README.md)                 | experimental | A cache in memory or on Redis, with a test kit (experimental).    |
+| [`@afora/ai`](packages/ai/README.md)                       | experimental | Calls a language model, and keeps chat threads (experimental).    |
+| [`@afora/rag`](packages/rag/README.md)                     | experimental | Retrieval by words and vectors, with its ports (experimental).    |
+| [`@afora/embed-local`](packages/embed-local/README.md)     | experimental | Embedders on your machine, or on Ollama (experimental).           |
+| [`@afora/vector-sqlite`](packages/vector-sqlite/README.md) | experimental | A vector store on SQLite with sqlite-vec (experimental).          |
+| [`@afora/lambda`](packages/lambda/README.md)               | experimental | Runs the application on AWS Lambda (experimental).                |
 
 ## Performance
 

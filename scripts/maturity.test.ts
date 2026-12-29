@@ -1,7 +1,18 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import {
+	MATURITY_ENTRIES,
+	MATURITY_PARTS,
+} from "../packages/codegen/src/maturity-data";
+import { staleViews, viewsOf } from "./gen-maturity";
 import {
 	checkMaturity,
 	type Entry,
@@ -195,4 +206,45 @@ test("a mark says when, why and in which issue (#695)", () => {
 		"reason",
 	);
 	expect(marked({ date: "2027-01-02", reason: "bar" })).toContain("issue");
+});
+
+test("the READMEs and the codegen data are what maturity.json gives (#695)", () => {
+	const data = readMaturity(root);
+	expect(staleViews(root, data)).toEqual([]);
+
+	const read = (path: string) => readFileSync(join(root, path), "utf8");
+	expect(read("packages/storage/README.md")).toContain(
+		"![afora: stable](https://img.shields.io/badge/afora-stable-4E7C5B)",
+	);
+	expect(read("packages/storage/README.md")).toContain(
+		"Entries: `./std`, `./images`, `./images/sharp` experimental.",
+	);
+	expect(read("packages/store/README.md")).toContain(
+		"afora-experimental-E4572E",
+	);
+	expect(MATURITY_ENTRIES["@afora/mail/smtp"]).toEqual({
+		level: "experimental",
+		next: 671,
+	});
+	expect(MATURITY_PARTS.jobs).toEqual({ level: "experimental", next: 670 });
+});
+
+test("a changed level makes --check fail (#695)", () => {
+	const data = readMaturity(root);
+	const entry = data.packages["@afora/store"]?.entries["."] as Entry;
+	(data.packages["@afora/store"] as { entries: Record<string, Entry> }).entries[
+		"."
+	] = {
+		...entry,
+		level: "stable",
+		marked: { date: "2027-01-02", reason: "owner", issue: 701 },
+	};
+	expect(staleViews(root, data).sort()).toEqual([
+		"README.md",
+		"packages/codegen/src/maturity-data.ts",
+		"packages/store/README.md",
+	]);
+	expect(viewsOf(root, data).get("packages/store/README.md")).toContain(
+		"afora-stable%20·%20marked%202027--01--02-4E7C5B",
+	);
 });

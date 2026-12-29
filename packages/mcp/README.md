@@ -1,5 +1,13 @@
 # @afora/mcp
 
+<!-- maturity:start -->
+
+[![afora: stable](https://img.shields.io/badge/afora-stable-4E7C5B)](https://github.com/afora-framework/core/blob/main/VERSIONING.md#maturity)
+
+Entries: `./experimental`, `./testing` experimental.
+
+<!-- maturity:end -->
+
 An [MCP](https://modelcontextprotocol.io) server (stdio) that lets an agent build a domain with afora: discover the catalog, edit an `afora.json`, validate it, generate the code with [`@afora/codegen`](../codegen/README.md), get the TypeScript diagnostics of what was generated, draw the result as a diagram, and read the documentation of the installed version. The spec it edits is described in the [afora.json guide](../../docs/afora-json.md).
 
 `bunx @afora/cli init` installs it and sets up your client ([command line](../../docs/cli.md#afora-init)). By hand, the project needs `@afora/core` and TypeBox (`typebox: ^1`) as peer dependencies (`bun add @afora/core typebox`), and the client an entry that starts the server:
