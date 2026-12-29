@@ -10,6 +10,7 @@
 - **The standard `create` obeys `errors.conflict`:** a repeated unique key throws that exception, where it was accepted and `RepositoryUniqueViolation` was thrown.
 - **`afora check` refuses, in a standard use case an output serves, an `access.context` key that no `owner` or scoped repository gives,** in a command with no `context`. The application refused it when the output was made.
 - **`afora check` warns (`change_key_left_out`)** about a key in `change` that its plugin does not open to change. It is left out of the generated code, as before.
+- **`lambdaQueueHandler` is in `@afora/lambda/queue`,** with `LambdaQueueHandler`, `QueueApp`, `SqsEvent` and `SqsBatchResponse`, and `@afora/lambda` no longer exports them. It was in the 27.2 betas only, and stays experimental. Migration: change the import to `@afora/lambda/queue`. See [what it takes to be stable](packages/lambda/README.md#what-it-takes-to-be-stable) (#680).
 
 ### Repositories
 
