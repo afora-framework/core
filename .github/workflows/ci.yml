@@ -105,6 +105,7 @@ jobs:
       - run: bun run test:rental
       - run: bun run test:team
       - run: bun run test:store-example
+      - run: bun run test:memberships
       - run: bun run test:chat-example
       - run: bun run test:articles
       - run: bun run test:agent-built
@@ -459,21 +460,19 @@ jobs:
       - name: storageContract against s3Storage and MinIO
         run: bun test --cwd packages/storage tests/s3-integration.test.ts
 
-  integration:
-    # Informative: outside the required checks of dev, main and release/**, and
-    # not run when release.yml calls this workflow, so it never holds a release.
-    # It runs the contract kits of the adapters against real servers in
-    # containers; an adapter is promoted from experimental to stable when its
-    # kit passes in a job that is required. smtpMail of @afora/mail runs
-    # against Mailpit, with STARTTLS required and AUTH; sqsQueue of @afora/sqs
-    # runs against ElasticMQ. Each kit has its own step, and one failing does
-    # not skip the other. s3Storage is stable and has a job of its own,
-    # `storage-s3`.
-    name: Integration (adapters against real servers)
+  mail-smtp:
+    # The kit of smtpMail (@afora/mail/smtp, stable) against a real SMTP
+    # server, Mailpit with AUTH: one that requires STARTTLS and one with
+    # implicit TLS. A required check: the rulesets name it, so it is never
+    # renamed, and it has no continue-on-error. Not run when release.yml calls
+    # this workflow: the pull request into the branch already passed it, and an
+    # image that cannot be pulled must not hold a publish.
+    # If the image leaves the registry this job blocks merges until the digest
+    # is changed: there is no fallback that skips the kit.
+    name: Mail (smtpMail against Mailpit)
     if: github.workflow == 'CI'
     runs-on: ubuntu-latest
-    continue-on-error: true
-    timeout-minutes: 20
+    timeout-minutes: 15
     permissions:
       contents: read
     services:
@@ -487,16 +486,62 @@ jobs:
           MP_SMTP_REQUIRE_STARTTLS: "true"
           # A test account of this job only: the container is gone when it ends.
           MP_SMTP_AUTH: "afora:integration-only"
-      elasticmq:
-        image: softwaremill/elasticmq-native@sha256:e4580ab9ad1bd5cd37b4ba04911bc5ccc8cd2d9ab4de56ece65acee71c24e05c
-        ports: ["9324:9324"]
+          # The refused recipient of a case is one outside this pattern.
+          MP_SMTP_ALLOWED_RECIPIENTS: "@example\\.com$"
+      mailpit-tls:
+        image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+        ports: ["1465:1025", "8026:8025"]
+        env:
+          MP_SMTP_TLS_CERT: sans:localhost
+          MP_SMTP_TLS_KEY: sans:localhost
+          MP_SMTP_REQUIRE_TLS: "true"
+          MP_SMTP_AUTH: "afora:integration-only"
+          MP_SMTP_ALLOWED_RECIPIENTS: "@example\\.com$"
     env:
       MAIL_INTEGRATION: "1"
       MAIL_INTEGRATION_HOST: localhost
       MAIL_INTEGRATION_PORT: "1025"
       MAIL_INTEGRATION_API: http://localhost:8025
+      MAIL_INTEGRATION_TLS_PORT: "1465"
+      MAIL_INTEGRATION_TLS_API: http://localhost:8026
       MAIL_INTEGRATION_USER: afora
       MAIL_INTEGRATION_PASS: integration-only
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      # The kit also checks that each server is refused without its certificate.
+      - name: Trust the certificates of Mailpit
+        run: |
+          bash scripts/mailpit-ca.sh 1025 starttls MAIL_INTEGRATION_CA
+          bash scripts/mailpit-ca.sh 1465 tls MAIL_INTEGRATION_TLS_CA
+      - name: mailContract against smtpMail and Mailpit
+        run: bun test --cwd packages/mail tests/smtp-integration.test.ts
+
+  integration:
+    # Informative: outside the required checks of dev, main and release/**, and
+    # not run when release.yml calls this workflow, so it never holds a release.
+    # It runs the contract kits of the adapters against real servers in
+    # containers; an adapter is promoted from experimental to stable when its
+    # kit passes in a job that is required. sqsQueue of @afora/sqs runs against
+    # ElasticMQ. s3Storage and smtpMail are stable and have jobs of their own,
+    # `storage-s3` and `mail-smtp`.
+    name: Integration (adapters against real servers)
+    if: github.workflow == 'CI'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    services:
+      elasticmq:
+        image: softwaremill/elasticmq-native@sha256:e4580ab9ad1bd5cd37b4ba04911bc5ccc8cd2d9ab4de56ece65acee71c24e05c
+        ports: ["9324:9324"]
+    env:
       SQS_INTEGRATION: "1"
       SQS_ENDPOINT: http://localhost:9324
     steps:
@@ -507,23 +552,5 @@ jobs:
         with:
           bun-version: 1.4.4
       - run: bun install --frozen-lockfile
-      # The certificate changes each time Mailpit starts: read it from the server
-      # over STARTTLS and give it to the kit as the one CA to trust. The kit also
-      # checks that the same server is refused without it.
-      - name: Trust the certificate of Mailpit
-        run: |
-          for attempt in $(seq 1 30); do
-            if openssl s_client -starttls smtp -connect localhost:1025 -servername localhost </dev/null 2>/dev/null \
-              | openssl x509 > "$RUNNER_TEMP/mailpit.pem" 2>/dev/null; then
-              break
-            fi
-            sleep 1
-          done
-          openssl x509 -in "$RUNNER_TEMP/mailpit.pem" -noout -subject
-          echo "MAIL_INTEGRATION_CA=$RUNNER_TEMP/mailpit.pem" >> "$GITHUB_ENV"
-      - name: mailContract against smtpMail and Mailpit
-        if: ${{ !cancelled() }}
-        run: bun test --cwd packages/mail tests/smtp-integration.test.ts
       - name: queueContract against sqsQueue and ElasticMQ
-        if: ${{ !cancelled() }}
         run: bun test --cwd packages/sqs tests/sqs-integration.test.ts
