@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it, test } from "bun:test";
 import {
 	blueprintOf,
+	type EventDefinition,
 	entityOf,
+	eventOf,
 	InvalidRepositoryDeclaration,
 	InvalidRepositoryQuery,
 	RepositoryConcurrencyConflict,
@@ -369,6 +371,37 @@ for (const { name: server, url } of MYSQL_SERVERS) {
 				expect((error as { details: unknown }).details).toEqual({ key });
 			}
 			expect((await storedOf("accounts"))[0]?.email).toBe("1@example.com");
+		});
+
+		it("restore gives onRestore once, and a stale version nothing (#681)", async () => {
+			class Memo extends entityOf(
+				blueprintOf((ctx) => ({ text: ctx.string })),
+				{ name: "Memo", versioned: true, onRestore: () => Restored },
+			) {}
+			const Restored: EventDefinition = eventOf("restored", Memo);
+			const table = drizzleTableOf(Memo, { dialect: "mysql" });
+			for (const statement of ddlOf(table)) await scratch.pool.query(statement);
+			const Memos = repositoryOf({
+				entity: Memo,
+				provider: drizzleProvider({
+					db: drizzle(scratch.pool),
+					tables: { Memo: table },
+				}),
+				actions: ["create", "findById", "delete", "restore"],
+				deletion: "soft",
+			});
+			const { id } = await Memos.create({ text: "a" });
+			await Memos.delete(id);
+			await expect(Memos.restore(id, { version: 99 })).rejects.toBeInstanceOf(
+				RepositoryConcurrencyConflict,
+			);
+			const restored = await Memos.restore(id);
+			expect(restored.pullEvents().map(({ name }) => name)).toEqual([
+				"restored",
+			]);
+			const read = await Memos.findById(id);
+			expect(read.toJSON()).toEqual(restored.toJSON());
+			expect((await Memos.restore(id)).pullEvents()).toEqual([]);
 		});
 
 		it("writes in the transaction of the caller, which reads what is committed (#681)", async () => {
