@@ -76,6 +76,12 @@ export class Effect extends entityOf(
 	{ name: "GuaranteeEffect" },
 ) {}
 
+/** What is sold, and how much of it there is. */
+export class Product extends entityOf(
+	blueprintOf((ctx) => ({ stock: ctx.integer({ min: 0 }) })),
+	{ name: "GuaranteeProduct", change: ["stock"] },
+) {}
+
 export class Person extends entityOf(
 	blueprintOf((ctx) => ({ email: ctx.email })),
 	{ name: "GuaranteePerson", unique: ["email"] },
@@ -176,6 +182,7 @@ export const guaranteeEntities: readonly GuaranteeEntity[] = Object.freeze([
 	{ name: "GuaranteeTicket", entity: Ticket },
 	{ name: "GuaranteeOrder", entity: Order },
 	{ name: "GuaranteeEffect", entity: Effect },
+	{ name: "GuaranteeProduct", entity: Product },
 	{ name: "GuaranteePerson", entity: Person },
 	{ name: "GuaranteeLink", entity: Link },
 	{ name: "GuaranteeSession", entity: Session },
