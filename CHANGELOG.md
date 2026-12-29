@@ -7,10 +7,20 @@
 - **A `restore` of a row the entity rejects, or that misses a relation, writes nothing:** it throws `InvalidRepositoryData` as before, and the row stays deleted. It was written alive first (#913).
 - **`EntityLifecycleCycle` has one more member, `"onRestore"`:** a `switch` or a `Record` over it has one more case (#913).
 - **The formula `retrievable` of `@afora/rag` is 1.1.0** and raises `retrievableRestored`. A command whose `publishEvents` has no `events` filter publishes it, and a live route of the entity follows its topic. In `afora.json`, `afora check` reports the new version and `afora upgrade-formula retrievable` records it (#913).
+- **The standard `create` obeys `errors.conflict`:** a repeated unique key throws that exception, where it was accepted and `RepositoryUniqueViolation` was thrown.
+- **`afora check` refuses two things it accepted:** in `change`, a key that its plugin does not open to change (it was left out of the generated code, and TypeScript does not take it there); and, in a standard use case an output serves, an `access.context` key its operation does not have (the application refused it when the output was made).
 
 ### Repositories
 
 - **`onRestore`, a new lifecycle option of an entity,** experimental: queued when the `restore` of a repository has written the row, not `onUpdate`. It is in `describe()`, in the events a formula gives, in subscriptions and in `afora.json` (#913).
+
+### Use cases
+
+- **A `return` step takes a `readonly` list,** such as `"$page.items"` of a `findPage`, where the response has a list. The generated code did not type-check.
+
+### `afora.json`
+
+- **A resource with `access: { "flag" }` alone takes a formula of a package,** which refused it with `InvalidFormula`.
 
 ### Data and files
 
