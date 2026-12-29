@@ -1,5 +1,11 @@
 # @afora/lambda
 
+<!-- maturity:start -->
+
+[![afora: experimental](https://img.shields.io/badge/afora-experimental-E4572E)](https://github.com/afora-framework/core/blob/main/VERSIONING.md#maturity)
+
+<!-- maturity:end -->
+
 Runs an afora application on AWS Lambda. `lambdaHandler` turns the event of API Gateway (REST or HTTP API), a function URL or an Application Load Balancer into a `Request`, gives it to anything with a `fetch` (the Hono app an [`@afora/hono`](../hono/README.md) output builds, or any other), and turns the `Response` into the result that source expects. It starts the application once per cold start. The whole recipe, with the bundle, the runtime and a deploy template, is in [Running on AWS Lambda](../../docs/recipes/lambda.md).
 
 ```bash

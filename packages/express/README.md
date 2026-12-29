@@ -1,5 +1,11 @@
 # @afora/express
 
+<!-- maturity:start -->
+
+[![afora: stable](https://img.shields.io/badge/afora-stable-4E7C5B)](https://github.com/afora-framework/core/blob/main/VERSIONING.md#maturity)
+
+<!-- maturity:end -->
+
 An [Express](https://expressjs.com) sink for [`@afora/core`](../../README.md) outputs. It turns the operations of an output into an Express app: the route each use case declares, validated input (from the body, the query, the path, headers and cookies), the access each use case declares, the response with its status (sensitive values masked), RFC 9457 `application/problem+json` errors, and an OpenAPI document of the same routes.
 
 ```bash
@@ -89,7 +95,7 @@ All options are JSON, so the stage can live in an `afora.json` (`{ "sink": "expr
 | `sitemap`, `feed` | The stages `sitemap({ … })` and `feed({ … })` (`feed` takes one or a list), served with `HEAD` and conditional requests: [Sitemap and feed](../../docs/feeds.md). Experimental. |
 | `debug`     | `true` adds the `trace` to problems and the real `detail` to 5xx ones. Off by default.                                                                                                                                                                                                                                                                                 |
 | `context`   | `{ headers?: { [contextKey]: headerName }, variables?: { [contextKey]: name } }`: the context of an operation from request headers and from what a middleware set in `res.locals`, else on the request (`req.user`).                                                                                                                                                   |
-| `auth`      | `{ jwt: { secret: { env }, issuer?, audience?, algorithm?, header?, cookie? } }`: authenticates callers from a JSON Web Token. Experimental: see [Tokens and sessions](../../docs/auth.md#tokens-and-sessions).                                                                                                                                                        |
+| `auth`      | `{ jwt: { secret: { env }, issuer?, audience?, algorithm?, header?, cookie? } }`: authenticates callers from a JSON Web Token. See [Tokens and sessions](../../docs/auth.md#tokens-and-sessions).                                                                                                                                                        |
 | `webhooks`  | `{ [operationId]: { scheme, secret, ... } }`: verifies the signature of each request to these operations over the raw body before parsing it. On Express, those routes read the body with `express.raw()`, up to `bodyLimit`; a parser of the app that read it first (`express.json()`) is a 500 `RawBodyAlreadyRead`. See [Webhooks](../../docs/outputs.md#webhooks). |
 | `bodyLimit` | Express only: the most bytes the body of a `webhooks` route may have, a whole number, 1 or more. 1 MiB (`1048576`) by default, as Fastify's `bodyLimit`; a larger body is a 413 `RequestBodyTooLarge` problem, with or without the `app` hook.                                                                                                                         |
 

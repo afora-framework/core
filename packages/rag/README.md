@@ -1,5 +1,11 @@
 # @afora/rag
 
+<!-- maturity:start -->
+
+[![afora: experimental](https://img.shields.io/badge/afora-experimental-E4572E)](https://github.com/afora-framework/core/blob/main/VERSIONING.md#maturity)
+
+<!-- maturity:end -->
+
 Retrieval for [afora](https://github.com/afora-framework/core#readme), for an application that has to find the text that answers a query. It has ports for an embedder, a vector store and a reranker, an in-memory vector store, and a retriever that fuses a ranking by words (BM25) with a ranking by vectors. **Experimental:** everything is exported from `@afora/rag/experimental`, `@afora/rag/domain` and `@afora/rag/testing`, and may change in any release (see [VERSIONING.md](../../VERSIONING.md)).
 
 ```bash
