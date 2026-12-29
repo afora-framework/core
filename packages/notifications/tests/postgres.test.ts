@@ -124,15 +124,17 @@ describe.skipIf(url === undefined)("notifications on a Postgres server", () => {
 				await client.unsafe(`TRUNCATE ${schema}.notice, ${schema}.delivery`);
 				await box.mention("ana", `p${round}`);
 				const [{ id }] = (await box.run("inbox", {})).items;
-				await Promise.all([
+				const [done] = await Promise.all([
 					box.run(other, other === "read" ? { id } : {}),
 					box.run("archive", { id }),
 				]);
+				// Archived before `readAll` looked: out of the box, so it says it read none.
+				const archivedFirst = other === "readAll" && done.read === 0;
 				const [row] = await client.unsafe(
 					`SELECT archived, unread FROM ${schema}.notice`,
 				);
 				if (!row.archived) lost.push(`${other}: archive`);
-				if (row.unread) lost.push(`${other}: read`);
+				if (row.unread !== archivedFirst) lost.push(`${other}: read`);
 			}
 		}
 		expect(lost).toEqual([]);
