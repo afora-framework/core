@@ -3,7 +3,8 @@
 	"private": true,
 	"type": "module",
 	"scripts": {
-		"generate": "bun ../../packages/codegen/src/cli.ts generate afora.json --stages ./catalogs.ts"
+		"generate": "bun ../../packages/codegen/src/cli.ts generate afora.json --stages ./catalogs.ts",
+		"start": "bun src/server.ts"
 	},
 	"devDependencies": {
 		"@types/bun": "^1.4.5",
