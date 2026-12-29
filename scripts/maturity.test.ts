@@ -341,24 +341,57 @@ test("a catalog name exported again needs no second bar (#485)", () => {
 		next: null,
 		catalog: { thing: "stable" },
 	};
-	const withSibling = (sibling: Entry) => {
+	const withSibling = (sibling: Entry, source: string) => {
+		const folder = fixture();
+		writeFileSync(
+			join(folder, "packages/demo/package.json"),
+			JSON.stringify({
+				name: "@afora/demo",
+				exports: { ".": "./index.js", "./thing": "./thing.js" },
+				afora: { services: [{ name: "thing", export: "thingService" }] },
+			}),
+		);
+		mkdirSync(join(folder, "packages/demo/src"), { recursive: true });
+		writeFileSync(join(folder, "packages/demo/src/thing.ts"), source);
 		const data = dataOf(name);
-		(data.packages["@afora/core"] as { entries: object }).entries = {
-			".": { level: "stable", next: null },
-		};
 		(data.packages["@afora/demo"] as { entries: object }).entries = {
 			".": name,
 			"./thing": sibling,
 		};
-		return checkMaturity(fixture(), data).join("\n");
+		return checkMaturity(folder, data).join("\n");
 	};
+	const stated = { ...PROMOTED, catalog: { thing: "stable" as const } };
+	const exported = "export function thingService() {}";
 	const moved = "@afora/demo: a level above experimental needs its bar";
+	expect(withSibling(stated, exported)).not.toContain(moved);
 	expect(
-		withSibling({ ...PROMOTED, catalog: { thing: "stable" } }),
+		withSibling(stated, 'export { thingService } from "./std";'),
 	).not.toContain(moved);
-	// a sibling with a bar that does not state the name covers nothing
-	expect(withSibling(PROMOTED)).toContain(moved);
+	// a bar of something else does not cover the name
+	expect(withSibling(stated, "export function other() {}")).toContain(moved);
+	expect(withSibling(PROMOTED, exported)).toContain(moved);
 	expect(
-		withSibling({ level: "experimental", next: null, catalog: name.catalog }),
+		withSibling(
+			{ level: "experimental", next: null, catalog: name.catalog },
+			exported,
+		),
 	).toContain(moved);
+});
+
+test("the bar of s3Storage does not move localStorage (#485)", () => {
+	const data = readMaturity(root);
+	const entries = data.packages["@afora/storage"]?.entries as Record<
+		string,
+		Entry
+	>;
+	for (const id of ["./std", "./s3"]) {
+		const entry = entries[id] as Entry;
+		entries[id] = {
+			...entry,
+			catalog: { ...entry.catalog, localStorage: "stable" },
+		};
+	}
+	expect(checkMaturity(root, data).join("\n")).toContain(
+		"@afora/storage/std: a level above experimental needs its bar",
+	);
 });

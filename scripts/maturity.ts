@@ -25,7 +25,8 @@ export interface Entry {
 	/**
 	 * Levels of catalog names that differ from the one of the entry. One above
 	 * experimental needs the bar of this entry, or a sibling entry with a bar
-	 * that states the same name at the same level.
+	 * that states the same name at the same level and whose source exports
+	 * what the catalog of the package names for it.
 	 */
 	readonly catalog?: Readonly<Record<string, Level>>;
 	/** The version that moved it up. */
@@ -90,8 +91,10 @@ const NOT_ENTRIES = new Set(["./package.json", "./afora.schema.json"]);
 export const specifierOf = (name: string, entry: string): string =>
 	entry === "." ? name : `${name}${entry.slice(1)}`;
 
-/** The entries of each package of the repository, by name. */
-function packagesOf(root: string): Map<string, string[]> {
+/** The entries and the folder of each package of the repository, by name. */
+function packagesOf(
+	root: string,
+): Map<string, { entries: string[]; dir: string }> {
 	const folders = readdirSync(join(root, "packages"), { withFileTypes: true })
 		.filter((found) => found.isDirectory())
 		.map((found) => `packages/${found.name}/package.json`)
@@ -105,7 +108,13 @@ function packagesOf(root: string): Map<string, string[]> {
 				(entry) => !NOT_ENTRIES.has(entry),
 			);
 			// A package with no code export, such as a `bin`, is one entry.
-			return [name as string, entries.length > 0 ? entries : ["."]];
+			return [
+				name as string,
+				{
+					entries: entries.length > 0 ? entries : ["."],
+					dir: join(file, ".."),
+				},
+			];
 		}),
 	);
 }
@@ -117,6 +126,30 @@ interface Step {
 interface Job {
 	readonly steps?: readonly Step[];
 	readonly "continue-on-error"?: unknown;
+}
+
+/**
+ * The catalog names of the package at `dir` whose export the module of
+ * `entry` (`src/<entry>.ts`) exports: what the bar of that entry can speak for.
+ */
+function namesOf(root: string, dir: string, entry: string): Set<string> {
+	const source = join(root, dir, `src/${entry === "." ? "index" : entry}.ts`);
+	if (!existsSync(source)) return new Set();
+	const { exports } = new Bun.Transpiler({ loader: "ts" }).scan(
+		readFileSync(source, "utf8"),
+	);
+	const manifest = JSON.parse(
+		readFileSync(join(root, dir, "package.json"), "utf8"),
+	);
+	const listed = Object.values(manifest.afora ?? {}).flat() as {
+		name: string;
+		export?: string;
+	}[];
+	return new Set(
+		listed
+			.filter((each) => each.export && exports.includes(each.export))
+			.map((each) => each.name),
+	);
 }
 
 /** Whether a command names `test`, whole or as `--cwd <dir> <rest>`. */
@@ -234,7 +267,7 @@ function entryProblems(
 	specifier: string,
 	entry: Entry,
 	before: ReadonlySet<string>,
-	siblings: readonly Entry[] = [],
+	covered: ReadonlyMap<string, readonly Level[]> = new Map(),
 ): string[] {
 	const problems: string[] = [];
 	const levels = [entry.level, ...Object.values(entry.catalog ?? {})];
@@ -248,10 +281,7 @@ function entryProblems(
 	// A catalog name an entry only exports again moved with the sibling that has
 	// its bar, which is checked as its own entry.
 	const moves = Object.entries(entry.catalog ?? {}).filter(
-		([name, level]) =>
-			!siblings.some(
-				(other) => other.bar !== undefined && other.catalog?.[name] === level,
-			),
+		([name, level]) => !covered.get(name)?.includes(level),
 	);
 	const above = [entry.level, ...moves.map(([, level]) => level)].some(
 		(level) => level !== "experimental",
@@ -290,7 +320,7 @@ export function checkMaturity(
 	for (const name of Object.keys(data.packages)) {
 		if (!found.has(name)) problems.push(`${name}: no such package`);
 	}
-	for (const [name, exported] of found) {
+	for (const [name, { entries: exported, dir }] of found) {
 		const stated = data.packages[name];
 		if (!stated) {
 			problems.push(`${name}: the package has no level`);
@@ -309,8 +339,16 @@ export function checkMaturity(
 				problems.push(`${name}: "${entry}" is not an export`);
 			}
 			const specifier = specifierOf(name, entry);
-			const siblings = Object.values(stated.entries).filter((e) => e !== value);
-			problems.push(...entryProblems(root, specifier, value, before, siblings));
+			const covered = new Map<string, Level[]>();
+			for (const [other, sibling] of Object.entries(stated.entries)) {
+				if (other === entry || sibling.bar === undefined) continue;
+				const exported = namesOf(root, dir, other.replace(/^\.\//, ""));
+				for (const [id, level] of Object.entries(sibling.catalog ?? {})) {
+					if (!exported.has(id)) continue;
+					covered.set(id, [...(covered.get(id) ?? []), level]);
+				}
+			}
+			problems.push(...entryProblems(root, specifier, value, before, covered));
 		}
 	}
 	for (const [id, part] of Object.entries(data.parts)) {
