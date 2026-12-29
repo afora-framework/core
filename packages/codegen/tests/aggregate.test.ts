@@ -256,3 +256,129 @@ test("what it gives has a type: a response that takes less is told (#663)", () =
 test("the catalog names the action (#663)", () => {
 	expect(JSON.stringify(catalog())).toContain('"aggregate"');
 });
+
+/** The standard `report` over the entity of `store`, of one owner in one tenant. */
+const reporting = (options: unknown = REPORT): Spec => {
+	const spec = JSON.parse(JSON.stringify(store())) as Json & {
+		entities: { Order: { fields: Json; encrypted?: string[] } };
+		repositories: { Orders: Json };
+		useCases: Json;
+		commands: { Sales: { useCases: Json } };
+		blueprints?: unknown;
+	};
+	delete spec.blueprints;
+	spec.entities.Order.fields.ownerId = "id";
+	spec.repositories.Orders = {
+		entity: "Order",
+		actions: ["create", "aggregate"],
+		scope: { key: "shop", context: "shop" },
+	};
+	spec.useCases = {
+		AddOrder: { generic: "create", repository: "Orders" },
+		ReportOrders: {
+			generic: "report",
+			repository: "Orders",
+			options,
+		},
+	};
+	spec.commands.Sales.useCases = { add: "AddOrder", report: "ReportOrders" };
+	return spec as unknown as Spec;
+};
+
+const REPORT: Json = {
+	owner: { context: "userId" },
+	where: ["status"],
+	filter: [{ key: "paidAt", range: true }],
+	by: ["kind", { key: "paidAt", every: "month" }],
+	give: { orders: "count", revenue: { sum: "total" } },
+	maxGroups: 50,
+};
+
+test("report validates, generates, type-checks, runs and extracts back (#663)", async () => {
+	expect(problems(reporting())).toEqual([]);
+	expect(Value.Check(specSchema, reporting())).toBe(true);
+	const files = generate(reporting());
+	const dir = await makeProject(files, {
+		"src/use.ts": `import { App } from "./domain/index.ts";
+
+export const read = async (): Promise<number | undefined> => {
+	const { items } = await App.commands.Sales.run(
+		"report",
+		{ status: "paid" },
+		{ context: { shop: "a", userId: "u" } },
+	);
+	const [first] = items;
+	const kind: "a" | "b" | undefined = first?.kind;
+	const month: string | undefined = first?.paidAt;
+	return kind && month ? first?.revenue : first?.orders;
+};
+`,
+	});
+	projects.push(dir);
+	expect(await run(dir, "bun", "check")).toMatchObject({ code: 0 });
+	const { App } = await import(join(dir, "src/domain/index.ts"));
+	const { Sales } = App.commands;
+	const ana = "01890000-0000-7000-8000-000000000001";
+	const eva = "01890000-0000-7000-8000-000000000002";
+	const order = {
+		status: "paid",
+		total: 100,
+		kind: "a",
+		paidAt: "2026-12-25T12:00:00.000Z",
+	};
+	const of = (shop = "a") => ({ context: { shop } });
+	const as = (userId: string) => ({ context: { userId, shop: "a" } });
+	await Sales.run("add", { ...order, ownerId: ana }, of());
+	await Sales.run("add", { ...order, ownerId: ana, total: 50 }, of());
+	await Sales.run("add", { ...order, ownerId: eva }, of());
+	await Sales.run("add", { ...order, ownerId: ana }, of("b"));
+	expect(await Sales.run("report", { status: "paid" }, as(ana))).toEqual({
+		items: [{ kind: "a", paidAt: "2026-12", orders: 2, revenue: 150 }],
+	});
+	const extracted = normalizeSpec(extractSpec(App));
+	expect(extracted.useCases?.ReportOrders).toEqual(
+		normalizeSpec(reporting()).useCases?.ReportOrders,
+	);
+	expect(generate(extractSpec(App))).toEqual(files);
+}, 60_000);
+
+test("a sensitive key is refused at check (#663)", () => {
+	const told = (change: Json, spec = reporting({ ...REPORT, ...change })) =>
+		problems(spec).join("\n");
+	expect(told({ by: ["secret"] })).toContain('"secret" is sensitive');
+	expect(told({ by: [{ key: "secret", every: "day" }] })).toContain(
+		'"secret" is sensitive',
+	);
+	expect(told({ give: { a: { max: "secret" } } })).toContain(
+		'"secret" is sensitive',
+	);
+	expect(told({ where: ["secret"] })).toContain('"secret" is sensitive');
+	expect(told({ filter: ["secret"] })).toContain('"secret" is sensitive');
+	const hidden = JSON.parse(
+		JSON.stringify(reporting({ give: { n: "count" }, by: ["status"] })),
+	);
+	hidden.entities.Order.encrypted = ["status"];
+	for (const options of [
+		{ by: ["status"], give: { n: "count" } },
+		{ give: { n: { countDistinct: "status" } } },
+		{ where: ["status"], give: { n: "count" } },
+		{ filter: ["status"], give: { n: "count" } },
+	]) {
+		hidden.useCases.ReportOrders.options = options;
+		expect(problems(hidden).join("\n")).toContain('"status" is sensitive');
+	}
+});
+
+test("what a report takes is told when the spec is checked (#663)", () => {
+	const told = (options: unknown) => problems(reporting(options)).join("\n");
+	const bare = JSON.parse(JSON.stringify(reporting()));
+	delete bare.useCases.ReportOrders.options;
+	expect(problems(bare).join("\n")).toContain('"give" is an object');
+	expect(told({ by: ["kind"] })).toContain('"give" is an object');
+	expect(told({ ...REPORT, by: ["nope"] })).toContain('"nope" is not a key');
+	expect(told({ ...REPORT, by: ["tip"] })).toContain("by its currency");
+	expect(told({ ...REPORT, maxGroups: 0 })).toContain("from 1 to 10000");
+	expect(told({ ...REPORT, where: ["shop"] })).toContain("scope key");
+	expect(told({ ...REPORT, filter: ["ownerId"] })).toContain('key of "owner"');
+	expect(told({ ...REPORT, limit: 1 })).toContain('"limit"');
+});

@@ -494,6 +494,8 @@ const GENERIC_IDS: Readonly<
 	create: MAKES,
 	get: BY_ID,
 	list: { input: [], response: ["items[].id"] },
+	// Its items are groups, with no id.
+	report: NO_IDS,
 	update: BY_ID,
 	delete: BY_ID,
 	restore: BY_ID,
@@ -587,6 +589,7 @@ const GENERIC_OPTIONS: Readonly<Record<string, readonly string[]>> = {
 	get: ["as", "owner"],
 	list: ["owner", "where", "filter", "search", "orderBy", "maxLimit"],
 	search: ["owner", "maxLimit", "excerpts"],
+	report: ["owner", "where", "filter", "by", "give", "maxGroups"],
 	export: [
 		"owner",
 		"where",
