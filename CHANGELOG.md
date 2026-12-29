@@ -12,12 +12,18 @@
 
 - **`onRestore`, a new lifecycle option of an entity,** experimental: queued when the `restore` of a repository has written the row, not `onUpdate`. It is in `describe()`, in the events a formula gives, in subscriptions and in `afora.json` (#913).
 
+### Data and files
+
+- **`s3Storage` is stable,** in a new entry of `@afora/storage`, `@afora/storage/s3`, with `s3StorageService` and `S3Credentials`. `@afora/storage/std` exports the same objects, and an `afora.json` generates the same code. `uploadUrl` and `stat` stay experimental. Its kit runs against MinIO in a CI job of its own. See [File storage](docs/storage.md#limits) (#485).
+- **An empty `AWS_SESSION_TOKEN` is no token,** and the default endpoint of a `cn-` region is under `.amazonaws.com.cn` (#485).
+- **`check` tells a step that calls `uploadUrl` or `stat` of an `s3Storage`,** as the experimental part `storage-uploads` (#485).
 ### The agent-built evaluation
 
 - **The evaluation has three more applications** (a store, workspaces with seats, a back office), runs models of OpenRouter too, can make an afora run without formulas, and starts no run without a budget. No model has been run on any of this yet. See [the agent-built example](examples/agent-built/README.md#not-yet-run) (#699).
 
 ### Security
 
+- `access: { secondFactor: true }`, experimental, asks that the caller signed in with a second factor, else a 403 `SecondFactorRequired`. `loginVerify` marks its tokens (the claim `afora_sf`), `refresh` keeps the mark, and a session made before this version counts as made without one. API keys have none, and passkeys are not part of it. `Principal` and `JwtSubject` take `secondFactor`, and `access.secondFactor` is in `afora.json` (#668).
 - **A recipe parses what another API answers** before a use case trusts it, and gives a `502` when it does not fit. See [Parse what another API answers](docs/recipes/parse-another-api.md) (#274).
 
 ### Maturity

@@ -415,7 +415,14 @@ export const loginVerify = useCasePluginOf<"loginVerify", LoginVerifyMaker>(
 			const version = tokens?.version?.key;
 			guardDoor(target, name, { factors, version, challenges: true });
 			const device = deviceOf(target, options, sessions);
-			const signedIn = signedInOf(target, options, tokens, sessions, device);
+			const signedIn = signedInOf(
+				target,
+				options,
+				tokens,
+				sessions,
+				device,
+				true,
+			);
 			const invalid = errorOf(
 				target,
 				options,

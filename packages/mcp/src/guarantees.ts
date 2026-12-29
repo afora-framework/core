@@ -563,6 +563,9 @@ function accessLines(name: string, access: unknown): string[] {
 		...(access.verified === true
 			? [`access: ${name} needs a verified email`]
 			: []),
+		...(access.secondFactor === true
+			? [`access: ${name} needs a second factor`]
+			: []),
 	];
 }
 

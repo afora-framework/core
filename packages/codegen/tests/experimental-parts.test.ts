@@ -217,6 +217,7 @@ describe("check", () => {
 			{ useCases: { A: { generic: "login", options: { attempts: {} } } } },
 		],
 		["account", { useCases: { A: { access: { verified: true } } } }],
+		["account", { useCases: { A: { access: { secondFactor: true } } } }],
 		["transfer", { useCases: { A: { generic: "exportRun" } } }],
 		[
 			"feeds",
@@ -315,6 +316,46 @@ describe("check", () => {
 				},
 			}),
 		).toEqual([]);
+	});
+});
+
+describe("uploadUrl and stat of s3Storage", () => {
+	const spec = (method: string, use = "s3Storage") => ({
+		version: 1,
+		services: { storage: { use } },
+		useCases: {
+			A: { implementation: { steps: [{ service: `storage.${method}` }] } },
+		},
+		experimental: ["steps"],
+	});
+
+	test.each(["uploadUrl", "stat"])(
+		"a step that calls %s is told, though steps are acknowledged (#485)",
+		(method) => {
+			expect(ids(spec(method))).toEqual(["storage-uploads"]);
+		},
+	);
+
+	test("a dependency under another name, and a service of an extended spec, are told (#485)", () => {
+		const renamed = {
+			version: 1,
+			useCases: {
+				A: {
+					dependencies: { files: "storage" },
+					implementation: { steps: [{ service: "files.stat" }] },
+				},
+			},
+			experimental: ["steps"],
+		};
+		const lib = { version: 1, services: { storage: { use: "s3Storage" } } };
+		expect(ids(renamed, {}, { lib: { spec: lib } })).toEqual([
+			"storage-uploads",
+		]);
+	});
+
+	test("the stable methods and another service are not (#485)", () => {
+		expect(ids(spec("url"))).toEqual([]);
+		expect(ids(spec("stat", "geocoder"))).toEqual([]);
 	});
 });
 

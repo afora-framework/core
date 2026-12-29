@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `@afora/storage/s3`, stable: `s3Storage`, `s3StorageService` and `S3Credentials`, with their types. `@afora/storage/std` exports the same objects. `uploadUrl` and `stat` stay experimental. See [Limits](../../docs/storage.md#limits) (#485).
+- An empty `sessionToken` is no token, and the default endpoint of a `cn-` region is under `.amazonaws.com.cn` (#485).
+
 ## 27.2.0-beta.7 — 2026-12-28
 
 - `@afora/storage/images`, experimental: `imageOf`, `imagePlugin` (`ctx.image`), the formula `illustrated`, `imageUrls`, `imageInfoOf`, the port `ImageProcessor` and `InvalidImage`. See [Images](../../docs/images.md) (#678).

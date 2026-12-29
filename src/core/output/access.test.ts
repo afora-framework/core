@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { type SpecData, Validator } from "@seriousme/openapi-schema-validator";
 import { problemOf, statusOf } from "../../adapters";
+import { SecondFactorRequired } from "../../experimental";
 import {
 	Access,
 	applicationOf,
@@ -81,6 +82,32 @@ class ByTenant extends useCaseOf({
 	}
 }
 
+class Strong extends useCaseOf({
+	name: "Strong",
+	blueprint: Input,
+	response: Seen,
+	access: { secondFactor: true },
+}) {
+	override async execute() {
+		return {};
+	}
+}
+class Strongest extends useCaseOf({
+	name: "Strongest",
+	blueprint: Input,
+	response: Seen,
+	access: {
+		scopes: ["notes:write"],
+		owner: { input: "owner" },
+		secondFactor: true,
+		verified: true,
+	},
+}) {
+	override async execute() {
+		return {};
+	}
+}
+
 const Notes = commandOf({
 	name: "Notes",
 	useCases: {
@@ -89,6 +116,8 @@ const Notes = commandOf({
 		signedIn: SignedIn,
 		write: Write,
 		byTenant: ByTenant,
+		strong: Strong,
+		strongest: Strongest,
 	},
 });
 const Api = outputOf({ name: "Api", commands: [Notes] });
@@ -154,6 +183,26 @@ describe("access declaration", () => {
 		// The same access again is one declaration.
 		Access({})(SignedIn);
 		expect(SignedIn.access).toEqual({});
+	});
+
+	test("public takes no secondFactor (#668)", () => {
+		const declare = (access: unknown) => () =>
+			useCaseOf({
+				name: "Bad",
+				blueprint: Input,
+				response: Seen,
+				access: access as never,
+			});
+		expect(declare({ public: true, secondFactor: true })).toThrow(
+			"leaves no room",
+		);
+		for (const secondFactor of [false, "true", 1, {}]) {
+			expect(declare({ secondFactor })).toThrow(
+				"Expected access.secondFactor to be true.",
+			);
+		}
+		expect(Strong.access).toEqual({ secondFactor: true });
+		expect(Object.isFrozen(Strong.access)).toBe(true);
 	});
 
 	test("a context key the operation lacks is rejected when it becomes one", () => {
@@ -269,6 +318,45 @@ describe("access enforcement", () => {
 				context: { tenant: "forged" },
 			}),
 		).toEqual({ userId: "u1" });
+	});
+
+	test("access.secondFactor refuses a caller without it with a 403 (#668)", async () => {
+		const call = (principal: unknown) =>
+			operation("strong").invoke(input, {
+				principal: principal as Principal,
+			});
+		await expect(call({ ...ana, secondFactor: true })).resolves.toEqual({});
+		for (const principal of [
+			ana,
+			{ ...ana, secondFactor: false },
+			{ ...ana, secondFactor: "true" },
+			{ ...ana, secondFactor: 1 },
+			{ ...ana, claims: { secondFactor: true, afora_sf: true } },
+		]) {
+			const error = await failure(call(principal));
+			expect(error.name).toBe("SecondFactorRequired");
+			expect(error.is(SecondFactorRequired)).toBe(true);
+			expect(statusOf(error)).toBe(403);
+		}
+		expect((await failure(call(undefined))).name).toBe("Unauthenticated");
+	});
+
+	test("secondFactor is asked after scope and owner, before verified (#668)", async () => {
+		const call = async (principal: Principal, owner = "u1") =>
+			(
+				await failure(
+					operation("strongest").invoke({ ...input, owner }, { principal }),
+				)
+			).name;
+		expect(await call({ ...ana, scopes: [] })).toBe("Forbidden");
+		expect(await call(ana, "u2")).toBe("Forbidden");
+		expect(await call(ana)).toBe("SecondFactorRequired");
+		expect(await call({ ...ana, secondFactor: true })).toBe("EmailNotVerified");
+		await expect(
+			operation("strongest").invoke(input, {
+				principal: { ...ana, secondFactor: true, emailVerified: true },
+			}),
+		).resolves.toEqual({});
 	});
 
 	test("a call in process is trusted", async () => {

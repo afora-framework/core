@@ -28,7 +28,11 @@ import {
 	useCasePluginOf,
 } from "@afora/core";
 import { serviceFactoryOf } from "@afora/core/adapters";
-import { EmailNotVerified, formulasOf } from "@afora/core/experimental";
+import {
+	EmailNotVerified,
+	formulasOf,
+	SecondFactorRequired,
+} from "@afora/core/experimental";
 import { type TInteger, type TString, type TUnsafe, Type } from "typebox";
 import { EmbedderMismatch } from "./exceptions";
 import type { Embedder, Filter, VectorStore } from "./types";
@@ -90,6 +94,7 @@ interface Restricted {
 	readonly public?: boolean;
 	readonly scopes?: readonly string[];
 	readonly tenant?: { readonly context: string };
+	readonly secondFactor?: boolean;
 	readonly verified?: boolean;
 }
 
@@ -127,6 +132,9 @@ function allowed(
 			source,
 			details: { reason: "scope", scopes: missing },
 		});
+	}
+	if (access.secondFactor === true && principal.secondFactor !== true) {
+		throw new SecondFactorRequired({ source });
 	}
 	if (access.verified === true && principal.emailVerified !== true) {
 		throw new EmailNotVerified({ source });

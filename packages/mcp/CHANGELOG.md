@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `afora_project` shows the operations that ask for a second factor, the guarantees of a write count one that stops asking as lost, the schema of `afora.json` has `access.secondFactor`, and `afora_probe` calls such an operation with a caller that has it and one that does not (#668).
+
 ## 27.2.0-beta.7 — 2026-12-28
 
 - `afora_project` shows the notifications of a project with the names of their channels, and the schema of `afora.json` has `notifications`, `notificationChannels` and `recipients` (#372).
