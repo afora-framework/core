@@ -280,7 +280,7 @@ While the rc of `27.0.0` stays open, the work on `27.1` does not wait. The line 
 
 ## Releasing
 
-Releases are automatic. All the `@afora/*` packages share one version. [CONTRIBUTING.md](CONTRIBUTING.md#releases) has the steps.
+Releases are automatic. All the `@afora/*` packages share one version. [CONTRIBUTING.md](CONTRIBUTING.md#releases) has the steps. Where `release.yml` runs `scripts/publishers.ts`, a stable version is published only when each package on npm lists the publishers of [GOVERNANCE.md](GOVERNANCE.md#continuity).
 
 `gh workflow run prepare-release.yml -f channel=rc` (or `beta`, `stable`, `patch`) prepares a release up to the pull request that publishes it: see [Prepare a release in one command](CONTRIBUTING.md#prepare-a-release-in-one-command).
 

@@ -88,6 +88,20 @@ if ((${#missing[@]})); then
 		# provenance only works inside CI
 		(cd "$dir" && npm_ publish --provenance=false --tag "$DIST_TAG")
 	done
+
+	# a new package is published from one login: the other owners are added here,
+	# or the next stable version is refused (scripts/publishers.ts)
+	echo "==> give the new packages to the other publishers (GOVERNANCE.md):"
+	me="$(npm_ whoami)"
+	others="$(bun scripts/publishers.ts --list | grep -vx "$me" || true)"
+	if [[ -z "$others" ]]; then
+		echo "scripts/publishers.ts names no second npm owner yet"
+	fi
+	for user in $others; do
+		for dir in "${missing[@]}"; do
+			echo "npm owner add $user $(name_of "$dir")"
+		done
+	done
 fi
 
 echo "==> trusted publisher: $REPO, $WORKFLOW, environment $ENVIRONMENT"

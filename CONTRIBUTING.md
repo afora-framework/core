@@ -72,7 +72,7 @@ bun run smoke           # the build, run on plain Node
 
 ## Reviewing a change
 
-Every pull request into `dev` or `main` is reviewed by a maintainer other than its author before it is merged. (While the project has only one maintainer, the author merges after the checks pass.)
+A pull request from someone who is not a maintainer is reviewed by a maintainer before it is merged. So is a maintainer's own pull request that changes `.github/` or how releases are made, by the other maintainer. A maintainer's other pull requests are merged by their author after the checks pass.
 
 The reviewer checks that:
 
@@ -82,7 +82,11 @@ The reviewer checks that:
 - A breaking change is marked **Breaking.** and has a Migration block (before and after), as [VERSIONING.md](VERSIONING.md) asks.
 - The bench guard passes, or a raised limit has its reason next to it.
 
-On the pull request, choose "Review changes". Choose "Approve" when the checks above hold, or "Request changes" with what has to change; the author pushes the fix and asks for another look. After the approval, the author merges.
+On the pull request, choose "Review changes". Choose "Approve" when the checks above hold, or "Request changes" with what has to change; the author pushes the fix and asks for another look. After the approval, a maintainer merges.
+
+## Becoming an owner
+
+A front of the work, and later the role of maintainer, can be taken by a contributor who has worked in it. [GOVERNANCE.md](GOVERNANCE.md#becoming-an-owner-or-a-maintainer) has the roles, the open fronts and the path.
 
 ## Listing a package in the ecosystem check
 
@@ -119,7 +123,7 @@ The runner is `scripts/ecosystem.ts`. `bun scripts/ecosystem.ts selftest` (needs
 
 ## Releases
 
-Versions follow [VERSIONING.md](VERSIONING.md). Any maintainer can make a release, not only the author of the changes. All the `@afora/*` packages share one version.
+Versions follow [VERSIONING.md](VERSIONING.md). A maintainer makes a release, not necessarily the author of the changes; the publish job waits for a reviewer of the `npm` environment ([who that is today](GOVERNANCE.md#continuity)). All the `@afora/*` packages share one version.
 
 ### Prepare a release in one command
 
@@ -145,6 +149,10 @@ The same command works locally, on a clean checkout of the base: `BRANCH=<base> 
 3. Turn on **Allow auto-merge** (Settings → General → Pull Requests).
 4. In the rulesets of `dev`, `main` and `release/*` (below), require the status checks of CI (`Lint, Knip and type check`, `Unit tests` and the others of `ci.yml`), so that auto-merge waits for them. Without required checks, auto-merge merges at once; with a required review, it waits for that review too.
 
+### Before each release
+
+[`scripts/publishers.ts`](scripts/publishers.ts) runs in the release and reads who owns each package on npm. What it cannot read is checked by hand: that both maintainers are still in the GitHub organization, and are reviewers of the `npm` environment ([Continuity](GOVERNANCE.md#continuity)). A new name on npm goes into the list of the script, and gets each package with `npm owner add <user> <package>`.
+
 ### By hand
 
 The manual way still works:
@@ -160,7 +168,7 @@ The manual way still works:
 
 **Moving a dist-tag by hand.** When a tag points to the wrong version, move it for each package, logged in to npm with 2FA: `npm dist-tag add @afora/<package>@<version> <tag>` (for instance after a release made before the channels, `npm dist-tag add @afora/core@27.0.0-rc.1 rc`), and `npm dist-tag ls @afora/core` to check.
 
-Publishing uses npm trusted publishing (OIDC), with no token, and runs in the GitHub environment `npm`. A push to `main`, `dev` or `release/*` can publish, so the owner of the repository protects all three with a branch ruleset (Settings → Rules → Rulesets): changes only through a pull request with an approving review, no force push, no deletion. A maintainer who releases needs access to that environment; the owner of the repository grants it in the repository settings, under Environments, where the deployment branches of `npm` are `main`, `dev` and `release/*`. Without access, or from another branch, the publish job waits for or fails on the environment.
+Publishing uses npm trusted publishing (OIDC), with no token, and runs in the GitHub environment `npm`. A push to `main`, `dev` or `release/*` can publish, so the owner of the repository protects all three with a branch ruleset (Settings → Rules → Rulesets): changes only through a pull request with the checks of CI, no force push, no deletion. The rulesets do not require an approval; who reviews what is in [Reviewing a change](#reviewing-a-change). A maintainer who releases needs access to that environment; the owner of the repository grants it in the repository settings, under Environments, where the deployment branches of `npm` are `main`, `dev` and `release/*`. Without access, or from another branch, the publish job waits for or fails on the environment.
 
 A new package under `packages/` is added to `DIRS` in `scripts/release-setup.sh`, and the script is run once by hand (`bash scripts/release-setup.sh`), since npm cannot create a package through OIDC.
 
