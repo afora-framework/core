@@ -1203,7 +1203,7 @@ async function assertKeepsText(
 	if (kept.length === 0) return;
 	const engine = dialectOfTable(table);
 	const name = getTableName(table);
-	const texts = await engine.textColumns(db, name);
+	const texts = new Map(await engine.textColumns(db, name));
 	// A copy a plan renames is looked at under the name it takes.
 	for (const [from, to] of copies.columns) {
 		const nullable = texts.get(engine.foldName(from));

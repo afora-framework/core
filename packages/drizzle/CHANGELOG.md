@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- MySQL 8.0.21 and MariaDB 11.4.5, experimental: `dialect: "mysql"` in `drizzleTableOf`, `drizzleSequencesTable` and `drizzleCatalogOf`, and a `mysql2` pool as `db`. See [MySQL and MariaDB](README.md#mysql-and-mariadb) (#681).
+
 ## 27.2.0-beta.7 — 2026-12-28
 
 - `where`, `orderBy` and `indexes` on one language of a localized field, `title.pt`, on SQLite and Postgres, as expression indexes (#677).

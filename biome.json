@@ -24,7 +24,8 @@
 			"!packages/codegen/src/validators/runtime-source.ts",
 			"!bench/results",
 			"!docs/reference/api.md",
-			"!packages/create-afora/templates/drizzle/drizzle"
+			"!packages/create-afora/templates/drizzle/drizzle",
+			"!packages/create-afora/templates/drizzle-mysql/drizzle"
 		]
 	},
 	"formatter": {
