@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { Type } from "typebox";
 import type { IRepositoryProvider } from "../../adapters";
 import { scheduleProblemOf } from "../../experimental";
 import {
@@ -8,6 +9,7 @@ import {
 	inMemoryProvider,
 	memoryLogProvider,
 	memoryTracer,
+	propertyOf,
 	useCaseOf,
 } from "../../index";
 import { Delivery, deliveriesOf } from "../../std/delivery";
@@ -488,5 +490,72 @@ describe("the schedules of other applications", () => {
 		expect(ran).toEqual([0]);
 		await tested.stop();
 		expect(await keys()).toEqual([]);
+	});
+});
+
+describe("the summary of a scheduled run", () => {
+	class Pin extends propertyOf({
+		name: "pin",
+		schema: Type.Integer(),
+		default: 1,
+		sensitive: true,
+	}) {}
+
+	/** An application whose nightly job answers counts, a text and a secret. */
+	function counting() {
+		const clock = manualClock(START);
+		class Clean extends useCaseOf({
+			name: "Clean",
+			blueprint: Nothing,
+			response: blueprintOf((ctx) => ({
+				handled: ctx.integer,
+				failed: ctx.integer,
+				note: ctx.string,
+				pin: Pin,
+			})),
+		}) {
+			async execute() {
+				return { handled: 7, failed: 0, note: "ana@example.com", pin: 1234 };
+			}
+		}
+		const Deliveries = deliveriesOf();
+		const log = memoryLogProvider();
+		const App = applicationOf({
+			name: "counting",
+			provider: inMemoryProvider(),
+			runtime: { clock },
+			log: { level: "debug", providers: [log] },
+			entities: { Delivery },
+			repositories: { Deliveries },
+			useCases: { Clean },
+			delivery: { repository: Deliveries, retention: { days: 1 } },
+			jobs: { clean: { run: Clean } },
+			schedules: { nightly: NIGHTLY },
+		});
+		const done = () =>
+			log.entries
+				.filter(({ event }) => event === "delivery-done")
+				.map(({ fields }) => fields);
+		return { App, clock, done };
+	}
+
+	test("its delivery-done line holds the numbers of the answer, and no text or secret (#198)", async () => {
+		const { App, clock, done } = counting();
+		clock.set("2027-03-11T03:00:00Z");
+		await App.deliveries.drain();
+		expect(done()).toMatchObject([
+			{ schedule: "nightly", summary: { handled: 7, failed: 0 } },
+		]);
+		expect(done()[0]?.summary).toEqual({ handled: 7, failed: 0 });
+		expect(JSON.stringify(done())).not.toContain("ana@");
+		expect(JSON.stringify(done())).not.toContain("1234");
+	});
+
+	test("a job that no schedule stored has no summary (#198)", async () => {
+		const { App, done } = counting();
+		await App.jobs.clean.enqueue({});
+		await App.deliveries.drain();
+		expect(done()).toHaveLength(1);
+		expect(done()[0]).not.toHaveProperty("summary");
 	});
 });

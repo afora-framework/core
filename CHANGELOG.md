@@ -16,6 +16,10 @@
 
 - **`afora models check` sees the `tools` of the formula `message`:** the alias it names must list `tools` (#491).
 
+### Schedules
+
+- **The `delivery-done` line of a tick holds the counts its job answered,** as `summary`: the finite numbers at the top of the answer, no text and no sensitive key. Nothing is stored (#198).
+
 ### Data and files
 
 - **`s3Storage` is stable,** in a new entry of `@afora/storage`, `@afora/storage/s3`, with `s3StorageService` and `S3Credentials`. `@afora/storage/std` exports the same objects, and an `afora.json` generates the same code. `uploadUrl` and `stat` stay experimental. Its kit runs against MinIO in a CI job of its own. See [File storage](docs/storage.md#limits) (#485).

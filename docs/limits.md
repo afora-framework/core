@@ -90,6 +90,7 @@ See [Localized fields](localized.md).
 
 ## Commands, events and delivery
 
+- **The answer of a job is not kept.** A scheduled run logs only the finite numbers at the top of it, and none when its queue has a backend. See [Schedules](schedules.md#what-you-can-see).
 - **`transaction` applies to a whole command,** reads included, and every repository it reaches must share one provider. Put the use cases that write to several aggregates in a command of their own. See [Commands](commands.md).
 - **On Postgres a transaction runs at read committed,** so two calls can read the same count. Lock the row the limit belongs to, or use a unique key. See [Commands](commands.md).
 - **By default an event is handled after the commit, so a process that stops in between loses it.** Where an event must not be lost, use [`outboxEvents`](recipes/outbox.md) (experimental).
