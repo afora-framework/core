@@ -9,7 +9,7 @@ exports[`every afora.json of the repository generates the code it did before for
   "examples/blog/afora.json": "8d442f7206e5b1cb29950676e391af61af9a080cdcb912cc3fa619aa759d383e",
   "examples/interop/quickstart.afora.json": "5bfbc169f2d9dbabbce1e30e20b27bad5338c4284f943a1c9af83632efa390ad",
   "examples/interop/recipes/direct-upload.afora.json": "67f3b16cbf906e623565d9ed7f9c0f08fc855ef9f1c1bb8d22048ac527a0c593",
-  "examples/memberships/afora.json": "e53ab7109f20b5c9f2819cc75347eca8fd61e53fd19cc7d63961f57662072a9e",
+  "examples/memberships/afora.json": "53848dfceafe9fca80f5fa0d1484ad9e8e8024631f45f3e9e9e95be659cb8e33",
   "examples/rental/afora.json": "3f243e6a8103f3b1bd89340b0389bfa590ee56f88d65ff45002612ac9dbf7377",
   "examples/team/afora.json": "e9320a301a80a86c25fba90978d62ae1af61b71cce3e5fe5fa6ba2c2b91d58ac",
   "packages/create-afora/templates/drizzle/afora.json": "d5e050d6c4eebe76d04c7d6e52c134c48ce913200f7fa801229c69afd8de8a13",
