@@ -21,50 +21,88 @@ const FIELDS = [
 interface Entry {
 	readonly name: string;
 	readonly fields: ReadonlyMap<string, string>;
+	/** The lines of the entry that are not a field. */
+	readonly other: readonly string[];
 }
 
-/** The `###` entries under `## Applications` and `## Archive`. */
+const OWN = "Run by the project";
+const FIELD = /^- \*\*(.+?):\*\* *(.+)$/;
+
+/** The text of a section, from its `##` heading to the next one. */
+const sectionOf = (page: string, section: "Applications" | "Archive") =>
+	page.split(`\n## ${section}\n`)[1]?.split(/\n## (?!#)/)[0] ?? "";
+
+/** The `###` entries under `## Applications` or `## Archive`. */
 function entriesOf(page: string, section: "Applications" | "Archive"): Entry[] {
-	const body = page.split(`\n## ${section}\n`)[1]?.split(/\n## (?!#)/)[0] ?? "";
-	return body
+	return sectionOf(page, section)
 		.split(/^### /m)
 		.slice(1)
-		.map((block) => ({
-			name: (block.split("\n")[0] ?? "").trim(),
-			fields: new Map(
-				[...block.matchAll(/^- \*\*(.+?):\*\* *(.+)$/gm)].map((match) => [
-					match[1] as string,
-					(match[2] as string).trim(),
-				]),
-			),
-		}));
+		.map((block) => {
+			const [name = "", ...lines] = block.split("\n");
+			const fields = new Map<string, string>();
+			const other: string[] = [];
+			for (const line of lines.filter((text) => text.trim() !== "")) {
+				const [, field, value] = FIELD.exec(line) ?? [];
+				if (field && value && !fields.has(field)) {
+					fields.set(field, value.trim());
+				} else other.push(line);
+			}
+			return { name: name.trim(), fields, other };
+		});
 }
 
-const isDate = (value: string) =>
-	/^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value));
+/** A day that exists and is not after `now`. */
+const isPast = (value: string, now: Date) => {
+	const time = Date.parse(value);
+	return (
+		/^\d{4}-\d{2}-\d{2}$/.test(value) &&
+		!Number.isNaN(time) &&
+		new Date(time).toISOString().startsWith(value) &&
+		time <= now.getTime()
+	);
+};
+
+/** A link, an image or HTML, which a field does not take. */
+const MARKUP = /[<>[\]]|:\/\/|\bwww\.|\b(javascript|data|mailto):/i;
+/** A name: plain text, or one link over `https`. */
+const NAME = /^([^<>[\]!:]+|\[[^<>[\]!:]+\]\(https:\/\/[^\s()<>[\]]+\))$/;
 
 /** What is wrong with an entry; empty when it can be listed. */
-function problemsOf({ name, fields }: Entry): string[] {
+function problemsOf({ name, fields, other }: Entry, now: Date): string[] {
 	const problems = FIELDS.filter((field) => !fields.has(field)).map(
 		(field) => `${name}: no "${field}"`,
 	);
+	if (!NAME.test(name) || /\bwww\./i.test(name.split("](")[0] ?? "")) {
+		problems.push(`${name}: the name is plain text or one https link`);
+	}
+	for (const line of other) {
+		problems.push(`${name}: "${line}" is not a field`);
+	}
+	for (const [field, value] of fields) {
+		if (field !== OWN && !FIELDS.includes(field)) {
+			problems.push(`${name}: "${field}" is not a field`);
+		}
+		if (MARKUP.test(value) || !/[\p{L}\p{N}]/u.test(value)) {
+			problems.push(`${name}: "${field}" is not plain text`);
+		}
+	}
 	for (const field of ["Listed", "Confirmed"]) {
 		const value = fields.get(field);
-		if (value !== undefined && !isDate(value)) {
-			problems.push(`${name}: "${field}" is not a date, YYYY-MM-DD`);
+		if (value !== undefined && !isPast(value, now)) {
+			problems.push(`${name}: "${field}" is not a past day, YYYY-MM-DD`);
 		}
 	}
 	const since = fields.get("In use since");
-	if (since !== undefined && !/^\d{4}-(0[1-9]|1[0-2])$/.test(since)) {
-		problems.push(`${name}: "In use since" is not YYYY-MM`);
+	if (since !== undefined && !isPast(`${since}-01`, now)) {
+		problems.push(`${name}: "In use since" is not a past month, YYYY-MM`);
 	}
 	const by = fields.get("Listed by");
 	if (by !== undefined && !/^@[A-Za-z0-9-]+$/.test(by)) {
 		problems.push(`${name}: "Listed by" is not a handle`);
 	}
-	const own = fields.get("Run by the project");
+	const own = fields.get(OWN);
 	if (own !== undefined && own !== "yes") {
-		problems.push(`${name}: "Run by the project" is "yes" or left out`);
+		problems.push(`${name}: "${OWN}" is "yes" or left out`);
 	}
 	return problems;
 }
@@ -84,7 +122,7 @@ function staleOf(entries: readonly Entry[], now: Date): string[] {
 const ENTRY = `
 ## Applications
 
-### Example
+### [Example](https://example.com)
 
 - **What it does:** takes orders.
 - **Parts of afora:** \`@afora/core\`, \`@afora/hono\`.
@@ -98,14 +136,21 @@ const ENTRY = `
 
 ## Archive
 `;
+/** A day after the dates of `ENTRY`, so that its tests do not depend on today. */
+const LATER = new Date("2027-03-01");
+
+const problemsIn = (page: string) =>
+	entriesOf(page, "Applications").flatMap((entry) => problemsOf(entry, LATER));
 
 test("every listed entry has its dates and who consented (#700)", () => {
 	const page = read(PAGE);
 	const listed = entriesOf(page, "Applications");
 	const all = [...listed, ...entriesOf(page, "Archive")];
-	expect(all.flatMap(problemsOf)).toEqual([]);
-	expect(page.includes(EMPTY)).toBe(listed.length === 0);
-	expect(entriesOf(ENTRY, "Applications").flatMap(problemsOf)).toEqual([]);
+	expect(all.flatMap((entry) => problemsOf(entry, new Date()))).toEqual([]);
+	// nothing is listed outside an entry
+	const before = sectionOf(page, "Applications").split(/^### /m)[0]?.trim();
+	expect(before).toBe(listed.length === 0 ? EMPTY : "");
+	expect(problemsIn(ENTRY)).toEqual([]);
 	// A warning, not a failure: a test that fails by the calendar breaks unrelated changes.
 	for (const name of staleOf(listed, new Date())) {
 		console.log(
@@ -114,25 +159,52 @@ test("every listed entry has its dates and who consented (#700)", () => {
 	}
 });
 
+test("an entry is plain text with one https link (#700)", () => {
+	const probe = ENTRY.replace("(https://example.com)", "(javascript:alert(1))")
+		.replace("takes orders.", "![t](https://tracker.example/p.png)")
+		.replace('"It runs."', '<img src="https://tracker.example/p.png">')
+		.replace("its maintainer", ".")
+		.replace("**Listed:** 2027-02-01", "**Listed:** 2027-02-31")
+		.replace("2027-01\n", "2099-12\n")
+		.replace(
+			"## Archive",
+			"![logo](https://tracker.example/l.png)\n\n## Archive",
+		);
+	const found = problemsIn(probe).join("\n");
+	for (const part of [
+		"the name is plain text or one https link",
+		'"What it does" is not plain text',
+		'"From who runs it" is not plain text',
+		'"Confirmed with" is not plain text',
+		'"Listed" is not a past day',
+		'"In use since" is not a past month',
+		'"![logo](https://tracker.example/l.png)" is not a field',
+	]) {
+		expect(found).toContain(part);
+	}
+});
+
 test("an own application is marked (#700)", () => {
-	expect(read(PAGE)).toContain("**Run by the project:** yes");
 	const [own] = entriesOf(ENTRY, "Applications");
-	expect(own?.fields.get("Run by the project")).toBe("yes");
-	const other = ENTRY.replace(
-		"**Run by the project:** yes",
-		"**Run by the project:** partly",
-	);
-	expect(entriesOf(other, "Applications").flatMap(problemsOf)).toHaveLength(1);
+	expect(own?.fields.get(OWN)).toBe("yes");
+	// the mark is the one of the entry, not a mention elsewhere on the page
+	const unmarked = `- **${OWN}:** yes\n${ENTRY.replace(`- **${OWN}:** yes\n`, "")}`;
+	const [other] = entriesOf(unmarked, "Applications");
+	expect(other?.fields.has(OWN)).toBe(false);
+	const partly = ENTRY.replace(`**${OWN}:** yes`, `**${OWN}:** partly`);
+	expect(problemsIn(partly)).toHaveLength(1);
 });
 
 test("an entry without a date is refused (#700)", () => {
 	const undated = ENTRY.replace("- **Confirmed:** 2027-02-01\n", "");
-	expect(entriesOf(undated, "Applications").flatMap(problemsOf)).toEqual([
-		'Example: no "Confirmed"',
+	expect(problemsIn(undated)).toEqual([
+		'[Example](https://example.com): no "Confirmed"',
 	]);
 	const entries = entriesOf(ENTRY, "Applications");
 	expect(staleOf(entries, new Date("2028-02-01"))).toEqual([]);
-	expect(staleOf(entries, new Date("2028-02-02"))).toEqual(["Example"]);
+	expect(staleOf(entries, new Date("2028-02-02"))).toEqual([
+		"[Example](https://example.com)",
+	]);
 });
 
 test("the template asks for consent (#700)", () => {

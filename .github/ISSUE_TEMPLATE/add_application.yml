@@ -49,7 +49,7 @@ body:
     attributes:
       label: Consent
       options:
-        - label: I run this application or speak for who does, and agree to it being listed.
+        - label: I run this application or speak for who does, and agree to it being listed, with my name or handle published as who confirmed it.
           required: true
   - type: checkboxes
     id: case-note
