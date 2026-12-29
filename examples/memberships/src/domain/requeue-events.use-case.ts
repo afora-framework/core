@@ -2,7 +2,7 @@
 
 import { blueprintOf, useCaseOf } from "@afora/core";
 import { jobOf } from "@afora/core/experimental";
-import { ReadEvent } from "../handlers/read-gateway";
+import { ReadEvent } from "./read-event.use-case";
 import { Deliveries, Inbox } from "./repositories";
 
 export abstract class RequeueEventsBase extends useCaseOf({

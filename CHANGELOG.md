@@ -32,7 +32,7 @@
 
 ### Docs
 
-- [`examples/memberships`](examples/memberships/README.md): a paid newsletter in one `afora.json`, with payments by webhook, jobs, schedules, subscriptions, the outbox and mail, ten invariants in memory and on SQLite, and what it does not do (#344).
+- [`examples/memberships`](examples/memberships/README.md): a paid newsletter in one `afora.json`, with payments by webhook, jobs, schedules, subscriptions, the outbox and mail, eleven invariants in memory and on SQLite, and what it does not do (#344).
 
 ## 27.2.0-beta.7 — 2026-12-28
 

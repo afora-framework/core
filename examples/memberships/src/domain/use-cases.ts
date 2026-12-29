@@ -18,14 +18,13 @@ import { Editions, Memberships, Plans, Users } from "./repositories";
 export { ActivateMembershipBase } from "./activate-membership.use-case";
 export { CloseLapsedBase } from "./close-lapsed.use-case";
 export { DeliverEditionBase } from "./deliver-edition.use-case";
-export { DispatchEditionBase } from "./dispatch-edition.use-case";
-export { ReadEventBase } from "./read-event.use-case";
+export { ReadEvent } from "./read-event.use-case";
 export { ReceiveWebhookBase } from "./receive-webhook.use-case";
 export { ReconcileNoticeBase } from "./reconcile-notice.use-case";
 export { RecordAnswerBase } from "./record-answer.use-case";
 export { RequeueEventsBase } from "./requeue-events.use-case";
 export { ResyncMembership } from "./resync-membership.use-case";
-export { SyncMembershipBase } from "./sync-membership.use-case";
+export { SyncMembership } from "./sync-membership.use-case";
 
 export const Draft = StdUseCases.context.create(Editions, {
 	name: "Draft",
@@ -37,6 +36,51 @@ export const Draft = StdUseCases.context.create(Editions, {
 	route: { method: "post", path: "/editions" },
 	access: { scopes: ["writer"], context: { userId: "subject" } },
 });
+
+export class DispatchEdition extends useCaseOf({
+	name: "DispatchEdition",
+	blueprint: blueprintOf((ctx) => ({
+		editionId: ctx.string,
+	})),
+	response: blueprintOf(() => ({})),
+	dependencies: { editions: Editions, memberships: Memberships },
+	description: "Queues a scheduled edition for each member, and marks it sent.",
+	strictSteps: true,
+	steps: [
+		{
+			find: "editions.findById",
+			args: ["$input.editionId"],
+			lock: true,
+			as: "edition",
+		},
+		{ cases: "$edition", absent: [{ return: {} }] },
+		{ when: { ne: ["$edition.status", "scheduled"] }, return: {} },
+		{
+			find: "memberships.findMany",
+			args: [
+				{
+					where: { status: { in: ["active", "grace"] } },
+					orderBy: [{ key: "id" }],
+				},
+			],
+			as: "members",
+		},
+		{
+			each: "$members",
+			item: "member",
+			steps: [
+				{
+					enqueue: "deliverEdition",
+					input: { editionId: "$input.editionId", membershipId: "$member.id" },
+					key: { expr: { concat: ["$input.editionId", ":", "$member.id"] } },
+				},
+			],
+		},
+		{ change: "$edition", key: "status", value: "sent" },
+		{ update: "editions", value: "$edition" },
+		{ return: {} },
+	],
+}) {}
 
 export class Mine extends useCaseOf({
 	name: "Mine",

@@ -25,7 +25,7 @@ export const Inbox = repositoryOf({
 
 export const Memberships = repositoryOf({
 	entity: Membership,
-	actions: ["findById", "findPage", "create", "update", "patch"],
+	actions: ["findById", "findMany", "findPage", "create", "update", "patch"],
 	indexes: { byStatus: { where: ["status"] } },
 });
 

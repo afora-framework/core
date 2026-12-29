@@ -19,6 +19,7 @@ export const INVARIANTS = {
 	plan: "A membership has the plan the gateway says was paid",
 	kept: "A paid event is applied once, after any outage or dead job",
 	found: "A cancellation that no event told is found after the period",
+	paying: "An answer that says active never ends a membership",
 } as const;
 export type Invariant = keyof typeof INVARIANTS;
 export const INVARIANT_IDS = Object.keys(INVARIANTS) as Invariant[];
@@ -190,8 +191,8 @@ const SCENARIOS: Record<
 		const pushed = await world.follow(reader.id);
 		const send = async (one: PaymentEvent) =>
 			world.webhook(await world.gateway.webhookOf([one]));
-		// Two ids for one period, the first of them twice and its job run once
-		// more, as a job may, all before the event is applied.
+		// Two ids for one period, the first of them twice, and its record made
+		// twice more, as a job may, all before the event is applied.
 		const renamed = world.gateway.raise(
 			"subscription.started",
 			subscription.id,
@@ -199,10 +200,18 @@ const SCENARIOS: Record<
 		await send(event);
 		await send(event);
 		await send(renamed);
-		await world.app.commands.Gateway.run("readEvent", {
-			eventId: event.id,
-			subscriptionId: subscription.id,
-		});
+		const record = () =>
+			world.app.commands.Billing.run("record", {
+				eventId: event.id,
+				membershipId: reader.id,
+				subscriptionId: subscription.id,
+				status: "active",
+				plan: subscription.plan,
+				currentPeriodEnd: subscription.currentPeriodEnd?.toISOString(),
+				revision: 0,
+			});
+		await record();
+		await record();
 		await settle(world, claim);
 		// And once more, after it was recorded.
 		await send(event);
@@ -559,12 +568,34 @@ const SCENARIOS: Record<
 		const bia = await world.member("bia");
 		// Cancelled at the gateway, and no webhook ever says it.
 		world.gateway.raise("subscription.cancelled", ana.subscription.id);
+		// The same for one whose end of period the gateway never told.
+		const cid = await world.subscriber("cid");
+		world.says(cid.subscription.id, { currentPeriodEnd: undefined });
+		await world.deliver(cid.event);
+		await settle(world, claim);
+		world.gateway.raise("subscription.cancelled", cid.subscription.id);
 		world.advance(32 * DAY);
 		await settle(world, claim);
 		const gone = await statusOf(world, ana.reader.id);
 		claim("who cancelled is ended", gone === "ended", gone);
 		const stays = await statusOf(world, bia.reader.id);
 		claim("who still pays stays", stays === "active", stays);
+		const unknown = await statusOf(world, cid.reader.id);
+		claim("with no period end too", unknown === "ended", unknown);
+	},
+
+	async paying(world, claim) {
+		const { reader, subscription } = await world.member();
+		await world.deliver(
+			world.gateway.raise("subscription.payment_failed", subscription.id),
+		);
+		await settle(world, claim);
+		// Paid again, on a plan the catalog does not have, and no event says it.
+		world.says(subscription.id, { status: "active", plan: "plan_retired" });
+		world.advance(8 * DAY);
+		await settle(world, claim);
+		const status = await statusOf(world, reader.id);
+		claim("who the gateway says pays is not ended", status !== "ended", status);
 	},
 };
 

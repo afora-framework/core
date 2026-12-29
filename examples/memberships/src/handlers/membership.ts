@@ -3,6 +3,9 @@ import { MembershipBase, MembershipEvents } from "../domain/membership.entity";
 /** How long a member keeps the newsletter after a renewal was not paid. */
 const GRACE = 7 * 86_400_000;
 
+/** When a paid membership that cannot be applied in full is asked about again. */
+const AGAIN = 86_400_000;
+
 /** What the gateway says of a subscription, as `findSubscription` answered. */
 export interface GatewayAnswer {
 	readonly subscriptionId: string;
@@ -22,15 +25,17 @@ export class Membership extends MembershipBase {
 	 *
 	 * `planId` is the plan of the catalog that the gateway says the subscription
 	 * has, never the one chosen at checkout: a paid subscription of a plan the
-	 * catalog does not have activates nothing.
+	 * catalog does not have activates nothing. An `active` answer never ends a
+	 * membership.
 	 */
 	hear(answer: GatewayAnswer, now: Date, planId?: string): boolean {
 		this.change.revision(this.revision + 1);
 		const inForce = this.status === "active" || this.status === "grace";
 		if (inForce && answer.subscriptionId !== this.subscriptionId) return false;
 
-		if (answer.status === "active" && planId !== undefined) {
-			this.activate(answer, planId);
+		if (answer.status === "active") {
+			if (planId !== undefined) this.activate(answer, planId, now);
+			else this.stillPaid(answer, now);
 		} else if (this.status === "ended") return true;
 		else if (answer.status === "cancelled" || this.lapsed(now)) this.end();
 		else if (answer.status === "past_due" && this.status === "active") {
@@ -41,11 +46,28 @@ export class Membership extends MembershipBase {
 		return true;
 	}
 
-	private activate(answer: GatewayAnswer, planId: string): void {
-		this.change.planId(planId);
+	/**
+	 * Paid, on a plan the catalog does not have: the plan stays as it was, and
+	 * a grace that is over is put a day ahead, to be asked about then.
+	 */
+	private stillPaid(answer: GatewayAnswer, now: Date): void {
+		if (this.status !== "active" && this.status !== "grace") return;
 		if (answer.currentPeriodEnd !== undefined) {
 			this.change.paidThrough(answer.currentPeriodEnd);
 		}
+		if (this.lapsed(now)) {
+			this.change.graceUntil(new Date(now.getTime() + AGAIN).toISOString());
+		}
+	}
+
+	private activate(answer: GatewayAnswer, planId: string, now: Date): void {
+		this.change.planId(planId);
+		// With no end of period from the gateway, `paidThrough` is when it first
+		// said `active`: `closeLapsed` then asks about the member every day, so
+		// that a cancellation whose event was lost is found.
+		const paid =
+			answer.currentPeriodEnd ?? this.paidThrough ?? now.toISOString();
+		this.change.paidThrough(paid);
 		if (this.status === "active") return;
 		this.change.status("active");
 		this.change.subscriptionId(answer.subscriptionId);

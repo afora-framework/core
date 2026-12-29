@@ -6,7 +6,11 @@ import {
 	testApplicationOf,
 } from "@afora/core/testing";
 import { type MemoryMail, memoryMail } from "@afora/mail/testing";
-import type { PaymentEvent, PaymentWebhookRequest } from "@afora/payments";
+import type {
+	PaymentEvent,
+	PaymentWebhookRequest,
+	Subscription,
+} from "@afora/payments";
 import { type MemoryGateway, memoryGateway } from "@afora/payments/testing";
 import { App } from "./src/domain";
 import { sessionOf } from "./src/live.ts";
@@ -71,7 +75,15 @@ export async function worldOf({
 	const gateway: MemoryGateway = memoryGateway({
 		webhookSecret: WEBHOOK_SECRET,
 	});
-	const given = around(gateway);
+	// What the gateway says of a subscription in place of what it holds.
+	const changed = new Map<string, Partial<Subscription>>();
+	const given = around({
+		...gateway,
+		findSubscription: async (id) => ({
+			...(await gateway.findSubscription(id)),
+			...changed.get(id),
+		}),
+	});
 	let down = false;
 	let hidden: string | undefined;
 	// The gateway of the test, which can stop answering.
@@ -309,6 +321,12 @@ export async function worldOf({
 		outage: (is: boolean) => {
 			down = is;
 		},
+		/** From now on the gateway answers `fields` for this subscription. */
+		says: (id: string, fields: Partial<Subscription>) => {
+			changed.set(id, fields);
+		},
+		/** What the gateway answers the application. */
+		ask: (id: string) => called.findSubscription(id),
 		/** The gateway does not know this subscription, until told otherwise. */
 		hide: (id: string | undefined) => {
 			hidden = id;

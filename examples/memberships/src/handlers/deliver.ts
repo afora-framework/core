@@ -8,9 +8,6 @@ const FROM = "news@memberships.example";
  * edition was queued, so one that ended since gets nothing. It runs outside any
  * transaction, so nothing waits for the mail server. A job runs at least once:
  * a process that stops after sending sends again.
- *
- * A module of its own, since `DispatchEdition` depends on the job that runs
- * this one.
  */
 export class DeliverEdition extends DeliverEditionBase {
 	override async execute() {

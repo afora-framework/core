@@ -172,7 +172,14 @@
 		},
 		"Memberships": {
 			"entity": "Membership",
-			"actions": ["findById", "findPage", "create", "update", "patch"],
+			"actions": [
+				"findById",
+				"findMany",
+				"findPage",
+				"create",
+				"update",
+				"patch"
+			],
 			"indexes": {
 				"byStatus": {
 					"where": ["status"]
@@ -450,11 +457,79 @@
 			},
 			"dependencies": {
 				"editions": "Editions",
-				"memberships": "Memberships",
-				"deliverEdition": "jobs.deliverEdition"
+				"memberships": "Memberships"
 			},
 			"implementation": {
-				"import": "../handlers/mailing#DispatchEdition"
+				"steps": [
+					{
+						"find": "editions.findById",
+						"args": ["$input.editionId"],
+						"lock": true,
+						"as": "edition"
+					},
+					{
+						"cases": "$edition",
+						"absent": [
+							{
+								"return": {}
+							}
+						]
+					},
+					{
+						"when": {
+							"ne": ["$edition.status", "scheduled"]
+						},
+						"return": {}
+					},
+					{
+						"find": "memberships.findMany",
+						"args": [
+							{
+								"where": {
+									"status": {
+										"in": ["active", "grace"]
+									}
+								},
+								"orderBy": [
+									{
+										"key": "id"
+									}
+								]
+							}
+						],
+						"as": "members"
+					},
+					{
+						"each": "$members",
+						"item": "member",
+						"steps": [
+							{
+								"enqueue": "deliverEdition",
+								"input": {
+									"editionId": "$input.editionId",
+									"membershipId": "$member.id"
+								},
+								"key": {
+									"expr": {
+										"concat": ["$input.editionId", ":", "$member.id"]
+									}
+								}
+							}
+						]
+					},
+					{
+						"change": "$edition",
+						"key": "status",
+						"value": "sent"
+					},
+					{
+						"update": "editions",
+						"value": "$edition"
+					},
+					{
+						"return": {}
+					}
+				]
 			}
 		},
 		"DeliverEdition": {
@@ -676,11 +751,105 @@
 			"dependencies": {
 				"inbox": "Inbox",
 				"memberships": "Memberships",
-				"payments": "payments",
-				"recordAnswer": "jobs.recordAnswer"
+				"payments": "payments"
 			},
 			"implementation": {
-				"import": "../handlers/read-gateway#ReadEvent"
+				"steps": [
+					{
+						"try": [
+							{
+								"service": "payments.findSubscription",
+								"args": ["$input.subscriptionId"],
+								"as": "first"
+							}
+						],
+						"catch": [
+							{
+								"on": ["PaymentNotFound"],
+								"steps": [
+									{
+										"return": {}
+									}
+								]
+							}
+						]
+					},
+					{
+						"cases": "$first.reference",
+						"absent": [
+							{
+								"patch": "inbox",
+								"id": "$input.eventId",
+								"set": {
+									"handled": true
+								}
+							},
+							{
+								"return": {}
+							}
+						]
+					},
+					{
+						"find": "memberships.findById",
+						"args": ["$first.reference"],
+						"as": "membership"
+					},
+					{
+						"cases": "$membership",
+						"absent": [
+							{
+								"patch": "inbox",
+								"id": "$input.eventId",
+								"set": {
+									"handled": true
+								}
+							},
+							{
+								"return": {}
+							}
+						]
+					},
+					{
+						"try": [
+							{
+								"service": "payments.findSubscription",
+								"args": ["$input.subscriptionId"],
+								"as": "answer"
+							}
+						],
+						"catch": [
+							{
+								"on": ["PaymentNotFound"],
+								"steps": [
+									{
+										"return": {}
+									}
+								]
+							}
+						]
+					},
+					{
+						"when": {
+							"ne": ["$answer.reference", "$first.reference"]
+						},
+						"return": {}
+					},
+					{
+						"enqueue": "recordAnswer",
+						"input": {
+							"eventId": "$input.eventId",
+							"membershipId": "$first.reference",
+							"subscriptionId": "$input.subscriptionId",
+							"status": "$answer.status",
+							"plan": "$answer.plan",
+							"currentPeriodEnd": "$answer.currentPeriodEnd",
+							"revision": "$membership.revision"
+						}
+					},
+					{
+						"return": {}
+					}
+				]
 			}
 		},
 		"RecordAnswer": {
@@ -829,11 +998,110 @@
 			},
 			"dependencies": {
 				"memberships": "Memberships",
-				"payments": "payments",
-				"recordAnswer": "jobs.recordAnswer"
+				"payments": "payments"
 			},
 			"implementation": {
-				"import": "../handlers/read-gateway#SyncMembership"
+				"steps": [
+					{
+						"find": "memberships.findById",
+						"args": ["$input.membershipId"],
+						"as": "membership"
+					},
+					{
+						"cases": "$membership",
+						"absent": [
+							{
+								"return": {}
+							}
+						]
+					},
+					{
+						"when": {
+							"not": {
+								"exists": {
+									"coalesce": [
+										"$input.subscriptionId",
+										"$membership.subscriptionId"
+									]
+								}
+							}
+						},
+						"return": {}
+					},
+					{
+						"try": [
+							{
+								"service": "payments.findSubscription",
+								"args": [
+									{
+										"expr": {
+											"coalesce": [
+												"$input.subscriptionId",
+												"$membership.subscriptionId",
+												""
+											]
+										}
+									}
+								],
+								"as": "answer"
+							}
+						],
+						"catch": [
+							{
+								"on": ["PaymentNotFound"],
+								"steps": [
+									{
+										"enqueue": "recordAnswer",
+										"input": {
+											"membershipId": "$input.membershipId",
+											"subscriptionId": {
+												"expr": {
+													"coalesce": [
+														"$input.subscriptionId",
+														"$membership.subscriptionId",
+														""
+													]
+												}
+											},
+											"revision": "$membership.revision"
+										}
+									},
+									{
+										"return": {}
+									}
+								]
+							}
+						]
+					},
+					{
+						"when": {
+							"ne": ["$answer.reference", "$input.membershipId"]
+						},
+						"return": {}
+					},
+					{
+						"enqueue": "recordAnswer",
+						"input": {
+							"membershipId": "$input.membershipId",
+							"subscriptionId": {
+								"expr": {
+									"coalesce": [
+										"$input.subscriptionId",
+										"$membership.subscriptionId",
+										""
+									]
+								}
+							},
+							"status": "$answer.status",
+							"plan": "$answer.plan",
+							"currentPeriodEnd": "$answer.currentPeriodEnd",
+							"revision": "$membership.revision"
+						}
+					},
+					{
+						"return": {}
+					}
+				]
 			}
 		}
 	},

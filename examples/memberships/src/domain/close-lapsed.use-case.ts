@@ -2,8 +2,8 @@
 
 import { blueprintOf, useCaseOf } from "@afora/core";
 import { jobOf } from "@afora/core/experimental";
-import { SyncMembership } from "../handlers/read-gateway";
 import { Deliveries, Memberships } from "./repositories";
+import { SyncMembership } from "./sync-membership.use-case";
 
 export abstract class CloseLapsedBase extends useCaseOf({
 	name: "CloseLapsed",

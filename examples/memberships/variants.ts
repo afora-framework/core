@@ -183,9 +183,7 @@ export const VARIANTS: readonly Variant[] = [
 							const found =
 								await world.stored.Memberships.findById(membershipId);
 							if (found?.status !== "grace") return {};
-							const now = await world.gateway.findSubscription(
-								found.subscriptionId as string,
-							);
+							const now = await world.ask(found.subscriptionId as string);
 							await world.app.commands.Billing.run("record", {
 								membershipId,
 								subscriptionId: now.id,
@@ -198,6 +196,25 @@ export const VARIANTS: readonly Variant[] = [
 						},
 					},
 				},
+			});
+			return world;
+		},
+	},
+	{
+		name: "gateway adapter that calls a plan it does not know unpaid",
+		fails: "paying",
+		async open() {
+			const world: World = await worldOf({
+				around: (gateway) => ({
+					...gateway,
+					findSubscription: async (id) => {
+						const answer = await gateway.findSubscription(id);
+						const sold = await world.stored.Plans.findByGatewayPlanId(
+							answer.plan as string,
+						);
+						return sold ? answer : { ...answer, status: "past_due" };
+					},
+				}),
 			});
 			return world;
 		},

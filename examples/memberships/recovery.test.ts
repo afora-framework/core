@@ -214,4 +214,110 @@ for (const [where, url] of [
 			expect([after.status, after.revision]).toEqual(["active", asked]);
 		});
 	});
+
+	/** A member whose renewal was not paid, so in grace. */
+	async function unpaid(world: World) {
+		const paid = await world.member();
+		await world.deliver(
+			world.gateway.raise("subscription.payment_failed", paid.subscription.id),
+		);
+		await settle(world);
+		expect((await world.membershipOf(paid.reader.id)).status).toBe("grace");
+		return paid;
+	}
+
+	describe(`an answer about someone who paid ${where}`, () => {
+		test(`active with a plan the catalog lacks keeps a lapsed grace, asked again a day later ${where} (#344)`, async () => {
+			const world = await open();
+			const { reader, subscription } = await unpaid(world);
+			world.says(subscription.id, { status: "active", plan: "plan_retired" });
+			world.advance(8 * DAY);
+			await settle(world);
+			const kept = await world.membershipOf(reader.id);
+			expect([kept.status, kept.graceUntil]).toEqual([
+				"grace",
+				new Date(world.now() + DAY).toISOString(),
+			]);
+			for (let tick = 0; tick < 5; tick += 1) {
+				world.advance(60_000);
+				await settle(world);
+			}
+			expect((await world.membershipOf(reader.id)).revision).toBe(
+				kept.revision,
+			);
+			world.advance(DAY);
+			await settle(world);
+			const again = await world.membershipOf(reader.id);
+			expect([again.status, again.revision]).toEqual([
+				"grace",
+				kept.revision + 1,
+			]);
+			// Once the gateway no longer says it is paid, the grace is over.
+			world.says(subscription.id, { status: "past_due" });
+			world.advance(2 * DAY);
+			await settle(world);
+			expect((await world.membershipOf(reader.id)).status).toBe("ended");
+		});
+
+		test(`a member moved to a plan the catalog lacks keeps the plan and moves paidThrough ${where} (#344)`, async () => {
+			const world = await open();
+			const { reader, planId, subscription } = await world.member();
+			const later = new Date(world.now() + 60 * DAY);
+			world.says(subscription.id, {
+				plan: "plan_retired",
+				currentPeriodEnd: later,
+			});
+			await world.deliver(
+				world.gateway.raise("subscription.started", subscription.id),
+			);
+			await settle(world);
+			const membership = await world.membershipOf(reader.id);
+			expect([
+				membership.status,
+				membership.planId,
+				membership.paidThrough,
+			]).toEqual(["active", planId, later.toISOString()]);
+		});
+
+		test(`a cancellation is found for a member with no known end of period ${where} (#344)`, async () => {
+			const world = await open();
+			const { reader, subscription, event } = await world.subscriber();
+			world.says(subscription.id, { currentPeriodEnd: undefined });
+			await world.deliver(event);
+			await settle(world);
+			expect((await world.membershipOf(reader.id)).status).toBe("active");
+			// Cancelled at the gateway, and no webhook arrives.
+			world.gateway.raise("subscription.cancelled", subscription.id);
+			world.advance(2 * DAY);
+			await settle(world);
+			expect((await world.membershipOf(reader.id)).status).toBe("ended");
+		});
+
+		test(`an outage at the end of the grace ends nothing ${where} (#344)`, async () => {
+			const world = await open();
+			const { reader } = await unpaid(world);
+			world.outage(true);
+			world.advance(8 * DAY);
+			await pass(world, 3);
+			expect((await world.membershipOf(reader.id)).status).toBe("grace");
+		});
+	});
+
+	test(`an id with a control character is skipped and the rest of the request is kept ${where} (#344)`, async () => {
+		const world = await open();
+		const { reader, event, subscription } = await world.subscriber();
+		const answer = await world.webhook(
+			await world.gateway.webhookOf([
+				{ id: "evt\u0000x", subscriptionId: subscription.id },
+				{ id: "evt_nul", subscriptionId: "sub\u0000x" },
+				event,
+			] as never),
+		);
+		expect([answer.status, answer.body.outcomes]).toEqual([
+			200,
+			["skipped", "skipped", "queued"],
+		]);
+		await settle(world);
+		expect((await world.membershipOf(reader.id)).status).toBe("active");
+	});
 }

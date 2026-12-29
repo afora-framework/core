@@ -6,12 +6,14 @@ import { apply } from "./reconcile.ts";
  * Keeps what the gateway answered about one event: a `Payment` when it paid a
  * period that was not paid yet, for a plan of the catalog, else a
  * `BillingNotice`. It then changes no membership; the event of the record
- * does.
+ * does. A call takes one of four paths:
  *
- * An event that is recorded and still not handled was queued again: what
- * should have applied its record died, or could not. It is applied here, with
- * what the gateway says now. An answer with no event, asked by
- * `syncMembership`, is applied at once too.
+ * 1. An answer with no event, asked by `syncMembership`: applied at once.
+ * 2. No status (the gateway does not know the subscription), or an event
+ *    handled already: nothing. An event of no membership is marked handled.
+ * 3. An event recorded and still not handled, so what should have applied its
+ *    record died, or could not: applied here, with what the gateway says now.
+ * 4. Else the record is made, and its event runs `activate` or `reconcile`.
  */
 export class RecordAnswer extends RecordAnswerBase {
 	override async execute() {

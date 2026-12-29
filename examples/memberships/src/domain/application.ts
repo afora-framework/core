@@ -4,9 +4,7 @@ import { applicationOf } from "@afora/core";
 import { checkedUseCase, Delivery } from "@afora/core/experimental";
 import { CloseLapsed } from "../handlers/close-lapsed";
 import { DeliverEdition } from "../handlers/deliver";
-import { DispatchEdition } from "../handlers/mailing";
 import { Membership } from "../handlers/membership";
-import { ReadEvent, SyncMembership } from "../handlers/read-gateway";
 import { ReceiveWebhook } from "../handlers/receive";
 import { ActivateMembership, ReconcileNotice } from "../handlers/reconcile";
 import { RecordAnswer } from "../handlers/record";
@@ -27,7 +25,6 @@ import {
 	Writing,
 } from "./commands";
 import { DeliverEditionBase } from "./deliver-edition.use-case";
-import { DispatchEditionBase } from "./dispatch-edition.use-case";
 import {
 	BillingNotice,
 	Edition,
@@ -57,7 +54,7 @@ import {
 	WebhookSecret,
 } from "./properties";
 import { Providers } from "./providers";
-import { ReadEventBase } from "./read-event.use-case";
+import { ReadEvent } from "./read-event.use-case";
 import { ReceiveWebhookBase } from "./receive-webhook.use-case";
 import { ReconcileNoticeBase } from "./reconcile-notice.use-case";
 import { RecordAnswerBase } from "./record-answer.use-case";
@@ -73,9 +70,10 @@ import {
 } from "./repositories";
 import { RequeueEventsBase } from "./requeue-events.use-case";
 import { ResyncMembership } from "./resync-membership.use-case";
-import { SyncMembershipBase } from "./sync-membership.use-case";
+import { SyncMembership } from "./sync-membership.use-case";
 import {
 	AddPlan,
+	DispatchEdition,
 	Draft,
 	ListPlans,
 	Login,
@@ -166,12 +164,12 @@ export const App = applicationOf({
 		AddPlan,
 		CloseLapsed: checkedUseCase(CloseLapsed, CloseLapsedBase),
 		DeliverEdition: checkedUseCase(DeliverEdition, DeliverEditionBase),
-		DispatchEdition: checkedUseCase(DispatchEdition, DispatchEditionBase),
+		DispatchEdition,
 		Draft,
 		ListPlans,
 		Login,
 		Mine,
-		ReadEvent: checkedUseCase(ReadEvent, ReadEventBase),
+		ReadEvent,
 		ReceiveWebhook: checkedUseCase(ReceiveWebhook, ReceiveWebhookBase),
 		ReconcileNotice: checkedUseCase(ReconcileNotice, ReconcileNoticeBase),
 		RecordAnswer: checkedUseCase(RecordAnswer, RecordAnswerBase),
@@ -180,7 +178,7 @@ export const App = applicationOf({
 		ResyncMembership,
 		Schedule,
 		Subscribe,
-		SyncMembership: checkedUseCase(SyncMembership, SyncMembershipBase),
+		SyncMembership,
 	},
 	commands: {
 		Accounts,

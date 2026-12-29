@@ -2,9 +2,7 @@
 
 export { CloseLapsed } from "../handlers/close-lapsed";
 export { DeliverEdition } from "../handlers/deliver";
-export { DispatchEdition } from "../handlers/mailing";
 export { Membership } from "../handlers/membership";
-export { ReadEvent, SyncMembership } from "../handlers/read-gateway";
 export { ReceiveWebhook } from "../handlers/receive";
 export { ActivateMembership, ReconcileNotice } from "../handlers/reconcile";
 export { RecordAnswer } from "../handlers/record";

@@ -8,9 +8,12 @@ import { RETRY } from "./requeue.ts";
 /** How many events one request may carry. */
 const MOST = 100;
 
-/** A text of 1 to 256 characters, as a key of an entity is. */
+/** A text of 1 to 256 characters, none of them a control character. */
 const isKey = (value: unknown): value is string =>
-	typeof value === "string" && value.length > 0 && value.length <= 256;
+	typeof value === "string" &&
+	value.length > 0 &&
+	value.length <= 256 &&
+	!/\p{Cc}/u.test(value);
 
 /**
  * What an item of the webhook says it is about, or `undefined` when it does

@@ -4,15 +4,16 @@ import { commandOf } from "@afora/core";
 import { outboxEvents } from "@afora/core/experimental";
 import { CloseLapsed } from "../handlers/close-lapsed";
 import { DeliverEdition } from "../handlers/deliver";
-import { DispatchEdition } from "../handlers/mailing";
-import { ReadEvent, SyncMembership } from "../handlers/read-gateway";
 import { ReceiveWebhook } from "../handlers/receive";
 import { ActivateMembership, ReconcileNotice } from "../handlers/reconcile";
 import { RecordAnswer } from "../handlers/record";
 import { RequeueEvents } from "../handlers/requeue";
+import { ReadEvent } from "./read-event.use-case";
 import { ResyncMembership } from "./resync-membership.use-case";
+import { SyncMembership } from "./sync-membership.use-case";
 import {
 	AddPlan,
+	DispatchEdition,
 	Draft,
 	ListPlans,
 	Login,
@@ -21,6 +22,12 @@ import {
 	Schedule,
 	Subscribe,
 } from "./use-cases";
+
+export const Mailing = commandOf({
+	name: "Mailing",
+	useCases: { dispatch: DispatchEdition },
+	transaction: true,
+});
 
 export const Catalog = commandOf({
 	name: "Catalog",
@@ -69,12 +76,6 @@ export const Billing = commandOf({
 export const Accounts = commandOf({
 	name: "Accounts",
 	useCases: { register: Register, login: Login },
-	transaction: true,
-});
-
-export const Mailing = commandOf({
-	name: "Mailing",
-	useCases: { dispatch: DispatchEdition },
 	transaction: true,
 });
 
