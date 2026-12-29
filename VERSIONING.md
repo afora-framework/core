@@ -227,6 +227,10 @@ After:
 // the same code for this release
 ```
 
+### Contributors
+
+Who wrote the changes of this release, by their GitHub handle.
+
 ### Adopt
 
 **Short title of the feature.** What an application probably wrote by hand before it:

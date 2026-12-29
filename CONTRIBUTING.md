@@ -9,10 +9,35 @@ afora uses [Bun](https://bun.sh) for everything (install, tests, type check, bui
 ```bash
 git clone https://github.com/afora-framework/core.git
 cd core
-bun install        # also installs the Husky hooks
-bun test           # unit tests
-bun check          # type check
+bun run setup
 ```
+
+`setup` installs the dependencies, with the Husky hooks, and runs the unit tests of `src/`. It needs Bun and no service or account. CI runs the same command on a clean clone, with no cache (the job `Setup on a clean clone`), where it takes about 2 minutes (1m46 on GitHub's `ubuntu-latest` runner). `bun check` runs the type check.
+
+The tests of a package under `packages/` import the built packages, so build them first:
+
+```bash
+bun run build:packages
+bun test --cwd packages/storage tests/key.test.ts   # one file of one package
+```
+
+## A first contribution
+
+Issues labelled [`good first issue`](https://github.com/afora-framework/core/labels/good%20first%20issue) name the file to start from, the test to write first and the command that checks it. Not every front has one open at a time. Work of these kinds is also a place to start:
+
+- **A recipe** with tested code: a page of [docs/recipes/](docs/recipes), and its example under `examples/interop/`.
+- **A case in a contract kit**, the tests every implementation of a kind passes (`src/testing/*-contract.ts`, and the kits of the packages).
+- **A provider capability**: something a provider could do and its kit does not yet ask.
+- **A formula**, or a provider, sink, service or property in a package of its own ([Writing a package](docs/writing-a-package.md)). This starts one with a passing contract test:
+
+  ```bash
+  bun run build:packages
+  bun packages/cli/dist/bin.js new package <name> --kind provider   # or sink, service, property, formula
+  ```
+
+- **A translation**: the words of the `afora` command line are in `packages/cli/src/i18n.ts`, in English and Portuguese. Open an issue before adding a language, since every new command then has to keep it.
+
+A pull request from outside the maintainers, not a draft and not a bot's, gets a first answer from a maintainer within **7 calendar days**. It is a promise of an answer, not of a merge.
 
 The library ships to Bun **and** Node >= 22 and must load in browsers and Workers, so source under `src/` does not import `node:crypto`, `Buffer` or Bun-only APIs at module load (runtime-specific code lives in `src/std/runtime.ts`). Tests may use Bun APIs freely.
 
@@ -152,6 +177,8 @@ The same command works locally, on a clean checkout of the base: `BRANCH=<base> 
 ### Before each release
 
 [`scripts/publishers.ts`](scripts/publishers.ts) runs in the release and reads who owns each package on npm. What it cannot read is checked by hand, once the second maintainer is set up ([Continuity](GOVERNANCE.md#continuity)): that both maintainers are still in the GitHub organization, are reviewers of the `npm` environment and can publish a security advisory. A new name on npm goes into the list of the script, and gets each package with `npm owner add <user> <package>`.
+
+Read [Built with afora](docs/built-with.md) too: an entry confirmed more than 12 months ago (`bun run test:packages` warns) is confirmed again or moved to its archive, and one whose link no longer answers is removed.
 
 ### By hand
 
