@@ -24,7 +24,7 @@
 		"Settings": {
 			"fields": {
 				"JWT_SECRET": "string",
-				"PAYMENTS_WEBHOOK_SECRET": "string",
+				"PAYMENTS_WEBHOOK_SECRET": "WebhookSecret",
 				"MEMBERSHIPS_DB": "string?",
 				"MAIL_FROM": "email?",
 				"SMTP_HOST": "string?",
@@ -45,7 +45,14 @@
 		"EditionTitle": {
 			"base": "text",
 			"with": {
-				"max": 200
+				"max": 200,
+				"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$"
+			}
+		},
+		"WebhookSecret": {
+			"base": "string",
+			"with": {
+				"pattern": "^whsec_[A-Za-z0-9+/]{32,}={0,2}$"
 			}
 		}
 	},
@@ -66,7 +73,8 @@
 					}
 				},
 				"gatewayPlanId": "string"
-			}
+			},
+			"unique": ["gatewayPlanId"]
 		},
 		"Membership": {
 			"id": "key",
@@ -100,6 +108,7 @@
 				"membershipId": "string",
 				"subscriptionId": "string",
 				"status": "GatewayStatus",
+				"plan": "string",
 				"paidThrough": "dateTime",
 				"revision": "integer"
 			},
@@ -115,6 +124,7 @@
 				"membershipId": "string",
 				"subscriptionId": "string",
 				"status": "GatewayStatus",
+				"plan": "string?",
 				"currentPeriodEnd": "dateTime?",
 				"revision": "integer"
 			},
@@ -123,6 +133,16 @@
 				"onCreate": "noticed"
 			},
 			"unique": ["eventId"]
+		},
+		"GatewayEvent": {
+			"id": "key",
+			"fields": {
+				"subscriptionId": "string",
+				"handled": "boolean",
+				"retryAt": "dateTime"
+			},
+			"sensitive": ["subscriptionId"],
+			"change": ["handled", "retryAt"]
 		},
 		"Edition": {
 			"fields": {
@@ -142,7 +162,7 @@
 		},
 		"Plans": {
 			"entity": "Plan",
-			"actions": ["findById", "findPage", "create"]
+			"actions": ["findById", "findByGatewayPlanId", "findPage", "create"]
 		},
 		"Memberships": {
 			"entity": "Membership",
@@ -160,6 +180,15 @@
 		"Notices": {
 			"entity": "BillingNotice",
 			"actions": ["findById", "findByEventId", "create"]
+		},
+		"Inbox": {
+			"entity": "GatewayEvent",
+			"actions": ["findById", "findPage", "create", "patch"],
+			"indexes": {
+				"byHandled": {
+					"where": ["handled"]
+				}
+			}
 		},
 		"Editions": {
 			"entity": "Edition",
@@ -599,7 +628,7 @@
 			}
 		},
 		"ReceiveWebhook": {
-			"description": "Queues each gateway event that is not recorded yet. Calls no network.",
+			"description": "Keeps each gateway event and queues its reading. Calls no network.",
 			"input": {
 				"fields": {
 					"events": "json"
@@ -611,8 +640,8 @@
 				}
 			},
 			"dependencies": {
-				"payments": "PaymentLog",
-				"notices": "Notices",
+				"inbox": "Inbox",
+				"deliveries": "Deliveries",
 				"readEvent": "jobs.readEvent"
 			},
 			"errors": ["TooManyEvents"],
@@ -639,6 +668,7 @@
 				"fields": {}
 			},
 			"dependencies": {
+				"inbox": "Inbox",
 				"memberships": "Memberships",
 				"payments": "payments",
 				"recordAnswer": "jobs.recordAnswer"
@@ -655,6 +685,7 @@
 					"membershipId": "string",
 					"subscriptionId": "string",
 					"status": "GatewayStatus?",
+					"plan": "string?",
 					"currentPeriodEnd": "dateTime?",
 					"revision": "integer"
 				}
@@ -667,7 +698,9 @@
 				"notices": "Notices",
 				"memberships": "Memberships",
 				"resync": "jobs.resyncMembership",
-				"logger": "Logger"
+				"logger": "Logger",
+				"plans": "Plans",
+				"inbox": "Inbox"
 			},
 			"implementation": {
 				"import": "../handlers/record#RecordAnswer"
@@ -687,7 +720,9 @@
 				"payments": "PaymentLog",
 				"memberships": "Memberships",
 				"resync": "jobs.resyncMembership",
-				"logger": "Logger"
+				"logger": "Logger",
+				"plans": "Plans",
+				"inbox": "Inbox"
 			},
 			"implementation": {
 				"import": "../handlers/reconcile#ActivateMembership"
@@ -707,7 +742,9 @@
 				"notices": "Notices",
 				"memberships": "Memberships",
 				"resync": "jobs.resyncMembership",
-				"logger": "Logger"
+				"logger": "Logger",
+				"plans": "Plans",
+				"inbox": "Inbox"
 			},
 			"implementation": {
 				"import": "../handlers/reconcile#ReconcileNotice"
@@ -754,6 +791,23 @@
 			},
 			"implementation": {
 				"import": "../handlers/close-lapsed#CloseLapsed"
+			}
+		},
+		"RequeueEvents": {
+			"description": "Queues again the reading of each event that was not handled yet.",
+			"input": {
+				"fields": {}
+			},
+			"response": {
+				"fields": {}
+			},
+			"dependencies": {
+				"inbox": "Inbox",
+				"deliveries": "Deliveries",
+				"readEvent": "jobs.readEvent"
+			},
+			"implementation": {
+				"import": "../handlers/requeue#RequeueEvents"
 			}
 		},
 		"SyncMembership": {
@@ -840,7 +894,8 @@
 				"activate": "ActivateMembership",
 				"reconcile": "ReconcileNotice",
 				"resync": "ResyncMembership",
-				"closeLapsed": "CloseLapsed"
+				"closeLapsed": "CloseLapsed",
+				"requeueEvents": "RequeueEvents"
 			}
 		},
 		"Mailing": {
@@ -937,6 +992,9 @@
 		"closeLapsed": {
 			"run": "Lifecycle.closeLapsed"
 		},
+		"requeueEvents": {
+			"run": "Lifecycle.requeueEvents"
+		},
 		"dispatchEdition": {
 			"run": "Mailing.dispatch"
 		},
@@ -948,6 +1006,12 @@
 	"schedules": {
 		"closeLapsed": {
 			"job": "closeLapsed",
+			"every": {
+				"minutes": 1
+			}
+		},
+		"requeueEvents": {
+			"job": "requeueEvents",
 			"every": {
 				"minutes": 1
 			}

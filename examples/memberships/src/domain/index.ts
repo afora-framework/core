@@ -8,6 +8,7 @@ export { ReadEvent, SyncMembership } from "../handlers/read-gateway";
 export { ReceiveWebhook } from "../handlers/receive";
 export { ActivateMembership, ReconcileNotice } from "../handlers/reconcile";
 export { RecordAnswer } from "../handlers/record";
+export { RequeueEvents } from "../handlers/requeue";
 export * from "./application";
 export * from "./commands";
 export * from "./entities";

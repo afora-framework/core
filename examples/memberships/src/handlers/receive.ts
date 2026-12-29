@@ -1,5 +1,9 @@
+import { DateTime } from "@afora/core";
+import { GatewayEvent } from "../domain/entities";
 import { TooManyEvents } from "../domain/exceptions";
 import { ReceiveWebhookBase } from "../domain/receive-webhook.use-case";
+import { queueOnce } from "./queue-once.ts";
+import { RETRY } from "./requeue.ts";
 
 /** How many events one request may carry. */
 const MOST = 100;
@@ -27,33 +31,46 @@ function idsOf(item: unknown) {
 }
 
 /**
- * Queues the reading of each event that is not recorded yet. The job has no
- * key: one that died would keep it, and the same event sent again would be
- * lost. What keeps an event recorded once is the record itself, unique by its
- * `eventId`.
+ * Keeps each event and queues its reading, in one transaction: the 200 says
+ * the event is kept, not that it was applied. One that is not handled yet,
+ * sent again, is queued again. `recorded` is one that was handled.
  */
 export class ReceiveWebhook extends ReceiveWebhookBase {
 	override async execute() {
-		const { payments, notices, readEvent } = this.dependencies;
+		const { inbox, deliveries, readEvent } = this.dependencies;
 		const events: unknown = this.input.events;
 		const items = Array.isArray(events) ? events : [];
 		if (items.length > MOST) {
 			throw new TooManyEvents({ source: "ReceiveWebhook" });
 		}
+		const retryAt = new Date(
+			Date.parse(DateTime.now().value as string) + RETRY,
+		).toISOString();
 		const outcomes: string[] = [];
 		for (const item of items) {
 			const ids = idsOf(item);
 			if (ids === undefined) {
 				outcomes.push("skipped");
-			} else if (
-				(await payments.findByEventId(ids.eventId)) ??
-				(await notices.findByEventId(ids.eventId))
-			) {
-				outcomes.push("recorded");
-			} else {
-				await readEvent.enqueue(ids);
-				outcomes.push("queued");
+				continue;
 			}
+			const { eventId, subscriptionId } = ids;
+			const kept = await inbox.findById(eventId);
+			if (kept?.handled) {
+				outcomes.push("recorded");
+				continue;
+			}
+			if (kept === undefined) {
+				await inbox.create(
+					new GatewayEvent({
+						id: eventId,
+						subscriptionId,
+						handled: false,
+						retryAt,
+					}),
+				);
+			}
+			await queueOnce(deliveries, readEvent, ids, eventId);
+			outcomes.push("queued");
 		}
 		return { outcomes };
 	}

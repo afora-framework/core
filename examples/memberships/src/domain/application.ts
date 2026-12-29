@@ -10,6 +10,7 @@ import { ReadEvent, SyncMembership } from "../handlers/read-gateway";
 import { ReceiveWebhook } from "../handlers/receive";
 import { ActivateMembership, ReconcileNotice } from "../handlers/reconcile";
 import { RecordAnswer } from "../handlers/record";
+import { RequeueEvents } from "../handlers/requeue";
 import { hub } from "../realtime.ts";
 import { mail, payments } from "../services.ts";
 import { ActivateMembershipBase } from "./activate-membership.use-case";
@@ -27,7 +28,14 @@ import {
 } from "./commands";
 import { DeliverEditionBase } from "./deliver-edition.use-case";
 import { DispatchEditionBase } from "./dispatch-edition.use-case";
-import { BillingNotice, Edition, Payment, Plan, User } from "./entities";
+import {
+	BillingNotice,
+	Edition,
+	GatewayEvent,
+	Payment,
+	Plan,
+	User,
+} from "./entities";
 import { Settings } from "./environments";
 import {
 	AlreadySubscribed,
@@ -45,6 +53,7 @@ import {
 	EditionTitle,
 	GatewayStatus,
 	MembershipStatus,
+	WebhookSecret,
 } from "./properties";
 import { Providers } from "./providers";
 import { ReadEventBase } from "./read-event.use-case";
@@ -54,12 +63,14 @@ import { RecordAnswerBase } from "./record-answer.use-case";
 import {
 	Deliveries,
 	Editions,
+	Inbox,
 	Memberships,
 	Notices,
 	PaymentLog,
 	Plans,
 	Users,
 } from "./repositories";
+import { RequeueEventsBase } from "./requeue-events.use-case";
 import { ResyncMembership } from "./resync-membership.use-case";
 import { SyncMembershipBase } from "./sync-membership.use-case";
 import {
@@ -86,10 +97,14 @@ export const App = applicationOf({
 		dispatchEdition: { run: "Mailing.dispatch" },
 		readEvent: { run: "Gateway.readEvent" },
 		recordAnswer: { run: "Billing.record" },
+		requeueEvents: { run: "Lifecycle.requeueEvents" },
 		resyncMembership: { run: "Lifecycle.resync" },
 		syncMembership: { run: "Gateway.syncMembership" },
 	},
-	schedules: { closeLapsed: { job: "closeLapsed", every: { minutes: 1 } } },
+	schedules: {
+		closeLapsed: { job: "closeLapsed", every: { minutes: 1 } },
+		requeueEvents: { job: "requeueEvents", every: { minutes: 1 } },
+	},
 	subscriptions: {
 		activateOnPaid: {
 			on: "Payment.paid",
@@ -103,11 +118,18 @@ export const App = applicationOf({
 		},
 	},
 	services: { mail, payments },
-	properties: { EditionStatus, EditionTitle, GatewayStatus, MembershipStatus },
+	properties: {
+		EditionStatus,
+		EditionTitle,
+		GatewayStatus,
+		MembershipStatus,
+		WebhookSecret,
+	},
 	entities: {
 		BillingNotice,
 		Delivery,
 		Edition,
+		GatewayEvent,
 		Membership,
 		Payment,
 		Plan,
@@ -117,6 +139,7 @@ export const App = applicationOf({
 	repositories: {
 		Deliveries,
 		Editions,
+		Inbox,
 		Memberships,
 		Notices,
 		PaymentLog,
@@ -151,6 +174,7 @@ export const App = applicationOf({
 		ReconcileNotice: checkedUseCase(ReconcileNotice, ReconcileNoticeBase),
 		RecordAnswer: checkedUseCase(RecordAnswer, RecordAnswerBase),
 		Register,
+		RequeueEvents: checkedUseCase(RequeueEvents, RequeueEventsBase),
 		ResyncMembership,
 		Schedule,
 		Subscribe,

@@ -3,11 +3,24 @@
 import { repositoryOf } from "@afora/core";
 import { deliveriesOf } from "@afora/core/experimental";
 import { Membership } from "../handlers/membership";
-import { BillingNotice, Edition, Payment, Plan, User } from "./entities";
+import {
+	BillingNotice,
+	Edition,
+	GatewayEvent,
+	Payment,
+	Plan,
+	User,
+} from "./entities";
 
 export const Editions = repositoryOf({
 	entity: Edition,
 	actions: ["findById", "create", "update"],
+});
+
+export const Inbox = repositoryOf({
+	entity: GatewayEvent,
+	actions: ["findById", "findPage", "create", "patch"],
+	indexes: { byHandled: { where: ["handled"] } },
 });
 
 export const Memberships = repositoryOf({
@@ -28,7 +41,7 @@ export const PaymentLog = repositoryOf({
 
 export const Plans = repositoryOf({
 	entity: Plan,
-	actions: ["findById", "findPage", "create"],
+	actions: ["findById", "findByGatewayPlanId", "findPage", "create"],
 });
 
 export const Users = repositoryOf({

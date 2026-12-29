@@ -1,6 +1,13 @@
 import { Delivery, DeliveryIndexes } from "@afora/core/experimental";
 import { type DrizzleDialect, drizzleTableOf } from "@afora/drizzle";
-import { BillingNotice, Edition, Payment, Plan, User } from "./domain/entities";
+import {
+	BillingNotice,
+	Edition,
+	GatewayEvent,
+	Payment,
+	Plan,
+	User,
+} from "./domain/entities";
 import { Membership } from "./handlers/membership";
 
 /**
@@ -16,6 +23,10 @@ export const tablesFor = (dialect: DrizzleDialect) => ({
 	}),
 	Payment: drizzleTableOf(Payment, { dialect }),
 	BillingNotice: drizzleTableOf(BillingNotice, { dialect }),
+	GatewayEvent: drizzleTableOf(GatewayEvent, {
+		dialect,
+		indexes: { byHandled: { where: ["handled"] } },
+	}),
 	Edition: drizzleTableOf(Edition, { dialect }),
 	Delivery: drizzleTableOf(Delivery, { dialect, indexes: DeliveryIndexes }),
 });

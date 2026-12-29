@@ -4,7 +4,7 @@ import { blueprintOf, serviceOf, useCaseOf } from "@afora/core";
 import { jobOf } from "@afora/core/experimental";
 import { RecordAnswer } from "../handlers/record";
 import type { payments } from "../services.ts";
-import { Memberships } from "./repositories";
+import { Inbox, Memberships } from "./repositories";
 
 export abstract class ReadEventBase extends useCaseOf({
 	name: "ReadEvent",
@@ -14,6 +14,7 @@ export abstract class ReadEventBase extends useCaseOf({
 	})),
 	response: blueprintOf(() => ({})),
 	dependencies: {
+		inbox: Inbox,
 		memberships: Memberships,
 		payments: serviceOf<Awaited<ReturnType<typeof payments>>>("payments"),
 		recordAnswer: jobOf("recordAnswer", RecordAnswer),

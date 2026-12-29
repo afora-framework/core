@@ -8,6 +8,8 @@ export interface GatewayAnswer {
 	readonly subscriptionId: string;
 	/** Absent when the gateway does not know the subscription. */
 	readonly status?: "active" | "past_due" | "incomplete" | "cancelled";
+	/** The gateway's id of the plan of the subscription. */
+	readonly plan?: string;
 	/** ISO 8601, as the `dateTime` fields hold it. */
 	readonly currentPeriodEnd?: string;
 }
@@ -17,14 +19,19 @@ export class Membership extends MembershipBase {
 	 * Applies what the gateway says at `now`. Every call adds 1 to `revision`,
 	 * so that an answer asked before it can be told apart. `false` when the
 	 * answer is of another subscription and was ignored.
+	 *
+	 * `planId` is the plan of the catalog that the gateway says the subscription
+	 * has, never the one chosen at checkout: a paid subscription of a plan the
+	 * catalog does not have activates nothing.
 	 */
-	hear(answer: GatewayAnswer, now: Date): boolean {
+	hear(answer: GatewayAnswer, now: Date, planId?: string): boolean {
 		this.change.revision(this.revision + 1);
 		const inForce = this.status === "active" || this.status === "grace";
 		if (inForce && answer.subscriptionId !== this.subscriptionId) return false;
 
-		if (answer.status === "active") this.activate(answer);
-		else if (this.status === "ended") return true;
+		if (answer.status === "active" && planId !== undefined) {
+			this.activate(answer, planId);
+		} else if (this.status === "ended") return true;
 		else if (answer.status === "cancelled" || this.lapsed(now)) this.end();
 		else if (answer.status === "past_due" && this.status === "active") {
 			this.change.status("grace");
@@ -34,7 +41,8 @@ export class Membership extends MembershipBase {
 		return true;
 	}
 
-	private activate(answer: GatewayAnswer): void {
+	private activate(answer: GatewayAnswer, planId: string): void {
+		this.change.planId(planId);
 		if (answer.currentPeriodEnd !== undefined) {
 			this.change.paidThrough(answer.currentPeriodEnd);
 		}

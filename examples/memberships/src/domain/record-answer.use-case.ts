@@ -3,7 +3,7 @@
 import { blueprintOf, Logger, optionalOf, useCaseOf } from "@afora/core";
 import { jobOf } from "@afora/core/experimental";
 import { GatewayStatus } from "./properties";
-import { Memberships, Notices, PaymentLog } from "./repositories";
+import { Inbox, Memberships, Notices, PaymentLog, Plans } from "./repositories";
 import { ResyncMembership } from "./resync-membership.use-case";
 
 export abstract class RecordAnswerBase extends useCaseOf({
@@ -13,6 +13,7 @@ export abstract class RecordAnswerBase extends useCaseOf({
 		membershipId: ctx.string,
 		subscriptionId: ctx.string,
 		status: optionalOf(GatewayStatus),
+		plan: ctx.optional.string,
 		currentPeriodEnd: ctx.optional.dateTime,
 		revision: ctx.integer,
 	})),
@@ -23,6 +24,8 @@ export abstract class RecordAnswerBase extends useCaseOf({
 		memberships: Memberships,
 		resync: jobOf("resyncMembership", ResyncMembership),
 		logger: Logger,
+		plans: Plans,
+		inbox: Inbox,
 	},
 	description: "Records what the gateway answered, once for each event id.",
 }) {}

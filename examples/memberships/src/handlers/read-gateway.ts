@@ -19,16 +19,27 @@ async function known(
  * of it now. It runs outside any transaction, so nothing waits for the
  * gateway. The gateway is asked twice: the first answer says whose it is, and
  * only one asked after the revision was read counts.
+ *
+ * A subscription the gateway does not show leaves the event not handled, to be
+ * asked about again: a gateway may show what it made a little later. One of no
+ * reader of this application has nothing to apply.
  */
 export class ReadEvent extends ReadEventBase {
 	override async execute() {
-		const { memberships, payments, recordAnswer } = this.dependencies;
+		const { inbox, memberships, payments, recordAnswer } = this.dependencies;
 		const { eventId, subscriptionId } = this.input;
 		const ask = () => payments.findSubscription(subscriptionId);
-		const reference = (await known(ask))?.reference;
-		if (reference === undefined) return {};
-		const membership = await memberships.findById(reference);
-		if (membership === undefined) return {};
+		const first = await known(ask);
+		if (first === undefined) return {};
+		const reference = first.reference;
+		const membership =
+			reference === undefined
+				? undefined
+				: await memberships.findById(reference);
+		if (reference === undefined || membership === undefined) {
+			await inbox.patch(eventId, { handled: true });
+			return {};
+		}
 		const now = await known(ask);
 		if (now === undefined || now.reference !== reference) return {};
 		await recordAnswer.enqueue({
@@ -36,6 +47,7 @@ export class ReadEvent extends ReadEventBase {
 			membershipId: reference,
 			subscriptionId,
 			status: now.status,
+			plan: now.plan,
 			currentPeriodEnd: now.currentPeriodEnd?.toISOString(),
 			revision: membership.revision,
 		});
@@ -62,6 +74,7 @@ export class SyncMembership extends SyncMembershipBase {
 			membershipId,
 			subscriptionId,
 			status: now?.status,
+			plan: now?.plan,
 			currentPeriodEnd: now?.currentPeriodEnd?.toISOString(),
 			revision: membership.revision,
 		});

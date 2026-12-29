@@ -26,7 +26,8 @@ export class DeliverEdition extends DeliverEditionBase {
 		await mail.send({
 			from: settings.MAIL_FROM ?? FROM,
 			to: reader.email,
-			// A subject is one line, and a title may have more.
+			// Runs of spaces, and the separators that are not control characters,
+			// are made one space.
 			subject: edition.title.replace(/\s+/g, " ").trim(),
 			text: edition.body,
 		});

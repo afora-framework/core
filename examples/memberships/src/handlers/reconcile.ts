@@ -7,7 +7,7 @@ import type { GatewayAnswer } from "./membership.ts";
 /** What `apply` needs of the use case that calls it. */
 type Applying = Pick<
 	RecordAnswerBase["dependencies"],
-	"memberships" | "resync" | "logger"
+	"memberships" | "plans" | "inbox" | "resync" | "logger"
 >;
 
 /**
@@ -16,14 +16,24 @@ type Applying = Pick<
  * the answer is old: nothing is applied and the gateway is asked again, about
  * the same subscription. A membership that was never activated holds no
  * subscription of its own to ask about.
+ *
+ * The event the answer is about, when there is one, is marked handled here,
+ * unless it is still to be applied: an old answer, or a paid plan that the
+ * catalog does not have yet.
  */
 export async function apply(
-	{ memberships, resync, logger }: Applying,
+	{ memberships, plans, inbox, resync, logger }: Applying,
 	membershipId: string,
 	{ revision, ...answer }: GatewayAnswer & { readonly revision: number },
+	eventId?: string,
 ): Promise<void> {
+	const handled = async () => {
+		if (eventId !== undefined) {
+			await inbox.patch(eventId, { handled: true });
+		}
+	};
 	const membership = await memberships.findById(membershipId, { lock: true });
-	if (membership === undefined) return;
+	if (membership === undefined) return handled();
 	if (membership.revision !== revision) {
 		await resync.enqueue({
 			membershipId,
@@ -31,10 +41,24 @@ export async function apply(
 		});
 		return;
 	}
-	if (!membership.hear(answer, new Date(DateTime.now().value))) {
+	const plan =
+		answer.plan === undefined
+			? undefined
+			: await plans.findByGatewayPlanId(answer.plan);
+	const now = new Date(DateTime.now().value);
+	const heard = membership.hear(answer, now, plan?.id as string | undefined);
+	if (!heard) {
 		logger.warn("membership-other-subscription-ignored", { membershipId });
 	}
 	await memberships.update(membership);
+	if (heard && answer.status === "active" && plan === undefined) {
+		logger.warn("membership-plan-unknown", {
+			membershipId,
+			plan: answer.plan,
+		});
+		return;
+	}
+	await handled();
 }
 
 /** Applies what a `Payment` was recorded from. */
@@ -44,12 +68,18 @@ export class ActivateMembership extends ActivateMembershipBase {
 			this.input.paymentId,
 		);
 		if (payment === undefined) return {};
-		await apply(this.dependencies, payment.membershipId, {
-			subscriptionId: payment.subscriptionId,
-			status: payment.status,
-			currentPeriodEnd: payment.paidThrough,
-			revision: payment.revision,
-		});
+		await apply(
+			this.dependencies,
+			payment.membershipId,
+			{
+				subscriptionId: payment.subscriptionId,
+				status: payment.status,
+				plan: payment.plan,
+				currentPeriodEnd: payment.paidThrough,
+				revision: payment.revision,
+			},
+			payment.eventId,
+		);
 		return {};
 	}
 }
@@ -61,12 +91,18 @@ export class ReconcileNotice extends ReconcileNoticeBase {
 			this.input.noticeId,
 		);
 		if (notice === undefined) return {};
-		await apply(this.dependencies, notice.membershipId, {
-			subscriptionId: notice.subscriptionId,
-			status: notice.status,
-			currentPeriodEnd: notice.currentPeriodEnd,
-			revision: notice.revision,
-		});
+		await apply(
+			this.dependencies,
+			notice.membershipId,
+			{
+				subscriptionId: notice.subscriptionId,
+				status: notice.status,
+				plan: notice.plan,
+				currentPeriodEnd: notice.currentPeriodEnd,
+				revision: notice.revision,
+			},
+			notice.eventId,
+		);
 		return {};
 	}
 }

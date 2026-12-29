@@ -4,7 +4,7 @@ import { blueprintOf, useCaseOf } from "@afora/core";
 import { jobOf } from "@afora/core/experimental";
 import { ReadEvent } from "../handlers/read-gateway";
 import { TooManyEvents } from "./exceptions";
-import { Notices, PaymentLog } from "./repositories";
+import { Deliveries, Inbox } from "./repositories";
 
 export abstract class ReceiveWebhookBase extends useCaseOf({
 	name: "ReceiveWebhook",
@@ -15,12 +15,12 @@ export abstract class ReceiveWebhookBase extends useCaseOf({
 		outcomes: ctx.list.string,
 	})),
 	dependencies: {
-		payments: PaymentLog,
-		notices: Notices,
+		inbox: Inbox,
+		deliveries: Deliveries,
 		readEvent: jobOf("readEvent", ReadEvent),
 	},
 	errors: [TooManyEvents],
-	description: "Queues each gateway event that is not recorded yet. Calls no network.",
+	description: "Keeps each gateway event and queues its reading. Calls no network.",
 	route: { method: "post", path: "/billing/webhook" },
 	access: { public: true },
 }) {}

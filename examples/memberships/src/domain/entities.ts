@@ -5,6 +5,7 @@ import {
 	type EventDefinition,
 	entityOf,
 	eventOf,
+	Key,
 } from "@afora/core";
 import { EditionStatus, EditionTitle, GatewayStatus } from "./properties";
 
@@ -22,12 +23,27 @@ export class Edition extends entityOf(
 	},
 ) {}
 
+export class GatewayEvent extends entityOf(
+	blueprintOf((ctx) => ({
+		subscriptionId: ctx.string,
+		handled: ctx.boolean,
+		retryAt: ctx.dateTime,
+	})),
+	{
+		name: "GatewayEvent",
+		change: ["handled", "retryAt"],
+		sensitive: ["subscriptionId"],
+		id: Key,
+	},
+) {}
+
 export class BillingNotice extends entityOf(
 	blueprintOf((ctx) => ({
 		eventId: ctx.string,
 		membershipId: ctx.string,
 		subscriptionId: ctx.string,
 		status: GatewayStatus,
+		plan: ctx.optional.string,
 		currentPeriodEnd: ctx.optional.dateTime,
 		revision: ctx.integer,
 	})),
@@ -49,6 +65,7 @@ export class Payment extends entityOf(
 		membershipId: ctx.string,
 		subscriptionId: ctx.string,
 		status: GatewayStatus,
+		plan: ctx.string,
 		paidThrough: ctx.dateTime,
 		revision: ctx.integer,
 	})),
@@ -70,7 +87,10 @@ export class Plan extends entityOf(
 		price: ctx.money({ currency: "BRL" }),
 		gatewayPlanId: ctx.string,
 	})),
-	{ name: "Plan" },
+	{
+		name: "Plan",
+		unique: ["gatewayPlanId"],
+	},
 ) {}
 
 export class User extends entityOf(

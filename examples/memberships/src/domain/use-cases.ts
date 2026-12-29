@@ -23,6 +23,7 @@ export { ReadEventBase } from "./read-event.use-case";
 export { ReceiveWebhookBase } from "./receive-webhook.use-case";
 export { ReconcileNoticeBase } from "./reconcile-notice.use-case";
 export { RecordAnswerBase } from "./record-answer.use-case";
+export { RequeueEventsBase } from "./requeue-events.use-case";
 export { ResyncMembership } from "./resync-membership.use-case";
 export { SyncMembershipBase } from "./sync-membership.use-case";
 

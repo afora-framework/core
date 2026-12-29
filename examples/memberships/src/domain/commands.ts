@@ -9,6 +9,7 @@ import { ReadEvent, SyncMembership } from "../handlers/read-gateway";
 import { ReceiveWebhook } from "../handlers/receive";
 import { ActivateMembership, ReconcileNotice } from "../handlers/reconcile";
 import { RecordAnswer } from "../handlers/record";
+import { RequeueEvents } from "../handlers/requeue";
 import { ResyncMembership } from "./resync-membership.use-case";
 import {
 	AddPlan,
@@ -44,6 +45,7 @@ export const Lifecycle = commandOf({
 		reconcile: ReconcileNotice,
 		resync: ResyncMembership,
 		closeLapsed: CloseLapsed,
+		requeueEvents: RequeueEvents,
 	},
 	transaction: true,
 	events: outboxEvents({
@@ -64,15 +66,15 @@ export const Billing = commandOf({
 	}),
 });
 
-export const Mailing = commandOf({
-	name: "Mailing",
-	useCases: { dispatch: DispatchEdition },
-	transaction: true,
-});
-
 export const Accounts = commandOf({
 	name: "Accounts",
 	useCases: { register: Register, login: Login },
+	transaction: true,
+});
+
+export const Mailing = commandOf({
+	name: "Mailing",
+	useCases: { dispatch: DispatchEdition },
 	transaction: true,
 });
 

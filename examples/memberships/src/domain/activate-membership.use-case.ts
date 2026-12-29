@@ -2,7 +2,7 @@
 
 import { blueprintOf, Logger, useCaseOf } from "@afora/core";
 import { jobOf } from "@afora/core/experimental";
-import { Memberships, PaymentLog } from "./repositories";
+import { Inbox, Memberships, PaymentLog, Plans } from "./repositories";
 import { ResyncMembership } from "./resync-membership.use-case";
 
 export abstract class ActivateMembershipBase extends useCaseOf({
@@ -16,6 +16,8 @@ export abstract class ActivateMembershipBase extends useCaseOf({
 		memberships: Memberships,
 		resync: jobOf("resyncMembership", ResyncMembership),
 		logger: Logger,
+		plans: Plans,
+		inbox: Inbox,
 	},
 	description: "Applies a recorded payment to its membership.",
 }) {}
