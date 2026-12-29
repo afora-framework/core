@@ -314,6 +314,22 @@ describe("refusals of the server", () => {
 		}
 	});
 
+	test("a connection lost after the message was taken is MailTransportFailed, and sending again delivers a second one (#671)", async () => {
+		const server = await serverOf({ dropFirstReply: true });
+		const mail = await serviceOf(server);
+		await expect(mail.send(message)).rejects.toBeInstanceOf(
+			MailTransportFailed,
+		);
+		expect(server.received).toHaveLength(1);
+		const { id } = await mail.send(message);
+		expect(server.received).toHaveLength(2);
+		const [first, second] = server.received.map(
+			(each) => /^Message-ID: <([^>]+)>/m.exec(each.data)?.[1],
+		);
+		expect(second).toBe(id);
+		expect(first).not.toBe(second);
+	});
+
 	test("a port with nothing listening throws MailTransportFailed (#330)", async () => {
 		const server = await serverOf();
 		const port = server.port;
