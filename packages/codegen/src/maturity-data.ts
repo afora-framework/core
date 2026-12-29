@@ -406,6 +406,10 @@ export const MATURITY_PARTS: Readonly<
 		level: "experimental",
 		next: null,
 	},
+	"storage-uploads": {
+		level: "experimental",
+		next: null,
+	},
 	"no-store": {
 		level: "experimental",
 		next: null,
