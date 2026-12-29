@@ -12,6 +12,11 @@
 	},
 	"provider": "database",
 	"delivery": {},
+	"services": {
+		"payments": {
+			"import": "../services.ts#payments"
+		}
+	},
 	"environments": {
 		"Settings": {
 			"fields": {
@@ -185,6 +190,327 @@
 			"layer": "use-case",
 			"message": "A user with this email already exists.",
 			"status": 409
+		}
+	},
+	"useCases": {
+		"Register": {
+			"generic": "register",
+			"repository": "Users",
+			"description": "Signs a reader up.",
+			"options": {
+				"as": "user",
+				"values": {
+					"roles": ["reader"]
+				},
+				"errors": {
+					"conflict": "UserAlreadyExists"
+				}
+			},
+			"access": {
+				"public": true
+			},
+			"route": {
+				"method": "post",
+				"path": "/register"
+			}
+		},
+		"Login": {
+			"generic": "login",
+			"repository": "Users",
+			"description": "Checks credentials and gives a token.",
+			"options": {
+				"as": "user",
+				"token": {
+					"secret": {
+						"env": "JWT_SECRET"
+					},
+					"scopesFrom": "roles"
+				},
+				"errors": {
+					"invalid": "InvalidCredentials"
+				}
+			},
+			"limits": [
+				{
+					"max": 10,
+					"window": {
+						"minutes": 1
+					},
+					"per": "input.email"
+				}
+			],
+			"access": {
+				"public": true
+			},
+			"route": {
+				"method": "post",
+				"path": "/login"
+			}
+		},
+		"AddPlan": {
+			"generic": "create",
+			"repository": "Plans",
+			"description": "Adds a plan readers can subscribe to.",
+			"options": {
+				"as": "plan"
+			},
+			"access": {
+				"scopes": ["writer"]
+			},
+			"route": {
+				"method": "post",
+				"path": "/plans"
+			}
+		},
+		"ListPlans": {
+			"generic": "list",
+			"repository": "Plans",
+			"description": "A page of plans.",
+			"access": {
+				"public": true
+			},
+			"route": {
+				"method": "get",
+				"path": "/plans"
+			}
+		},
+		"Draft": {
+			"generic": "create",
+			"repository": "Editions",
+			"description": "Writes a draft as the caller.",
+			"options": {
+				"as": "edition",
+				"omit": ["sendAt"],
+				"values": {
+					"status": "draft"
+				},
+				"owner": {
+					"key": "writerId",
+					"context": "userId"
+				}
+			},
+			"access": {
+				"scopes": ["writer"],
+				"context": {
+					"userId": "subject"
+				}
+			},
+			"route": {
+				"method": "post",
+				"path": "/editions"
+			}
+		},
+		"Subscribe": {
+			"description": "Opens a checkout of a plan for the caller.",
+			"input": {
+				"fields": {
+					"planId": "string"
+				}
+			},
+			"context": {
+				"fields": {
+					"userId": "string"
+				}
+			},
+			"response": {
+				"fields": {
+					"redirectUrl": "url"
+				}
+			},
+			"dependencies": {
+				"plans": "Plans",
+				"memberships": "Memberships",
+				"payments": "payments"
+			},
+			"errors": ["PlanNotFound", "AlreadySubscribed"],
+			"access": {
+				"context": {
+					"userId": "subject"
+				}
+			},
+			"route": {
+				"method": "post",
+				"path": "/memberships/subscribe"
+			},
+			"implementation": {
+				"steps": [
+					{
+						"find": "plans.findById",
+						"args": ["$input.planId"],
+						"as": "plan"
+					},
+					{
+						"ensure": "exists",
+						"value": "$plan",
+						"error": "PlanNotFound"
+					},
+					{
+						"find": "memberships.findById",
+						"args": ["$context.userId"],
+						"as": "found"
+					},
+					{
+						"cases": "$found",
+						"present": [],
+						"absent": [
+							{
+								"build": "Membership",
+								"values": {
+									"id": "$context.userId",
+									"planId": "$input.planId",
+									"status": "pending",
+									"revision": 0
+								},
+								"as": "pending"
+							},
+							{
+								"create": "memberships",
+								"value": "$pending"
+							}
+						]
+					},
+					{
+						"patch": "memberships",
+						"id": "$context.userId",
+						"set": {
+							"planId": "$input.planId"
+						},
+						"where": {
+							"status": {
+								"in": ["pending", "ended"]
+							}
+						},
+						"as": "chosen"
+					},
+					{
+						"ensure": "exists",
+						"value": "$chosen",
+						"error": "AlreadySubscribed"
+					},
+					{
+						"service": "payments.subscriptionCheckout",
+						"args": [
+							{
+								"plan": "$plan.gatewayPlanId",
+								"reference": "$context.userId",
+								"returnUrl": "https://memberships.example/thanks"
+							}
+						],
+						"as": "checkout"
+					},
+					{
+						"return": {
+							"redirectUrl": "$checkout.redirectUrl"
+						}
+					}
+				]
+			}
+		},
+		"Mine": {
+			"description": "The membership of the caller.",
+			"input": {
+				"fields": {}
+			},
+			"context": {
+				"fields": {
+					"userId": "string"
+				}
+			},
+			"response": {
+				"fields": {
+					"membership": "Membership"
+				}
+			},
+			"dependencies": {
+				"memberships": "Memberships"
+			},
+			"errors": ["MembershipNotFound"],
+			"access": {
+				"context": {
+					"userId": "subject"
+				}
+			},
+			"route": {
+				"method": "get",
+				"path": "/memberships/mine"
+			},
+			"implementation": {
+				"steps": [
+					{
+						"find": "memberships.findById",
+						"args": ["$context.userId"],
+						"as": "membership"
+					},
+					{
+						"ensure": "exists",
+						"value": "$membership",
+						"error": "MembershipNotFound"
+					},
+					{
+						"return": {
+							"membership": "$membership"
+						}
+					}
+				]
+			}
+		}
+	},
+	"commands": {
+		"Accounts": {
+			"transaction": true,
+			"useCases": {
+				"register": "Register",
+				"login": "Login"
+			}
+		},
+		"Catalog": {
+			"transaction": true,
+			"useCases": {
+				"addPlan": "AddPlan",
+				"listPlans": "ListPlans"
+			}
+		},
+		"Writing": {
+			"transaction": true,
+			"useCases": {
+				"draft": "Draft"
+			}
+		},
+		"Reading": {
+			"useCases": {
+				"subscribe": "Subscribe",
+				"mine": "Mine"
+			}
+		}
+	},
+	"outputs": {
+		"Api": {
+			"commands": ["Accounts", "Catalog", "Writing", "Reading"],
+			"access": {
+				"required": true
+			},
+			"pipe": [
+				{
+					"sink": "hono",
+					"options": {
+						"basePath": "/api",
+						"auth": {
+							"jwt": {
+								"secret": {
+									"env": "JWT_SECRET"
+								}
+							}
+						},
+						"docs": {
+							"path": "/openapi.json",
+							"info": {
+								"title": "Memberships",
+								"version": "1.0.0"
+							}
+						}
+					}
+				}
+			]
 		}
 	}
 }

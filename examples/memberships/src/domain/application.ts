@@ -3,6 +3,8 @@
 import { applicationOf } from "@afora/core";
 import { Delivery } from "@afora/core/experimental";
 import { Membership } from "../handlers/membership";
+import { payments } from "../services.ts";
+import { Accounts, Catalog, Reading, Writing } from "./commands";
 import { BillingNotice, Edition, Payment, Plan, User } from "./entities";
 import { Settings } from "./environments";
 import {
@@ -14,6 +16,7 @@ import {
 	PlanNotFound,
 	UserAlreadyExists,
 } from "./exceptions";
+import { Api } from "./outputs";
 import { EditionStatus, GatewayStatus, MembershipStatus } from "./properties";
 import { Providers } from "./providers";
 import {
@@ -25,12 +28,22 @@ import {
 	Plans,
 	Users,
 } from "./repositories";
+import {
+	AddPlan,
+	Draft,
+	ListPlans,
+	Login,
+	Mine,
+	Register,
+	Subscribe,
+} from "./use-cases";
 
 export const App = applicationOf({
 	name: "memberships",
 	providers: Providers,
 	provider: Providers.database,
 	delivery: { repository: Deliveries },
+	services: { payments },
 	properties: { EditionStatus, GatewayStatus, MembershipStatus },
 	entities: {
 		BillingNotice,
@@ -60,4 +73,7 @@ export const App = applicationOf({
 		PlanNotFound,
 		UserAlreadyExists,
 	},
+	useCases: { AddPlan, Draft, ListPlans, Login, Mine, Register, Subscribe },
+	commands: { Accounts, Catalog, Reading, Writing },
+	outputs: { Api },
 });
