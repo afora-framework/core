@@ -3,6 +3,8 @@
 import { applicationOf } from "@afora/core";
 import { checkedUseCase, Delivery } from "@afora/core/experimental";
 import { CloseLapsed } from "../handlers/close-lapsed";
+import { DeliverEdition } from "../handlers/deliver";
+import { DispatchEdition } from "../handlers/mailing";
 import { Membership } from "../handlers/membership";
 import { ReadEvent, SyncMembership } from "../handlers/read-gateway";
 import { ReceiveWebhook } from "../handlers/receive";
@@ -18,9 +20,13 @@ import {
 	Catalog,
 	Gateway,
 	Lifecycle,
+	Mailing,
 	Reading,
+	Sending,
 	Writing,
 } from "./commands";
+import { DeliverEditionBase } from "./deliver-edition.use-case";
+import { DispatchEditionBase } from "./dispatch-edition.use-case";
 import { BillingNotice, Edition, Payment, Plan, User } from "./entities";
 import { Settings } from "./environments";
 import {
@@ -58,6 +64,7 @@ import {
 	Login,
 	Mine,
 	Register,
+	Schedule,
 	Subscribe,
 } from "./use-cases";
 
@@ -67,8 +74,11 @@ export const App = applicationOf({
 	provider: Providers.database,
 	publishers: { realtime: hub },
 	delivery: { repository: Deliveries },
+	queues: { mail: { concurrency: 5 } },
 	jobs: {
 		closeLapsed: { run: "Lifecycle.closeLapsed" },
+		deliverEdition: { run: "Sending.deliver", queue: "mail" },
+		dispatchEdition: { run: "Mailing.dispatch" },
 		readEvent: { run: "Gateway.readEvent" },
 		recordAnswer: { run: "Billing.record" },
 		resyncMembership: { run: "Lifecycle.resync" },
@@ -125,6 +135,8 @@ export const App = applicationOf({
 		),
 		AddPlan,
 		CloseLapsed: checkedUseCase(CloseLapsed, CloseLapsedBase),
+		DeliverEdition: checkedUseCase(DeliverEdition, DeliverEditionBase),
+		DispatchEdition: checkedUseCase(DispatchEdition, DispatchEditionBase),
 		Draft,
 		ListPlans,
 		Login,
@@ -135,6 +147,7 @@ export const App = applicationOf({
 		RecordAnswer: checkedUseCase(RecordAnswer, RecordAnswerBase),
 		Register,
 		ResyncMembership,
+		Schedule,
 		Subscribe,
 		SyncMembership: checkedUseCase(SyncMembership, SyncMembershipBase),
 	},
@@ -144,7 +157,9 @@ export const App = applicationOf({
 		Catalog,
 		Gateway,
 		Lifecycle,
+		Mailing,
 		Reading,
+		Sending,
 		Writing,
 	},
 	outputs: { Api, Live },

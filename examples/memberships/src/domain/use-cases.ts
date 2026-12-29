@@ -3,8 +3,11 @@
 import { blueprintOf, StdUseCases, serviceOf, useCaseOf } from "@afora/core";
 import { Membership } from "../handlers/membership";
 import type { payments } from "../services.ts";
+import { Edition } from "./entities";
 import {
 	AlreadySubscribed,
+	EditionNotDraft,
+	EditionNotFound,
 	InvalidCredentials,
 	MembershipNotFound,
 	PlanNotFound,
@@ -14,6 +17,8 @@ import { Editions, Memberships, Plans, Users } from "./repositories";
 
 export { ActivateMembershipBase } from "./activate-membership.use-case";
 export { CloseLapsedBase } from "./close-lapsed.use-case";
+export { DeliverEditionBase } from "./deliver-edition.use-case";
+export { DispatchEditionBase } from "./dispatch-edition.use-case";
 export { ReadEventBase } from "./read-event.use-case";
 export { ReceiveWebhookBase } from "./receive-webhook.use-case";
 export { ReconcileNoticeBase } from "./reconcile-notice.use-case";
@@ -72,6 +77,57 @@ export const ListPlans = StdUseCases.context.list(Plans, {
 	route: { method: "get", path: "/plans" },
 	access: { public: true },
 });
+
+export class Schedule extends useCaseOf({
+	name: "Schedule",
+	blueprint: blueprintOf((ctx) => ({
+		id: ctx.string,
+		sendAt: ctx.dateTime,
+	})),
+	response: blueprintOf(() => ({
+		edition: Edition,
+	})),
+	context: blueprintOf((ctx) => ({
+		userId: ctx.string,
+	})),
+	dependencies: { editions: Editions },
+	errors: [EditionNotFound, EditionNotDraft],
+	description: "Schedules a draft of the caller, to be sent at a time.",
+	route: { method: "post", path: "/editions/{id}/schedule" },
+	access: { scopes: ["writer"], context: { userId: "subject" } },
+	strictSteps: true,
+	steps: [
+		{
+			find: "editions.findById",
+			args: ["$input.id"],
+			lock: true,
+			as: "edition",
+		},
+		{ ensure: "exists", value: "$edition", error: EditionNotFound },
+		{
+			ensure: "equals",
+			value: "$edition.writerId",
+			other: "$context.userId",
+			error: EditionNotFound,
+		},
+		{
+			ensure: "equals",
+			value: "$edition.status",
+			other: "draft",
+			error: EditionNotDraft,
+		},
+		{ change: "$edition", key: "status", value: "scheduled" },
+		{ change: "$edition", key: "sendAt", value: "$input.sendAt" },
+		{ update: "editions", value: "$edition" },
+		{
+			enqueue: "dispatchEdition",
+			input: { editionId: "$input.id" },
+			at: "$input.sendAt",
+			key: "$input.id",
+		},
+		{ return: { edition: "$edition" } },
+	],
+}) {}
 
 export class Subscribe extends useCaseOf({
 	name: "Subscribe",

@@ -138,6 +138,7 @@ describe("accounts and plans", () => {
 			"/lifecycle/close-lapsed",
 			"/mailing/dispatch",
 			"/mailing/deliver",
+			"/sending/deliver",
 		]) {
 			const answer = await world.fetch("POST", path, { token, body: {} });
 			expect([path, answer.status]).toEqual([path, 404]);
@@ -148,6 +149,7 @@ describe("accounts and plans", () => {
 		expect(Object.keys(paths).sort()).toEqual([
 			"/api/billing/webhook",
 			"/api/editions",
+			"/api/editions/{id}/schedule",
 			"/api/login",
 			"/api/memberships/mine",
 			"/api/memberships/subscribe",
