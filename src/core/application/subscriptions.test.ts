@@ -532,8 +532,8 @@ describe("subscriptions: declaration", () => {
 	test("a report starts in a command without transaction over a subscribed entity (#663)", async () => {
 		const { App, opened } = shop({ reports: true });
 		await opened();
-		const { value } = await App.commands.Reports.execute("report", {});
-		expect(value.items).toEqual([{ status: "open", total: 10 }]);
+		const answered = await App.commands.Reports?.execute("report", {});
+		expect(answered?.value.items).toEqual([{ status: "open", total: 10 }]);
 	});
 
 	test("subscriptions need `delivery` (#202)", () => {
