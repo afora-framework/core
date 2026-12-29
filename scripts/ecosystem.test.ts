@@ -18,6 +18,7 @@ import {
 	exitCodeOf,
 	IMAGE,
 	ownEntry,
+	packageDirs,
 	RunnerError,
 	runEntry,
 } from "./ecosystem.ts";
@@ -84,6 +85,18 @@ describe("ecosystem.json", () => {
 		expect(() => parseEcosystem('{"packages":[],"more":1}')).toThrow(/more/);
 		expect(() => parseEcosystem("[]")).toThrow(/packages/);
 		expect(() => parseEcosystem(listOf(null))).toThrow(/entry 0/);
+	});
+});
+
+describe("pack", () => {
+	test("only the folders of packages/ that hold a package.json are packed (#345)", () => {
+		const dir = temp();
+		for (const folder of ["packages/one", "packages/empty"])
+			mkdirSync(join(dir, folder), { recursive: true });
+		writeFileSync(join(dir, "packages/one/package.json"), "{}");
+		// a file beside the packages, as packages/maturity.json is
+		writeFileSync(join(dir, "packages/maturity.json"), "{}");
+		expect(packageDirs(dir)).toEqual([".", "packages/one"]);
 	});
 });
 

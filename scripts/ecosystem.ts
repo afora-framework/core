@@ -438,9 +438,13 @@ function pack(out: string, dirs: readonly string[]) {
 	writeFileSync(join(out, "tarballs.json"), JSON.stringify(tarballs));
 }
 
-const allPackages = () => [
+/** The root and every package under `from`. */
+export const packageDirs = (from = root) => [
 	".",
-	...readdirSync(join(root, "packages")).map((name) => `packages/${name}`),
+	...readdirSync(join(from, "packages"))
+		.filter((name) => existsSync(join(from, "packages", name, "package.json")))
+		.sort()
+		.map((name) => `packages/${name}`),
 ];
 
 function summarize({ result, flaky }: Run) {
@@ -583,7 +587,7 @@ async function main([command, ...args]: string[]): Promise<number> {
 			return 0;
 		case "pack":
 			if (!args[0]) throw new Error("pack <out>");
-			pack(args[0], allPackages());
+			pack(args[0], packageDirs());
 			return 0;
 		case "run": {
 			const entry = list().find(({ name }) => name === args[0]);
