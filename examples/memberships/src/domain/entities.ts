@@ -6,12 +6,12 @@ import {
 	entityOf,
 	eventOf,
 } from "@afora/core";
-import { EditionStatus, GatewayStatus } from "./properties";
+import { EditionStatus, EditionTitle, GatewayStatus } from "./properties";
 
 export class Edition extends entityOf(
 	blueprintOf((ctx) => ({
 		writerId: ctx.string,
-		title: ctx.text,
+		title: EditionTitle,
 		body: ctx.text,
 		status: EditionStatus,
 		sendAt: ctx.optional.dateTime,

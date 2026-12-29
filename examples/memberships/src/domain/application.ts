@@ -40,7 +40,12 @@ import {
 	UserAlreadyExists,
 } from "./exceptions";
 import { Api, Live } from "./outputs";
-import { EditionStatus, GatewayStatus, MembershipStatus } from "./properties";
+import {
+	EditionStatus,
+	EditionTitle,
+	GatewayStatus,
+	MembershipStatus,
+} from "./properties";
 import { Providers } from "./providers";
 import { ReadEventBase } from "./read-event.use-case";
 import { ReceiveWebhookBase } from "./receive-webhook.use-case";
@@ -98,7 +103,7 @@ export const App = applicationOf({
 		},
 	},
 	services: { mail, payments },
-	properties: { EditionStatus, GatewayStatus, MembershipStatus },
+	properties: { EditionStatus, EditionTitle, GatewayStatus, MembershipStatus },
 	entities: {
 		BillingNotice,
 		Delivery,

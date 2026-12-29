@@ -41,6 +41,12 @@
 		},
 		"EditionStatus": {
 			"enum": ["draft", "scheduled", "sent"]
+		},
+		"EditionTitle": {
+			"base": "text",
+			"with": {
+				"max": 200
+			}
 		}
 	},
 	"entities": {
@@ -121,7 +127,7 @@
 		"Edition": {
 			"fields": {
 				"writerId": "string",
-				"title": "text",
+				"title": "EditionTitle",
 				"body": "text",
 				"status": "EditionStatus",
 				"sendAt": "dateTime?"

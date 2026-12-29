@@ -171,4 +171,18 @@ describe("accounts and plans", () => {
 			status: "draft",
 		});
 	});
+
+	test("a title longer than a mail subject allows is refused when written (#344)", async () => {
+		const world = await worldOf();
+		const writer = await world.writer();
+		const draft = (title: string) =>
+			world.fetch("POST", "/editions", {
+				token: writer.token,
+				body: { title, body: "Hello" },
+			});
+		expect((await draft("a".repeat(200))).status).toBe(200);
+		const refused = await draft("a".repeat(201));
+		expect(refused.status).toBe(400);
+		expect(refused.text).toContain("title");
+	});
 });
