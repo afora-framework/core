@@ -92,6 +92,8 @@ jobs:
       # the channels of release.yml (scripts/release-channel.ts)
       - run: bun run test:release
       - run: bun run test:packages
+      # the check of ecosystem.yml: the list, the runner and the workflows
+      - run: bun run test:ecosystem
       # every example with a package.json is a row of examples/README.md
       - run: bun run test:examples-index
       # test:interop also runs vitest and jest (examples/interop/*.vitest.ts, *.jest.ts) on Node
@@ -315,6 +317,16 @@ jobs:
       - run: bun run smoke
       - run: bun run test:types
         if: matrix.node == 24
+
+  ecosystem:
+    # The packages of ecosystem.json against the core of a release pull request
+    # (VERSIONING.md). Not run when release.yml calls this workflow.
+    if: github.event_name == 'pull_request' && (github.base_ref == 'main' || startsWith(github.base_ref, 'release/'))
+    permissions:
+      contents: read
+    uses: $/.github/workflows/ecosystem.yml
+    with:
+      ref: ${{ github.event.pull_request.head.sha }}
 
   embed-model:
     # embedderContract against localEmbedder with its real model, about 135 MB
