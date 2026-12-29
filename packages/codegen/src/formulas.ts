@@ -1523,7 +1523,9 @@ export function canonicalResources(
 const isByOperation = (access: unknown): boolean =>
 	access === undefined ||
 	(isObject(access) &&
-		!Object.keys(access).some((key) => ACCESS.includes(key)));
+		!Object.keys(access).some((key) => ACCESS.includes(key)) &&
+		// An operation may be named "flag": the flag of one access for all is text.
+		typeof access.flag !== "string");
 const ACCESS = [
 	"public",
 	"scopes",
