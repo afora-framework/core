@@ -4,6 +4,7 @@ import {
 	sequentialIds,
 	testApplicationOf,
 } from "@afora/core/testing";
+import type { PaymentWebhookRequest } from "@afora/payments";
 import { type MemoryGateway, memoryGateway } from "@afora/payments/testing";
 import { App } from "./src/domain";
 import { addWriter } from "./src/seed.ts";
@@ -30,15 +31,23 @@ type Replace = Parameters<typeof App.with>[0];
  * clock of its own, and `fetch` for the API. The clock starts now, as the
  * memory gateway dates its periods by the clock of the process.
  */
-export async function worldOf({ replace }: { replace?: Replace } = {}) {
+export async function worldOf({
+	replace,
+	around = (gateway) => gateway,
+}: {
+	replace?: Replace;
+	/** Wraps the gateway the application calls: one that waits or fails. */
+	around?: (gateway: MemoryGateway) => MemoryGateway;
+} = {}) {
 	const gateway: MemoryGateway = memoryGateway({
 		webhookSecret: WEBHOOK_SECRET,
 	});
+	const called = around(gateway);
 	const clock = manualClock(Date.now());
 	const app = await testApplicationOf(
 		App.with({
 			...replace,
-			services: { payments: () => gateway, ...replace?.services },
+			services: { payments: () => called, ...replace?.services },
 		}),
 		{ runtime: { clock, idGenerator: sequentialIds() } },
 	);
@@ -65,6 +74,33 @@ export async function worldOf({ replace }: { replace?: Replace } = {}) {
 			body: json ? JSON.parse(text) : undefined,
 			text,
 		};
+	}
+
+	/** Sends a webhook as the gateway signed it, to the route of `Billing.receive`. */
+	async function webhook({ header, body }: PaymentWebhookRequest) {
+		const signed = ["webhook-id", "webhook-timestamp", "webhook-signature"];
+		const response = await api.request("/api/billing/webhook", {
+			method: "post",
+			headers: {
+				"content-type": "application/json",
+				...Object.fromEntries(signed.map((name) => [name, header(name) ?? ""])),
+			},
+			body: new Uint8Array(body),
+		});
+		const text = await response.text();
+		return { status: response.status, text, body: JSON.parse(text) as Json };
+	}
+
+	/** Runs what is queued, and what that queues, until nothing is left to run now. */
+	async function drain() {
+		const total = { done: 0, failed: 0, dead: 0 };
+		for (;;) {
+			const report = await app.deliveries.drain();
+			total.done += report.done;
+			total.failed += report.failed;
+			total.dead += report.dead;
+			if (report.done + report.failed + report.dead === 0) return total;
+		}
 	}
 
 	/** Signs a reader up and in. */
@@ -104,7 +140,8 @@ export async function worldOf({ replace }: { replace?: Replace } = {}) {
 		reader,
 		writer,
 		gateway,
-		drain: () => app.deliveries.drain(),
+		webhook,
+		drain,
 		advance: (ms: number) => clock.advance(ms),
 	};
 }

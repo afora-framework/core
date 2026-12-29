@@ -190,6 +190,11 @@
 			"layer": "use-case",
 			"message": "A user with this email already exists.",
 			"status": 409
+		},
+		"TooManyEvents": {
+			"layer": "use-case",
+			"message": "A webhook carries at most 100 events.",
+			"status": 422
 		}
 	},
 	"useCases": {
@@ -453,6 +458,79 @@
 					}
 				]
 			}
+		},
+		"ReceiveWebhook": {
+			"description": "Queues each gateway event that is not recorded yet. Calls no network.",
+			"input": {
+				"fields": {
+					"events": "json"
+				}
+			},
+			"response": {
+				"fields": {
+					"outcomes": "string[]"
+				}
+			},
+			"dependencies": {
+				"payments": "PaymentLog",
+				"notices": "Notices",
+				"readEvent": "jobs.readEvent"
+			},
+			"errors": ["TooManyEvents"],
+			"access": {
+				"public": true
+			},
+			"route": {
+				"method": "post",
+				"path": "/billing/webhook"
+			},
+			"implementation": {
+				"import": "../handlers/receive#ReceiveWebhook"
+			}
+		},
+		"ReadEvent": {
+			"description": "Asks the gateway what one event is about, outside any transaction.",
+			"input": {
+				"fields": {
+					"eventId": "string",
+					"subscriptionId": "string"
+				}
+			},
+			"response": {
+				"fields": {}
+			},
+			"dependencies": {
+				"memberships": "Memberships",
+				"payments": "payments",
+				"recordAnswer": "jobs.recordAnswer"
+			},
+			"implementation": {
+				"import": "../handlers/read-gateway#ReadEvent"
+			}
+		},
+		"RecordAnswer": {
+			"description": "Records what the gateway answered, once for each event id.",
+			"input": {
+				"fields": {
+					"eventId": "string?",
+					"membershipId": "string",
+					"subscriptionId": "string",
+					"status": "GatewayStatus?",
+					"currentPeriodEnd": "dateTime?",
+					"revision": "integer"
+				}
+			},
+			"response": {
+				"fields": {}
+			},
+			"dependencies": {
+				"payments": "PaymentLog",
+				"notices": "Notices",
+				"memberships": "Memberships"
+			},
+			"implementation": {
+				"import": "../handlers/record#RecordAnswer"
+			}
 		}
 	},
 	"commands": {
@@ -481,15 +559,33 @@
 				"subscribe": "Subscribe",
 				"mine": "Mine"
 			}
+		},
+		"Billing": {
+			"transaction": true,
+			"useCases": {
+				"receive": "ReceiveWebhook",
+				"record": "RecordAnswer"
+			}
+		},
+		"Gateway": {
+			"useCases": {
+				"readEvent": "ReadEvent"
+			}
 		}
 	},
 	"outputs": {
 		"Api": {
-			"commands": ["Accounts", "Catalog", "Writing", "Reading"],
+			"commands": ["Accounts", "Catalog", "Writing", "Reading", "Billing"],
 			"access": {
 				"required": true
 			},
 			"pipe": [
+				{
+					"transform": "select",
+					"options": {
+						"exclude": ["Billing.record"]
+					}
+				},
 				{
 					"sink": "hono",
 					"options": {
@@ -507,10 +603,27 @@
 								"title": "Memberships",
 								"version": "1.0.0"
 							}
+						},
+						"webhooks": {
+							"Billing.receive": {
+								"scheme": "standard-webhooks",
+								"secret": {
+									"env": "PAYMENTS_WEBHOOK_SECRET"
+								},
+								"unknownKeys": "strip"
+							}
 						}
 					}
 				}
 			]
+		}
+	},
+	"jobs": {
+		"readEvent": {
+			"run": "Gateway.readEvent"
+		},
+		"recordAnswer": {
+			"run": "Billing.record"
 		}
 	}
 }

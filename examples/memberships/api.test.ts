@@ -146,6 +146,7 @@ describe("accounts and plans", () => {
 			await world.app.outputs.Api.build().request("/openapi.json");
 		const { paths } = (await response.json()) as { paths: object };
 		expect(Object.keys(paths).sort()).toEqual([
+			"/api/billing/webhook",
 			"/api/editions",
 			"/api/login",
 			"/api/memberships/mine",

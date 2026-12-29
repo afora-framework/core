@@ -38,6 +38,12 @@ export const PlanNotFound = exceptionOf({
 	message: "Plan not found.",
 });
 
+export const TooManyEvents = exceptionOf({
+	layer: ExceptionLayers.UseCase,
+	name: "TooManyEvents",
+	message: "A webhook carries at most 100 events.",
+});
+
 export const UserAlreadyExists = exceptionOf({
 	layer: ExceptionLayers.UseCase,
 	name: "UserAlreadyExists",

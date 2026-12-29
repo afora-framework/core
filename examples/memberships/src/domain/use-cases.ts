@@ -12,6 +12,10 @@ import {
 } from "./exceptions";
 import { Editions, Memberships, Plans, Users } from "./repositories";
 
+export { ReadEventBase } from "./read-event.use-case";
+export { ReceiveWebhookBase } from "./receive-webhook.use-case";
+export { RecordAnswerBase } from "./record-answer.use-case";
+
 export const Draft = StdUseCases.context.create(Editions, {
 	name: "Draft",
 	as: "edition",
