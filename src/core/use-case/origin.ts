@@ -18,3 +18,10 @@ export function useCaseOriginOf(
 			]
 		: undefined;
 }
+
+/**
+ * Whether a plugin named `report` made `UseCase`: the standard one only
+ * reads, although it has a `run` step, which builds what its read matches.
+ */
+export const isReport = (UseCase: unknown): boolean =>
+	useCaseOriginOf(UseCase)?.plugin.name === "report";

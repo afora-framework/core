@@ -38,7 +38,7 @@ function topicsWith(
 	const options = { scans: "allow" } as const;
 	const Orders = repositoryOf({
 		entity: Order,
-		actions: ["create", "findById", "findPage"],
+		actions: ["create", "findById", "findPage", "aggregate"],
 		...options,
 	});
 	const Notes = repositoryOf({
@@ -55,6 +55,7 @@ function topicsWith(
 			get: std.get(Orders, { name: "GetOrder" }),
 			own: std.list(Orders, { name: "ListOwn", live: { topics: ["mine"] } }),
 			notes: std.list(Notes, { name: "ListNotes" }),
+			report: std.report(Orders, { give: { orders: "count" } }),
 		},
 		...(topic === undefined
 			? {}
@@ -171,6 +172,16 @@ describe("the topics a standard list or get derives", () => {
 			...own,
 			GetOrder: derived("orders/{input.id}"),
 		} as never);
+	});
+
+	test("a report is no write of its entity, and derives none (#663)", () => {
+		// `topicsWith` has a `report` in its command: no topic of it is here.
+		expect(topicsWith("{command}/{operation}/{event}")).not.toHaveProperty(
+			"ReportOrder",
+		);
+		expect(
+			JSON.stringify(topicsWith("{command}/{operation}/{event}")),
+		).not.toContain("Desk/report/");
 	});
 
 	test("have those of a command that writes through another use case (#369)", () => {

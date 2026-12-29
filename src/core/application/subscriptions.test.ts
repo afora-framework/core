@@ -23,6 +23,7 @@ import {
 	publishEvents,
 	recordOf,
 	repositoryOf,
+	StdUseCases,
 	UnregisteredApplicationReference,
 	useCaseOf,
 } from "../../index";
@@ -112,12 +113,13 @@ function shop({
 	settings = {} as object,
 	fail = () => undefined as Error | undefined,
 	scoped = false,
+	reports = false,
 	deskContext = blueprintOf((ctx) => ({ shopId: ctx.string })) as object,
 } = {}) {
 	const ran: { input: unknown; context: unknown; delivery: unknown }[] = [];
 	const Payments = repositoryOf({
 		entity: Payment,
-		actions: ["create", "update", "findById", "count"],
+		actions: ["create", "update", "findById", "count", "aggregate"],
 	});
 	const Receipts = repositoryOf({
 		entity: Receipt,
@@ -222,7 +224,24 @@ function shop({
 		entities: { Payment, Receipt, Delivery },
 		repositories: { Payments, Receipts, Deliveries },
 		useCases: { Open, Pay, Issue, Issued },
-		commands: { Cashier, Receipts: Desk },
+		commands: {
+			Cashier,
+			Receipts: Desk,
+			...(reports
+				? {
+						// No transaction: it only reads.
+						Reports: commandOf({
+							name: "Reports",
+							useCases: {
+								report: StdUseCases.context.report(Payments, {
+									by: ["status"],
+									give: { total: { sum: "amount" } },
+								}),
+							},
+						}),
+					}
+				: {}),
+		},
 		publishers: { broker },
 		delivery: { repository: Deliveries },
 		log: { providers: [log], level: "debug" },
@@ -508,6 +527,13 @@ describe("subscriptions: declaration", () => {
 		expect(refused(one(), { transaction: false })).toContain(
 			'The command "Cashier" may raise "Payment.paid"',
 		);
+	});
+
+	test("a report starts in a command without transaction over a subscribed entity (#663)", async () => {
+		const { App, opened } = shop({ reports: true });
+		await opened();
+		const { value } = await App.commands.Reports.execute("report", {});
+		expect(value.items).toEqual([{ status: "open", total: 10 }]);
 	});
 
 	test("subscriptions need `delivery` (#202)", () => {
