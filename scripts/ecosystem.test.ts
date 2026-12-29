@@ -3,6 +3,7 @@
  * workflows and the report. No network and no Docker: `bun run test:ecosystem`.
  */
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
 	type Deps,
@@ -269,5 +270,156 @@ describe("the runner", () => {
 		expect(open).toBeUndefined();
 		// init, fetch, checkout, and two installs and two tests
 		expect(guarded).toBe(7);
+	});
+});
+
+// biome-ignore lint/suspicious/noExplicitAny: a parsed workflow, read and mutated
+type Workflow = any;
+
+const workflow = (name: string): Workflow =>
+	Bun.YAML.parse(readFileSync(join(root, ".github/workflows", name), "utf8"));
+
+/**
+ * Why a workflow may not run the code of others; empty when it may. Given the
+ * parsed file, so that the same rules are asked of a copy that breaks one.
+ */
+function unsafe(file: Workflow): string[] {
+	const found: string[] = [];
+	const readOnly = (permissions: unknown) =>
+		JSON.stringify(permissions) === '{"contents":"read"}';
+	if (!readOnly(file.permissions)) found.push("permissions of the workflow");
+	for (const event of Object.keys(file.on))
+		if (!["workflow_call", "workflow_dispatch"].includes(event))
+			found.push(`event ${event}`);
+	const text = JSON.stringify(file);
+	for (const word of [
+		/secrets\b/i,
+		/github\.token|GITHUB_TOKEN|GH_TOKEN/,
+		/id-token/,
+		/toJSON\(github\)/,
+		/actions\/cache/,
+	])
+		if (word.test(text)) found.push(`text ${word.source}`);
+	for (const [id, job] of Object.entries<Workflow>(file.jobs)) {
+		if (job.permissions !== undefined && !readOnly(job.permissions))
+			found.push(`permissions of ${id}`);
+		if (job.environment !== undefined) found.push(`environment of ${id}`);
+		for (const step of [job, ...(job.steps ?? [])]) {
+			const uses: string | undefined = step.uses;
+			if (uses && !/^(\.\/|\$\/)|@[0-9a-f]{40}$/.test(uses))
+				found.push(`${uses} is not pinned`);
+			if (
+				uses?.startsWith("actions/checkout@") &&
+				step.with?.["persist-credentials"] !== false
+			)
+				found.push(`${id} keeps the credentials of the checkout`);
+			if (
+				uses?.startsWith("oven-sh/setup-bun@") &&
+				step.with?.["no-cache"] !== true
+			)
+				found.push(`${id} uses a cache`);
+			if (
+				uses?.startsWith("actions/upload-artifact@") &&
+				step.with?.overwrite !== true
+			)
+				found.push(`${id} cannot be run again`);
+			if (step.run?.includes("${{"))
+				found.push(`${id} has an expression in a script`);
+		}
+	}
+	return found;
+}
+
+describe("the workflows", () => {
+	test("ecosystem.yml has no write permission, secret, id-token or environment (#345)", () => {
+		const file = workflow("ecosystem.yml");
+		expect(unsafe(file)).toEqual([]);
+		expect(Object.keys(file.jobs)).toEqual(["pack", "run", "gate"]);
+
+		// each rule fails on a copy that breaks it
+		const broken: ((copy: Workflow) => void)[] = [
+			(copy) => {
+				copy.permissions.issues = "write";
+			},
+			(copy) => {
+				copy.jobs.run.permissions = { contents: "read", issues: "write" };
+			},
+			(copy) => {
+				copy.jobs.run.secrets = "inherit";
+			},
+			(copy) => {
+				copy.on.pull_request_target = null;
+			},
+			(copy) => {
+				copy.on.pull_request = null;
+			},
+			(copy) => {
+				copy.jobs.run.environment = "npm";
+			},
+			(copy) => {
+				copy.jobs.run.permissions = { "id-token": "write" };
+			},
+			(copy) => {
+				copy.jobs.run.steps[0].uses = "actions/checkout@v7";
+			},
+			(copy) => {
+				delete copy.jobs.run.steps[0].with["persist-credentials"];
+			},
+			(copy) => {
+				delete copy.jobs.run.steps[1].with["no-cache"];
+			},
+			(copy) => {
+				// biome-ignore lint/suspicious/noTemplateCurlyInString: an expression of Actions
+				copy.jobs.run.steps.push({ run: 'echo "${{ matrix.name }}"' });
+			},
+			(copy) => {
+				delete copy.jobs.run.steps.at(-1).with.overwrite;
+			},
+		];
+		for (const change of broken) {
+			const copy = structuredClone(file);
+			change(copy);
+			expect(unsafe(copy)).not.toEqual([]);
+		}
+	});
+
+	test("one job of ecosystem.yml says whether the whole check passed (#345)", () => {
+		const { jobs } = workflow("ecosystem.yml");
+		expect(jobs.gate.name).toBe("Ecosystem");
+		expect(jobs.gate.needs).toEqual(["pack", "run"]);
+		expect(jobs.gate.if).toBe("always()");
+		const [step] = jobs.gate.steps;
+		expect(Object.keys(step.env)).toEqual(["PACK", "RUN", "NAMES"]);
+		const passes = (PACK: string, RUN: string, NAMES: string) =>
+			Bun.spawnSync(["bash", "-e", "-c", step.run], {
+				env: { PACK, RUN, NAMES },
+			}).exitCode === 0;
+		expect(passes("success", "success", '["a"]')).toBe(true);
+		expect(passes("success", "skipped", "[]")).toBe(true);
+		expect(passes("success", "skipped", '["a"]')).toBe(false);
+		expect(passes("success", "failure", '["a"]')).toBe(false);
+		expect(passes("success", "cancelled", '["a"]')).toBe(false);
+		expect(passes("failure", "skipped", "")).toBe(false);
+		expect(passes("cancelled", "skipped", "[]")).toBe(false);
+	});
+
+	test("the release pull request runs the check (#345)", () => {
+		const ci = workflow("ci.yml");
+		expect(Object.keys(ci.on)).toContain("pull_request");
+		expect(ci.jobs.ecosystem).toEqual({
+			if: "github.event_name == 'pull_request' && (github.base_ref == 'main' || startsWith(github.base_ref, 'release/'))",
+			permissions: { contents: "read" },
+			uses: "$/.github/workflows/ecosystem.yml",
+			// biome-ignore lint/suspicious/noTemplateCurlyInString: an expression of Actions
+			with: { ref: "${{ github.event.pull_request.head.sha }}" },
+		});
+		const steps: { run?: string; if?: string }[] = ci.jobs.test.steps;
+		expect(steps.some(({ run }) => run === "bun run test:ecosystem")).toBe(
+			true,
+		);
+		// it clones and asks npm: never between a push to main and its publish
+		expect(
+			steps.find(({ run }) => run === "bun scripts/ecosystem.ts selftest")?.if,
+		).toBe("github.workflow == 'CI'");
 	});
 });

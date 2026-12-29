@@ -1,0 +1,117 @@
+name: Ecosystem
+
+# The tests of the packages of ecosystem.json against the core built from a ref.
+# This workflow runs code of other people: every job only reads the repository,
+# none is given a token to write with or a value to keep, and no cache is read
+# or written. scripts/ecosystem.test.ts checks this file. Require "Ecosystem",
+# the last job, never the job of one package.
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: The ref to build the packages from
+        type: string
+        default: ""
+    outputs:
+      names:
+        description: The names of the validated list, as JSON
+        value: ${{ jobs.pack.outputs.names }}
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: The ref to build the packages from
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  pack:
+    name: Build and pack
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      names: ${{ steps.list.outputs.names }}
+      sha: ${{ steps.list.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+          no-cache: true
+      - run: bun install --frozen-lockfile
+      - run: bun run build:packages
+      - id: list
+        name: Validate the list
+        # the sha, so that a ref that moves does not change what run checks out
+        run: |
+          names="$(bun scripts/ecosystem.ts matrix)"
+          sha="$(git rev-parse HEAD)"
+          echo "names=$names" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - run: bun scripts/ecosystem.ts pack "$RUNNER_TEMP/ecosystem"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ecosystem-packages
+          path: ${{ runner.temp }}/ecosystem
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  run:
+    name: ${{ matrix.name }}
+    needs: pack
+    if: needs.pack.outputs.names != '[]'
+    # one runner for each package, so that none sees what another left
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        name: ${{ fromJSON(needs.pack.outputs.names) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.pack.outputs.sha }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+          no-cache: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ecosystem-packages
+          path: ${{ runner.temp }}/ecosystem
+      # no install here: the script needs built-ins only, and the package is
+      # read and run inside containers
+      - name: Test the package with the published core and with this one
+        run: bun scripts/ecosystem.ts run "$NAME" --packages "$RUNNER_TEMP/ecosystem" --out "$RUNNER_TEMP/result.json"
+        env:
+          NAME: ${{ matrix.name }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        # a regression fails the step above and still has a result
+        if: ${{ !cancelled() }}
+        with:
+          name: ecosystem-result-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/result.json
+          if-no-files-found: warn
+          retention-days: 30
+          overwrite: true
+
+  gate:
+    name: Ecosystem
+    needs: [pack, run]
+    # a job skipped because an earlier one failed would count as passed
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every package was checked and none is a regression
+        run: '[ "$PACK" = success ] && { [ "$RUN" = success ] || { [ "$RUN" = skipped ] && [ "$NAMES" = "[]" ]; }; }'
+        env:
+          PACK: ${{ needs.pack.result }}
+          RUN: ${{ needs.run.result }}
+          NAMES: ${{ needs.pack.outputs.names }}
