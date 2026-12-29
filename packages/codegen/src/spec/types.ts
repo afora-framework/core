@@ -358,6 +358,7 @@ export interface EntityEventsSpec {
 	readonly onCreate?: EntityEventSpec | readonly EntityEventSpec[];
 	readonly onUpdate?: EntityEventSpec | readonly EntityEventSpec[];
 	readonly onDelete?: EntityEventSpec | readonly EntityEventSpec[];
+	readonly onRestore?: EntityEventSpec | readonly EntityEventSpec[];
 	readonly emits?: EntityEventSpec | readonly EntityEventSpec[];
 }
 

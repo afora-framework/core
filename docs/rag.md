@@ -283,7 +283,7 @@ The application names three services: `embedder`, `vectorStore` and `retrieval: 
 
 **The retriever.** Its input is `query` (1 to 2,000 characters), `limit` (8, from 1 to 50) and `filters`, which takes the keys the formula declares; another is an input issue that names them. It answers `{ items: [{ entity, score }] }`, the best first. It has a route only if you give one.
 
-**The index.** A created, updated or deleted row is read again by its id and its chunks are written or removed, so the order of the events does not matter. A text is split at 2,000 characters, by paragraph, up to 64 chunks a row. A repository with a `scope` keeps the tenant with each chunk, and an entity with `ownable` its owner.
+**The index.** A created, updated, deleted or restored row is read again by its id and its chunks are written or removed, so the order of the events does not matter. A text is split at 2,000 characters, by paragraph, up to 64 chunks a row. A repository with a `scope` keeps the tenant with each chunk, and an entity with `ownable` its owner.
 
 **Rebuild.** The resource gives the operation `rebuild`, which the access of the resource must name. It indexes 100 rows a call: give the `next` it answers as `after` until there is none. The last page removes the chunks of rows that are gone. A store claimed by another embedder is refused with `EmbedderMismatch`. `force: true` clears the whole store, the chunks of every entity in it: rebuild each of them, or give each entity a store of its own. An entity in a repository with a `scope` is rebuilt one tenant at a time and can never force: after a change of embedder, clear its store yourself (`store.clear()`), then rebuild each tenant.
 

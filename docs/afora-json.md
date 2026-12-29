@@ -628,7 +628,7 @@ A use case with no `implementation` is a contract: what a client calls, generate
 
 ### Events of an entity
 
-The events come from the lifecycle of the entities and from their methods. An entity (not a record) declares those of each cycle by `onCreate`, `onUpdate` and `onDelete`, and those its methods raise with `this.emit` in `emits`, each one event or a list:
+The events come from the lifecycle of the entities and from their methods. An entity (not a record) declares those of each cycle by `onCreate`, `onUpdate`, `onDelete` and `onRestore` (experimental, when the `restore` of a repository writes the row back), and those its methods raise with `this.emit` in `emits`, each one event or a list:
 
 ```json afora:entities
 "Post": {

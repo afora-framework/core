@@ -402,6 +402,10 @@
 					"next": null
 				}
 			}
+		},
+		"@afora/workers": {
+			"owner": "Hoyasumii",
+			"entries": { ".": { "level": "experimental", "next": null } }
 		}
 	},
 	"parts": {
@@ -414,6 +418,11 @@
 			"level": "experimental",
 			"next": 670,
 			"covers": ["Spec.queues"]
+		},
+		"on-restore": {
+			"level": "experimental",
+			"next": null,
+			"covers": ["EntityEventsSpec.onRestore"]
 		},
 		"messages": {
 			"level": "experimental",

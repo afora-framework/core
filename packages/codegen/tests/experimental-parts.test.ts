@@ -282,6 +282,7 @@ describe("check", () => {
 				},
 			},
 		],
+		["on-restore", { entities: { A: { events: { onRestore: "Back" } } } }],
 		["messages", { outputs: { A: { pipe: [{ sink: "messages" }] } } }],
 		["account", { entities: { A: { plugins: ["verifiable"] } } }],
 		["teams", { records: { A: { plugins: ["teamMember"] } } }],

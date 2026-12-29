@@ -4,6 +4,7 @@
 
 - `check` warns once for each experimental part and package entry a spec uses (`experimental_part`), with the exit code unchanged (#695).
 - A spec takes `experimental`, the parts it accepts: in the schema and validated (`invalid_experimental`); it generates nothing and is not extracted (#695).
+- `events.onRestore` of an entity, experimental: in the schema, validated, generated, extracted back and shown in the preview and the diagrams; a formula of a package may give it (#913).
 
 ## 27.2.0-beta.7 — 2026-12-28
 

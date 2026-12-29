@@ -1453,6 +1453,20 @@
 										}
 									]
 								},
+								"onRestore": {
+									"anyOf": [
+										{
+											"$ref": "#/$defs/EntityEvent"
+										},
+										{
+											"type": "array",
+											"items": {
+												"$ref": "#/$defs/EntityEvent"
+											},
+											"minItems": 1
+										}
+									]
+								},
 								"emits": {
 									"anyOf": [
 										{
@@ -1469,7 +1483,7 @@
 								}
 							},
 							"additionalProperties": false,
-							"description": "Entities only: the events each cycle raises and, in emits, those its methods raise (this.emit), generated as <Name>Events with eventOf. An event is a name (\"created\"), raised for a policy such as publishEvents, or { \"name\": \"created\", \"handler\": { \"import\": \"./events.ts#onCreated\" } }. With a \"payload\" (a blueprint, by name or in place) it carries that instead of the whole entity."
+							"description": "Entities only: the events each cycle raises (onRestore: after a repository restore) and, in emits, those its methods raise (this.emit), generated as <Name>Events with eventOf. An event is a name (\"created\"), raised for a policy such as publishEvents, or { \"name\": \"created\", \"handler\": { \"import\": \"./events.ts#onCreated\" } }. With a \"payload\" (a blueprint, by name or in place) it carries that instead of the whole entity."
 						},
 						"id": {
 							"anyOf": [
@@ -1844,6 +1858,20 @@
 										}
 									]
 								},
+								"onRestore": {
+									"anyOf": [
+										{
+											"$ref": "#/$defs/EntityEvent"
+										},
+										{
+											"type": "array",
+											"items": {
+												"$ref": "#/$defs/EntityEvent"
+											},
+											"minItems": 1
+										}
+									]
+								},
 								"emits": {
 									"anyOf": [
 										{
@@ -1860,7 +1888,7 @@
 								}
 							},
 							"additionalProperties": false,
-							"description": "Entities only: the events each cycle raises and, in emits, those its methods raise (this.emit), generated as <Name>Events with eventOf. An event is a name (\"created\"), raised for a policy such as publishEvents, or { \"name\": \"created\", \"handler\": { \"import\": \"./events.ts#onCreated\" } }. With a \"payload\" (a blueprint, by name or in place) it carries that instead of the whole entity."
+							"description": "Entities only: the events each cycle raises (onRestore: after a repository restore) and, in emits, those its methods raise (this.emit), generated as <Name>Events with eventOf. An event is a name (\"created\"), raised for a policy such as publishEvents, or { \"name\": \"created\", \"handler\": { \"import\": \"./events.ts#onCreated\" } }. With a \"payload\" (a blueprint, by name or in place) it carries that instead of the whole entity."
 						},
 						"id": {
 							"anyOf": [

@@ -378,6 +378,7 @@ These three files are `examples/interop/from-json`, which `bun run test:interop`
 | [`@afora/embed-local`](packages/embed-local/README.md)     | experimental | Embedders on your machine, or on Ollama (experimental).           |
 | [`@afora/vector-sqlite`](packages/vector-sqlite/README.md) | experimental | A vector store on SQLite with sqlite-vec (experimental).          |
 | [`@afora/lambda`](packages/lambda/README.md)               | experimental | Runs the application on AWS Lambda (experimental).                |
+| [`@afora/workers`](packages/workers/README.md)             | experimental | Runs it as a Cloudflare module worker (experimental).             |
 
 ## Performance
 

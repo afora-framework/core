@@ -194,6 +194,11 @@ const plugin = (...names: string[]) =>
 export const PART_DETECTORS: Readonly<Record<string, (spec: Json) => Found>> = {
 	delivery: topKey("delivery"),
 	queues: topKey("queues"),
+	"on-restore": inSection("entities", ({ events }) =>
+		isObject(events) && events.onRestore !== undefined
+			? ["events", "onRestore"]
+			: undefined,
+	),
 	messages: stage((name) => (name === "messages" ? [] : undefined)),
 	jobs: topKey("jobs"),
 	schedules: topKey("schedules"),

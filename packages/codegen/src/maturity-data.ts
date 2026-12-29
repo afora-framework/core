@@ -279,6 +279,10 @@ export const MATURITY_ENTRIES: Readonly<
 		level: "experimental",
 		next: null,
 	},
+	"@afora/workers": {
+		level: "experimental",
+		next: null,
+	},
 };
 
 export const MATURITY_PARTS: Readonly<
@@ -291,6 +295,10 @@ export const MATURITY_PARTS: Readonly<
 	queues: {
 		level: "experimental",
 		next: 670,
+	},
+	"on-restore": {
+		level: "experimental",
+		next: null,
 	},
 	messages: {
 		level: "experimental",
