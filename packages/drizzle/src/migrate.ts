@@ -123,6 +123,8 @@ interface Migration {
 	readonly undone: readonly string[];
 	/** The names of the indexes created. */
 	readonly created: readonly string[];
+	/** The columns of kept text that took the name of their renamed key. */
+	readonly moved: readonly string[];
 }
 
 /** The input of `migrationOf`: one table as declared and as the database has it. */
@@ -142,6 +144,11 @@ interface MigrationInput {
 	readonly fields?: ReadonlySet<string>;
 	/** The SQL names of the columns the table has in the database. */
 	readonly existing: readonly string[];
+	/** The column the table declares for the text of `key` that is kept. */
+	readonly copyOf?: (
+		key: string,
+		what?: (typeof KEPT)[number],
+	) => { readonly column: string } | undefined;
 	readonly plan: MigrationPlan;
 	/** The key of the scope of the repository, whose column makes each unique key unique within a tenant. */
 	readonly scope?: string;
@@ -403,6 +410,52 @@ function migrationOf(input: MigrationInput): Migration {
 		const within = uniqueColumnsOf(key, scope, names);
 		if (within.length > 1) statements.push(...uniques.drop(within));
 	};
+	const moved: string[] = [];
+	/** Drops the indexes over `columns` that are not unique, and `named`: SQLite drops no column an index is on. */
+	const dropIndexes = (
+		columns: readonly string[],
+		named: readonly string[],
+	) => {
+		if (postgres) return;
+		const over = input.indexes.filter(
+			(index) =>
+				index.kind === "index" &&
+				!index.unique &&
+				index.columns.some((each) => each && columns.includes(each)),
+		);
+		for (const index of new Set([...named, ...over.map((each) => each.name)]))
+			statements.push(`DROP INDEX IF EXISTS ${quote(index)};`);
+	};
+	/**
+	 * The text kept of the column `source`, renamed with its key `from`: it takes
+	 * the name the table declares for `key`, or goes, so that no text is left
+	 * behind. Its index of the rows to fill, named by the key, is made again.
+	 */
+	const moveKept = (source: string, from: string, key: string) => {
+		for (const what of KEPT) {
+			const pending = pendingNameOf(input.table, from, what);
+			const copy = existing.get(fold(`${source}_${what}`));
+			if (
+				copy === undefined ||
+				inUse.has(fold(copy)) ||
+				!input.indexes.some((index) => fold(index.name) === fold(pending))
+			)
+				continue;
+			const next = input.copyOf?.(key, what)?.column;
+			if (next === undefined || existing.has(fold(next))) {
+				dropIndexes([copy], [pending]);
+				statements.push(`ALTER TABLE ${table} DROP COLUMN ${quote(copy)};`);
+			} else {
+				statements.push(
+					`DROP INDEX IF EXISTS ${quote(pending)};`,
+					`ALTER TABLE ${table} RENAME COLUMN ${quote(copy)} TO ${quote(next)};`,
+				);
+				existing.set(fold(next), next);
+				moved.push(next);
+			}
+			existing.delete(fold(copy));
+		}
+	};
 	/** The unique keys to add, after the changes that may add their columns. */
 	const added = new Set<string>();
 	const add = (key: string) => {
@@ -453,6 +506,7 @@ function migrationOf(input: MigrationInput): Migration {
 					existing.delete(fold(source));
 					existing.set(fold(to), to);
 					uniques.rename(source, to);
+					moveKept(source, from, key);
 					break;
 				}
 				const missing = formerNamesOf(from)
@@ -497,19 +551,10 @@ function migrationOf(input: MigrationInput): Migration {
 							: [];
 					});
 					const gone = [stored, ...kept.map(({ column }) => column)];
-					if (!postgres) {
-						const over = input.indexes.filter(
-							(index) =>
-								index.kind === "index" &&
-								!index.unique &&
-								index.columns.some((each) => each && gone.includes(each)),
-						);
-						for (const index of new Set([
-							...kept.map(({ pending }) => pending),
-							...over.map((each) => each.name),
-						]))
-							statements.push(`DROP INDEX IF EXISTS ${quote(index)};`);
-					}
+					dropIndexes(
+						gone,
+						kept.map(({ pending }) => pending),
+					);
 					for (const column of gone) {
 						statements.push(
 							`ALTER TABLE ${table} DROP COLUMN ${quote(column)};`,
@@ -592,7 +637,7 @@ function migrationOf(input: MigrationInput): Migration {
 				`When another entity over the same table adds ${lacking.length === 1 ? "it" : "them"}, migrate that one first, with entities: ["<its name>"].`,
 			].join(" "),
 		);
-	return { statements, notes, undone, created: uniques.created };
+	return { statements, notes, undone, created: uniques.created, moved };
 }
 
 /**
@@ -1289,6 +1334,8 @@ async function foldedStatementsOf(
 	// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
 	db: any,
 	context: RepositoryContext,
+	/** The columns the plan makes by a rename, which are not added. */
+	moved: ReadonlySet<string> = new Set(),
 ): Promise<FoldedStatements> {
 	const table = tableOf(settings, context);
 	const kept = keptOfTable(settings, context, table);
@@ -1336,7 +1383,9 @@ async function foldedStatementsOf(
 	if (derives) await assertKeepsText(db, context, table, kept, existing);
 	const columns = kept
 		.map(({ column }) => columnNameOf(column, dialect))
-		.filter((column) => !existing.has(foldOf(column, postgres)))
+		.filter(
+			(column) => !existing.has(foldOf(column, postgres)) && !moved.has(column),
+		)
 		.map(
 			(column) =>
 				`ALTER TABLE ${quote(name)} ADD COLUMN ${quote(column)} text;`,
@@ -1577,6 +1626,16 @@ function migrateOf(
 		const schema = (context as { readonly schema?: unknown }).schema;
 		const dialect = db.dialect as DdlDialect;
 		const fields = lockedKeysOf(context.entity);
+		const copyOf = (key: string, what: (typeof KEPT)[number] = "folded") => {
+			const property = (what === "folded" ? textOfTable : searchOfTable)
+				.get(table)
+				?.columns.get(key);
+			const column =
+				property === undefined ? undefined : columnsOf(table)[property];
+			return column === undefined
+				? undefined
+				: { column: columnNameOf(column, dialect) };
+		};
 		const against = (
 			has: readonly string[],
 			indexes: readonly TableIndex[],
@@ -1593,6 +1652,7 @@ function migrateOf(
 				file: migrations !== "apply",
 				columns,
 				existing: has,
+				copyOf,
 				plan,
 				...(context.scope === undefined ? {} : { scope: context.scope.key }),
 				...(schema === undefined
@@ -1663,6 +1723,7 @@ function migrateOf(
 			).length === 0
 		)
 			statements.push(sequencesDdlOf(postgres));
+		const moved = new Set<string>();
 		if (!applied && !fresh.has(label)) {
 			const changes = await shielded(context.name, "migrate", async () =>
 				against(
@@ -1674,13 +1735,14 @@ function migrateOf(
 			statements.push(...changes.statements);
 			notes.push(...changes.notes);
 			undone.push(...changes.undone);
+			for (const each of changes.moved) moved.add(each);
 			for (const each of changes.created) indexed.add(each);
 		}
 		// The indexes over the folded text, which take as long as the table is big.
 		const slow: string[] = [];
 		if (!fresh.has(label)) {
 			const folded = await shielded(context.name, "migrate", () =>
-				foldedStatementsOf(settings, db, context),
+				foldedStatementsOf(settings, db, context, moved),
 			);
 			statements.unshift(...folded.before);
 			statements.push(...folded.columns);
