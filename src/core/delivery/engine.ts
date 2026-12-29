@@ -533,13 +533,15 @@ export function deliveryEngineOf(
 			if (!(await end(pass, row, "done", removableAt))) return lost();
 			warnOverdue(claimed);
 			report.done++;
-			log(
-				"debug",
-				"delivery-done",
-				row,
-				started,
-				target.sentTo === undefined ? {} : { sentTo: target.sentTo },
-			);
+			// Of a scheduled job, the counts its answer gave.
+			const summary =
+				scheduleOf(row) !== undefined && typeof outcome === "object"
+					? outcome
+					: undefined;
+			log("debug", "delivery-done", row, started, {
+				...(target.sentTo === undefined ? {} : { sentTo: target.sentTo }),
+				...(summary ? { summary } : {}),
+			});
 			return;
 		}
 		const { error } = failure;

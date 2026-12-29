@@ -582,6 +582,20 @@ function checkUpdate(
 	}
 }
 
+/**
+ * Whether a key of `entity` is one `clear: "empty"` reads `""` for: optional,
+ * and of a single value. A key of a record plugin is taken for one.
+ */
+function takesEmpty(entity: Decl, key: string, scope: Scope): boolean {
+	const field = fieldsOfDecl(entity)?.[key];
+	if (!field) return true;
+	if (!field.optional || field.list) return false;
+	if (field.kind === "type") {
+		return scope.decls.get(field.type)?.kind !== "blueprint";
+	}
+	return field.kind === "enum" || field.kind === "file";
+}
+
 /** The keys of an entity declaration: identity, fields and the keys of its plugins. */
 export function entityKeysOf(decl: Decl): string[] {
 	const plugins = Array.isArray(decl.spec.plugins) ? decl.spec.plugins : [];
@@ -758,6 +772,21 @@ function checkGenericUseCase(
 					? "ownerId"
 					: undefined
 			: undefined;
+		const omitted: unknown[] = Array.isArray(options?.omit) ? options.omit : [];
+		if (
+			options?.clear === "empty" &&
+			!changeKeysOf(entity).some(
+				(key) =>
+					key !== scopeKey &&
+					!omitted.includes(key) &&
+					takesEmpty(entity, key, scope),
+			)
+		) {
+			invalid(
+				"clear",
+				`"clear": "empty" needs an optional change key of "${entity.name}" that holds a single value.`,
+			);
+		}
 		checkUpdate(entity, ownerKey, scopeKey, scope, (key, message) =>
 			issues.push(
 				issue(
@@ -824,6 +853,9 @@ function checkGenericUseCase(
 		}
 		if (key === "as" && !(typeof value === "string" && isIdentifier(value))) {
 			invalid(key, '"as" must be an identifier: the key of the response.');
+		}
+		if (key === "clear" && value !== "null" && value !== "empty") {
+			invalid(key, '"clear" must be "null" or "empty".');
 		}
 		if (key === "attempts") {
 			const problem =
