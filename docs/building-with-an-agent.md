@@ -40,8 +40,10 @@ Codex reads the `.codex/config.toml` of a project only once you trust the projec
 1. In the project, run `bunx @afora/cli init --agent codex`.
 2. Start `codex` there and trust the project when it asks.
 3. Type `/mcp`: the server `afora` is listed, with its tools.
-4. Ask for a small application, such as "with afora, notes with a title, created and listed over HTTP". The first calls are `afora_spec_read` and `afora_catalog`, then one `afora_spec_write`, and `afora.json` and the generated code are there.
+4. Ask for a small application, such as "with afora, notes with a title, created and listed over HTTP". The request has HTTP routes, so the instructions `init` wrote send the agent to `afora_from_contract` first, after `afora_spec_read` at most, and then to a write of what it drafted. At the end `afora.json` and the generated code are there.
 5. Run `bun run afora:check`: it exits `0`.
+
+A version that is not on npm yet is tried from a checkout of afora, with `bash scripts/codex-session.sh`: it builds the packages, makes a project outside the repository that runs them, and prints these steps with a `session.md` to fill in.
 
 ### By hand
 
@@ -76,7 +78,7 @@ Ask in domain terms: "a blog with users who sign up with an email and a password
 | 5 | `generate: true` on the write, or `afora_generate` | The TypeScript, written into `output.dir`, and the type errors of the generated files, which the agent fixes in the spec. |
 | 6 | `afora_diagram` | The entities, the operations or the events as a Mermaid or PlantUML diagram, to show what the change did. |
 
-A refused write answers every issue, each with a path and a stable `code`; `afora_spec_validate` gives them for a draft, without writing. A write repairs what has one safe fix, such as a repository with the name of another declaration, and says what it changed under `repaired` ([Fixes](reference/spec-issue-codes.md#fixes)). When a whole write changed one declaration only, the answer says in one line (`hint`) that `afora_spec_upsert` does it without sending the rest.
+A refused write answers every issue, each with a path and a stable `code`; `afora_spec_validate` gives them for a draft, without writing. A write repairs what has one safe fix, such as a repository with the name of another declaration, and says what it changed under `repaired` ([Fixes](reference/spec-issue-codes.md#fixes)). When a whole write changed one declaration only, the answer says in one line (`hint`) that `afora_spec_upsert` does it without sending the rest. When the whole write creates a spec with six or more use cases that declare a `route`, the line says that `afora_from_contract` drafts one from a route table, for next time.
 
 Each write also answers `guarantees`, which compares the spec before and after: `lost` lists an owner, an access, a transaction, a 409 or a masked field the change drops, or a token or a link that now lives longer, and `added` what it brings. A patch (`ops`) that loses one is not written until the agent sends those lines back in `accept`, so a guarantee goes on purpose and not as a side effect. The other writes only report it, so read `lost` in a review. It compares what the spec declares and does not run it: a check in your own code, or one of a key that an earlier step set in a related entity or in a child loaded with `include`, is not told, so a change to the steps before a check deserves a look at `added` too ([what it compares](../packages/mcp/README.md)).
 
