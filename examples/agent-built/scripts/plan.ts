@@ -6,6 +6,7 @@
 import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import type { FormulasVariant } from "../eval/contract.ts";
 import {
 	BRIEFS_TEXT,
 	type BriefVersion,
@@ -33,6 +34,8 @@ export interface Plan {
 	/** What an afora run is given: `full` (guide and catalog in the system prompt), `lean` (guide), `code` (guide, in code mode), `cold` (only the server's instructions, and the brief with one line) or `contract` (the server's instructions and a few lines: the route table is compiled). */
 	readonly context: Context;
 	readonly maxTurns: number;
+	/** The variants of each afora run (`--formulas`); `on` alone unless `off` is asked for. */
+	readonly formulas: readonly FormulasVariant[];
 	/** How many runs are made at the same time. */
 	readonly parallel: number;
 	readonly dryRun: boolean;
@@ -50,7 +53,9 @@ export interface Job {
 	readonly model: string;
 	readonly brief: BriefVersion;
 	readonly db: Db;
-	/** 1 to `runs`, within its side, model, brief and database. */
+	/** An afora run without formulas; absent, it has them. */
+	readonly formulas?: "off";
+	/** 1 to `runs`, within its side, model, brief, database and variant. */
 	readonly index: number;
 }
 
@@ -70,7 +75,7 @@ function positive(name: string, value: string): number {
 	return number;
 }
 
-export const USAGE = `Usage: bun scripts/eval.ts [--runs 20] [--models claude-opus-5-5,claude-sonnet-5-5] [--briefs 2,3] [--db memory|sqlite|memory,sqlite] [--sides afora,baseline] [--effort high] [--context full|lean|code|cold|contract] [--max-turns 60] [--parallel 4] --budget <usd> [--run-cost <usd>] [--dry-run] [--no-eval]`;
+export const USAGE = `Usage: bun scripts/eval.ts [--runs 20] [--models claude-opus-5-5,claude-sonnet-5-5] [--briefs 2,3] [--db memory|sqlite|memory,sqlite] [--sides afora,baseline] [--effort high] [--context full|lean|code|cold|contract] [--max-turns 60] [--formulas on|off|on,off] [--parallel 4] --budget <usd> [--run-cost <usd>] [--dry-run] [--no-eval]`;
 
 /**
  * The plan of `args` (the arguments after the script). Defaults: 20 runs,
@@ -93,6 +98,7 @@ export function planOf(
 			effort: { type: "string" },
 			context: { type: "string", default: "full" },
 			"max-turns": { type: "string", default: "60" },
+			formulas: { type: "string", default: "on" },
 			parallel: { type: "string", default: "4" },
 			budget: { type: "string" },
 			"run-cost": { type: "string" },
@@ -144,6 +150,23 @@ export function planOf(
 	}
 	if (sides.length === 0) throw new Error("--sides needs at least one side.");
 	const unique = <T>(items: readonly T[]) => [...new Set(items)];
+	const formulas = unique(list(values.formulas));
+	if (
+		formulas.length === 0 ||
+		formulas.some((value) => value !== "on" && value !== "off")
+	) {
+		throw new Error(
+			`--formulas takes on, off or on,off, not "${values.formulas}".`,
+		);
+	}
+	if (
+		formulas.includes("off") &&
+		(values.context !== "full" || briefs.some((brief) => brief < 6))
+	) {
+		throw new Error(
+			"--formulas off is for briefs 6 to 8 with --context full only.",
+		);
+	}
 	const budget = budgetLimit(values.budget, env);
 	const runCost =
 		values["run-cost"] === undefined
@@ -158,6 +181,7 @@ export function planOf(
 		effort: effort as ModelOptions["effort"],
 		context: values.context,
 		maxTurns: positive("max-turns", values["max-turns"]),
+		formulas: formulas as FormulasVariant[],
 		parallel: positive("parallel", values.parallel),
 		dryRun: values["dry-run"],
 		evaluate: !values["no-eval"],
@@ -178,8 +202,14 @@ export function jobsOf(plan: Plan): Job[] {
 			for (const db of plan.dbs) {
 				const made: Job[] = [];
 				for (const side of plan.sides) {
-					for (let index = 1; index <= plan.runs; index++) {
-						made.push({ side, model, brief, db, index });
+					// the baseline has no variant
+					const variants: readonly FormulasVariant[] =
+						side === "afora" ? plan.formulas : ["on"];
+					for (const variant of variants) {
+						const off = variant === "off" ? { formulas: "off" as const } : {};
+						for (let index = 1; index <= plan.runs; index++) {
+							made.push({ side, model, brief, db, index, ...off });
+						}
 					}
 				}
 				// a stable sort: the sides keep their order within an index
@@ -191,10 +221,11 @@ export function jobsOf(plan: Plan): Job[] {
 	return jobs;
 }
 
-/** The directory name of a job: `<stamp>-<model>-b<brief>-<db>-<index>`. */
+/** The directory name of a job: `<stamp>-<model>-b<brief>-<db>-<index>`, with `-noformulas` before the index of a run without them. */
 export function jobName(job: Job, stamp: string): string {
 	const model = job.model.toLowerCase().replace(/[^a-z0-9.-]+/g, "-");
-	return `${stamp}-${model}-b${job.brief}-${job.db}-${job.index}`;
+	const variant = job.formulas === "off" ? "-noformulas" : "";
+	return `${stamp}-${model}-b${job.brief}-${job.db}${variant}-${job.index}`;
 }
 
 /** The group of a job: the runs a budget admits together (scripts/budget.ts). */
@@ -416,6 +447,9 @@ export function planText(
 		`  db       ${plan.dbs.join(", ")}`,
 		`  sides    ${plan.sides.join(", ")}`,
 		`  effort   ${plan.effort}, at most ${plan.maxTurns} turns per afora run, ${plan.parallel} runs at a time`,
+		...(plan.formulas.includes("off")
+			? [`  formulas ${plan.formulas.join(", ")} (afora runs)`]
+			: []),
 		...budgetLines(plan),
 		...(build ? [`  build    ${build}`] : []),
 		`  context  ${plan.context} (afora runs: ${CONTEXT_TEXT[plan.context]})`,

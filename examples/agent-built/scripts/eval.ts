@@ -6,7 +6,8 @@
  *   bun scripts/eval.ts --runs 20 --models claude-opus-5-5,claude-sonnet-5-5 --briefs 2,3 [--db sqlite] --budget 100
  *   bun scripts/eval.ts ... --dry-run    # prints the plan and a token estimate, calls nothing
  *
- * --models also takes openrouter:<vendor>/<model> (scripts/openrouter.ts, with
+ * --formulas on,off makes each afora run of briefs 6 to 8 with and without
+ * formulas (`on` alone by default). --models also takes openrouter:<vendor>/<model> (scripts/openrouter.ts, with
  * --run-cost). Without ANTHROPIC_API_KEY (or ANTHROPIC_AUTH_TOKEN) for a
  * Claude model, or OPENROUTER_API_KEY for an openrouter: one, it exits 1 before
  * any run, unless --dry-run. A run that hits an API error is retried from scratch
@@ -192,7 +193,10 @@ async function rowsOf(plan: Plan): Promise<PlanRow[]> {
 					side,
 					brief,
 					db,
-					runs: plan.runs * plan.models.length,
+					runs:
+						plan.runs *
+						plan.models.length *
+						(side === "afora" ? plan.formulas.length : 1),
 					estimate: estimateRun(shape),
 				});
 			}
@@ -266,6 +270,7 @@ export async function makeRun(
 		maxTurns: plan.maxTurns,
 		context: plan.context ?? "full",
 		budget,
+		...(job.formulas ? { formulas: job.formulas } : {}),
 	};
 	for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
 		try {

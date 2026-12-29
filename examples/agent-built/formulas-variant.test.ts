@@ -7,7 +7,9 @@ import { formulasUsedIn, withoutFormulas } from "./eval/contract.ts";
 import { metaOf } from "./eval/run.ts";
 import { Budget } from "./scripts/budget.ts";
 import { buildAgentRun, systemPrompt } from "./scripts/build-with-agent.ts";
+import { makeRun } from "./scripts/eval.ts";
 import { connectMcp, type McpSession } from "./scripts/mcp.ts";
+import { jobName, jobsOf, planOf, reservationsOf } from "./scripts/plan.ts";
 import { agentInstructions } from "./scripts/prompts.ts";
 import { replay } from "./scripts/replay.ts";
 
@@ -256,7 +258,73 @@ describe("the variant without formulas", () => {
 		expect(await readFile(join(off.dir, "prompts.md"), "utf8")).toContain(
 			"Formulas are not available",
 		);
+		// and the job of a plan carries it to the run
+		const job = {
+			side: "afora" as const,
+			model: "claude-sonnet-5-5",
+			brief: 6 as const,
+			db: "memory" as const,
+			formulas: "off" as const,
+			index: 1,
+		};
+		const root = join(TMP, "made");
+		await makeRun(
+			client(),
+			{ effort: "high", maxTurns: 3 },
+			job,
+			"job",
+			new Budget(1),
+			{ root },
+		);
+		expect((await metaOf(join(root, "runs/job"))).formulas).toBe("off");
+
 		expect(old.json.formulas).toBeUndefined();
 		expect(old.json.formulasUsed).toBeUndefined();
+	});
+});
+
+describe("--formulas", () => {
+	const args = (...more: string[]) =>
+		planOf(["--runs=2", "--briefs=6,7", ...more], {});
+
+	test("is on alone by default, and each run of a plan has a name of its own (#699)", () => {
+		expect(args().formulas).toEqual(["on"]);
+		const plan = args("--formulas=on,off");
+		const jobs = jobsOf(plan);
+		// two afora variants and one baseline, per brief and index
+		expect(jobs.length).toBe(2 * 2 * 3);
+		// the two sides have a parent directory each
+		const names = jobs.map((job) => `${job.side}/${jobName(job, "s")}`);
+		expect(new Set(names).size).toBe(names.length);
+		expect(names.filter((name) => name.includes("-noformulas-")).length).toBe(
+			4,
+		);
+		expect(jobs.filter((job) => job.side === "baseline")).toEqual(
+			jobsOf(args()).filter((job) => job.side === "baseline"),
+		);
+		// a group holds both variants and the baseline
+		const [group = 0] = reservationsOf(jobs).values();
+		const [alone = 0] = reservationsOf(jobsOf(args())).values();
+		expect(reservationsOf(jobs).size).toBe(4);
+		expect(group).toBeGreaterThan(alone);
+	});
+
+	test("off is refused with briefs 1 to 5 and with another context (#699)", () => {
+		for (const refused of [
+			["--briefs=2", "--formulas=off"],
+			["--briefs=2,6", "--formulas=on,off"],
+			["--context=cold", "--formulas=off"],
+			["--context=contract", "--formulas=on,off"],
+			["--context=code", "--formulas=off"],
+			["--context=lean", "--formulas=off"],
+			["--formulas=no"],
+			["--formulas="],
+		]) {
+			expect(() => args(...refused)).toThrow("--formulas");
+		}
+		// and `on` with any of them
+		expect(planOf(["--briefs=2", "--context=cold"], {}).formulas).toEqual([
+			"on",
+		]);
 	});
 });
