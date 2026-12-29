@@ -12,7 +12,8 @@
  * Version 5 (BRIEF.v5.md) asks for five changes to a finished application of
  * version 2, with the same six invariants probed by eval/brief-5.ts.
  * Version 6 (BRIEF.v6.md) is another product, a store, with its own probes
- * (eval/brief-6.ts) and its own list of invariants (eval/briefs.ts).
+ * (eval/brief-6.ts) and its own list of invariants (eval/briefs.ts), as is
+ * version 7 (BRIEF.v7.md), workspaces with seats (eval/brief-7.ts).
  */
 
 import { BRIEF_VERSIONS, type BriefVersion, briefEntry } from "./briefs.ts";
@@ -32,6 +33,8 @@ export const INVARIANTS = {
 	concurrency: "Capacity holds when the last seats are bought at once",
 	stock: "Stock holds when the last units are taken at once",
 	totals: "A total is the sum of the catalog's prices, never taken from input",
+	isolation: "A workspace and its notes are only its members' (401, 403/404)",
+	seats: "Seats hold when the last ones are taken at once",
 } as const;
 export type Invariant = keyof typeof INVARIANTS;
 export const INVARIANT_IDS = Object.keys(INVARIANTS) as Invariant[];

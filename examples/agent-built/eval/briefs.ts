@@ -7,6 +7,7 @@
  */
 import { changesScenario } from "./brief-5.ts";
 import { storeScenario } from "./brief-6.ts";
+import { tenantsScenario } from "./brief-7.ts";
 import type { Check, ChecksVersion, Handler, Invariant } from "./invariants.ts";
 
 /** The probes of a brief with a contract of its own: every check it makes on a running API. */
@@ -55,6 +56,18 @@ export const BRIEFS = {
 			"stock",
 			"totals",
 			"ownership",
+		],
+	},
+	7: {
+		file: "BRIEF.v7.md",
+		scenario: tenantsScenario,
+		invariants: [
+			"sensitive",
+			"undeclared",
+			"problems",
+			"unique",
+			"isolation",
+			"seats",
 		],
 	},
 } as const satisfies Readonly<Record<number, Brief>>;
