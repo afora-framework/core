@@ -522,6 +522,16 @@ export const mysqlDialect: SqlDialect = {
 		return rows.map((row) => String(row.name));
 	},
 	// By the name as it is compared.
+	async columnTypes(db, table, schema) {
+		const rows = await rowsOfQuery(
+			db,
+			sql`select column_name as name, column_type as type from information_schema.columns where table_schema = ${schemaNamed(schema)} and table_name = ${table}`,
+		);
+		return new Map(
+			rows.map((row) => [String(row.name).toLowerCase(), String(row.type)]),
+		);
+	},
+	// By the name as it is compared.
 	async textColumns(db, table, schema) {
 		const rows = await rowsOfQuery(
 			db,

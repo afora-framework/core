@@ -298,6 +298,11 @@ for (const { name: server, url } of MYSQL_SERVERS) {
 			expect(named).not.toContain("legacy");
 			expect(named).not.toContain("legacy_folded");
 			expect(named).not.toContain("legacy_folded_pending");
+			// The copy of the renamed key is renamed with it, none left behind.
+			expect(named).toContain("title_folded");
+			expect(named).not.toContain("name_folded");
+			expect(named).not.toContain("name_folded_pending");
+			expect((indexes as string[]).join()).not.toContain("name_folded");
 			expect(indexes).toContain("person person_email_unique 0 1 email");
 			expect(indexes).toContain("person person_code_unique 0 1 code");
 			expect((indexes as string[]).join()).not.toContain("person_nick_unique");
@@ -520,6 +525,75 @@ for (const { name: server, url } of MYSQL_SERVERS) {
 			} finally {
 				await rm(folder, { recursive: true, force: true });
 			}
+		});
+
+		it("drops the folded copy of a renamed key that is no text now (#681)", async () => {
+			await seededPeople(scratch.pool);
+			const app = appOf(scratch.pool, {
+				tables: {
+					Person: drizzleTableOf(PersonV2, {
+						dialect: "mysql",
+						text: ["email"],
+					}),
+				},
+				entities: { Person: PersonV2 },
+			});
+			await app.migrate({
+				mode: "apply",
+				lock: lockOf({ Person: PersonV1 }),
+				destructive: true,
+			});
+			const [columns] = await schemaOf(scratch.pool);
+			const named = (columns as string[]).join();
+			expect(named).not.toContain("name_folded");
+			expect(named).not.toContain("title_folded");
+			expect(
+				await rowsOf(scratch.pool, "select title from person order by id"),
+			).toEqual([1, 2, 3].map((index) => ({ title: `Ána ${index}` })));
+		});
+
+		it("refuses a unique key over a column that is longtext, and says what to do (#681)", async () => {
+			await clear(scratch.pool);
+			const note = (unique: readonly string[], max?: number): Any =>
+				class extends entityOf(
+					blueprintOf((ctx) => ({
+						bio: max === undefined ? ctx.string : ctx.string({ max }),
+					})),
+					{ name: "Note", unique: unique as never },
+				) {};
+			const [Before, After] = [note([]), note(["bio"])];
+			const appWith = (entity: Any) =>
+				appOf(scratch.pool, {
+					tables: { Note: drizzleTableOf(entity, { dialect: "mysql" }) },
+					entities: { Note: entity },
+				});
+			await appWith(Before).migrate({ mode: "apply" });
+			const insert = (id: string, bio: string) =>
+				scratch.pool.query(
+					"insert into note (id, createdAt, bio) values (?, '2026-01-01', ?)",
+					[id, bio],
+				);
+			await insert("1", "a".repeat(300));
+			const before = await schemaOf(scratch.pool);
+			const evolved = () =>
+				appWith(After).migrate({
+					mode: "apply",
+					lock: lockOf({ Note: Before }),
+				});
+			const error = await failureOf(evolved());
+			expect(error?.details?.reason, String(error)).toContain("longtext");
+			expect(await schemaOf(scratch.pool)).toEqual(before);
+			const statement = /ALTER TABLE .*?;/.exec(error.details.reason)?.[0];
+			expect(statement).toContain("MODIFY `bio` varchar(255)");
+			// A value too long for the column stops the change.
+			await expect(scratch.pool.query(statement as string)).rejects.toThrow();
+			expect(await schemaOf(scratch.pool)).toEqual(before);
+			await scratch.pool.query("update note set bio = 'a'");
+			await scratch.pool.query(statement as string);
+			await evolved();
+			await insert("2", "A");
+			await insert("3", "a ");
+			await expect(insert("4", "a")).rejects.toThrow();
 		});
 
 		it("empties the folded copy of a key that is encrypted now (#681)", async () => {

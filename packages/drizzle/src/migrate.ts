@@ -118,6 +118,30 @@ interface Migration {
 	readonly undone: readonly string[];
 	/** The names of the indexes created. */
 	readonly created: readonly string[];
+	/** What the copies of renamed keys do to the columns and indexes. */
+	readonly copies: CopyChanges;
+}
+
+/** The names that go when a copy of text moves with its key: the new one, or none. */
+interface CopyChanges {
+	readonly columns: Map<string, string | undefined>;
+	readonly indexes: Map<string, string | undefined>;
+}
+
+/** `names` as they are once `changes` have run, compared by `fold`. */
+function renamedIn(
+	names: readonly string[],
+	changes: ReadonlyMap<string, string | undefined>,
+	fold: (name: string) => string,
+): string[] {
+	const by = new Map(
+		[...changes].map(([from, to]) => [fold(from), to] as const),
+	);
+	return names.flatMap((name) => {
+		if (!by.has(fold(name))) return [name];
+		const to = by.get(fold(name));
+		return to === undefined ? [] : [to];
+	});
 }
 
 /** The input of `migrationOf`: one table as declared and as the database has it. */
@@ -138,6 +162,12 @@ interface MigrationInput {
 	readonly fields?: ReadonlySet<string>;
 	/** The SQL names of the columns the table has in the database. */
 	readonly existing: readonly string[];
+	/** Their SQL types, by the name as compared, where a unique key depends on it. */
+	readonly types?: ReadonlyMap<string, string>;
+	/** The column and the index of the folded text the table declares for `key`. */
+	readonly copyOf?: (
+		key: string,
+	) => { readonly column: string; readonly index: string } | undefined;
 	readonly plan: MigrationPlan;
 	/** The key of the scope of the repository, whose column makes each unique key unique within a tenant. */
 	readonly scope?: string;
@@ -372,6 +402,9 @@ function migrationOf(input: MigrationInput): Migration {
 	const notes: string[] = [];
 	const undone: string[] = [];
 	const uniques = uniqueKeysOf(input);
+	const copies: CopyChanges = { columns: new Map(), indexes: new Map() };
+	/** The name a renamed column has in the database, by its new one. */
+	const renamed = new Map<string, string>();
 	const skip = (change: string) =>
 		notes.push(
 			`${change} is left to the upgrade on read and the backfill, or a migration of your own.`,
@@ -458,6 +491,41 @@ function migrationOf(input: MigrationInput): Migration {
 			].join(", ")};`,
 		);
 	};
+	/*
+	 * Over a column longer than an index takes, MySQL makes no unique key and
+	 * MariaDB one of hashes, without saying: the column is changed first.
+	 */
+	const assertUniqueTakes = (on: readonly string[]) => {
+		let characters = 0;
+		for (const name of on) {
+			const type = input.types?.get(fold(renamed.get(fold(name)) ?? name));
+			if (type === undefined) continue;
+			characters += Number(/^(?:var)?char\((\d+)\)/i.exec(type)?.[1] ?? 0);
+			if (!/^(?:(?:tiny|medium|long)?(?:text|blob)|json)/i.test(type)) continue;
+			refuseType(name, `is ${type}`);
+		}
+		// 4 bytes a character, of the 3072 of an index.
+		if (characters > 768)
+			refuseType(
+				on.at(-1) as string,
+				`and those with it take ${characters} characters`,
+			);
+	};
+	const refuseType = (name: string, why: string): never => {
+		const key = [...names].find(([, each]) => fold(each) === fold(name))?.[0];
+		const column = columns[key as string] as Column;
+		const declared = column.getSQLType();
+		const change = isFilled(column)
+			? definitionOf(input, column)
+			: `${declared}${column.notNull ? " NOT NULL" : ""}`;
+		return invalid(
+			`The column "${name}" of the table "${input.table}" ${why}, so MySQL makes no unique key over it and MariaDB one of hashes. ${
+				/^varchar/i.test(declared)
+					? `Change it first, with a migration of your own: ALTER TABLE ${table} MODIFY ${quote(name)} ${change}; It changes nothing while a stored value is longer than the column takes. Then run app.migrate again.`
+					: `Declare it as a varchar in your table, change the column with a migration of your own, then run app.migrate again.`
+			}`,
+		);
+	};
 	/** The unique keys to add, after the changes that may add their columns. */
 	const added = new Set<string>();
 	const add = (key: string) => {
@@ -516,27 +584,48 @@ function migrationOf(input: MigrationInput): Migration {
 							`ALTER TABLE ${table} RENAME COLUMN ${quote(source)} TO ${quote(to)};`,
 						);
 					} else {
-						// The generated column names the one renamed, so it is made
-						// again, in the same statement.
+						/*
+						 * The generated column names the one renamed and its copy, so
+						 * it is made again, in the same statement. The copy takes the
+						 * new name with it, or goes when the key is no text now.
+						 */
 						const index = input.indexes.find((each) =>
 							each.columns.some(
 								(column) => column !== null && fold(column) === fold(marker),
 							),
 						)?.name;
+						const copy = existing.get(fold(`${source}_folded`));
+						const next = input.copyOf?.(key);
 						statements.push(
 							`ALTER TABLE ${table} ${[
 								...(index === undefined ? [] : [`DROP INDEX ${quote(index)}`]),
 								`DROP COLUMN ${quote(marker)}`,
 								`RENAME COLUMN ${quote(source)} TO ${quote(to)}`,
-								`ADD COLUMN ${quote(marker)} ${engine.pendingDefinition?.(to, `${source}_folded`)}`,
-								...(index === undefined
+								...(copy === undefined
 									? []
-									: [`ADD KEY ${quote(index)} (${quote(marker)})`]),
+									: next === undefined
+										? [`DROP COLUMN ${quote(copy)}`]
+										: [
+												`RENAME COLUMN ${quote(copy)} TO ${quote(next.column)}`,
+												`ADD COLUMN ${quote(engine.madeName(`${next.column}_pending`))} ${engine.pendingDefinition?.(to, next.column)}`,
+												`ADD KEY ${quote(next.index)} (${quote(engine.madeName(`${next.column}_pending`))})`,
+											]),
 							].join(", ")};`,
 						);
+						copies.columns.set(marker, next && `${next.column}_pending`);
+						if (copy !== undefined) copies.columns.set(copy, next?.column);
+						if (index !== undefined) copies.indexes.set(index, next?.index);
+						existing.delete(fold(marker));
+						if (copy !== undefined) existing.delete(fold(copy));
+						if (copy !== undefined && next !== undefined) {
+							existing.set(fold(next.column), next.column);
+							const made = engine.madeName(`${next.column}_pending`);
+							existing.set(fold(made), made);
+						}
 					}
 					existing.delete(fold(source));
 					existing.set(fold(to), to);
+					renamed.set(fold(to), source);
 					uniques.rename(source, to);
 					break;
 				}
@@ -656,7 +745,9 @@ function migrationOf(input: MigrationInput): Migration {
 			invalid(
 				`"${key}" is a unique key of ${plan.entity}, but the table "${input.table}" has no column "${on.at(-1)}": add it before its unique index.`,
 			);
-		statements.push(...uniques.add(on));
+		const made = uniques.add(on);
+		if (made.length > 0) assertUniqueTakes(on);
+		statements.push(...made);
 	}
 	if (!transactional) statements.push(...drops);
 	for (const name of uniques.kept)
@@ -695,7 +786,7 @@ function migrationOf(input: MigrationInput): Migration {
 				`When another entity over the same table adds ${lacking.length === 1 ? "it" : "them"}, migrate that one first, with entities: ["<its name>"].`,
 			].join(" "),
 		);
-	return { statements, notes, undone, created: uniques.created };
+	return { statements, notes, undone, created: uniques.created, copies };
 }
 
 /**
@@ -1107,11 +1198,18 @@ async function assertKeepsText(
 	table: DrizzleTable,
 	kept: readonly KeptColumn[],
 	existing: ReadonlySet<string>,
+	copies: CopyChanges,
 ): Promise<void> {
 	if (kept.length === 0) return;
 	const engine = dialectOfTable(table);
 	const name = getTableName(table);
 	const texts = await engine.textColumns(db, name);
+	// A copy a plan renames is looked at under the name it takes.
+	for (const [from, to] of copies.columns) {
+		const nullable = texts.get(engine.foldName(from));
+		if (to !== undefined && nullable !== undefined)
+			texts.set(engine.foldName(to), nullable);
+	}
 	for (const { column, key, what } of kept) {
 		const own = columnNameOf(column, db.dialect as DdlDialect);
 		const stored = engine.foldName(own);
@@ -1149,6 +1247,8 @@ async function foldedStatementsOf(
 	// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
 	db: any,
 	context: RepositoryContext,
+	/** What a plan does first to the copies of the keys it renames. */
+	copies: CopyChanges = { columns: new Map(), indexes: new Map() },
 ): Promise<FoldedStatements> {
 	const table = tableOf(settings, context);
 	const kept = keptOfTable(settings, context, table);
@@ -1168,7 +1268,11 @@ async function foldedStatementsOf(
 	const derives = textOfTable.has(table);
 	if (kept.length === 0 && !derives && encrypted.length === 0) return none;
 	const existing = new Set(
-		(await engine.existingColumns(db, name)).map((each) => foldName(each)),
+		renamedIn(
+			await engine.existingColumns(db, name),
+			copies.columns,
+			foldName,
+		).map((each) => foldName(each)),
 	);
 	if (existing.size === 0) return none;
 	const { dialect } = settings;
@@ -1194,7 +1298,8 @@ async function foldedStatementsOf(
 			),
 	);
 	const derived = derives || made.size > 0;
-	if (derives) await assertKeepsText(db, context, table, kept, existing);
+	if (derives)
+		await assertKeepsText(db, context, table, kept, existing, copies);
 	const columns = kept
 		.filter(
 			({ column }) => !existing.has(foldName(columnNameOf(column, dialect))),
@@ -1214,8 +1319,10 @@ async function foldedStatementsOf(
 			`ALTER TABLE ${quote(name)} ADD COLUMN ${quote(marker)} ${engine.pendingDefinition?.(columnNameOf(source, dialect), folded)};`,
 		);
 	}
-	const taken = (await engine.existingIndexes(db, name)).map(
-		(index) => index.name,
+	const taken = renamedIn(
+		(await engine.existingIndexes(db, name)).map((index) => index.name),
+		copies.indexes,
+		foldName,
 	);
 	const has = new Set(taken.map((index) => foldName(index)));
 	const indexes = new Set(
@@ -1483,10 +1590,22 @@ function migrateOf(
 		const schema = (context as { readonly schema?: unknown }).schema;
 		const dialect = db.dialect as DdlDialect;
 		const fields = lockedKeysOf(context.entity);
+		const copyOf = (key: string) => {
+			const folded = textOfTable.get(table)?.columns.get(key);
+			const column =
+				folded === undefined ? undefined : columnsOf(table)[folded];
+			return column === undefined
+				? undefined
+				: {
+						column: columnNameOf(column, dialect),
+						index: engine.madeName(pendingNameOf(name, key, "folded")),
+					};
+		};
 		const against = (
 			has: readonly string[],
 			indexes: readonly TableIndex[],
 			taken: readonly string[],
+			types?: ReadonlyMap<string, string>,
 		) =>
 			migrationOf({
 				table: name,
@@ -1499,6 +1618,8 @@ function migrateOf(
 				file: migrations !== "apply",
 				columns,
 				existing: has,
+				...(types === undefined ? {} : { types }),
+				copyOf,
 				plan,
 				...(context.scope === undefined ? {} : { scope: context.scope.key }),
 				...(schema === undefined
@@ -1569,14 +1690,17 @@ function migrateOf(
 			).length === 0
 		)
 			statements.push(sequencesDdlOf(engine));
+		let copies: CopyChanges | undefined;
 		if (!applied && !fresh.has(label)) {
 			const changes = await shielded(context.name, "migrate", async () =>
 				against(
 					existing,
 					await engine.existingIndexes(db, name),
 					await engine.namesTaken(db),
+					await engine.columnTypes?.(db, name),
 				),
 			);
+			copies = changes.copies;
 			statements.push(...changes.statements);
 			notes.push(...changes.notes);
 			undone.push(...changes.undone);
@@ -1586,7 +1710,7 @@ function migrateOf(
 		const slow: string[] = [];
 		if (!fresh.has(label)) {
 			const folded = await shielded(context.name, "migrate", () =>
-				foldedStatementsOf(settings, db, context),
+				foldedStatementsOf(settings, db, context, copies),
 			);
 			statements.unshift(...folded.before);
 			statements.push(...folded.columns);

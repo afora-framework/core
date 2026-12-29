@@ -339,6 +339,16 @@ export interface SqlDialect {
 		table: string,
 		schema?: string,
 	): Promise<ReadonlyMap<string, boolean>>;
+	/**
+	 * The SQL type of each column of `table`, by name as compared: only where a
+	 * unique key over a column of another type would not be the one declared.
+	 */
+	readonly columnTypes?: (
+		// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
+		db: any,
+		table: string,
+		schema?: string,
+	) => Promise<ReadonlyMap<string, string>>;
 	/** The names the tables and the indexes of the current schema have. */
 	// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
 	namesTaken(db: any): Promise<string[]>;
