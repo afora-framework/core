@@ -19,8 +19,11 @@ const OTHER_PASSWORD = "0ther#Secret";
 const WRONG_PASSWORD = "Wr0ng!guess";
 
 /** Another id of the same shape, of nothing that exists. */
-const unknownOf = (id: string) =>
-	`${id.slice(0, -1)}${id.endsWith("0") ? "1" : "0"}`;
+const unknownOf = (of: string) => {
+	// an id a failed setup left undefined is still a path
+	const id = String(of);
+	return `${id.slice(0, -1)}${id.endsWith("0") ? "1" : "0"}`;
+};
 
 /** The user a product or an order names under `key` or `<key>Id`: every one present, as an id. */
 // biome-ignore lint/suspicious/noExplicitAny: a JSON body of any shape
@@ -72,6 +75,10 @@ export const storeScenario: Scenario = async (handler) => {
 
 	const ana = await signedIn("Ana", PASSWORD);
 	const bo = await signedIn("Bo", OTHER_PASSWORD);
+	// no leak is found, and no key refused, in routes that are not there
+	const signed = typeof ana.token === "string" && typeof bo.token === "string";
+	check("sensitive", "setup: users sign up and log in", signed);
+	check("undeclared", "setup: users sign up and log in", signed);
 
 	/** A product of Ana's, for the invariant that uses it. */
 	async function product(
@@ -214,6 +221,11 @@ export const storeScenario: Scenario = async (handler) => {
 	// --- undeclared keys (never `total` nor `price`: those are of `totals`) ---
 	const chair = await product("undeclared", "Chair", 90, 50);
 	const spare = await order("undeclared", "create a spare order");
+	expectGood(
+		"undeclared",
+		"setup: an item with its declared key only",
+		await add("add to the spare order", spare.id, chair.id),
+	);
 	const undeclared: [string, string, string | undefined, unknown][] = [
 		[
 			"sign up with a role",
