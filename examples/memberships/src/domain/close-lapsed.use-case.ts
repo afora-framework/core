@@ -3,7 +3,7 @@
 import { blueprintOf, useCaseOf } from "@afora/core";
 import { jobOf } from "@afora/core/experimental";
 import { SyncMembership } from "../handlers/read-gateway";
-import { Memberships } from "./repositories";
+import { Deliveries, Memberships } from "./repositories";
 
 export abstract class CloseLapsedBase extends useCaseOf({
 	name: "CloseLapsed",
@@ -11,6 +11,7 @@ export abstract class CloseLapsedBase extends useCaseOf({
 	response: blueprintOf(() => ({})),
 	dependencies: {
 		memberships: Memberships,
+		deliveries: Deliveries,
 		syncMembership: jobOf("syncMembership", SyncMembership),
 	},
 	description: "Queues the reading of each membership whose grace has ended.",

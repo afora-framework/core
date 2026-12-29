@@ -733,6 +733,7 @@
 			},
 			"dependencies": {
 				"memberships": "Memberships",
+				"deliveries": "Deliveries",
 				"syncMembership": "jobs.syncMembership"
 			},
 			"implementation": {

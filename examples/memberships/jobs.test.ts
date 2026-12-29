@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { MemoryGateway } from "@afora/payments/testing";
-import { worldOf } from "./harness.ts";
+import { type Json, worldOf } from "./harness.ts";
 import { Membership } from "./src/domain";
 
 type World = Awaited<ReturnType<typeof worldOf>>;
@@ -15,6 +15,21 @@ async function lapsing(world: World, name?: string) {
 	);
 	await world.drain();
 	return paid;
+}
+
+/** The stored `syncMembership` jobs, by the membership each is about. */
+async function syncJobs(world: World) {
+	const rows = [];
+	for (const status of ["pending", "done", "dead"] as const) {
+		rows.push(
+			...(await world.app.repositories.Deliveries.findMany({
+				where: { queue: "default", status },
+			})),
+		);
+	}
+	return rows
+		.filter((row) => row.target === "syncMembership")
+		.map((row) => ({ of: (row.payload as Json).membershipId as string }));
 }
 
 const statusOf = async (world: World, id: string) =>
@@ -108,5 +123,66 @@ describe("jobs and grace", () => {
 			limit: 1,
 		});
 		expect(total).toBe(501);
+	});
+
+	test("the jobs do not pile up while the gateway is down, and a dead one is replaced (#344)", async () => {
+		let down = false;
+		const world = await worldOf({
+			around: (gateway: MemoryGateway): MemoryGateway => ({
+				...gateway,
+				findSubscription: (id) => {
+					if (down) return Promise.reject(new Error("The gateway is down."));
+					return gateway.findSubscription(id);
+				},
+			}),
+		});
+		const lapsed = [
+			(await lapsing(world, "ana")).reader.id,
+			(await lapsing(world, "bia")).reader.id,
+		];
+		down = true;
+		world.advance(8 * DAY);
+		let died = 0;
+		// Four hours of ticks: longer than the ten attempts of a job take.
+		for (let tick = 0; tick < 240; tick += 1) {
+			died += (await world.drain()).dead;
+			const jobs = await syncJobs(world);
+			for (const id of lapsed) {
+				expect(jobs.filter((job) => job.of === id).length).toBe(1);
+			}
+			expect(jobs.length).toBe(2);
+			world.advance(60_000);
+		}
+		expect(died).toBeGreaterThanOrEqual(2);
+		down = false;
+		// What waits out its backoff runs within an hour; what had died is new.
+		for (let tick = 0; tick < 61; tick += 1) {
+			await world.drain();
+			world.advance(60_000);
+		}
+		for (const id of lapsed) expect(await statusOf(world, id)).toBe("ended");
+	});
+
+	test("a job that ended without closing does not hold back the next one (#344)", async () => {
+		let another = false;
+		const world = await worldOf({
+			around: (gateway: MemoryGateway): MemoryGateway => ({
+				...gateway,
+				findSubscription: async (id) => {
+					const found = await gateway.findSubscription(id);
+					return another ? { ...found, reference: "another" } : found;
+				},
+			}),
+		});
+		const { reader } = await lapsing(world);
+		// The job is done, with nothing to apply: the membership stays in grace.
+		another = true;
+		world.advance(8 * DAY);
+		await world.drain();
+		expect(await statusOf(world, reader.id)).toBe("grace");
+		another = false;
+		world.advance(60_000);
+		await world.drain();
+		expect(await statusOf(world, reader.id)).toBe("ended");
 	});
 });
