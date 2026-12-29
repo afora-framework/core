@@ -1,5 +1,13 @@
 # @afora/payments
 
+<!-- maturity:start -->
+
+[![afora: stable](https://img.shields.io/badge/afora-stable-4E7C5B)](https://github.com/afora-framework/core/blob/main/VERSIONING.md#maturity)
+
+Entries: `./std`, `./plans` experimental.
+
+<!-- maturity:end -->
+
 The contract of a payment service for [`@afora/core`](../../README.md), independent of any gateway. A use case charges, captures, refunds, starts and follows subscriptions and reads webhooks through one interface, `PaymentGateway`; the gateway behind it can change, or be replaced by one in memory in tests, without touching the use case. Ways to pay are plugins: `card` and `pix` are built in. The whole guide is in [Payments](../../docs/payments.md).
 
 ```bash

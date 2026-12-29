@@ -1,0 +1,645 @@
+{
+	"packages": {
+		"@afora/core": {
+			"owner": "Hoyasumii",
+			"entries": {
+				".": {
+					"level": "stable",
+					"next": null
+				},
+				"./client": {
+					"level": "stable",
+					"next": null
+				},
+				"./adapters": {
+					"level": "stable",
+					"next": null
+				},
+				"./experimental": {
+					"level": "experimental",
+					"next": null
+				},
+				"./steps": {
+					"level": "experimental",
+					"next": null
+				},
+				"./testing": {
+					"level": "stable",
+					"next": null
+				}
+			}
+		},
+		"@afora/ai": {
+			"owner": "Hoyasumii",
+			"entries": {
+				".": {
+					"level": "experimental",
+					"next": null
+				},
+				"./testing": {
+					"level": "experimental",
+					"next": null
+				},
+				"./anthropic": {
+					"level": "experimental",
+					"next": null
+				},
+				"./openrouter": {
+					"level": "experimental",
+					"next": null
+				},
+				"./chat": {
+					"level": "experimental",
+					"next": null
+				}
+			}
+		},
+		"@afora/cache": {
+			"owner": "Hoyasumii",
+			"entries": {
+				".": {
+					"level": "experimental",
+					"next": null
+				},
+				"./testing": {
+					"level": "experimental",
+					"next": null
+				},
+				"./std": {
+					"level": "experimental",
+					"next": null
+				}
+			}
+		},
+		"@afora/cli": {
+			"owner": "Hoyasumii",
+			"entries": {
+				".": {
+					"level": "stable",
+					"next": null
+				},
+				"./ui": {
+					"level": "stable",
+					"next": null
+				}
+			}
+		},
+		"@afora/codegen": {
+			"owner": "Hoyasumii",
+			"entries": {
+				".": {
+					"level": "stable",
+					"next": null
+				},
+				"./cli": {
+					"level": "stable",
+					"next": null
+				},
+				"./chunks": {
+					"level": "experimental",
+					"next": null
+				}
+			}
+		},
+		"@afora/content": {
+			"owner": "Hoyasumii",
+			"entries": {
+				".": {
+					"level": "experimental",
+					"next": null
+				}
+			}
+		},
+		"create-afora": {
+			"owner": "Hoyasumii",
+			"entries": {
+				".": {
+					"level": "stable",
+					"next": null
+				}
+			}
+		},
+		"@afora/drizzle": {
+			"owner": "Hoyasumii",
+			"entries": {
+				".": {
+					"level": "stable",
+					"next": null
+				}
+			}
+		},
+		"@afora/dynamodb": {
+			"owner": "Hoyasumii",
+			"entries": {
+				".": {
+					"level": "stable",
+					"next": null
+				}
+			}
+		},
+		"@afora/elysia": {
+			"owner": "Hoyasumii",
+			"entries": {
+				".": {
+					"level": "stable",
+					"next": null
+				}
+			}
+		},
+		"@afora/embed-local": {
+			"owner": "Hoyasumii",
+			"entries": {
+				".": {
+					"level": "experimental",
+					"next": null
+				},
+				"./ollama": {
+					"level": "experimental",
+					"next": null
+				},
+				"./std": {
+					"level": "experimental",
+					"next": null
+				}
+			}
+		},
+		"@afora/express": {
+			"owner": "Hoyasumii",
+			"entries": {
+				".": {
+					"level": "stable",
+					"next": null
+				}
+			}
+		},
+		"@afora/fastify": {
+			"owner": "Hoyasumii",
+			"entries": {
+				".": {
+					"level": "stable",
+					"next": null
+				}
+			}
+		},
+		"@afora/hono": {
+			"owner": "Hoyasumii",
+			"entries": {
+				".": {
+					"level": "stable",
+					"next": null
+				}
+			}
+		},
+		"@afora/lambda": {
+			"owner": "Hoyasumii",
+			"entries": {
+				".": {
+					"level": "experimental",
+					"next": null
+				}
+			}
+		},
+		"@afora/mail": {
+			"owner": "Hoyasumii",
+			"entries": {
+				".": {
+					"level": "stable",
+					"next": null
+				},
+				"./testing": {
+					"level": "stable",
+					"next": null
+				},
+				"./smtp": {
+					"level": "experimental",
+					"next": 671
+				}
+			}
+		},
+		"@afora/mcp": {
+			"owner": "Hoyasumii",
+			"entries": {
+				".": {
+					"level": "stable",
+					"next": null
+				},
+				"./cli": {
+					"level": "stable",
+					"next": null
+				},
+				"./experimental": {
+					"level": "experimental",
+					"next": null
+				},
+				"./testing": {
+					"level": "experimental",
+					"next": null
+				}
+			}
+		},
+		"@afora/mvc": {
+			"owner": "Hoyasumii",
+			"entries": {
+				".": {
+					"level": "stable",
+					"next": null
+				},
+				"./experimental": {
+					"level": "experimental",
+					"next": null
+				},
+				"./testing": {
+					"level": "experimental",
+					"next": null
+				}
+			}
+		},
+		"@afora/notifications": {
+			"owner": "Hoyasumii",
+			"entries": {
+				".": {
+					"level": "experimental",
+					"next": null
+				},
+				"./testing": {
+					"level": "experimental",
+					"next": null
+				},
+				"./mail": {
+					"level": "experimental",
+					"next": null
+				},
+				"./web-push": {
+					"level": "experimental",
+					"next": null
+				}
+			}
+		},
+		"@afora/otel": {
+			"owner": "Hoyasumii",
+			"entries": {
+				".": {
+					"level": "stable",
+					"next": null
+				}
+			}
+		},
+		"@afora/payments": {
+			"owner": "Hoyasumii",
+			"entries": {
+				".": {
+					"level": "stable",
+					"next": null
+				},
+				"./testing": {
+					"level": "stable",
+					"next": null
+				},
+				"./std": {
+					"level": "experimental",
+					"next": 671
+				},
+				"./plans": {
+					"level": "experimental",
+					"next": null
+				}
+			}
+		},
+		"@afora/rag": {
+			"owner": "Hoyasumii",
+			"entries": {
+				".": {
+					"level": "experimental",
+					"next": 404
+				},
+				"./experimental": {
+					"level": "experimental",
+					"next": 404
+				},
+				"./domain": {
+					"level": "experimental",
+					"next": null
+				},
+				"./testing": {
+					"level": "experimental",
+					"next": null
+				}
+			}
+		},
+		"@afora/sqs": {
+			"owner": "Hoyasumii",
+			"entries": {
+				".": {
+					"level": "experimental",
+					"next": null
+				}
+			}
+		},
+		"@afora/storage": {
+			"owner": "Hoyasumii",
+			"entries": {
+				".": {
+					"level": "stable",
+					"next": null
+				},
+				"./testing": {
+					"level": "stable",
+					"next": null
+				},
+				"./std": {
+					"level": "experimental",
+					"next": 485
+				},
+				"./images": {
+					"level": "experimental",
+					"next": null
+				},
+				"./images/sharp": {
+					"level": "experimental",
+					"next": null
+				}
+			}
+		},
+		"@afora/store": {
+			"owner": "Hoyasumii",
+			"entries": {
+				".": {
+					"level": "experimental",
+					"next": null
+				}
+			}
+		},
+		"@afora/vector-sqlite": {
+			"owner": "Hoyasumii",
+			"entries": {
+				".": {
+					"level": "experimental",
+					"next": null
+				},
+				"./std": {
+					"level": "experimental",
+					"next": null
+				}
+			}
+		},
+		"@afora/ws": {
+			"owner": "Hoyasumii",
+			"entries": {
+				".": {
+					"level": "stable",
+					"next": null
+				},
+				"./client": {
+					"level": "experimental",
+					"next": null
+				},
+				"./redis": {
+					"level": "experimental",
+					"next": null
+				},
+				"./testing": {
+					"level": "experimental",
+					"next": null
+				}
+			}
+		},
+		"@afora/workers": {
+			"owner": "Hoyasumii",
+			"entries": { ".": { "level": "experimental", "next": null } }
+		}
+	},
+	"parts": {
+		"delivery": {
+			"level": "experimental",
+			"next": 670,
+			"covers": ["Spec.delivery"]
+		},
+		"queues": {
+			"level": "experimental",
+			"next": 670,
+			"covers": ["Spec.queues"]
+		},
+		"on-restore": {
+			"level": "experimental",
+			"next": null,
+			"covers": ["EntityEventsSpec.onRestore"]
+		},
+		"messages": {
+			"level": "experimental",
+			"next": null,
+			"covers": ["stage.messages"]
+		},
+		"jobs": {
+			"level": "experimental",
+			"next": 670,
+			"covers": ["Spec.jobs"]
+		},
+		"schedules": {
+			"level": "experimental",
+			"next": 670,
+			"covers": ["Spec.schedules"]
+		},
+		"subscriptions": {
+			"level": "experimental",
+			"next": 670,
+			"covers": ["Spec.subscriptions"]
+		},
+		"idempotency": {
+			"level": "experimental",
+			"next": 670,
+			"covers": ["Spec.idempotency"]
+		},
+		"audit": {
+			"level": "experimental",
+			"next": null,
+			"covers": ["Spec.audit", "std.auditOf", "std.auditLog"]
+		},
+		"teams": {
+			"level": "experimental",
+			"next": null,
+			"covers": [
+				"Spec.teams",
+				"TeamSpec",
+				"std.teamCreate",
+				"std.teamInvite",
+				"std.teamInviteSend",
+				"std.teamInvitations",
+				"std.teamJoin",
+				"std.teamRole",
+				"std.teamRemove",
+				"plugin.teamMember",
+				"plugin.teamInvitation"
+			]
+		},
+		"flags": {
+			"level": "experimental",
+			"next": null,
+			"covers": [
+				"Spec.flags",
+				"FlagSpec",
+				"AccessSpec.flag",
+				"UseCaseSpec.flags"
+			]
+		},
+		"notifications": {
+			"level": "experimental",
+			"next": null,
+			"covers": [
+				"Spec.notifications",
+				"Spec.notificationChannels",
+				"Spec.recipients",
+				"NotificationSpec",
+				"NotificationChannelsSpec"
+			]
+		},
+		"languages": {
+			"level": "experimental",
+			"next": null,
+			"covers": ["Spec.languages", "LocalizedField"]
+		},
+		"formulas": {
+			"level": "experimental",
+			"next": null,
+			"covers": ["RecordSpec.formulas", "FormulaEntrySpec", "FormulaHookSpec"]
+		},
+		"resources": {
+			"level": "experimental",
+			"next": null,
+			"covers": ["CommandSpec.resources", "ResourceSpec"]
+		},
+		"views": {
+			"level": "experimental",
+			"next": null,
+			"covers": [
+				"Spec.views",
+				"BlueprintSpec.presentation",
+				"RecordSpec.presentation",
+				"UseCaseSpec.presentation",
+				"GenericUseCaseSpec.presentation",
+				"ProbeUseCaseSpec.presentation"
+			]
+		},
+		"encrypted": {
+			"level": "experimental",
+			"next": null,
+			"covers": ["RecordSpec.encrypted", "RecordSpec.acceptPlain"]
+		},
+		"limits": {
+			"level": "experimental",
+			"next": null,
+			"covers": ["UseCaseSpec.limits", "GenericUseCaseSpec.limits"]
+		},
+		"live": {
+			"level": "experimental",
+			"next": null,
+			"covers": ["UseCaseSpec.live", "GenericUseCaseSpec.live"]
+		},
+		"parts": {
+			"level": "experimental",
+			"next": null,
+			"covers": ["UseCaseSpec.parts"]
+		},
+		"steps": {
+			"level": "experimental",
+			"next": null,
+			"covers": [
+				"StepValueSpec",
+				"StepExpressionSpec",
+				"StepCatchSpec",
+				"StepRetrySpec",
+				"StepHandlerSpec",
+				"StepIncludeSpec",
+				"StepSpec.increment",
+				"StepSpec.patch",
+				"StepSpec.patchMany",
+				"StepSpec.incrementMany",
+				"StepSpec.deleteMany",
+				"StepSpec.service"
+			]
+		},
+		"account": {
+			"level": "experimental",
+			"next": null,
+			"covers": [
+				"AccessSpec.verified",
+				"std.sessionList",
+				"std.sessionRevoke",
+				"std.sessionRevokeAll",
+				"std.loginVerify",
+				"std.totpStart",
+				"std.totpConfirm",
+				"std.totpStop",
+				"std.totpRecovery",
+				"std.emailLinkStart",
+				"std.emailLinkSend",
+				"std.emailLinkFinish",
+				"std.oauthStart",
+				"std.oauthCallback",
+				"std.oauthLinkStart",
+				"std.oauthLink",
+				"std.passwordResetStart",
+				"std.passwordResetSend",
+				"std.passwordResetFinish",
+				"std.emailVerifyStart",
+				"std.emailVerifySend",
+				"std.emailVerifyFinish",
+				"std.changeEmail",
+				"std.apiKeyCreate",
+				"std.apiKeyRevoke",
+				"plugin.verifiable",
+				"plugin.emailLink",
+				"plugin.accountLink",
+				"plugin.secondFactor",
+				"plugin.apiKey",
+				"plugin.sessionDevice",
+				"plugin.identity"
+			]
+		},
+		"search": {
+			"level": "experimental",
+			"next": null,
+			"covers": ["std.search", "RepositoryIndexSpec.search"]
+		},
+		"transfer": {
+			"level": "experimental",
+			"next": null,
+			"covers": [
+				"std.export",
+				"std.exportRun",
+				"std.import",
+				"std.importRun",
+				"std.transferStatus"
+			]
+		},
+		"feeds": {
+			"level": "experimental",
+			"next": null,
+			"covers": [
+				"stage.sitemap",
+				"stage.feed",
+				"HttpOptions.sitemap",
+				"HttpOptions.feed"
+			]
+		},
+		"real-time": {
+			"level": "experimental",
+			"next": null,
+			"covers": ["stage.sse", "SseOptions.live", "WebSocketOptions.live"]
+		},
+		"sink-auth": {
+			"level": "experimental",
+			"next": null,
+			"covers": [
+				"HttpOptions.auth.check",
+				"HttpOptions.auth.apiKey",
+				"HttpOptions.auth.team",
+				"HttpOptions.auth.verified"
+			]
+		},
+		"no-store": {
+			"level": "experimental",
+			"next": null,
+			"covers": ["route.cache"]
+		}
+	}
+}

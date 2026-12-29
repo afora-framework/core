@@ -2476,6 +2476,13 @@ export const specSchema = Type.Object(
 					"Other specs whose declarations this one uses: relative paths to their afora.json, or package names.",
 			}),
 		),
+		experimental: Type.Optional(
+			Type.Array(Type.String(), {
+				uniqueItems: true,
+				description:
+					"Part or package ids check stays silent on; enables nothing.",
+			}),
+		),
 		output: Type.Optional(
 			Type.Object(
 				{

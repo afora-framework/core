@@ -1,5 +1,13 @@
 # @afora/ws
 
+<!-- maturity:start -->
+
+[![afora: stable](https://img.shields.io/badge/afora-stable-4E7C5B)](https://github.com/afora-framework/core/blob/main/VERSIONING.md#maturity)
+
+Entries: `./client`, `./redis`, `./testing` experimental.
+
+<!-- maturity:end -->
+
 Real time for [`@afora/core`](../../README.md) outputs: clients call operations over a WebSocket and hear of changes as they are committed. The `websocket` sink serves the operations of an output over JSON messages, with the same validation, masked responses and RFC 9457 problems as the HTTP sink, and lets a connection subscribe to topics that [`publishEvents`](../../docs/commands.md#event-policies) fills with domain events. [Server-sent events](#server-sent-events), [live queries](#live-queries), [rooms](#rooms-and-presence) and the hub over [Redis](#redis) are experimental. The package depends on no runtime: the sink builds an endpoint, and a few lines of Bun, Hono or Workers feed it the messages of a socket.
 
 ```bash

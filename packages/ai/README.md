@@ -1,5 +1,11 @@
 # @afora/ai
 
+<!-- maturity:start -->
+
+[![afora: experimental](https://img.shields.io/badge/afora-experimental-E4572E)](https://github.com/afora-framework/core/blob/main/VERSIONING.md#maturity)
+
+<!-- maturity:end -->
+
 Language models for [afora](https://github.com/afora-framework/core#readme): one contract, `ModelService`, to call a model from a use case by a name of your own. **Experimental.**
 
 `anthropicModel`, from `@afora/ai/anthropic`, calls the models of Anthropic, and `openRouterModel`, from `@afora/ai/openrouter`, those of many providers through [OpenRouter](https://openrouter.ai). Both were tested against exchanges written from the documentation of each API, not against the services. For another provider you write a `ModelBackend` for `modelOf`. In tests, `fakeModel` answers from a script.

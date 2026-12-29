@@ -1,5 +1,11 @@
 # @afora/notifications
 
+<!-- maturity:start -->
+
+[![afora: experimental](https://img.shields.io/badge/afora-experimental-E4572E)](https://github.com/afora-framework/core/blob/main/VERSIONING.md#maturity)
+
+<!-- maturity:end -->
+
 Notices for the users of an [afora](https://github.com/afora-framework/core#readme) application: you declare one once, and it is rendered for each channel it has, mail, a box in the application, web push and SMS. **Experimental.** SMS is an interface, with no provider, and web push was tested against a fake push service, not in a real browser.
 
 ```bash

@@ -1,5 +1,11 @@
 # @afora/vector-sqlite
 
+<!-- maturity:start -->
+
+[![afora: experimental](https://img.shields.io/badge/afora-experimental-E4572E)](https://github.com/afora-framework/core/blob/main/VERSIONING.md#maturity)
+
+<!-- maturity:end -->
+
 A vector store on SQLite for [`@afora/rag`](https://github.com/afora-framework/core/tree/main/packages/rag#readme), with the [`sqlite-vec`](https://github.com/asg017/sqlite-vec) extension: for an application that keeps its vectors in a file, with no server to run. **Experimental:** the port it implements, `VectorStore`, is in `@afora/rag/experimental`, and both may change in any release.
 
 ```bash
