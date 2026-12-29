@@ -508,7 +508,7 @@ describe("the workflows", () => {
 const sha = (digit: string) => digit.repeat(40);
 const result = (change: object = {}) => ({
 	name: "some-package",
-	outcome: "regression",
+	outcome: "regression" as const,
 	control: "27.1.0",
 	core: "27.2.0-beta.8",
 	sha: sha("b"),

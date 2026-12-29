@@ -84,6 +84,33 @@ The reviewer checks that:
 
 On the pull request, choose "Review changes". Choose "Approve" when the checks above hold, or "Request changes" with what has to change; the author pushes the fix and asks for another look. After the approval, the author merges.
 
+## Listing a package in the ecosystem check
+
+A package outside this repository is added to `ecosystem.json` by a pull request. The reviewer checks that the repository is public and licensed and that its tests run without secrets; `bun run test:ecosystem` checks the shape of the entry.
+
+```json
+{
+	"name": "afora-provider-audit",
+	"repository": "https://github.com/owner/repository",
+	"ref": "0123456789abcdef0123456789abcdef01234567",
+	"test": "bun test"
+}
+```
+
+`ref` is a full commit, preferred since a tag can be moved, or `refs/tags/<tag>`. Optional: `directory` when the package is a folder of the repository, `uses` for `@afora/*` packages it needs and does not declare, and `control`, the published version to compare with (npm `latest` when absent).
+
+The check installs the package with Bun, once with the control version and once with the packages built here, and runs `test` in a container without network. A failing test is run once more.
+
+| Outcome | What happened | What it does |
+| ------- | ------------- | ------------ |
+| `pass` | Both runs passed | Nothing |
+| `regression` | The control passed and the new core failed, to install or to test | Blocks the release pull request; the weekly run opens an issue |
+| `control-failed` | The pinned `ref` could not be fetched, or it fails with the published core | A warning; blocks nothing |
+
+A job with no result (cancelled or timed out) fails the check, as does a problem of the runner itself (Docker, the image, npm).
+
+The runner is `scripts/ecosystem.ts`. `bun scripts/ecosystem.ts selftest` (needs Docker) tries it on `tests/ecosystem/fixture`, and runs on GitHub with the check.
+
 ## Releases
 
 Versions follow [VERSIONING.md](VERSIONING.md). Any maintainer can make a release, not only the author of the changes. All the `@afora/*` packages share one version.

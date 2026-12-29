@@ -280,6 +280,15 @@ Of [`@afora/payments/plans`](plans-and-seats.md):
 - **`per: "subject"` alone is one count for a person in all their tenants.** Add the context key of the tenant to `per`. See [Limits per caller](ai.md#limits-per-caller).
 - **`@afora/lambda` covers HTTP events and batches of SQS only,** with no response streaming. See [Not covered](recipes/lambda.md#not-covered).
 
+## The ecosystem check
+
+- **Only Bun, only GitHub.** A [listed package](../CONTRIBUTING.md#listing-a-package-in-the-ecosystem-check) is in a GitHub repository and is installed and tested with Bun; a lockfile of another package manager is not read.
+- **No network in the test.** A package whose tests need a server or the internet cannot be listed. The install has network, and may run code of the package even with scripts disabled; it happens in a container with no secret. See [listing a package](../CONTRIBUTING.md#listing-a-package-in-the-ecosystem-check).
+- **Two versions per run.** The control and the ref's core: the weekly run uses `dev`, a release pull request its head. Peer ranges are not judged: the built packages are forced over them ([peer ranges](../VERSIONING.md#channels)).
+- **Flakiness is retried once**, not detected: a test that fails twice by chance reads as a failure ([outcomes](../CONTRIBUTING.md#listing-a-package-in-the-ecosystem-check)).
+- **`examples/agent-built` is not listed.** Its tests import the sources of this repository, so it [cannot be listed](../CONTRIBUTING.md#listing-a-package-in-the-ecosystem-check).
+- **The weekly run starts from `main`.** Until the check is there, only a pull request runs it ([releases](../CONTRIBUTING.md#releases)).
+
 ## Stability
 
 An experimental part may change in any release, outside [the compatibility policy](../VERSIONING.md#what-is-not-the-contract). Pin the version if you depend on one. [API tiers](api-tiers.md) lists the tier of every export.
