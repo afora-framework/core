@@ -15,7 +15,6 @@ Versions are `YY.minor.patch`, for example `27.1.3`, with an optional prerelease
 ## What is the contract
 
 - The runtime behavior documented in `README.md` and the docs.
-- For the packages of this repository, the entries [`packages/maturity.json`](packages/maturity.json) marks stable or proven ([Maturity](#maturity)).
 - Every exported value and type of these entries, except what is listed below as not the contract:
   - `@afora/core` (`src/index.ts`): the stable API, what application code imports;
   - `@afora/core/client` (`src/client.ts`): the part of the stable API a client needs to declare blueprints and parse values, the same objects as `@afora/core`; that it reaches none of the code of records, entities, repositories, use cases or outputs is part of the contract too (`src/client.test.ts` names the few leaf modules of those folders it shares, such as the check of a declared name);
@@ -23,6 +22,7 @@ Versions are `YY.minor.patch`, for example `27.1.3`, with an optional prerelease
   - `@afora/core/testing` (`src/testing/index.ts`), all of the testing tier: the contract kits `providerContract`, `httpProviderContract`, `propertyContract`, `useCasePluginContract` and `serviceContract` with their types (`ContractRunner`, `ProviderContractOptions`, `HttpProviderContractSettings`, `PropertyContractOptions`, `UseCasePluginContractOptions`, `ServiceContractCase`, `ServiceContractSettings`); `flagProviderContract`, experimental: it may change in any release; `memoryPublisher` and `MemoryPublisher`; `spyProvider`, `ProviderSpy` and `SpiedCall`; `manualClock`, `ManualClock` and `ClockSpan`; `testApplicationOf`, `TestApplication` and `TestApplicationOptions`; the test data and event assertions `exampleOf`, `factoryOf`, `sequence`, `sequentialIds`, `eventsOf`, `expectEvents`, `MissingSample`, `UnexpectedEvents` and the types `Factory`, `FactoryDefaults`, `FactoryInput`, `Sequence`, `EventSource` and `RaisedEvent`. `guaranteesContract`, `runGuarantees`, `guarantees`, `guaranteeEntities`, `faultyProvider` and `GuaranteeBroken`, with the types `Guarantee`, `GuaranteeCall`, `GuaranteeCheck`, `GuaranteeCheckReport`, `GuaranteeEntity`, `GuaranteeReport`, `GuaranteesOptions`, `GuaranteeWorld`, `FaultyProvider`, `ProviderFault` and `ProviderWrite`, are experimental: they may change in any release. `formulaContract`, with the types `FormulaContractCase` and `FormulaContractOptions`, is experimental too. A case added to a kit later is a minor change, listed in the CHANGELOG, since it can fail a package that passed before.
 
   [docs/api-tiers.md](docs/api-tiers.md) lists the tier of every export.
+- For the other packages of this repository, the exports of the entries [`packages/maturity.json`](packages/maturity.json) marks stable or proven ([Maturity](#maturity)), except what their docs or TSDoc call experimental.
 - The format of serializable descriptors: record plugin descriptors (`kind: "record-plugin"`), the output of `app.describe()`, and operation descriptors when they exist.
 - Standard Schema behavior: the vendor is `"afora"`, `~standard.validate` never throws for invalid input, and each issue has a `code`, a `path` and a `source`. The `code` values are part of the contract.
 - The `afora.json` spec (`version: 1`) and its JSON Schema, `afora.schema.json`. The spec only receives additions.
@@ -83,7 +83,7 @@ It is removed only in a major, and no sooner than the next year's major.
 
 ## Maturity
 
-[`packages/maturity.json`](packages/maturity.json) holds the level of every package, of each entry it exports, and of the experimental parts an `afora.json` can use. The READMEs show it, and `check` warns about the experimental parts a spec uses until its [`experimental`](docs/afora-json.md#experimental-parts) lists them. A level is given to a package entry, not to each export of it.
+[`packages/maturity.json`](packages/maturity.json) holds the level of every package, of each entry it exports, and of the experimental parts an `afora.json` can use. The READMEs show it, and `check` warns about the experimental parts a spec uses until its [`experimental`](docs/afora-json.md#experimental-parts) lists them. A level is given to a package entry, not to each export of it: what its docs or TSDoc call experimental stays so in a stable entry, outside the contract.
 
 - **Experimental:** may change or be removed in any release.
 - **To stable**, all five:

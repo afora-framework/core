@@ -233,11 +233,56 @@ describe("check", () => {
 		],
 		[
 			"sink-auth",
-			{ outputs: { A: { pipe: [{ sink: "hono", options: { auth: {} } }] } } },
+			{
+				outputs: {
+					A: { pipe: [{ sink: "hono", options: { auth: { check: {} } } }] },
+				},
+			},
+		],
+		[
+			"sink-auth",
+			{
+				outputs: {
+					A: { pipe: [{ sink: "hono", options: { auth: { apiKey: {} } } }] },
+				},
+			},
+		],
+		[
+			"sink-auth",
+			{
+				outputs: {
+					A: { pipe: [{ sink: "hono", options: { auth: { team: {} } } }] },
+				},
+			},
+		],
+		[
+			"sink-auth",
+			{
+				outputs: {
+					A: { pipe: [{ sink: "hono", options: { auth: { verified: {} } } }] },
+				},
+			},
 		],
 		["no-store", { useCases: { A: { route: { cache: "no-store" } } } }],
 		["search", { useCases: { A: { generic: "search" } } }],
-		["search", { repositories: { A: { search: ["title"] } } }],
+		[
+			"search",
+			{
+				repositories: {
+					A: { indexes: { words: { where: [], search: ["title"] } } },
+				},
+			},
+		],
+		["account", { entities: { A: { plugins: ["identity"] } } }],
+		[
+			"steps",
+			{
+				useCases: {
+					A: { implementation: { steps: [{ return: { at: "$now" } }] } },
+				},
+			},
+		],
+		["messages", { outputs: { A: { pipe: [{ sink: "messages" }] } } }],
 		["account", { entities: { A: { plugins: ["verifiable"] } } }],
 		["teams", { records: { A: { plugins: ["teamMember"] } } }],
 	])("%s is found where a spec names it (#695)", (part, spec) => {
@@ -251,6 +296,21 @@ describe("check", () => {
 				useCases: {
 					A: { generic: "login", options: { sessions: "Sessions" } },
 					B: { implementation: { steps: [{ find: "Notes.findById" }] } },
+					C: {
+						implementation: {
+							steps: [{ return: { at: { literal: "$now" } } }],
+						},
+					},
+				},
+				outputs: {
+					A: {
+						pipe: [
+							{
+								sink: "hono",
+								options: { auth: { jwt: { cookie: "session" } } },
+							},
+						],
+					},
 				},
 			}),
 		).toEqual([]);
@@ -295,6 +355,31 @@ function experimentalInTypes(): string[] {
 	return [...found].sort();
 }
 
+/** `Type`, `Type.member` and `Type.member.member` of the declarations of a file. */
+function declaredIn(file: string): string[] {
+	const source = ts.createSourceFile(
+		file,
+		readFileSync(file, "utf8"),
+		ts.ScriptTarget.Latest,
+		true,
+	);
+	const found: string[] = [];
+	const visit = (node: ts.Node, within: string) => {
+		let path = within;
+		if (
+			ts.isInterfaceDeclaration(node) ||
+			ts.isTypeAliasDeclaration(node) ||
+			(ts.isPropertySignature(node) && within !== "")
+		) {
+			path = [within, node.name.getText(source)].filter(Boolean).join(".");
+			found.push(path);
+		}
+		ts.forEachChild(node, (child) => visit(child, path));
+	};
+	visit(source, "");
+	return found;
+}
+
 /** What a spec can name that is stable, or says experimental of a part told elsewhere. */
 const STABLE: readonly string[] = [
 	"Spec.$schema",
@@ -337,6 +422,12 @@ const STABLE: readonly string[] = [
 	"std.changePassword",
 	"std.refresh",
 	"std.logout",
+	"plugin.publishable",
+	"plugin.archivable",
+	"plugin.taggable",
+	"plugin.ownable",
+	"plugin.authenticatable",
+	"plugin.session",
 ];
 
 describe("drift", () => {
@@ -353,8 +444,38 @@ describe("drift", () => {
 			...experimentalInTypes(),
 			...Object.keys(specSchema.properties).map((key) => `Spec.${key}`),
 			...catalog().useCases.map(({ name }) => `std.${name}`),
+			...catalog().recordPlugins.map(({ name }) => `plugin.${name}`),
 		];
 		expect(names.filter((name) => !covered.has(name))).toEqual([]);
+	});
+
+	test("every covers string of a part names something that exists (#695)", async () => {
+		const file = resolve(import.meta.dir, "../../maturity.json");
+		const { parts } = await Bun.file(file).json();
+		const { useCases, recordPlugins, stages } = catalog();
+		const ws = await Bun.file(
+			resolve(import.meta.dir, "../../ws/package.json"),
+		).json();
+		const declared = new Set([
+			...[
+				"../src/spec/types.ts",
+				"../../../src/core/output/types/http.interface.ts",
+				"../../ws/src/sink.ts",
+				"../../ws/src/sse.ts",
+			].flatMap((path) => declaredIn(resolve(import.meta.dir, path))),
+			...Object.keys(specSchema.properties).map((key) => `Spec.${key}`),
+			...useCases.map(({ name }) => `std.${name}`),
+			...recordPlugins.map(({ name }) => `plugin.${name}`),
+			...[...stages, ...ws.afora.stages].map(({ name }) => `stage.${name}`),
+		]);
+		// the one key of a route the schema has and `RouteSpec` does not
+		if (JSON.stringify(specSchema).includes('"no-store"')) {
+			declared.add("route.cache");
+		}
+		const covered = Object.values(
+			parts as Record<string, { covers?: string[] }>,
+		).flatMap((part) => part.covers ?? []);
+		expect(covered.filter((name) => !declared.has(name))).toEqual([]);
 	});
 
 	test("the detectors are the experimental parts of maturity.json (#695)", () => {

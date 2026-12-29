@@ -106,7 +106,7 @@ const BUDGET = {
 		// and `feed` (#679), and with `notifications`, `notificationChannels` and
 		// `recipients` (#372).
 		// Raised from 28_122 with `experimental` (#695).
-		"afora://spec/schema": 28_158,
+		"afora://spec/schema": 28_160,
 		// Raised from 6_100 with the kind `holds` (#363).
 		// Raised from 6_110 with the kind `sequence` (#353).
 		// Raised from 6_180 with the plugin and the three use cases of the email link (#560).

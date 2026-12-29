@@ -111,8 +111,9 @@ const NEW_STEPS = [
 	"deleteMany",
 ] as const;
 
-/** Whether a value holds an `{ "expr": ... }` at any depth, literals aside. */
+/** Whether a value holds an `{ "expr": ... }` or `"$now"` at any depth, literals aside. */
 function computes(value: unknown, depth = 0): boolean {
+	if (value === "$now") return true;
 	if (depth > 32 || typeof value !== "object" || value === null) return false;
 	if (!Array.isArray(value)) {
 		if (Object.hasOwn(value, "literal")) return false;
@@ -193,6 +194,7 @@ const plugin = (...names: string[]) =>
 export const PART_DETECTORS: Readonly<Record<string, (spec: Json) => Found>> = {
 	delivery: topKey("delivery"),
 	queues: topKey("queues"),
+	messages: stage((name) => (name === "messages" ? [] : undefined)),
 	jobs: topKey("jobs"),
 	schedules: topKey("schedules"),
 	subscriptions: topKey("subscriptions"),
@@ -246,10 +248,16 @@ export const PART_DETECTORS: Readonly<Record<string, (spec: Json) => Found>> = {
 			"secondFactor",
 			"apiKey",
 			"sessionDevice",
+			"identity",
 		),
 	),
 	search: firstOf(
-		inSection("repositories", keyOf("search")),
+		inSection("repositories", ({ indexes }) => {
+			const found = Object.entries(isObject(indexes) ? indexes : {}).find(
+				([, index]) => isObject(index) && index.search !== undefined,
+			);
+			return found && ["indexes", found[0], "search"];
+		}),
 		standard(["search"]),
 	),
 	transfer: standard([
@@ -266,12 +274,15 @@ export const PART_DETECTORS: Readonly<Record<string, (spec: Json) => Found>> = {
 	}),
 	"real-time": stage((name, options) => {
 		if (name === "sse") return [];
-		const key = ["rooms", "live"].find((each) => !!options[each]);
-		return key === undefined ? undefined : ["options", key];
+		return options.live ? ["options", "live"] : undefined;
 	}),
-	"sink-auth": stage((_, options) =>
-		options.auth === undefined ? undefined : ["options", "auth"],
-	),
+	// `auth.jwt` is stable: only these of `auth` are not
+	"sink-auth": stage((_, { auth }) => {
+		const key = ["check", "apiKey", "team", "verified"].find(
+			(each) => isObject(auth) && auth[each] !== undefined,
+		);
+		return key === undefined ? undefined : ["options", "auth", key];
+	}),
 	"no-store": inSection("useCases", (useCase) =>
 		isObject(useCase.route) && useCase.route.cache === "no-store"
 			? ["route", "cache"]

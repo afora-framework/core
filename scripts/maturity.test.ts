@@ -137,6 +137,31 @@ test("every package and entry has a level (#695)", () => {
 	);
 });
 
+test("a level goes up only with its bar (#695)", () => {
+	const data = readMaturity(root);
+	const entry = data.packages["@afora/storage"]?.entries["./std"] as Entry;
+	(
+		data.packages["@afora/storage"] as { entries: Record<string, Entry> }
+	).entries["./std"] = { ...entry, level: "stable" };
+	(data.parts.jobs as { level: string }).level = "stable";
+	const problems = checkMaturity(root, data).join("\n");
+	expect(problems).toContain("@afora/storage/std: a level above experimental");
+	expect(problems).toContain("jobs: a level above experimental");
+
+	// a new entry, or a catalog name of an experimental one, is no different
+	expect(problemsOf({ level: "stable", next: null })).toContain(
+		"needs its bar",
+	);
+	expect(
+		problemsOf({
+			level: "experimental",
+			next: null,
+			catalog: { thing: "stable" },
+		}),
+	).toContain("needs its bar");
+	expect(problemsOf({ level: "experimental", next: null })).toBe("");
+});
+
 test("no entry is proven without usedBy (#695)", () => {
 	const data = readMaturity(root);
 	const all = [
@@ -193,11 +218,15 @@ test("a promotion without its evidence is refused (#695)", () => {
 
 test("a mark says when, why and in which issue (#695)", () => {
 	const marked = (mark: object) =>
-		problemsOf({
-			level: "stable",
-			next: null,
-			marked: mark as NonNullable<Entry["marked"]>,
-		});
+		checkMaturity(
+			fixture(),
+			dataOf({
+				level: "stable",
+				next: null,
+				marked: mark as NonNullable<Entry["marked"]>,
+			}),
+			new Set(["@afora/core", "@afora/demo"]),
+		).join("\n");
 	expect(marked({ date: "2027-01-02", reason: "owner", issue: 701 })).toBe("");
 	expect(marked({ date: "soon", reason: "owner", issue: 701 })).toContain(
 		"date",

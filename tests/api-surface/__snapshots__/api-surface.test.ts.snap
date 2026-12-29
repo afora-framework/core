@@ -14188,7 +14188,7 @@ exports[`afora.json schema 1`] = `
       "type": "object",
     },
     "experimental": {
-      "description": "Experimental parts accepted: check is silent on them.",
+      "description": "Part or package ids check stays silent on; enables nothing.",
       "items": {
         "type": "string",
       },

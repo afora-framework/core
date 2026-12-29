@@ -2478,7 +2478,8 @@ export const specSchema = Type.Object(
 		experimental: Type.Optional(
 			Type.Array(Type.String(), {
 				uniqueItems: true,
-				description: "Experimental parts accepted: check is silent on them.",
+				description:
+					"Part or package ids check stays silent on; enables nothing.",
 			}),
 		),
 		output: Type.Optional(

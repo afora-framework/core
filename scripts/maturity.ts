@@ -44,6 +44,39 @@ export interface Maturity {
 	parts: Record<string, Part>;
 }
 
+/**
+ * What was stable when the bar was written (#695): it carries no record of a
+ * move. Closed: whatever else is stable or proven needs `promoted` and `bar`.
+ */
+const STABLE_BEFORE: ReadonlySet<string> = new Set([
+	"@afora/core",
+	"@afora/core/client",
+	"@afora/core/adapters",
+	"@afora/core/testing",
+	"@afora/cli",
+	"@afora/cli/ui",
+	"@afora/codegen",
+	"@afora/codegen/cli",
+	"create-afora",
+	"@afora/drizzle",
+	"@afora/dynamodb",
+	"@afora/elysia",
+	"@afora/express",
+	"@afora/fastify",
+	"@afora/hono",
+	"@afora/mail",
+	"@afora/mail/testing",
+	"@afora/mcp",
+	"@afora/mcp/cli",
+	"@afora/mvc",
+	"@afora/otel",
+	"@afora/payments",
+	"@afora/payments/testing",
+	"@afora/storage",
+	"@afora/storage/testing",
+	"@afora/ws",
+]);
+
 export const readMaturity = (root: string): Maturity =>
 	JSON.parse(readFileSync(join(root, "packages/maturity.json"), "utf8"));
 
@@ -196,6 +229,7 @@ function entryProblems(
 	root: string,
 	specifier: string,
 	entry: Entry,
+	before: ReadonlySet<string>,
 ): string[] {
 	const problems: string[] = [];
 	const levels = [entry.level, ...Object.values(entry.catalog ?? {})];
@@ -205,7 +239,12 @@ function entryProblems(
 	if (entry.next !== null && !Number.isInteger(entry.next)) {
 		problems.push("next is the number of an issue, or null");
 	}
-	if (entry.promoted !== undefined || entry.bar !== undefined) {
+	const moved = entry.promoted !== undefined || entry.bar !== undefined;
+	const above = levels.some((level) => level !== "experimental");
+	if (!moved && above && !before.has(specifier)) {
+		problems.push("a level above experimental needs its bar");
+	}
+	if (moved) {
 		if (!entry.promoted) problems.push("a bar needs `promoted`");
 		if (entry.bar) {
 			problems.push(...barProblems(root, specifier, entry.bar));
@@ -222,7 +261,11 @@ function entryProblems(
 }
 
 /** What is wrong with `data` in the repository at `root`; empty is good. */
-export function checkMaturity(root: string, data: Maturity): string[] {
+export function checkMaturity(
+	root: string,
+	data: Maturity,
+	before = STABLE_BEFORE,
+): string[] {
 	const problems: string[] = [];
 	const found = packagesOf(root);
 	const owners = readFileSync(join(root, ".github/CODEOWNERS"), "utf8")
@@ -250,11 +293,12 @@ export function checkMaturity(root: string, data: Maturity): string[] {
 			if (!exported.includes(entry)) {
 				problems.push(`${name}: "${entry}" is not an export`);
 			}
-			problems.push(...entryProblems(root, specifierOf(name, entry), value));
+			const specifier = specifierOf(name, entry);
+			problems.push(...entryProblems(root, specifier, value, before));
 		}
 	}
 	for (const [id, part] of Object.entries(data.parts)) {
-		problems.push(...entryProblems(root, id, part));
+		problems.push(...entryProblems(root, id, part, before));
 	}
 	return problems;
 }

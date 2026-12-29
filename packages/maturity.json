@@ -408,53 +408,42 @@
 		"delivery": {
 			"level": "experimental",
 			"next": 670,
-			"covers": [
-				"Spec.delivery"
-			]
+			"covers": ["Spec.delivery"]
 		},
 		"queues": {
 			"level": "experimental",
 			"next": 670,
-			"covers": [
-				"Spec.queues"
-			]
+			"covers": ["Spec.queues"]
+		},
+		"messages": {
+			"level": "experimental",
+			"next": null,
+			"covers": ["stage.messages"]
 		},
 		"jobs": {
 			"level": "experimental",
 			"next": 670,
-			"covers": [
-				"Spec.jobs"
-			]
+			"covers": ["Spec.jobs"]
 		},
 		"schedules": {
 			"level": "experimental",
 			"next": 670,
-			"covers": [
-				"Spec.schedules"
-			]
+			"covers": ["Spec.schedules"]
 		},
 		"subscriptions": {
 			"level": "experimental",
 			"next": 670,
-			"covers": [
-				"Spec.subscriptions"
-			]
+			"covers": ["Spec.subscriptions"]
 		},
 		"idempotency": {
 			"level": "experimental",
 			"next": 670,
-			"covers": [
-				"Spec.idempotency"
-			]
+			"covers": ["Spec.idempotency"]
 		},
 		"audit": {
 			"level": "experimental",
 			"next": null,
-			"covers": [
-				"Spec.audit",
-				"std.auditOf",
-				"std.auditLog"
-			]
+			"covers": ["Spec.audit", "std.auditOf", "std.auditLog"]
 		},
 		"teams": {
 			"level": "experimental",
@@ -497,27 +486,17 @@
 		"languages": {
 			"level": "experimental",
 			"next": null,
-			"covers": [
-				"Spec.languages",
-				"LocalizedField"
-			]
+			"covers": ["Spec.languages", "LocalizedField"]
 		},
 		"formulas": {
 			"level": "experimental",
 			"next": null,
-			"covers": [
-				"RecordSpec.formulas",
-				"FormulaEntrySpec",
-				"FormulaHookSpec"
-			]
+			"covers": ["RecordSpec.formulas", "FormulaEntrySpec", "FormulaHookSpec"]
 		},
 		"resources": {
 			"level": "experimental",
 			"next": null,
-			"covers": [
-				"CommandSpec.resources",
-				"ResourceSpec"
-			]
+			"covers": ["CommandSpec.resources", "ResourceSpec"]
 		},
 		"views": {
 			"level": "experimental",
@@ -534,33 +513,22 @@
 		"encrypted": {
 			"level": "experimental",
 			"next": null,
-			"covers": [
-				"RecordSpec.encrypted",
-				"RecordSpec.acceptPlain"
-			]
+			"covers": ["RecordSpec.encrypted", "RecordSpec.acceptPlain"]
 		},
 		"limits": {
 			"level": "experimental",
 			"next": null,
-			"covers": [
-				"UseCaseSpec.limits",
-				"GenericUseCaseSpec.limits"
-			]
+			"covers": ["UseCaseSpec.limits", "GenericUseCaseSpec.limits"]
 		},
 		"live": {
 			"level": "experimental",
 			"next": null,
-			"covers": [
-				"UseCaseSpec.live",
-				"GenericUseCaseSpec.live"
-			]
+			"covers": ["UseCaseSpec.live", "GenericUseCaseSpec.live"]
 		},
 		"parts": {
 			"level": "experimental",
 			"next": null,
-			"covers": [
-				"UseCaseSpec.parts"
-			]
+			"covers": ["UseCaseSpec.parts"]
 		},
 		"steps": {
 			"level": "experimental",
@@ -614,16 +582,14 @@
 				"plugin.accountLink",
 				"plugin.secondFactor",
 				"plugin.apiKey",
-				"plugin.sessionDevice"
+				"plugin.sessionDevice",
+				"plugin.identity"
 			]
 		},
 		"search": {
 			"level": "experimental",
 			"next": null,
-			"covers": [
-				"std.search",
-				"repositories.search"
-			]
+			"covers": ["std.search", "RepositoryIndexSpec.search"]
 		},
 		"transfer": {
 			"level": "experimental",
@@ -641,31 +607,30 @@
 			"next": null,
 			"covers": [
 				"stage.sitemap",
-				"stage.feed"
+				"stage.feed",
+				"HttpOptions.sitemap",
+				"HttpOptions.feed"
 			]
 		},
 		"real-time": {
 			"level": "experimental",
 			"next": null,
-			"covers": [
-				"stage.sse",
-				"stage.websocket.rooms",
-				"stage.live"
-			]
+			"covers": ["stage.sse", "SseOptions.live", "WebSocketOptions.live"]
 		},
 		"sink-auth": {
 			"level": "experimental",
 			"next": null,
 			"covers": [
-				"stage.auth"
+				"HttpOptions.auth.check",
+				"HttpOptions.auth.apiKey",
+				"HttpOptions.auth.team",
+				"HttpOptions.auth.verified"
 			]
 		},
 		"no-store": {
 			"level": "experimental",
 			"next": null,
-			"covers": [
-				"route.cache"
-			]
+			"covers": ["route.cache"]
 		}
 	}
 }

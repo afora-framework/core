@@ -292,6 +292,10 @@ export const MATURITY_PARTS: Readonly<
 		level: "experimental",
 		next: 670,
 	},
+	messages: {
+		level: "experimental",
+		next: null,
+	},
 	jobs: {
 		level: "experimental",
 		next: 670,
