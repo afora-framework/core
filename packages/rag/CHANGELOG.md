@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `retrieve` used as a dependency refuses a caller without a second factor when its `access` has `secondFactor` (experimental). The package now needs `@afora/core` 27.2.0-beta.8 or later (#668).
+
 ## 27.2.0-beta.7 — 2026-12-28
 
 - The first version, experimental: the types of the retrieval ports, their errors, `inMemoryVectorStore`, `lexicalRanker` (BM25), `hybridRetriever` and `fakeEmbedder` (#395).
