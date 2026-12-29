@@ -420,6 +420,10 @@ const quote = (identifier: string): string =>
 
 export const mysqlDialect: SqlDialect = {
 	name: "mysql",
+	needsChecks: true,
+	checksWrites: true,
+	ownsTransactions: true,
+	operationsRunAlone: true,
 	quote,
 	/*
 	 * A backslash escapes in a literal, unless the session says otherwise: a

@@ -414,7 +414,7 @@ What this README says of Postgres holds on MySQL too, except where this section 
 | an integer, a number, a boolean | `bigint`, `double`, `boolean` |
 | JSON | `json` (a checked `longtext` on MariaDB) |
 
-A table written by hand follows the same rules; a `timestamp` column is not supported. A text column of its own with another collation is still compared byte for byte, also in ranges, orders, groups and cursors: its index serves `=` and `in`, and no range, order or group over it uses one. The collations are read from the database once for each table. A text longer than its column is refused before the statement with `InvalidRepositoryQuery`, whose `details.issues` name the key, so an output answers 400. A row may hold 65,535 bytes, so a table with many long `varchar` columns cannot be made: give some a shorter `maxLength`, or none and no index.
+A table written by hand follows the same rules; a date and time is `datetime` with `fsp: 3` or more: a `timestamp` column, or a `datetime` that keeps fewer than 3 digits, would round or move a value and is refused with `InvalidRepositoryDeclaration`, which gives the statement that changes it. A text column of its own with another collation is still compared byte for byte, also in ranges, orders, groups and cursors: its index serves `=` and `in`, and no range, order or group over it uses one. The collations are read from the database once for each table. A text longer than its column is refused before the statement with `InvalidRepositoryQuery`, whose `details.issues` name the key, so an output answers 400. A row may hold 65,535 bytes, so a table with many long `varchar` columns cannot be made: give some a shorter `maxLength`, or none and no index.
 
 **Queries.** `capabilities.search` is `false`: there is no full-text search, and an index with `search`, or on a language of a localized field, is refused. Ties of an order are broken by `id`. A value of `where`, of a cursor or of an `id` that is not of the kind of its column, a date outside the years 0000 to 9999 included, matches nothing, since MySQL would turn one into the other; a write refuses it with `InvalidRepositoryQuery`. MariaDB sorts only the first 1024 bytes of a value, so there an order, a group or a cursor takes a text of 255 characters at most (give it a `maxLength`), also a language of a localized field; MySQL takes any. On MySQL, a sorted read over rows with JSON of hundreds of kilobytes can fail with error 1038 when no index serves the order: declare the index. A sum of numbers that are not integers takes values from 1e-13 to under 1e34 in size, and zero, and is refused past that, as it would not be exact. A pool with `decimalNumbers: true` does not change the sums, which are read as text.
 
@@ -425,6 +425,13 @@ A table written by hand follows the same rules; a `timestamp` column is not supp
 **Unique keys** are told by the name of the index in the error of the server. Keep the names `drizzleTableOf` gives, or those of the table you write. Names longer than 64 characters that afora makes end in a digest. Table names are compared without case, as servers on macOS and Windows do.
 
 **Schema changes.** MySQL commits each statement of DDL by itself, so `app.migrate` is not atomic: it runs one statement at a time under a lock of the database, which another process waits for up to 3600 seconds, and a run that stops goes on in the next one. A new table gets its unique keys and indexes inside `CREATE TABLE`, so a later run does not add an index that is missing there. A unique key that is new over a column that is `longtext` (MySQL makes none, MariaDB one of hashes) is refused with the statement that changes the column first.
+
+**Renaming a key that has a copy of its text** (`text`, also under a `startsWith`) with drizzle-kit: MySQL does not rename a column that a generated one reads, so the migration it writes fails half way (MariaDB runs it). Before you apply it, edit the file, here for `title` renamed to `subject` on `note`:
+
+1. Put first: ``DROP INDEX `note_title_folded_pending` ON `note`;`` and ``ALTER TABLE `note` DROP COLUMN `title_folded_pending`;``, each followed by `--> statement-breakpoint`.
+2. Remove the `RENAME COLUMN` of `title_folded_pending`, and the `DROP INDEX` and `DROP COLUMN` of the old or renamed pending column.
+
+The rest stays, the `ADD` of the new pending column and its index included. `app.migrate` renames such a key by itself.
 
 ## The first run of a project
 

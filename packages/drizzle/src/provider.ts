@@ -387,7 +387,7 @@ const capabilitiesOf = (db: Executor): DrizzleProvider["capabilities"] =>
 		atomic: true,
 		patch: true,
 		aggregates: true,
-		search: dialectOfDb(db).name !== "mysql",
+		search: dialectOfDb(db).hasSearch,
 		expiry: true,
 		generatedIds: true,
 		scopes: true,
@@ -1326,12 +1326,11 @@ function providerOver(
 		inTransaction: () => boolean;
 	},
 ): Over {
-	const checks =
-		dialectOfDb(exec).name === "mysql"
-			? mysqlChecksOf(settings, settings.server, (context) =>
-					mappingOf(settings, context),
-				)
-			: undefined;
+	const checks = dialectOfDb(exec).needsChecks
+		? mysqlChecksOf(settings, settings.server, (context) =>
+				mappingOf(settings, context),
+			)
+		: undefined;
 	const select = async (
 		context: RepositoryContext,
 		query: KeysetQuery,
@@ -1558,7 +1557,7 @@ function providerOver(
 		}
 		const numbered = { ...data, ...sequences };
 		const row = dataOf(mapping, numbered);
-		if (!mapping.dialect.returning) assertFits(context, mapping, row);
+		if (mapping.dialect.checksWrites) assertFits(context, mapping, row);
 		yield* uniqueChecks(tx, context, mapping, numbered, false);
 		if (data.id === undefined) delete row[mapping.property.id as string];
 		let assigned: unknown;
@@ -1587,7 +1586,7 @@ function providerOver(
 	): Promise<Result> => {
 		// On MySQL a transaction is READ COMMITTED, and a savepoint is our own:
 		// that of Drizzle tells its own error once a deadlock undid everything.
-		if (dialectOfDb(exec).name === "mysql") {
+		if (dialectOfDb(exec).ownsTransactions) {
 			return isMysqlTransaction(exec)
 				? await inSavepoint(exec, () => inTurn(work(exec)))
 				: await inOneTransaction(exec, (tx) => inTurn(work(tx)));
@@ -1897,7 +1896,7 @@ function providerOver(
 				: guarded(context, "insert", async () => {
 						const mapping = mappingOf(settings, context);
 						const row = dataOf(mapping, data);
-						if (!mapping.dialect.returning) assertFits(context, mapping, row);
+						if (mapping.dialect.checksWrites) assertFits(context, mapping, row);
 						await assertUnique(context, mapping, data, false);
 						if (data.id === undefined) {
 							// The database assigns the id (an auto-increment, serial or
@@ -2248,7 +2247,7 @@ function providerOver(
 								...incrementOf(context, mapping, deltas),
 								...patchChangesOf(table, set, given),
 							};
-					if (changes && !mapping.dialect.returning)
+					if (changes && mapping.dialect.checksWrites)
 						assertFits(context, mapping, changes);
 					const idColumn = columnOf(mapping, "id");
 					const target = {
@@ -2638,8 +2637,9 @@ function scoped(settings: Settings, scope: Scope): IRepositoryProvider {
 			runAt(innermost(scope), kind, work);
 	// On MySQL a write is several statements, and after a deadlock the next one
 	// would be committed by itself: each operation has the connection to itself.
-	const shared =
-		dialectOfDb(scope.connection.exec).name === "mysql" ? "alone" : "share";
+	const shared = dialectOfDb(scope.connection.exec).operationsRunAlone
+		? "alone"
+		: "share";
 	return providerOver(settings, scope.connection.exec, {
 		guard: inTurnOf(shared),
 		alone: inTurnOf("alone"),
@@ -2795,7 +2795,7 @@ export function drizzleProvider(
 	};
 	const eager = transactionsOver(
 		settings,
-		dialectOfDb(db).name === "mysql" ? mysqlConnection(db) : connectionOf(db),
+		dialectOfDb(db).ownsTransactions ? mysqlConnection(db) : connectionOf(db),
 		undefined,
 	);
 	const single = isSyncSqlite(db) ? singleConnection(settings, db) : undefined;

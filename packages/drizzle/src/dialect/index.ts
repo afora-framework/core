@@ -171,6 +171,23 @@ export interface SqlDialect {
 	/** `column` equals the text `value`, byte for byte. */
 	equalBytes(column: Column, value: string): SQL;
 	/**
+	 * Whether the server, its session and the columns of a table are checked
+	 * before an operation.
+	 */
+	readonly needsChecks?: true;
+	/** Whether a value written is checked against its column before the statement. */
+	readonly checksWrites?: true;
+	/**
+	 * Whether the provider begins the transactions and savepoints itself, at
+	 * READ COMMITTED, and not those of Drizzle.
+	 */
+	readonly ownsTransactions?: true;
+	/**
+	 * Whether an operation of a transaction has the connection to itself: after
+	 * a deadlock, one already on its way would be committed by itself.
+	 */
+	readonly operationsRunAlone?: true;
+	/**
 	 * A column of text read byte for byte, whatever its collation, where an
 	 * equality says it beside the plain one.
 	 */

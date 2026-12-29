@@ -21,6 +21,7 @@ import {
 	decimal,
 	int,
 	mysqlTable,
+	timestamp,
 	varbinary,
 	varchar,
 	year,
@@ -355,6 +356,45 @@ for (const { name: server, url } of MYSQL_SERVERS) {
 					}),
 				).rejects.toBeInstanceOf(InvalidRepositoryQuery);
 			}
+		});
+
+		for (const [type, column] of [
+			["datetime", datetime("seen", { mode: "date" })],
+			["datetime(2)", datetime("seen", { mode: "date", fsp: 2 })],
+			["timestamp", timestamp("seen", { mode: "date", fsp: 3 })],
+		] as const) {
+			it(`refuses a ${type} column as the repository is declared (#681)`, () => {
+				const table = mysqlTable("dated", {
+					id: binary("id", "varchar(255)").primaryKey(),
+					seen: column,
+				});
+				expect(() => over(table)).toThrow(InvalidRepositoryDeclaration);
+				try {
+					over(table);
+				} catch (error) {
+					expect(
+						(error as { details: { reason: string } }).details.reason,
+					).toContain('datetime("seen", { mode: "date", fsp: 3 })');
+				}
+			});
+		}
+
+		it("refuses a date column of the database that rounds or moves (#681)", async () => {
+			for (const type of ["datetime", "timestamp(3) null"]) {
+				await scratch.pool.query("drop table if exists dated");
+				await scratch.pool.query(
+					`create table dated (id varchar(255) character set utf8mb4 collate utf8mb4_0900_bin primary key, seen ${type})`,
+				);
+				const table = mysqlTable("dated", {
+					id: binary("id", "varchar(255)").primaryKey(),
+					seen: datetime("seen", { mode: "date", fsp: 3 }),
+				});
+				await expect(over(table).count(context())).rejects.toBeInstanceOf(
+					InvalidRepositoryDeclaration,
+				);
+			}
+			// The statement the message gives.
+			await scratch.pool.query("ALTER TABLE `dated` MODIFY `seen` datetime(3)");
 		});
 
 		it("checks the session before it migrates or keeps the journal (#681)", async () => {

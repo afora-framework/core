@@ -11,6 +11,7 @@ import type { RepositoryContext } from "@afora/core/adapters";
 import {
 	type Column,
 	entityKind,
+	getTableColumns,
 	getTableName,
 	is,
 	type SQL,
@@ -68,7 +69,20 @@ export function assertMysqlDeclaration(
 			invalid(
 				`The table "${name}" and the database are of different dialects: derive it with the dialect of the db.`,
 			);
+		if (!mysql) continue;
+		for (const column of Object.values(getTableColumns(table))) {
+			const type = column.getSQLType().toLowerCase();
+			if (/^(?:timestamp|datetime(?!\([3-6]\)))/.test(type))
+				refuseDate(getTableName(table), column.name, type);
+		}
 	}
+}
+
+/** A column that would round or move a date and time, with the one to use. */
+function refuseDate(table: string, column: string, type: string): never {
+	invalid(
+		`The column "${column}" of the table "${table}" is ${type}, which does not keep a date and time as it is written, to the millisecond and in UTC: declare it datetime("${column}", { mode: "date", fsp: 3 }) and change it with "SET time_zone = '+00:00'; ALTER TABLE \`${table}\` MODIFY \`${column}\` datetime(3)" (add NOT NULL where the column has it).`,
+	);
 }
 
 /** A collation under which two texts are equal only when they are the same. */
@@ -108,9 +122,19 @@ export function mysqlChecksOf(
 		const label = `${keys.join(",")}${numbered ? "|sequences" : ""}`;
 		const done = checked.get(mapping.table) ?? new Set<string>();
 		if (done.has(label)) return;
-		const collationOf = await collationsOf(exec, mapping, mapping.table);
+		const found = await columnsOf(exec, mapping, mapping.table);
 		// A table that is not there fails its statement, and is looked at again.
-		if (collationOf === undefined) return;
+		if (found === undefined) return;
+		const { collationOf, typeOf } = found;
+		for (const column of Object.values(mapping.columns)) {
+			const name = columnNameOf(column, settings.dialect);
+			const type = typeOf(name);
+			if (
+				type !== undefined &&
+				/^(?:timestamp|datetime(?!\([3-6]\)))/.test(type)
+			)
+				refuseDate(getTableName(mapping.table), name, type);
+		}
 		// A comparison or an order of the others says its collation.
 		for (const column of [
 			...Object.values(mapping.columns),
@@ -133,8 +157,8 @@ export function mysqlChecksOf(
 		if (numbered) {
 			const counters = settings.tables[SEQUENCES_TABLE];
 			const collation = (
-				await collationsOf(exec, mapping, counters ?? SEQUENCES_TABLE)
-			)?.("counter");
+				await columnsOf(exec, mapping, counters ?? SEQUENCES_TABLE)
+			)?.collationOf("counter");
 			if (collation !== undefined && !isBinary(collation))
 				refuse(`The column "counter" of "${SEQUENCES_TABLE}"`, collation);
 		}
@@ -143,38 +167,39 @@ export function mysqlChecksOf(
 	};
 }
 
-/**
- * The collation of each column of `table`, by its SQL name; `undefined` when
- * the database has no such table.
- */
-async function collationsOf(
-	exec: { execute(query: SQL): PromiseLike<unknown> },
-	{ dialect }: Mapping,
-	table: DrizzleTable | string,
-): Promise<((name: string) => unknown) | undefined> {
-	const name = typeof table === "string" ? table : getTableName(table);
-	const schema =
-		typeof table === "string" ? undefined : dialect.tableConfig(table).schema;
-	const columns = await rowsFrom(
-		exec,
-		sql`select column_name as name, collation_name as collation from information_schema.columns where table_schema = coalesce(${schema ?? null}, database()) and table_name = ${name}`,
-	);
-	if (columns.length === 0) return undefined;
-	const collations = new Map(
-		columns.map((each) => [
-			dialect.foldName(String(each.name)),
-			each.collation,
-		]),
-	);
-	return (column) => collations.get(dialect.foldName(column));
-}
-
 /** The first result of a statement of mysql2: its rows. */
 const rowsFrom = async (
 	exec: { execute(query: SQL): PromiseLike<unknown> },
 	query: SQL,
 ): Promise<Record<string, unknown>[]> =>
 	((await exec.execute(query)) as [Record<string, unknown>[]])[0];
+
+/**
+ * The collation and the type of each column of `table`, by its SQL name;
+ * `undefined` when the database has no such table.
+ */
+async function columnsOf(
+	exec: { execute(query: SQL): PromiseLike<unknown> },
+	{ dialect }: Mapping,
+	table: DrizzleTable | string,
+) {
+	const name = typeof table === "string" ? table : getTableName(table);
+	const schema =
+		typeof table === "string" ? undefined : dialect.tableConfig(table).schema;
+	const columns = await rowsFrom(
+		exec,
+		sql`select column_name as name, collation_name as collation, column_type as type from information_schema.columns where table_schema = coalesce(${schema ?? null}, database()) and table_name = ${name}`,
+	);
+	if (columns.length === 0) return undefined;
+	const byName = new Map(
+		columns.map((each) => [dialect.foldName(String(each.name)), each]),
+	);
+	const of = (column: string) => byName.get(dialect.foldName(column));
+	return {
+		collationOf: (column: string): unknown => of(column)?.collation,
+		typeOf: (column: string) => of(column)?.type?.toString().toLowerCase(),
+	};
+}
 
 /** The characters a `char` or `varchar` column takes. */
 const lengthOf = (type: string): number | undefined => {

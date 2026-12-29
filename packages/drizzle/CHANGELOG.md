@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- MySQL 8.0.21 and MariaDB 11.4.5, experimental: `dialect: "mysql"` in `drizzleTableOf`, `drizzleSequencesTable` and `drizzleCatalogOf`, and a `mysql2` pool as `db`. See [MySQL and MariaDB](README.md#mysql-and-mariadb) (#681).
+- MySQL 8.0.21 and MariaDB 11.4.5, experimental: `dialect: "mysql"` in `drizzleTableOf`, `drizzleSequencesTable` and `drizzleCatalogOf`, and a `mysql2` pool as `db`. The dialect is in the one entry, as the provider is made synchronously: minified, the package goes from about 152 to 190 KB, and with its dependencies from 322 to 418 KB, for every dialect. See [MySQL and MariaDB](README.md#mysql-and-mariadb) (#681).
 
 ## 27.2.0-beta.7 — 2026-12-28
 

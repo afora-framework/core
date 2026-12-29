@@ -692,3 +692,48 @@ for (const { name: server, url } of MYSQL_SERVERS) {
 		});
 	});
 }
+
+/*
+ * What the README gives for a key with a copy of its text renamed by a
+ * migration of drizzle-kit: MySQL renames no column a generated one reads.
+ */
+const RENAME_BY_HAND = [
+	// Added at the top of the migration.
+	"DROP INDEX `note_title_folded_pending` ON `note`",
+	"ALTER TABLE `note` DROP COLUMN `title_folded_pending`",
+	// What drizzle-kit writes, without the pending column of the old name.
+	"ALTER TABLE `note` RENAME COLUMN `title` TO `subject`",
+	"ALTER TABLE `note` RENAME COLUMN `title_folded` TO `subject_folded`",
+	"ALTER TABLE `note` ADD `subject_folded_pending` tinyint GENERATED ALWAYS AS (case when `subject_folded` is null and `subject` is not null then 1 end) VIRTUAL",
+	"CREATE INDEX `note_subject_folded_pending` ON `note` (`subject_folded_pending`)",
+];
+
+for (const { name: server, url } of MYSQL_SERVERS) {
+	describe.skipIf(url === undefined)(`a rename by hand on ${server}`, () => {
+		let scratch: ScratchDatabase;
+		beforeAll(async () => {
+			scratch = await scratchDatabase(url as string, "rename");
+		});
+		afterAll(async () => {
+			await scratch?.drop();
+		});
+
+		it("keeps the values and the copy of their text (#681)", async () => {
+			await scratch.pool.query(
+				"CREATE TABLE `note` (`id` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin PRIMARY KEY NOT NULL, `title` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin NOT NULL, `title_folded` varchar(200) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin, `title_folded_pending` tinyint GENERATED ALWAYS AS (case when `title_folded` is null and `title` is not null then 1 end) VIRTUAL, KEY `note_by_title` (`title_folded`), KEY `note_title_folded_pending` (`title_folded_pending`))",
+			);
+			await scratch.pool.query(
+				"insert into note (id, title, title_folded) values ('1', 'Ável', 'avel'), ('2', 'Bee', null)",
+			);
+			for (const statement of RENAME_BY_HAND)
+				await scratch.pool.query(statement);
+			const [rows] = await scratch.pool.query(
+				"select subject, subject_folded, subject_folded_pending as pending from note order by id",
+			);
+			expect(rows).toEqual([
+				{ subject: "Ável", subject_folded: "avel", pending: null },
+				{ subject: "Bee", subject_folded: null, pending: 1 },
+			]);
+		});
+	});
+}
