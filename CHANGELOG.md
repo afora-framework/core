@@ -35,7 +35,7 @@ An application stops at start when it gives `smtpMail` an option it does not tak
 
 ### Security
 
-- `access: { secondFactor: true }`, experimental, asks that the caller signed in with a second factor, else a 403 `SecondFactorRequired`. `loginVerify` marks its tokens (the claim `afora_sf`), `refresh` keeps the mark, and a session made before this version counts as made without one. API keys have none, and passkeys are not part of it. `Principal` and `JwtSubject` take `secondFactor`, and `access.secondFactor` is in `afora.json` (#668).
+- `access: { secondFactor: true }`, experimental, asks that the caller signed in with a second factor, else a 403 `SecondFactorRequired`. `loginVerify` marks its tokens (the claim `afora_sf`), `refresh` keeps the mark, and a session made before this version counts as made without one. API keys have none, and passkeys are not part of it. `Principal` and `JwtSubject` take `secondFactor`, and `access.secondFactor` is in `afora.json`. Update `@afora/rag` and `@afora/ws` together with the core (#668).
 - **A recipe parses what another API answers** before a use case trusts it, and gives a `502` when it does not fit. See [Parse what another API answers](docs/recipes/parse-another-api.md) (#274).
 
 ### Scope
@@ -63,6 +63,10 @@ An application stops at start when it gives `smtpMail` an option it does not tak
 ### Docs
 
 - [`examples/memberships`](examples/memberships/README.md): a paid newsletter in one `afora.json`, with payments by webhook, jobs, schedules, subscriptions, the outbox and mail, eleven invariants in memory and on SQLite, and what it does not do (#344).
+
+### `afora.json`
+
+- **`check` knows the methods of a service the project declares,** experimental: `"methods": { "index": 1, "remove": [1, 2] }` beside `import`, so a `service` step naming another method, or with another number of `args`, is reported (`unknown_method`, `invalid_args`), in the specs that extend it too. In code, `serviceWithMethodsOf` of `@afora/core/experimental` declares them, and `describe()` gives them. A spec without `methods` generates the same code; earlier versions refuse one with them (#356).
 
 ## 27.2.0-beta.7 — 2026-12-28
 

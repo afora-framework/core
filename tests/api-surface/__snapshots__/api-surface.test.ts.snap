@@ -143,6 +143,9 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) ArchivableRecord_base": [
     "ArchivableRecord_base: import("../index.js").RecordConstructor<import("../experimental.js").StoredFields<{ archivedAt: import("../index.js").CallableProperty<Omit<typeof import("../index.js").DateTime, "prototype" | "safeParse" | "type" | "~standard" | typeof import("../experimental.js").Callable> & { new (value: string | undefined): import("../experimental.js").AbstractProperty<import("typebox").TOptional<import("typebox").TString>, string> & Omit<import("../index.js").DateTime, keyof import("../experimental.js").AbstractProperty<import("typebox").TSchema, unknown>>; readonly type: import("../index.js").IPropertyType<import("typebox").TOptional<import("typebox").TString>, string>; safeParse(value: unknown): import("../index.js").ParseResult<string | undefined>; readonly "~standard": import("../index.js").StandardSchemaV1.Props<string | undefined, string | undefined>; }>; }>, [ ], never, unknown, never, never, never>",
   ],
+  "(internal) ArgumentCount": [
+    "type ArgumentCount = number | readonly [ fewest: number, most: number ];",
+  ],
   "(internal) AsOf": [
     "type AsOf<Options> = Options extends { readonly as: infer Key extends string; } ? Key : "item";",
   ],
@@ -404,6 +407,9 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "(internal) DeclaredRepositoryOf": [
     "type DeclaredRepositoryOf<Entity extends AnyRepositoryEntity, Actions extends readonly RepositoryAction<Entity>[], Environment, Keyset extends boolean, Scope> = Scope extends RepositoryScope ? ScopedRepositoryOf<Entity, Actions, Environment, Keyset, Scope> : Keyset extends true ? RepositoryType<Entity, Actions, Environment> : RepositoryType<Entity, Actions, Environment, false>;",
+  ],
+  "(internal) DeclaredServiceMethods": [
+    "export type DeclaredServiceMethods<Value = unknown> = unknown extends Value ? Readonly<Record<string, ArgumentCount>> : [ keyof NonNullable<Value> & string ] extends [ never ] ? Readonly<Record<string, never>> : { readonly [Method in keyof NonNullable<Value> & string]?: NonNullable<NonNullable<Value>[Method]> extends (...args: never[]) => unknown ? ArgumentCount : never; };",
   ],
   "(internal) DefaultKeyOf": [
     "type DefaultKeyOf<Properties> = { [Key in keyof Properties]: Properties[Key] extends LocalizedDefault ? Key : never; }[keyof Properties];",
@@ -1866,7 +1872,7 @@ exports[`exports of the package and their declarations 1`] = `
     "type ServedByFormula<Repository extends AnyRepository, UseCases> = UseCases extends unknown ? (served: { readonly [Operation in keyof UseCases]: PluginNameOf<UseCases[Operation]> extends infer Name extends keyof FormulaPluginUseCases<Repository> ? FormulaPluginUseCases<Repository>[Name] : AnyUseCaseClass; }) => void : never;",
   ],
   "(internal) ServiceDescription": [
-    "export type ServiceDescription = { readonly from: string; readonly kind?: undefined; } | { readonly from: string; readonly kind: "catalog"; readonly use: string; readonly options: ServiceOptions; };",
+    "export type ServiceDescription = { readonly from: string; readonly kind?: undefined; readonly methods?: DeclaredServiceMethods; } | { readonly from: string; readonly kind: "catalog"; readonly use: string; readonly options: ServiceOptions; };",
   ],
   "(internal) ServiceFactories": [
     "export type ServiceFactories = Readonly<Record<string, ServiceFactory>>;",
@@ -5277,6 +5283,9 @@ exports[`adapters entry (contract) 1`] = `
   "(internal) AnyView": [
     "export type AnyView = AnyBlueprint & { present(value: any): any; };",
   ],
+  "(internal) ArgumentCount": [
+    "type ArgumentCount = number | readonly [ fewest: number, most: number ];",
+  ],
   "(internal) AuditDescription": [
     "export interface AuditDescription { readonly from: string; readonly repository: string; readonly retention?: EntityDuration; }",
   ],
@@ -5369,6 +5378,9 @@ exports[`adapters entry (contract) 1`] = `
   ],
   "(internal) DeclaredExceptionClass": [
     "export interface DeclaredExceptionClass<Details = undefined> { new (args: ExceptionArgs<Details>): Exception<Details>; readonly prototype: Exception<Details>; readonly layer: ExceptionLayers; from: typeof Exception.from; }",
+  ],
+  "(internal) DeclaredServiceMethods": [
+    "export type DeclaredServiceMethods<Value = unknown> = unknown extends Value ? Readonly<Record<string, ArgumentCount>> : [ keyof NonNullable<Value> & string ] extends [ never ] ? Readonly<Record<string, never>> : { readonly [Method in keyof NonNullable<Value> & string]?: NonNullable<NonNullable<Value>[Method]> extends (...args: never[]) => unknown ? ArgumentCount : never; };",
   ],
   "(internal) DeliveryDescription": [
     "export interface DeliveryDescription { readonly from: string; readonly repository: string; readonly retention?: EntityDuration; readonly queues?: DeliverySettings["queues"]; }",
@@ -6450,7 +6462,7 @@ exports[`adapters entry (contract) 1`] = `
     "export interface SequenceCounter { readonly id: string; readonly where: Readonly<Record<string, IdValue | null>>; }",
   ],
   "ServiceDescription": [
-    "export type ServiceDescription = { readonly from: string; readonly kind?: undefined; } | { readonly from: string; readonly kind: "catalog"; readonly use: string; readonly options: ServiceOptions; };",
+    "export type ServiceDescription = { readonly from: string; readonly kind?: undefined; readonly methods?: DeclaredServiceMethods; } | { readonly from: string; readonly kind: "catalog"; readonly use: string; readonly options: ServiceOptions; };",
   ],
   "ServiceFactorySettings": [
     "export interface ServiceFactorySettings<Value, Options extends object = ServiceOptions> { readonly name: string; readonly options?: Options; create(scope: ServiceScope, options: Readonly<Options>): Value | Promise<Value>; }",
@@ -6744,6 +6756,9 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "(internal) ArchivableRecord_base": [
     "ArchivableRecord_base: import("../index.js").RecordConstructor<import("../experimental.js").StoredFields<{ archivedAt: import("../index.js").CallableProperty<Omit<typeof import("../index.js").DateTime, "prototype" | "safeParse" | "type" | "~standard" | typeof import("../experimental.js").Callable> & { new (value: string | undefined): import("../experimental.js").AbstractProperty<import("typebox").TOptional<import("typebox").TString>, string> & Omit<import("../index.js").DateTime, keyof import("../experimental.js").AbstractProperty<import("typebox").TSchema, unknown>>; readonly type: import("../index.js").IPropertyType<import("typebox").TOptional<import("typebox").TString>, string>; safeParse(value: unknown): import("../index.js").ParseResult<string | undefined>; readonly "~standard": import("../index.js").StandardSchemaV1.Props<string | undefined, string | undefined>; }>; }>, [ ], never, unknown, never, never, never>",
+  ],
+  "(internal) ArgumentCount": [
+    "type ArgumentCount = number | readonly [ fewest: number, most: number ];",
   ],
   "(internal) AsBlueprint": [
     "type AsBlueprint<Properties, Optional extends boolean> = IBlueprint<Extract<Properties, IBlueprintCollection>, Optional>;",
@@ -7911,6 +7926,15 @@ exports[`experimental entry (not contract) 1`] = `
   "(internal) ServiceDeclaration": [
     "export interface ServiceDeclaration<Value = unknown> { readonly [Kind]: "service"; readonly name: string; readonly [ServiceValue]?: Value; }",
   ],
+  "(internal) ServiceFactory": [
+    "export type ServiceFactory<Value = unknown> = (scope: ServiceScope) => Value | Promise<Value>;",
+  ],
+  "(internal) ServiceScope": [
+    "export interface ServiceScope { readonly name: string; readonly context: unknown; readonly principal: Principal | null | undefined; readonly logger: ILogger; readonly native: unknown; readonly requestId?: string; readonly signal?: AbortSignal; startSpan?(name: string, attributes?: TraceAttributes): ServiceSpan; environment<Environment extends AnyEnvironment>(environment: Environment): EnvironmentValue<Environment>; }",
+  ],
+  "(internal) ServiceSpan": [
+    "export interface ServiceSpan { end(attributes?: TraceAttributes): void; fail(error: unknown): void; }",
+  ],
   "(internal) ServiceValue": [
     "ServiceValue: unique symbol",
   ],
@@ -8313,6 +8337,9 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "CurrentDeliveryInfo": [
     "export interface CurrentDeliveryInfo { readonly id: string; readonly attempt: number; }",
+  ],
+  "DeclaredServiceMethods": [
+    "export type DeclaredServiceMethods<Value = unknown> = unknown extends Value ? Readonly<Record<string, ArgumentCount>> : [ keyof NonNullable<Value> & string ] extends [ never ] ? Readonly<Record<string, never>> : { readonly [Method in keyof NonNullable<Value> & string]?: NonNullable<NonNullable<Value>[Method]> extends (...args: never[]) => unknown ? ArgumentCount : never; };",
   ],
   "Delivery": [
     "export declare class Delivery extends Delivery_base { }",
@@ -9290,6 +9317,9 @@ exports[`experimental entry (not contract) 1`] = `
   "sensitivePathOf": [
     "export declare function sensitivePathOf(blueprint: AnyBlueprint, only?: readonly string[]): string | undefined;",
   ],
+  "serviceWithMethodsOf": [
+    "export declare function serviceWithMethodsOf<Value>(factory: ServiceFactory<Value>, methods: DeclaredServiceMethods<Awaited<Value>>): ServiceFactory<Value>;",
+  ],
   "sitemap": [
     "sitemap: (options: SitemapOptions) => SinkStage<SiteDocument>",
   ],
@@ -10182,6 +10212,9 @@ exports[`testing entry (contract) 1`] = `
   "(internal) ApplicationStartOptions": [
     "export interface ApplicationStartOptions { readonly register?: boolean; readonly replace?: boolean; readonly lock?: SchemaLock; }",
   ],
+  "(internal) ArgumentCount": [
+    "type ArgumentCount = number | readonly [ fewest: number, most: number ];",
+  ],
   "(internal) AsyncDisposeKey": [
     "type AsyncDisposeKey = SymbolConstructor extends { readonly asyncDispose: infer Key extends symbol; } ? Key : never;",
   ],
@@ -10295,6 +10328,9 @@ exports[`testing entry (contract) 1`] = `
   ],
   "(internal) DeclaredExceptionClass": [
     "export interface DeclaredExceptionClass<Details = undefined> { new (args: ExceptionArgs<Details>): Exception<Details>; readonly prototype: Exception<Details>; readonly layer: ExceptionLayers; from: typeof Exception.from; }",
+  ],
+  "(internal) DeclaredServiceMethods": [
+    "export type DeclaredServiceMethods<Value = unknown> = unknown extends Value ? Readonly<Record<string, ArgumentCount>> : [ keyof NonNullable<Value> & string ] extends [ never ] ? Readonly<Record<string, never>> : { readonly [Method in keyof NonNullable<Value> & string]?: NonNullable<NonNullable<Value>[Method]> extends (...args: never[]) => unknown ? ArgumentCount : never; };",
   ],
   "(internal) DeliveryDescription": [
     "export interface DeliveryDescription { readonly from: string; readonly repository: string; readonly retention?: EntityDuration; readonly queues?: DeliverySettings["queues"]; }",
@@ -11214,7 +11250,7 @@ exports[`testing entry (contract) 1`] = `
     "export interface ServiceDeclaration<Value = unknown> { readonly [Kind]: "service"; readonly name: string; readonly [ServiceValue]?: Value; }",
   ],
   "(internal) ServiceDescription": [
-    "export type ServiceDescription = { readonly from: string; readonly kind?: undefined; } | { readonly from: string; readonly kind: "catalog"; readonly use: string; readonly options: ServiceOptions; };",
+    "export type ServiceDescription = { readonly from: string; readonly kind?: undefined; readonly methods?: DeclaredServiceMethods; } | { readonly from: string; readonly kind: "catalog"; readonly use: string; readonly options: ServiceOptions; };",
   ],
   "(internal) ServiceFactories": [
     "export type ServiceFactories = Readonly<Record<string, ServiceFactory>>;",
@@ -16299,6 +16335,29 @@ exports[`afora.json schema 1`] = `
                   "description": "A hand-written export: "./file.ts#name" or "package#name", relative to the output directory. Never evaluated by the validator.",
                   "pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
                   "type": "string",
+                },
+                "methods": {
+                  "description": "Experimental. The methods of the value and how many arguments each takes, a count or [fewest, most]: { "index": 1, "remove": [1, 2] }. With it, a service step naming another method, or with another number of args, is reported.",
+                  "patternProperties": {
+                    "^[A-Za-z_][A-Za-z0-9_]*$": {
+                      "anyOf": [
+                        {
+                          "minimum": 0,
+                          "type": "integer",
+                        },
+                        {
+                          "items": {
+                            "minimum": 0,
+                            "type": "integer",
+                          },
+                          "maxItems": 2,
+                          "minItems": 2,
+                          "type": "array",
+                        },
+                      ],
+                    },
+                  },
+                  "type": "object",
                 },
               },
               "required": [

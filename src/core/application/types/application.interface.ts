@@ -55,7 +55,11 @@ import type { RuntimeServices } from "../../runtime-scope";
 import type { Kind } from "../../symbols/kind";
 import type { TeamDescription } from "../../team/types/team.interface";
 import type { ITracer } from "../../tracing/tracing";
-import type { ServiceFactories, ServiceOptions } from "../../use-case/service";
+import type {
+	DeclaredServiceMethods,
+	ServiceFactories,
+	ServiceOptions,
+} from "../../use-case/service";
 import type { UseCaseStepDescription } from "../../use-case/steps/types/steps.interface";
 import type { AccessDeclaration } from "../../use-case/types/access.interface";
 import type { UseCaseLimit } from "../../use-case/types/limits.interface";
@@ -1192,10 +1196,15 @@ export interface LogDescription {
  * How `describe` gives a service: the application that declared it and,
  * for a factory made by `serviceFactoryOf`, `kind: "catalog"` with the name
  * a catalog knows it by (`use`) and its JSON options. A factory written by
- * hand has no `kind`.
+ * hand has no `kind`, and has `methods` when `serviceWithMethodsOf` made it.
  */
 export type ServiceDescription =
-	| { readonly from: string; readonly kind?: undefined }
+	| {
+			readonly from: string;
+			readonly kind?: undefined;
+			/** Experimental. */
+			readonly methods?: DeclaredServiceMethods;
+	  }
 	| {
 			readonly from: string;
 			readonly kind: "catalog";

@@ -206,8 +206,10 @@ describe("afora_schema answers an outline (#466)", () => {
 		// Per key, so that a new one brings its own budget.
 		// Raised from 32 with `notifications` and `notificationChannels`, whose
 		// shapes the outline writes out (#372).
+		// 10 more for `methods` of a service written by hand: the outline writes
+		// its shape, and no description of it is there to shorten (#356).
 		expect(await tokensOf("afora_schema", {})).toBeLessThan(
-			33 * Object.keys(specSchema.properties).length,
+			33 * Object.keys(specSchema.properties).length + 10,
 		);
 	});
 
