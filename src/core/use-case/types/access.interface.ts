@@ -21,6 +21,12 @@ export interface Principal {
 	 * Experimental.
 	 */
 	readonly emailVerified?: boolean;
+	/**
+	 * Whether the caller signed in with a second factor, read by an `access`
+	 * with `secondFactor`. Only `true` counts. A token of `jwtOf` says it; an
+	 * authenticator written by hand says it itself. Experimental.
+	 */
+	readonly secondFactor?: boolean;
 	/** Anything else the credentials say (a tenant, a role). */
 	readonly claims?: Readonly<Record<string, JsonValue>>;
 }
