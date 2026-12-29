@@ -329,22 +329,6 @@
 					"additionalProperties": false,
 					"minProperties": 1,
 					"description": "1 day to 100 years; default 7."
-				},
-				"queues": {
-					"type": "object",
-					"patternProperties": {
-						"^.+$": {
-							"type": "object",
-							"properties": {
-								"concurrency": {
-									"type": "integer",
-									"minimum": 1
-								}
-							},
-							"additionalProperties": false
-						}
-					},
-					"additionalProperties": false
 				}
 			},
 			"additionalProperties": false,

@@ -27,10 +27,16 @@ const UNITS = { days: 86_400, hours: 3600, minutes: 60, seconds: 1 } as const;
 /** The longest retention, 100 years, as the core has it. */
 const MAX_DAYS = 36_500;
 
-const KEYS = ["provider", "retention", "queues"];
+const KEYS = ["provider", "retention"];
 
-/** The labels of the extended specs that declare `delivery`, at any depth, each once. */
-function inheritedFrom(scope: Scope): string[] {
+const REMOVED_QUEUES =
+	"delivery.queues was removed: declare the queue in `queues`.";
+
+/** The labels of the extended specs that declare `delivery`, at any depth, each once, those `matching` says. */
+function inheritedFrom(
+	scope: Scope,
+	matching: (delivery: unknown) => boolean = () => true,
+): string[] {
 	const found = new Map<ResolvedSpec, string>();
 	const seen = new Set<ResolvedSpec>();
 	const visit = (resolved: ResolvedSpec, ref: string): void => {
@@ -39,8 +45,9 @@ function inheritedFrom(scope: Scope): string[] {
 		for (const [child, spec] of Object.entries(resolved.extends ?? {})) {
 			visit(spec, child);
 		}
-		if (resolved.spec?.delivery !== undefined) {
-			found.set(resolved, resolved.spec.name ?? ref);
+		const delivery = resolved.spec?.delivery;
+		if (delivery !== undefined && matching(delivery)) {
+			found.set(resolved, resolved.spec?.name ?? ref);
 		}
 	};
 	for (const [ref, resolved] of scope.extended) visit(resolved, ref);
@@ -184,6 +191,15 @@ export function checkDelivery(
 	const { delivery } = input;
 	const inherited = inheritedFrom(scope);
 	if (delivery !== undefined) checkSetting(delivery, scope, issues);
+	// Its application is refused on load, so this one would not start either.
+	for (const name of inheritedFrom(
+		scope,
+		(each) => isObject(each) && each.queues !== undefined,
+	)) {
+		issues.push(
+			issue(["extends"], "unknown_key", `"${name}": ${REMOVED_QUEUES}`),
+		);
+	}
 	if (inherited.length + (delivery === undefined ? 0 : 1) > 1) {
 		issues.push(
 			issue(
@@ -242,13 +258,17 @@ function checkSetting(
 			issue(
 				["delivery"],
 				"invalid_delivery",
-				'"delivery" is { "provider"?: "<key of providers>", "retention"?: { "days": 7 }, "queues"?: { "events": { "concurrency": 5 } } }.',
+				'"delivery" is { "provider"?: "<key of providers>", "retention"?: { "days": 7 } }.',
 			),
 		);
 		return;
 	}
 	for (const key of Object.keys(delivery)) {
 		if (KEYS.includes(key)) continue;
+		if (key === "queues") {
+			issues.push(issue(["delivery", key], "unknown_key", REMOVED_QUEUES));
+			continue;
+		}
 		issues.push(
 			issue(
 				["delivery", key],
@@ -275,13 +295,6 @@ function checkSetting(
 	if (problem !== undefined) {
 		issues.push(issue(["delivery", "retention"], "invalid_delivery", problem));
 	}
-	if (delivery.queues !== undefined)
-		checkQueues(
-			delivery.queues,
-			["delivery", "queues"],
-			"invalid_delivery",
-			issues,
-		);
 }
 
 /** Checks `queues`. A policy may name a queue that is not here: it has the defaults. */
@@ -379,10 +392,9 @@ export function canonicalQueues(
 /** `delivery` in its canonical form: the units of `retention` in order. */
 export function canonicalDelivery(value: unknown): DeliverySpec | undefined {
 	if (!isObject(value)) return undefined;
-	const { provider, retention, queues } = value;
+	const { provider, retention } = value;
 	return {
 		...(provider === undefined ? {} : { provider: provider as string }),
 		...(isObject(retention) ? { retention: canonicalDuration(retention) } : {}),
-		...(isObject(queues) ? { queues: canonicalQueues(queues) } : {}),
 	};
 }

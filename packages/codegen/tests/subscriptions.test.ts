@@ -28,7 +28,8 @@ const shop: Spec = {
 	output: { dir: "src/domain" },
 	provider: "main",
 	providers: { main: "inMemory" },
-	delivery: { provider: "main", queues: { receipts: { concurrency: 2 } } },
+	delivery: { provider: "main" },
+	queues: { receipts: { concurrency: 2 } },
 	subscriptions: {
 		issueOnPaid: {
 			on: "Payment.paid",
@@ -293,7 +294,14 @@ describe("subscriptions in afora.json: validation", () => {
 			(_, s) => (s.input.city = [{ a: "$event.card" }]),
 			`invalid_subscription@${on}.input.city`,
 		],
-		["no delivery", (c) => delete c.delivery, "missing_delivery@subscriptions"],
+		[
+			"no delivery",
+			(c) => {
+				delete c.delivery;
+				delete c.queues;
+			},
+			"missing_delivery@subscriptions",
+		],
 		[
 			"a command that may raise it without a transaction",
 			(c) => delete c.commands.Cashier.transaction,

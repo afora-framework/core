@@ -419,7 +419,6 @@ export { DeliveryRejected } from "./core/delivery/exceptions";
 export type {
 	DeliveryDrainOptions,
 	DeliveryEngine,
-	DeliveryQueueSettings,
 	DeliveryReport,
 	DeliveryStartOptions,
 	DeliveryStopOptions,
