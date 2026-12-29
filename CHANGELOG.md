@@ -31,6 +31,10 @@
 - **Every package and entry has a level,** experimental, stable or proven, in `packages/maturity.json`, shown in each README and in the list of packages. [VERSIONING.md](VERSIONING.md#maturity) states the conditions to move up (#695). No level changed.
 - **`check` warns about the experimental parts a spec uses** (`experimental_part`), with the exit code unchanged. The new top-level `experimental` of an `afora.json` lists what the project accepts, and generates nothing (#695).
 
+### `afora.json`
+
+- **`clear: "empty"` on the standard `update`,** experimental: an empty or blank text clears an optional key, besides `null`. In `afora.json` it is an option of the use case (#357).
+
 ### Cloudflare Workers
 
 - **`@afora/workers`, a new package, runs an application as a Cloudflare module worker,** experimental: `workerOf` starts it once per isolate and `workerBindingsOf` gives a service the `env` and `ctx` of its request. See [Running on Cloudflare Workers](docs/recipes/cloudflare-workers.md) (#337).

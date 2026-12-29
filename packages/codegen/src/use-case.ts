@@ -825,6 +825,9 @@ function checkGenericUseCase(
 		if (key === "as" && !(typeof value === "string" && isIdentifier(value))) {
 			invalid(key, '"as" must be an identifier: the key of the response.');
 		}
+		if (key === "clear" && value !== "null" && value !== "empty") {
+			invalid(key, '"clear" must be "null" or "empty".');
+		}
 		if (key === "attempts") {
 			const problem =
 				info?.name === "changePassword" ||

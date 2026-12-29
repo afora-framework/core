@@ -988,3 +988,30 @@ test("SEC-120: relations names a key that holds an entity at any depth, in creat
 		["invalid_generic_option", "UpdateComment"],
 	]);
 });
+
+describe('update with clear: "empty"', () => {
+	const cleared = draft((c) => {
+		c.useCases.EditPost.options = { clear: "empty" };
+	}) as Spec;
+
+	test("is validated, generated and extracted back unchanged, and described (#357)", async () => {
+		expect(codes(cleared)).toEqual([]);
+		expect(Value.Check(specSchema, cleared)).toBe(true);
+		expect(
+			codes(
+				draft((c) => {
+					c.useCases.EditPost.options = { clear: "blank" };
+				}),
+			),
+		).toEqual(["invalid_generic_option@useCases.EditPost.options.clear"]);
+		const dir = await makeProject(generate(cleared));
+		projects.push(dir);
+		const domain = await import(join(dir, "src/domain/index.ts"));
+		expect(domain.App.describe().useCases.EditPost.generic.options.clear).toBe(
+			"empty",
+		);
+		expect(normalizeSpec(extractSpec(domain.App))).toEqual(
+			normalizeSpec(cleared),
+		);
+	}, 120_000);
+});
