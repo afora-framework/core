@@ -767,9 +767,12 @@ describe("changeEmail", () => {
 		}
 	});
 
-	test("a job that runs late, or again, sends nothing once the password changed (#667)", async () => {
-		for (const cancel of ["changePassword", "reset"] as const) {
-			for (const retried of [false, true]) {
+	// One test per case: together they hash enough passwords to pass the
+	// timeout of one test on a loaded machine.
+	for (const cancel of ["changePassword", "reset"] as const) {
+		for (const retried of [false, true]) {
+			const when = retried ? "again" : "late";
+			test(`a job that runs ${when} sends nothing after ${cancel} (#667)`, async () => {
 				let failing = false;
 				const built: Built = build({
 					fail: () =>
@@ -820,9 +823,9 @@ describe("changeEmail", () => {
 					expect(await built.finish(built.tokenOf(lost))).toBe(REFUSED);
 				}
 				expect(await built.emailOf(id)).toBe("ana@x.dev");
-			}
+			});
 		}
-	});
+	}
 
 	test("a write in progress does not undo it (#667)", async () => {
 		for (const update of [false, true]) {
