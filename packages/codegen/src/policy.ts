@@ -2,7 +2,7 @@ import * as core from "@afora/core";
 import { catalog } from "./catalog";
 import { checkImport, isImportObject } from "./provider";
 import { issue } from "./scope";
-import { isServiceMethods } from "./service-step";
+import { isServiceMethods } from "./service-methods";
 import { isIdentifier, isObject } from "./spec/field";
 import type {
 	EventPolicyCatalogEntry,
@@ -225,7 +225,8 @@ export function checkServices(
 				continue;
 			}
 			checkServiceUse(service, path, known, issues);
-		} else if (isImportObject(service)) checkImport(service, path, issues);
+		} else if (isImportObject(service))
+			checkServiceImport(service, path, issues);
 		else {
 			issues.push(
 				issue(
@@ -235,6 +236,25 @@ export function checkServices(
 				),
 			);
 		}
+	}
+}
+
+/** `{ "import": ..., "methods": {...} }` at `path`: any other key is refused with the import. */
+function checkServiceImport(
+	service: Readonly<Record<string, unknown>>,
+	path: readonly (string | number)[],
+	issues: SpecIssue[],
+): void {
+	const { methods, ...rest } = service;
+	checkImport(rest, path, issues);
+	if (methods !== undefined && !isServiceMethods(methods)) {
+		issues.push(
+			issue(
+				path,
+				"invalid_service",
+				'"methods" gives, by method name, how many arguments it takes: a count or [fewest, most], as { "index": 1, "remove": [1, 2] }.',
+			),
+		);
 	}
 }
 

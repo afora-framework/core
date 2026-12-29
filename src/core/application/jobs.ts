@@ -28,6 +28,7 @@ import { frozenJson, type JsonValue } from "../json";
 import { flagGateOf } from "../output/access";
 import { safeIssuesOf } from "../output/safe-issues";
 import type { Issue } from "../parse/types/parse.interface";
+import { maskValueOf } from "../record/mask";
 import { sensitivePathOf } from "../record/sensitive";
 import { type RuntimeServices, withApplicationRuntime } from "../runtime-scope";
 import { isTeam } from "../team/registry";
@@ -116,6 +117,32 @@ interface Job {
 interface Queue {
 	readonly from: string;
 	readonly settings: QueueSettings;
+}
+
+/** The counts of an answer, by key. */
+type Summary = Readonly<Record<string, number>>;
+
+/**
+ * What the log line of a scheduled run says of its answer: the finite numbers
+ * at the top of it, but those of a sensitive key. Never a text, which may be a
+ * value of someone.
+ */
+function summaryOf(
+	useCase: AnyUseCaseClass,
+	answer: unknown,
+): Summary | undefined {
+	if (typeof answer !== "object" || answer === null) return undefined;
+	const { toJSON } = answer as { toJSON?: () => unknown };
+	const given = typeof toJSON === "function" ? toJSON.call(answer) : answer;
+	const { response } = useCase;
+	// A sensitive key becomes a text, which is not counted.
+	const plain = response ? maskValueOf(response, given) : given;
+	// The keys of a list are its places, without bound, and its items values.
+	if (Array.isArray(plain)) return undefined;
+	const counts = Object.entries(plain as object).filter(([, value]) =>
+		Number.isFinite(value),
+	);
+	return counts.length === 0 ? undefined : Object.fromEntries(counts);
 }
 
 /** The `jobs` and `queues` of an application, inherited ones included, checked. */
@@ -970,7 +997,7 @@ export function jobRunnerOf(settings: JobRunnerSettings): JobRunner {
 			_,
 			issues,
 		) => issuesSummaryOf(issues),
-	): Promise<void> => {
+	): Promise<Summary | undefined> => {
 		const reject = (
 			what: string,
 			blueprint: AnyBlueprint,
@@ -1007,7 +1034,7 @@ export function jobRunnerOf(settings: JobRunnerSettings): JobRunner {
 		const flags =
 			gate === undefined ? undefined : await gate(undefined, context);
 		if (operation !== undefined) {
-			await settings.boundCommand(operation.command).run(
+			const answer = await settings.boundCommand(operation.command).run(
 				operation.name,
 				payload as never,
 				{
@@ -1017,7 +1044,7 @@ export function jobRunnerOf(settings: JobRunnerSettings): JobRunner {
 					[FlagsKey]: flags,
 				} as never,
 			);
-			return;
+			return summaryOf(job.useCase, answer);
 		}
 		const Bound = settings.boundUseCase(job.useCase);
 		const scope: ExecutionScope = {
@@ -1026,7 +1053,8 @@ export function jobRunnerOf(settings: JobRunnerSettings): JobRunner {
 			...(flags === undefined ? {} : { flags }),
 			...(span === undefined ? {} : { span }),
 		};
-		await new Bound(payload, { context, [ScopeKey]: scope }).execute();
+		const bound = new Bound(payload, { context, [ScopeKey]: scope });
+		return summaryOf(job.useCase, await bound.execute());
 	};
 
 	return {
@@ -1069,15 +1097,16 @@ export function jobRunnerOf(settings: JobRunnerSettings): JobRunner {
 			const job = jobs.get(name);
 			return job === undefined || job.queue !== queue
 				? undefined
-				: (input, delivery, span) =>
+				: async (input, delivery, span) => {
 						// Anyone who may write to the queue wrote it.
-						run(
+						await run(
 							job,
 							input,
 							delivery,
 							span,
 							(blueprint, issues) => `: ${safeIssuesOf(blueprint, issues)}.`,
 						);
+					};
 		},
 	};
 }

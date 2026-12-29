@@ -1435,6 +1435,9 @@ export function extractSpec(
 								`services.${key}`,
 								`The factory of the service "${key}" was written by hand, so it`,
 							),
+							...(service.methods === undefined
+								? {}
+								: { methods: JSON.parse(JSON.stringify(service.methods)) }),
 						},
 			]),
 	);

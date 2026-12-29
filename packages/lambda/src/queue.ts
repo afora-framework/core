@@ -1,3 +1,13 @@
+/**
+ * `@afora/lambda/queue`: runs a batch of Amazon SQS on AWS Lambda.
+ *
+ * Experimental: it becomes stable once it meets the bar of the Maturity section
+ * of VERSIONING.md, CI replays events recorded from a real SQS mapping and the
+ * queue section of the recipe (`docs/recipes/lambda.md`) has been deployed by a
+ * maintainer. Neither of the last two has happened.
+ *
+ * @packageDocumentation
+ */
 import type { LambdaContext } from "./events";
 import { startOnce } from "./start";
 
@@ -51,7 +61,8 @@ const MARGIN = 5000;
  * - `app.start()` runs before the first batch, once; when it fails, the
  *   invocation fails and the next one tries again.
  *
- * Experimental, as the package.
+ *
+ * @experimental See the conditions at the top of this module.
  */
 export function lambdaQueueHandler(app: QueueApp): LambdaQueueHandler {
 	const started = startOnce(app);
