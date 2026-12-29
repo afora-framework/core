@@ -579,7 +579,10 @@ type IncludesOf<Includes, Dependencies> = {
 			: never;
 	} & (Includes[Name] extends { readonly count: true }
 		? { readonly count: true }
-		: unknown);
+		: unknown) &
+		(Includes[Name] extends { readonly give: infer Give }
+			? { readonly give: Give }
+			: unknown);
 };
 
 /** What a read that gives `Result` gives with `Includes`. */
