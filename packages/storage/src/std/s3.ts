@@ -25,7 +25,7 @@ export interface S3StorageOptions {
 	readonly region: string;
 	/**
 	 * The origin of the service: `https://s3.<region>.amazonaws.com` by
-	 * default; `https://<account>.r2.cloudflarestorage.com` for R2,
+	 * default (`.amazonaws.com.cn` for a `cn-` region); `https://<account>.r2.cloudflarestorage.com` for R2,
 	 * `http://localhost:9000` for a local MinIO. An origin only: no path,
 	 * no query, no credentials.
 	 */
@@ -186,7 +186,8 @@ export function s3Storage(options: S3StorageOptions): StorageWithUploads {
 		declare("The insecure of s3Storage is true or false.");
 	}
 	const origin = originOf(
-		options.endpoint ?? `https://s3.${region}.amazonaws.com`,
+		options.endpoint ??
+			`https://s3.${region}.amazonaws.com${region.startsWith("cn-") ? ".cn" : ""}`,
 		options.insecure === true,
 	);
 	// A bucket with a dot does not match the certificate of `*.<endpoint host>`
@@ -239,7 +240,8 @@ export function s3Storage(options: S3StorageOptions): StorageWithUploads {
 			"x-amz-date": amzDateOf(date).amzDate,
 		};
 		if (contentType !== undefined) headers["content-type"] = contentType;
-		if (credentials.sessionToken !== undefined) {
+		// An empty variable is no token, as for the AWS SDKs.
+		if (credentials.sessionToken) {
 			headers["x-amz-security-token"] = credentials.sessionToken;
 		}
 		const authorization = await authorizationOf({
