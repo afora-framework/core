@@ -39,6 +39,7 @@ const NOT_SHIPPED = new Set([
 	"CONTRIBUTING.md",
 	"docs/brand.md",
 	"GOVERNANCE.md",
+	"docs/scope.md",
 	"docs/site.md",
 ]);
 
