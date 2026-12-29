@@ -114,6 +114,7 @@ describe("jobs and grace", () => {
 				}),
 			);
 		}
+		world.advance(60_000);
 		await world.drain();
 		const { total } = await world.app.repositories.Memberships.findPage({
 			where: { status: "ended" },
