@@ -215,8 +215,18 @@
 					"next": null
 				},
 				"./smtp": {
-					"level": "experimental",
-					"next": 671
+					"level": "stable",
+					"next": null,
+					"promoted": "27.2.0-beta.8",
+					"bar": {
+						"kit": {
+							"job": "mail-smtp",
+							"test": "packages/mail/tests/smtp-integration.test.ts"
+						},
+						"release": "27.1.0-beta.4",
+						"stores": "none: one message per connection, nothing kept",
+						"docs": "docs/mail.md#limits"
+					}
 				}
 			}
 		},

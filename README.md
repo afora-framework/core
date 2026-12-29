@@ -394,7 +394,7 @@ afora 27.1.0-rc.1 on Bun 1.4.4, Node v22.23.5 and Node v24.22.3, Intel(R) Xeon(R
 
 ## Contributing
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md) for the setup, the checks and how releases work. Questions go to [Discussions](https://github.com/afora-framework/core/discussions); security issues go through [SECURITY.md](SECURITY.md), never a public issue. What is stable and how deprecations work is in [VERSIONING.md](VERSIONING.md).
+Read [CONTRIBUTING.md](CONTRIBUTING.md) for the setup, the checks and how releases work, and [Scope](docs/scope.md) before proposing something new. Questions go to [Discussions](https://github.com/afora-framework/core/discussions); security issues go through [SECURITY.md](SECURITY.md), never a public issue. What is stable and how deprecations work is in [VERSIONING.md](VERSIONING.md).
 
 ## License
 

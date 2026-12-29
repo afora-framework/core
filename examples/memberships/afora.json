@@ -1,0 +1,1315 @@
+{
+	"$schema": "../../packages/codegen/afora.schema.json",
+	"version": 1,
+	"name": "memberships",
+	"output": {
+		"dir": "src/domain"
+	},
+	"providers": {
+		"database": {
+			"import": "../database.ts#database"
+		}
+	},
+	"provider": "database",
+	"delivery": {},
+	"services": {
+		"payments": {
+			"import": "../services.ts#payments"
+		},
+		"mail": {
+			"import": "../services.ts#mail"
+		}
+	},
+	"environments": {
+		"Settings": {
+			"fields": {
+				"JWT_SECRET": "JwtSecret",
+				"PAYMENTS_WEBHOOK_SECRET": "WebhookSecret",
+				"MEMBERSHIPS_DB": "string?",
+				"MAIL_FROM": "email?",
+				"SMTP_HOST": "string?",
+				"SMTP_PORT": "integer?"
+			}
+		}
+	},
+	"properties": {
+		"MembershipStatus": {
+			"enum": ["pending", "active", "grace", "ended"]
+		},
+		"GatewayStatus": {
+			"enum": ["active", "past_due", "incomplete", "cancelled"]
+		},
+		"EditionStatus": {
+			"enum": ["draft", "scheduled", "sent"]
+		},
+		"EditionTitle": {
+			"base": "text",
+			"with": {
+				"max": 200,
+				"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$"
+			}
+		},
+		"JwtSecret": {
+			"base": "string",
+			"with": {
+				"min": 32
+			}
+		},
+		"WebhookSecret": {
+			"base": "string",
+			"with": {
+				"pattern": "^whsec_[A-Za-z0-9+/]{32,}={0,2}$"
+			}
+		}
+	},
+	"entities": {
+		"User": {
+			"fields": {
+				"name": "text",
+				"roles": "string[]"
+			},
+			"plugins": ["authenticatable"]
+		},
+		"Plan": {
+			"fields": {
+				"name": "text",
+				"price": {
+					"money": {
+						"currency": "BRL"
+					}
+				},
+				"gatewayPlanId": "string"
+			},
+			"unique": ["gatewayPlanId"]
+		},
+		"Membership": {
+			"id": "key",
+			"fields": {
+				"planId": "string",
+				"status": "MembershipStatus",
+				"subscriptionId": "string?",
+				"paidThrough": "dateTime?",
+				"graceUntil": "dateTime?",
+				"revision": "integer"
+			},
+			"sensitive": ["subscriptionId"],
+			"change": [
+				"planId",
+				"status",
+				"subscriptionId",
+				"paidThrough",
+				"graceUntil",
+				"revision"
+			],
+			"events": {
+				"emits": ["activated", "graceStarted", "ended"]
+			},
+			"implementation": {
+				"import": "../handlers/membership#Membership"
+			}
+		},
+		"Payment": {
+			"fields": {
+				"eventId": "string",
+				"membershipId": "string",
+				"subscriptionId": "string",
+				"status": "GatewayStatus",
+				"plan": "string",
+				"paidThrough": "dateTime",
+				"revision": "integer"
+			},
+			"sensitive": ["subscriptionId"],
+			"events": {
+				"onCreate": "paid"
+			},
+			"unique": ["eventId"]
+		},
+		"BillingNotice": {
+			"fields": {
+				"eventId": "string",
+				"membershipId": "string",
+				"subscriptionId": "string",
+				"status": "GatewayStatus",
+				"plan": "string?",
+				"currentPeriodEnd": "dateTime?",
+				"revision": "integer"
+			},
+			"sensitive": ["subscriptionId"],
+			"events": {
+				"onCreate": "noticed"
+			},
+			"unique": ["eventId"]
+		},
+		"GatewayEvent": {
+			"id": "key",
+			"fields": {
+				"subscriptionId": "string",
+				"handled": "boolean",
+				"retryAt": "dateTime"
+			},
+			"sensitive": ["subscriptionId"],
+			"change": ["handled", "retryAt"]
+		},
+		"Edition": {
+			"fields": {
+				"writerId": "string",
+				"title": "EditionTitle",
+				"body": "text",
+				"status": "EditionStatus",
+				"sendAt": "dateTime?"
+			},
+			"change": ["status", "sendAt"]
+		}
+	},
+	"repositories": {
+		"Users": {
+			"entity": "User",
+			"actions": ["findById", "findByEmail", "create"]
+		},
+		"Plans": {
+			"entity": "Plan",
+			"actions": ["findById", "findByGatewayPlanId", "findPage", "create"]
+		},
+		"Memberships": {
+			"entity": "Membership",
+			"actions": [
+				"findById",
+				"findMany",
+				"findPage",
+				"create",
+				"update",
+				"patch"
+			],
+			"indexes": {
+				"byStatus": {
+					"where": ["status"]
+				}
+			}
+		},
+		"PaymentLog": {
+			"entity": "Payment",
+			"actions": ["findById", "findByEventId", "create"]
+		},
+		"Notices": {
+			"entity": "BillingNotice",
+			"actions": ["findById", "findByEventId", "create"]
+		},
+		"Inbox": {
+			"entity": "GatewayEvent",
+			"actions": ["findById", "findPage", "create", "patch"],
+			"indexes": {
+				"byHandled": {
+					"where": ["handled"]
+				}
+			}
+		},
+		"Editions": {
+			"entity": "Edition",
+			"actions": ["findById", "create", "update"]
+		}
+	},
+	"exceptions": {
+		"AlreadySubscribed": {
+			"layer": "use-case",
+			"message": "This account already has a membership.",
+			"status": 409
+		},
+		"MembershipNotFound": {
+			"layer": "use-case",
+			"message": "Membership not found.",
+			"status": 404
+		},
+		"PlanNotFound": {
+			"layer": "use-case",
+			"message": "Plan not found.",
+			"status": 404
+		},
+		"EditionNotFound": {
+			"layer": "use-case",
+			"message": "Edition not found.",
+			"status": 404
+		},
+		"EditionNotDraft": {
+			"layer": "use-case",
+			"message": "The edition is not a draft.",
+			"status": 409
+		},
+		"InvalidCredentials": {
+			"layer": "use-case",
+			"message": "Wrong email or password.",
+			"status": 401
+		},
+		"UserAlreadyExists": {
+			"layer": "use-case",
+			"message": "A user with this email already exists.",
+			"status": 409
+		},
+		"TooManyEvents": {
+			"layer": "use-case",
+			"message": "A webhook carries at most 100 events.",
+			"status": 422
+		}
+	},
+	"useCases": {
+		"Register": {
+			"generic": "register",
+			"repository": "Users",
+			"description": "Signs a reader up.",
+			"options": {
+				"as": "user",
+				"values": {
+					"roles": ["reader"]
+				},
+				"errors": {
+					"conflict": "UserAlreadyExists"
+				}
+			},
+			"access": {
+				"public": true
+			},
+			"route": {
+				"method": "post",
+				"path": "/register"
+			}
+		},
+		"Login": {
+			"generic": "login",
+			"repository": "Users",
+			"description": "Checks credentials and gives a token.",
+			"options": {
+				"as": "user",
+				"token": {
+					"secret": {
+						"env": "JWT_SECRET"
+					},
+					"scopesFrom": "roles"
+				},
+				"errors": {
+					"invalid": "InvalidCredentials"
+				}
+			},
+			"limits": [
+				{
+					"max": 10,
+					"window": {
+						"minutes": 1
+					},
+					"per": "input.email"
+				}
+			],
+			"access": {
+				"public": true
+			},
+			"route": {
+				"method": "post",
+				"path": "/login"
+			}
+		},
+		"AddPlan": {
+			"generic": "create",
+			"repository": "Plans",
+			"description": "Adds a plan readers can subscribe to.",
+			"options": {
+				"as": "plan"
+			},
+			"access": {
+				"scopes": ["writer"]
+			},
+			"route": {
+				"method": "post",
+				"path": "/plans"
+			}
+		},
+		"ListPlans": {
+			"generic": "list",
+			"repository": "Plans",
+			"description": "A page of plans.",
+			"access": {
+				"public": true
+			},
+			"route": {
+				"method": "get",
+				"path": "/plans"
+			}
+		},
+		"Draft": {
+			"generic": "create",
+			"repository": "Editions",
+			"description": "Writes a draft as the caller.",
+			"options": {
+				"as": "edition",
+				"omit": ["sendAt"],
+				"values": {
+					"status": "draft"
+				},
+				"owner": {
+					"key": "writerId",
+					"context": "userId"
+				}
+			},
+			"access": {
+				"scopes": ["writer"],
+				"context": {
+					"userId": "subject"
+				}
+			},
+			"route": {
+				"method": "post",
+				"path": "/editions"
+			}
+		},
+		"Schedule": {
+			"description": "Schedules a draft of the caller, to be sent at a time.",
+			"input": {
+				"fields": {
+					"id": "string",
+					"sendAt": "dateTime"
+				}
+			},
+			"context": {
+				"fields": {
+					"userId": "string"
+				}
+			},
+			"response": {
+				"fields": {
+					"edition": "Edition"
+				}
+			},
+			"dependencies": {
+				"editions": "Editions"
+			},
+			"errors": ["EditionNotFound", "EditionNotDraft"],
+			"access": {
+				"scopes": ["writer"],
+				"context": {
+					"userId": "subject"
+				}
+			},
+			"route": {
+				"method": "post",
+				"path": "/editions/{id}/schedule"
+			},
+			"implementation": {
+				"steps": [
+					{
+						"find": "editions.findById",
+						"args": ["$input.id"],
+						"lock": true,
+						"as": "edition"
+					},
+					{
+						"ensure": "exists",
+						"value": "$edition",
+						"error": "EditionNotFound"
+					},
+					{
+						"ensure": "equals",
+						"value": "$edition.writerId",
+						"other": "$context.userId",
+						"error": "EditionNotFound"
+					},
+					{
+						"ensure": "equals",
+						"value": "$edition.status",
+						"other": "draft",
+						"error": "EditionNotDraft"
+					},
+					{
+						"change": "$edition",
+						"key": "status",
+						"value": "scheduled"
+					},
+					{
+						"change": "$edition",
+						"key": "sendAt",
+						"value": "$input.sendAt"
+					},
+					{
+						"update": "editions",
+						"value": "$edition"
+					},
+					{
+						"enqueue": "dispatchEdition",
+						"input": {
+							"editionId": "$input.id"
+						},
+						"at": "$input.sendAt",
+						"key": "$input.id"
+					},
+					{
+						"return": {
+							"edition": "$edition"
+						}
+					}
+				]
+			}
+		},
+		"DispatchEdition": {
+			"description": "Queues a scheduled edition for each member, and marks it sent.",
+			"input": {
+				"fields": {
+					"editionId": "string"
+				}
+			},
+			"response": {
+				"fields": {}
+			},
+			"dependencies": {
+				"editions": "Editions",
+				"memberships": "Memberships"
+			},
+			"implementation": {
+				"steps": [
+					{
+						"find": "editions.findById",
+						"args": ["$input.editionId"],
+						"lock": true,
+						"as": "edition"
+					},
+					{
+						"cases": "$edition",
+						"absent": [
+							{
+								"return": {}
+							}
+						]
+					},
+					{
+						"when": {
+							"ne": ["$edition.status", "scheduled"]
+						},
+						"return": {}
+					},
+					{
+						"find": "memberships.findMany",
+						"args": [
+							{
+								"where": {
+									"status": {
+										"in": ["active", "grace"]
+									}
+								},
+								"orderBy": [
+									{
+										"key": "id"
+									}
+								]
+							}
+						],
+						"as": "members"
+					},
+					{
+						"each": "$members",
+						"item": "member",
+						"steps": [
+							{
+								"enqueue": "deliverEdition",
+								"input": {
+									"editionId": "$input.editionId",
+									"membershipId": "$member.id"
+								},
+								"key": {
+									"expr": {
+										"concat": ["$input.editionId", ":", "$member.id"]
+									}
+								}
+							}
+						]
+					},
+					{
+						"change": "$edition",
+						"key": "status",
+						"value": "sent"
+					},
+					{
+						"update": "editions",
+						"value": "$edition"
+					},
+					{
+						"return": {}
+					}
+				]
+			}
+		},
+		"DeliverEdition": {
+			"description": "Sends an edition to one member.",
+			"input": {
+				"fields": {
+					"editionId": "string",
+					"membershipId": "string"
+				}
+			},
+			"response": {
+				"fields": {}
+			},
+			"dependencies": {
+				"editions": "Editions",
+				"memberships": "Memberships",
+				"users": "Users",
+				"mail": "mail",
+				"settings": "Settings"
+			},
+			"implementation": {
+				"import": "../handlers/deliver#DeliverEdition"
+			}
+		},
+		"Subscribe": {
+			"description": "Opens a checkout of a plan for the caller.",
+			"input": {
+				"fields": {
+					"planId": "string"
+				}
+			},
+			"context": {
+				"fields": {
+					"userId": "string"
+				}
+			},
+			"response": {
+				"fields": {
+					"redirectUrl": "url"
+				}
+			},
+			"dependencies": {
+				"plans": "Plans",
+				"memberships": "Memberships",
+				"payments": "payments"
+			},
+			"errors": ["PlanNotFound", "AlreadySubscribed"],
+			"access": {
+				"context": {
+					"userId": "subject"
+				}
+			},
+			"route": {
+				"method": "post",
+				"path": "/memberships/subscribe"
+			},
+			"implementation": {
+				"steps": [
+					{
+						"find": "plans.findById",
+						"args": ["$input.planId"],
+						"as": "plan"
+					},
+					{
+						"ensure": "exists",
+						"value": "$plan",
+						"error": "PlanNotFound"
+					},
+					{
+						"find": "memberships.findById",
+						"args": ["$context.userId"],
+						"as": "found"
+					},
+					{
+						"cases": "$found",
+						"present": [],
+						"absent": [
+							{
+								"build": "Membership",
+								"values": {
+									"id": "$context.userId",
+									"planId": "$input.planId",
+									"status": "pending",
+									"revision": 0
+								},
+								"as": "pending"
+							},
+							{
+								"create": "memberships",
+								"value": "$pending"
+							}
+						]
+					},
+					{
+						"patch": "memberships",
+						"id": "$context.userId",
+						"set": {
+							"planId": "$input.planId"
+						},
+						"where": {
+							"status": {
+								"in": ["pending", "ended"]
+							}
+						},
+						"as": "chosen"
+					},
+					{
+						"ensure": "exists",
+						"value": "$chosen",
+						"error": "AlreadySubscribed"
+					},
+					{
+						"service": "payments.subscriptionCheckout",
+						"args": [
+							{
+								"plan": "$plan.gatewayPlanId",
+								"reference": "$context.userId",
+								"returnUrl": "https://memberships.example/thanks"
+							}
+						],
+						"as": "checkout"
+					},
+					{
+						"return": {
+							"redirectUrl": "$checkout.redirectUrl"
+						}
+					}
+				]
+			}
+		},
+		"Mine": {
+			"description": "The membership of the caller.",
+			"input": {
+				"fields": {}
+			},
+			"context": {
+				"fields": {
+					"userId": "string"
+				}
+			},
+			"response": {
+				"fields": {
+					"membership": "Membership"
+				}
+			},
+			"dependencies": {
+				"memberships": "Memberships"
+			},
+			"errors": ["MembershipNotFound"],
+			"access": {
+				"context": {
+					"userId": "subject"
+				}
+			},
+			"route": {
+				"method": "get",
+				"path": "/memberships/mine"
+			},
+			"implementation": {
+				"steps": [
+					{
+						"find": "memberships.findById",
+						"args": ["$context.userId"],
+						"as": "membership"
+					},
+					{
+						"ensure": "exists",
+						"value": "$membership",
+						"error": "MembershipNotFound"
+					},
+					{
+						"return": {
+							"membership": "$membership"
+						}
+					}
+				]
+			}
+		},
+		"ReceiveWebhook": {
+			"description": "Keeps each gateway event and queues its reading. Calls no network.",
+			"input": {
+				"fields": {
+					"events": "json"
+				}
+			},
+			"response": {
+				"fields": {
+					"outcomes": "string[]"
+				}
+			},
+			"dependencies": {
+				"inbox": "Inbox",
+				"deliveries": "Deliveries",
+				"readEvent": "jobs.readEvent"
+			},
+			"errors": ["TooManyEvents"],
+			"access": {
+				"public": true
+			},
+			"route": {
+				"method": "post",
+				"path": "/billing/webhook"
+			},
+			"implementation": {
+				"import": "../handlers/receive#ReceiveWebhook"
+			}
+		},
+		"ReadEvent": {
+			"description": "Asks the gateway what one event is about, outside any transaction.",
+			"input": {
+				"fields": {
+					"eventId": "string",
+					"subscriptionId": "string"
+				}
+			},
+			"response": {
+				"fields": {}
+			},
+			"dependencies": {
+				"inbox": "Inbox",
+				"memberships": "Memberships",
+				"payments": "payments"
+			},
+			"implementation": {
+				"steps": [
+					{
+						"try": [
+							{
+								"service": "payments.findSubscription",
+								"args": ["$input.subscriptionId"],
+								"as": "first"
+							}
+						],
+						"catch": [
+							{
+								"on": ["PaymentNotFound"],
+								"steps": [
+									{
+										"return": {}
+									}
+								]
+							}
+						]
+					},
+					{
+						"cases": "$first.reference",
+						"absent": [
+							{
+								"patch": "inbox",
+								"id": "$input.eventId",
+								"set": {
+									"handled": true
+								}
+							},
+							{
+								"return": {}
+							}
+						]
+					},
+					{
+						"find": "memberships.findById",
+						"args": ["$first.reference"],
+						"as": "membership"
+					},
+					{
+						"cases": "$membership",
+						"absent": [
+							{
+								"patch": "inbox",
+								"id": "$input.eventId",
+								"set": {
+									"handled": true
+								}
+							},
+							{
+								"return": {}
+							}
+						]
+					},
+					{
+						"try": [
+							{
+								"service": "payments.findSubscription",
+								"args": ["$input.subscriptionId"],
+								"as": "answer"
+							}
+						],
+						"catch": [
+							{
+								"on": ["PaymentNotFound"],
+								"steps": [
+									{
+										"return": {}
+									}
+								]
+							}
+						]
+					},
+					{
+						"when": {
+							"ne": ["$answer.reference", "$first.reference"]
+						},
+						"return": {}
+					},
+					{
+						"enqueue": "recordAnswer",
+						"input": {
+							"eventId": "$input.eventId",
+							"membershipId": "$first.reference",
+							"subscriptionId": "$input.subscriptionId",
+							"status": "$answer.status",
+							"plan": "$answer.plan",
+							"currentPeriodEnd": "$answer.currentPeriodEnd",
+							"revision": "$membership.revision"
+						}
+					},
+					{
+						"return": {}
+					}
+				]
+			}
+		},
+		"RecordAnswer": {
+			"description": "Records what the gateway answered, once for each event id.",
+			"input": {
+				"fields": {
+					"eventId": "string?",
+					"membershipId": "string",
+					"subscriptionId": "string",
+					"status": "GatewayStatus?",
+					"plan": "string?",
+					"currentPeriodEnd": "dateTime?",
+					"revision": "integer"
+				}
+			},
+			"response": {
+				"fields": {}
+			},
+			"dependencies": {
+				"payments": "PaymentLog",
+				"notices": "Notices",
+				"memberships": "Memberships",
+				"resync": "jobs.resyncMembership",
+				"logger": "Logger",
+				"plans": "Plans",
+				"inbox": "Inbox"
+			},
+			"implementation": {
+				"import": "../handlers/record#RecordAnswer"
+			}
+		},
+		"ActivateMembership": {
+			"description": "Applies a recorded payment to its membership.",
+			"input": {
+				"fields": {
+					"paymentId": "string"
+				}
+			},
+			"response": {
+				"fields": {}
+			},
+			"dependencies": {
+				"payments": "PaymentLog",
+				"memberships": "Memberships",
+				"resync": "jobs.resyncMembership",
+				"logger": "Logger",
+				"plans": "Plans",
+				"inbox": "Inbox"
+			},
+			"implementation": {
+				"import": "../handlers/reconcile#ActivateMembership"
+			}
+		},
+		"ReconcileNotice": {
+			"description": "Applies a recorded notice to its membership.",
+			"input": {
+				"fields": {
+					"noticeId": "string"
+				}
+			},
+			"response": {
+				"fields": {}
+			},
+			"dependencies": {
+				"notices": "Notices",
+				"memberships": "Memberships",
+				"resync": "jobs.resyncMembership",
+				"logger": "Logger",
+				"plans": "Plans",
+				"inbox": "Inbox"
+			},
+			"implementation": {
+				"import": "../handlers/reconcile#ReconcileNotice"
+			}
+		},
+		"ResyncMembership": {
+			"description": "Asks for the gateway to be read again for a membership.",
+			"input": {
+				"fields": {
+					"membershipId": "string",
+					"subscriptionId": "string?"
+				}
+			},
+			"response": {
+				"fields": {}
+			},
+			"implementation": {
+				"steps": [
+					{
+						"enqueue": "syncMembership",
+						"input": {
+							"membershipId": "$input.membershipId",
+							"subscriptionId": "$input.subscriptionId"
+						}
+					},
+					{
+						"return": {}
+					}
+				]
+			}
+		},
+		"CloseLapsed": {
+			"description": "Queues the reading of each membership whose grace has ended.",
+			"input": {
+				"fields": {}
+			},
+			"response": {
+				"fields": {}
+			},
+			"dependencies": {
+				"memberships": "Memberships",
+				"deliveries": "Deliveries",
+				"syncMembership": "jobs.syncMembership"
+			},
+			"implementation": {
+				"import": "../handlers/close-lapsed#CloseLapsed"
+			}
+		},
+		"RequeueEvents": {
+			"description": "Queues again the reading of each event that was not handled yet.",
+			"input": {
+				"fields": {}
+			},
+			"response": {
+				"fields": {}
+			},
+			"dependencies": {
+				"inbox": "Inbox",
+				"deliveries": "Deliveries",
+				"readEvent": "jobs.readEvent"
+			},
+			"implementation": {
+				"import": "../handlers/requeue#RequeueEvents"
+			}
+		},
+		"SyncMembership": {
+			"description": "Asks the gateway about a membership, outside any transaction.",
+			"input": {
+				"fields": {
+					"membershipId": "string",
+					"subscriptionId": "string?"
+				}
+			},
+			"response": {
+				"fields": {}
+			},
+			"dependencies": {
+				"memberships": "Memberships",
+				"payments": "payments"
+			},
+			"implementation": {
+				"steps": [
+					{
+						"find": "memberships.findById",
+						"args": ["$input.membershipId"],
+						"as": "membership"
+					},
+					{
+						"cases": "$membership",
+						"absent": [
+							{
+								"return": {}
+							}
+						]
+					},
+					{
+						"when": {
+							"not": {
+								"exists": {
+									"coalesce": [
+										"$input.subscriptionId",
+										"$membership.subscriptionId"
+									]
+								}
+							}
+						},
+						"return": {}
+					},
+					{
+						"try": [
+							{
+								"service": "payments.findSubscription",
+								"args": [
+									{
+										"expr": {
+											"coalesce": [
+												"$input.subscriptionId",
+												"$membership.subscriptionId",
+												""
+											]
+										}
+									}
+								],
+								"as": "answer"
+							}
+						],
+						"catch": [
+							{
+								"on": ["PaymentNotFound"],
+								"steps": [
+									{
+										"enqueue": "recordAnswer",
+										"input": {
+											"membershipId": "$input.membershipId",
+											"subscriptionId": {
+												"expr": {
+													"coalesce": [
+														"$input.subscriptionId",
+														"$membership.subscriptionId",
+														""
+													]
+												}
+											},
+											"revision": "$membership.revision"
+										}
+									},
+									{
+										"return": {}
+									}
+								]
+							}
+						]
+					},
+					{
+						"when": {
+							"ne": ["$answer.reference", "$input.membershipId"]
+						},
+						"return": {}
+					},
+					{
+						"enqueue": "recordAnswer",
+						"input": {
+							"membershipId": "$input.membershipId",
+							"subscriptionId": {
+								"expr": {
+									"coalesce": [
+										"$input.subscriptionId",
+										"$membership.subscriptionId",
+										""
+									]
+								}
+							},
+							"status": "$answer.status",
+							"plan": "$answer.plan",
+							"currentPeriodEnd": "$answer.currentPeriodEnd",
+							"revision": "$membership.revision"
+						}
+					},
+					{
+						"return": {}
+					}
+				]
+			}
+		}
+	},
+	"commands": {
+		"Accounts": {
+			"transaction": true,
+			"useCases": {
+				"register": "Register",
+				"login": "Login"
+			}
+		},
+		"Catalog": {
+			"transaction": true,
+			"useCases": {
+				"addPlan": "AddPlan",
+				"listPlans": "ListPlans"
+			}
+		},
+		"Writing": {
+			"transaction": true,
+			"useCases": {
+				"draft": "Draft",
+				"schedule": "Schedule"
+			}
+		},
+		"Reading": {
+			"useCases": {
+				"subscribe": "Subscribe",
+				"mine": "Mine"
+			}
+		},
+		"Billing": {
+			"transaction": true,
+			"events": {
+				"policy": "outboxEvents",
+				"options": {
+					"publisher": "realtime",
+					"topic": "memberships/{id}",
+					"events": ["activated", "graceStarted", "ended"]
+				}
+			},
+			"useCases": {
+				"receive": "ReceiveWebhook",
+				"record": "RecordAnswer"
+			}
+		},
+		"Gateway": {
+			"useCases": {
+				"readEvent": "ReadEvent",
+				"syncMembership": "SyncMembership"
+			}
+		},
+		"Lifecycle": {
+			"transaction": true,
+			"events": {
+				"policy": "outboxEvents",
+				"options": {
+					"publisher": "realtime",
+					"topic": "memberships/{id}",
+					"events": ["activated", "graceStarted", "ended"]
+				}
+			},
+			"useCases": {
+				"activate": "ActivateMembership",
+				"reconcile": "ReconcileNotice",
+				"resync": "ResyncMembership",
+				"closeLapsed": "CloseLapsed",
+				"requeueEvents": "RequeueEvents"
+			}
+		},
+		"Mailing": {
+			"transaction": true,
+			"useCases": {
+				"dispatch": "DispatchEdition"
+			}
+		},
+		"Sending": {
+			"useCases": {
+				"deliver": "DeliverEdition"
+			}
+		}
+	},
+	"outputs": {
+		"Api": {
+			"commands": ["Accounts", "Catalog", "Writing", "Reading", "Billing"],
+			"access": {
+				"required": true
+			},
+			"pipe": [
+				{
+					"transform": "select",
+					"options": {
+						"exclude": ["Billing.record"]
+					}
+				},
+				{
+					"sink": "hono",
+					"options": {
+						"basePath": "/api",
+						"auth": {
+							"jwt": {
+								"secret": {
+									"env": "JWT_SECRET"
+								}
+							}
+						},
+						"docs": {
+							"path": "/openapi.json",
+							"info": {
+								"title": "Memberships",
+								"version": "1.0.0"
+							}
+						},
+						"webhooks": {
+							"Billing.receive": {
+								"scheme": "standard-webhooks",
+								"secret": {
+									"env": "PAYMENTS_WEBHOOK_SECRET"
+								},
+								"unknownKeys": "strip"
+							}
+						}
+					}
+				}
+			]
+		},
+		"Live": {
+			"commands": ["Reading"],
+			"access": {
+				"required": true
+			},
+			"pipe": [
+				{
+					"sink": "websocket",
+					"options": {
+						"subscriptions": {
+							"topics": ["memberships/*"]
+						}
+					}
+				}
+			]
+		}
+	},
+	"queues": {
+		"mail": {
+			"concurrency": 5
+		}
+	},
+	"jobs": {
+		"readEvent": {
+			"run": "Gateway.readEvent"
+		},
+		"recordAnswer": {
+			"run": "Billing.record"
+		},
+		"syncMembership": {
+			"run": "Gateway.syncMembership"
+		},
+		"resyncMembership": {
+			"run": "Lifecycle.resync"
+		},
+		"closeLapsed": {
+			"run": "Lifecycle.closeLapsed"
+		},
+		"requeueEvents": {
+			"run": "Lifecycle.requeueEvents"
+		},
+		"dispatchEdition": {
+			"run": "Mailing.dispatch"
+		},
+		"deliverEdition": {
+			"run": "Sending.deliver",
+			"queue": "mail"
+		}
+	},
+	"schedules": {
+		"closeLapsed": {
+			"job": "closeLapsed",
+			"every": {
+				"minutes": 1
+			}
+		},
+		"requeueEvents": {
+			"job": "requeueEvents",
+			"every": {
+				"minutes": 1
+			}
+		}
+	},
+	"publishers": {
+		"realtime": {
+			"import": "../realtime.ts#hub"
+		}
+	},
+	"subscriptions": {
+		"activateOnPaid": {
+			"on": "Payment.paid",
+			"run": "Lifecycle.activate",
+			"input": {
+				"paymentId": "$event.id"
+			}
+		},
+		"reconcileOnNotice": {
+			"on": "BillingNotice.noticed",
+			"run": "Lifecycle.reconcile",
+			"input": {
+				"noticeId": "$event.id"
+			}
+		}
+	}
+}
