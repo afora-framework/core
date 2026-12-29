@@ -184,10 +184,10 @@ export const seatGuarantees: readonly Guarantee[] = [
 					const { Members, Invitations } = repositories;
 					const { where, invited } = await opened(repositories, 1);
 					const [{ userId, token }] = invited as [(typeof invited)[number]];
-					const attempt = (made: Repositories) =>
-						careless
-							? carelessJoin(made, where, userId, token)
-							: doorOf(made)(userId, token);
+					const attempt = async (made: Repositories): Promise<void> => {
+						if (careless) await carelessJoin(made, where, userId, token);
+						else await doorOf(made)(userId, token);
+					};
 					await interrupted(provider, { at: "mid-batch" }, (over) =>
 						attempt(hallOf(over)),
 					);
