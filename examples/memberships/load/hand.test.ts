@@ -43,76 +43,119 @@ describe("the routes by hand", () => {
 		const writer = await world.writer("eve");
 		const stranger = await world.reader("bia");
 		const hand = handApp(new Database(database.url), SECRET);
+		const api = world.app.outputs.Api.build();
 
+		/** The same request to both, and what each one prepared for it. */
 		async function both(
 			method: string,
 			path: string,
-			token?: string,
-			body?: unknown,
+			{
+				token,
+				body,
+				type = "application/json",
+			}: { token?: string; body?: string; type?: string } = {},
 		) {
-			statements.length = 0;
-			const own = await world.fetch(method, path, { token, body });
-			const ownStatements = statements.splice(0);
-			const by = await hand.request(`/api${path}`, {
+			const init = {
 				method,
 				headers: {
 					...(token && { authorization: `Bearer ${token}` }),
-					...(body !== undefined && { "content-type": "application/json" }),
+					...(body !== undefined && { "content-type": type }),
 				},
-				...(body !== undefined && { body: JSON.stringify(body) }),
-			});
-			const answer = (await by.json()) as Json;
-			expect(by.status).toBe(own.status);
-			expect(by.headers.get("content-type")).toContain(
-				own.type.split(";")[0] as string,
+				...(body !== undefined && { body }),
+			};
+			statements.length = 0;
+			const own = await api.request(`/api${path}`, init);
+			const ownStatements = statements.splice(0);
+			const by = await hand.request(`/api${path}`, init);
+			const handStatements = statements.splice(0);
+			const ownBody = (await own.json()) as Json;
+			const byBody = (await by.json()) as Json;
+			const sent = `${method} ${path} ${type} ${body?.slice(0, 80)}`;
+			expect([sent, by.status]).toEqual([sent, own.status]);
+			expect(by.headers.get("content-type")?.split(";")[0]).toBe(
+				own.headers.get("content-type")?.split(";")[0] as string,
 			);
-			expect(Object.keys(answer)).toEqual(Object.keys(own.body));
-			return { own, answer, ownStatements, handStatements: [...statements] };
+			expect(Object.keys(byBody)).toEqual(Object.keys(ownBody));
+			return {
+				status: own.status,
+				own: ownBody,
+				by: byBody,
+				ownStatements,
+				handStatements,
+			};
 		}
 
-		const written = { title: " First ", body: "Hello, members." };
+		const draft = { title: " First ", body: "Hello, members." };
+		const written = JSON.stringify(draft);
 		for (const [method, path, token, body] of [
 			["GET", "/plans"],
+			["GET", "/plans?limit=100&offset=1"],
 			["GET", "/memberships/mine", member.reader.token],
 			["POST", "/editions", writer.token, written],
 		] as const) {
-			const got = await both(method, path, token, body);
-			expect(got.own.status).toBe(200);
-			expect(alike(got.answer)).toEqual(alike(got.own.body));
+			const got = await both(method, path, { token, body });
+			expect(got.status).toBe(200);
+			expect(alike(got.by)).toEqual(alike(got.own));
 			expect(got.handStatements).toEqual(got.ownStatements);
 			expect(got.ownStatements.length).toBeGreaterThan(0);
 		}
 
-		const refusals = [
-			[401, await both("GET", "/memberships/mine")],
-			[401, await both("POST", "/editions", undefined, written)],
-			[403, await both("POST", "/editions", member.reader.token, written)],
-			[
+		const post = (body: string, type?: string, token = writer.token) =>
+			both("POST", "/editions", { token, body, type });
+		const refusals: ReadonlyArray<[number, () => ReturnType<typeof both>]> = [
+			[401, () => both("GET", "/memberships/mine")],
+			[401, () => both("POST", "/editions", { body: written })],
+			[403, () => post(written, undefined, member.reader.token)],
+			[404, () => both("GET", "/memberships/mine", { token: stranger.token })],
+			...[
+				{ ...draft, status: "sent" },
+				{ ...draft, title: "   " },
+				{ ...draft, body: "   " },
+				{ ...draft, title: "a".repeat(201) },
+				{ ...draft, title: "a\u0001b" },
+				{ title: "No body" },
+			].map((input): [number, () => ReturnType<typeof both>] => [
 				400,
-				await both("POST", "/editions", writer.token, {
-					...written,
-					status: "sent",
-				}),
-			],
-			[404, await both("GET", "/memberships/mine", stranger.token)],
-		] as const;
-		for (const [status, got] of refusals) {
-			expect(got.own.status).toBe(status);
+				() => post(JSON.stringify(input)),
+			]),
+			[400, () => post("{")],
+			[415, () => post(written, "text/plain")],
+			...[
+				"limit=101",
+				"limit=100000",
+				"limit=-1",
+				"limit=abc",
+				"limit=",
+				"offset=-1",
+				"bad=1",
+			].map((query): [number, () => ReturnType<typeof both>] => [
+				400,
+				() => both("GET", `/plans?${query}`),
+			]),
+		];
+		// One at a time: the statements are collected in one list.
+		for (const [status, send] of refusals) {
+			expect((await send()).status).toBe(status);
 		}
 		await world.app.stop();
 	}, 30_000);
 
-	test("cost is over its limit when a route is slowed (#694)", async () => {
-		const measured = await runCost({
-			routes: ["plans"],
-			variant: "slow",
-			requests: 200,
-			pairs: 5,
-			warmup: 200,
-		});
-		const [verdict] = judge({ cost: { plans: measured.plans.ratio } }, [
-			"cost",
-		]);
-		expect(verdict).toMatchObject({ budget: "cost", ok: false });
-	}, 60_000);
+	// Runs the application under load: in the `load` job of the CI.
+	test.skipIf(!process.env.MEMBERSHIPS_LOAD)(
+		"cost is over its limit when a route is slowed (#694)",
+		async () => {
+			const measured = await runCost({
+				routes: ["plans"],
+				variant: "slow",
+				requests: 200,
+				pairs: 5,
+				warmup: 200,
+			});
+			const [verdict] = judge({ cost: { plans: measured.plans.ratio } }, [
+				"cost",
+			]);
+			expect(verdict).toMatchObject({ budget: "cost", ok: false });
+		},
+		60_000,
+	);
 });

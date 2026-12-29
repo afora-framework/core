@@ -22,7 +22,16 @@ export type Mail = [to: string, subject: string, at: number];
 export async function start(
 	database: string,
 	secrets: Secrets,
-	{ variant, cost }: { variant?: Variant; cost?: boolean } = {},
+	{
+		variant,
+		cost,
+		limit = 30_000,
+	}: {
+		variant?: Variant;
+		cost?: boolean;
+		/** How long each question has to be answered, in ms. */
+		limit?: number;
+	} = {},
 	script = "target.ts",
 ) {
 	let ready: (url: string) => void;
@@ -96,13 +105,17 @@ export async function start(
 		): Promise<Awaited<ReturnType<Asked[Op]>>> {
 			next += 1;
 			const id = next;
-			return new Promise((resolve, reject) => {
-				waiting.set(id, {
-					resolve: resolve as (value: unknown) => void,
-					reject,
-				});
-				child.send({ id, op, input });
-			});
+			const answered = new Promise<Awaited<ReturnType<Asked[Op]>>>(
+				(resolve, reject) => {
+					waiting.set(id, {
+						resolve: resolve as (value: unknown) => void,
+						reject,
+					});
+					child.send({ id, op, input });
+				},
+			);
+			// A live application that never answers would hold the run for ever.
+			return within(limit, `the answer to "${op}"`, answered);
 		},
 		/** Sends SIGTERM and gives how long the exit took and the mails left. */
 		async terminate() {

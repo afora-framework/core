@@ -3,47 +3,16 @@
  * compiled TypeBox check and Drizzle, on the same driver and table objects,
  * which `drizzleTableOf` of afora makes. No jobs, events or sockets.
  */
-import { Database } from "bun:sqlite";
+import type { Database } from "bun:sqlite";
 import { desc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { type Context, Hono } from "hono";
 import { verify } from "hono/jwt";
-import Type from "typebox";
-import { Compile } from "typebox/compile";
 import { tablesFor } from "../src/schema.ts";
+import { draft, invalid, page, problem } from "./hand-refusals.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: the columns of the shared tables
 const { Plan, Membership, Edition } = tablesFor("sqlite") as any;
-
-const draft = Compile(
-	Type.Object(
-		{
-			title: Type.String({
-				minLength: 1,
-				maxLength: 200,
-				pattern: "^[^\\u0000-\\u001f\\u007f-\\u009f]*$",
-			}),
-			body: Type.String({ minLength: 1 }),
-		},
-		{ additionalProperties: false },
-	),
-);
-
-const PROBLEMS = {
-	InvalidUseCaseInput: [400, "Invalid UseCase input.", "use-case"],
-	Unauthenticated: [401, "Authentication is required.", "output"],
-	Forbidden: [403, "The caller may not do this.", "output"],
-	MembershipNotFound: [404, "Membership not found.", "use-case"],
-} as const;
-
-const problem = (c: Context, title: keyof typeof PROBLEMS, rest?: object) => {
-	const [status, detail, layer] = PROBLEMS[title];
-	const type = `urn:afora:exception:${title}`;
-	const body = { type, title, status, detail, layer, ...rest };
-	return c.body(JSON.stringify(body), status, {
-		"content-type": "application/problem+json",
-	});
-};
 
 /** The declared keys of a row that hold a value, so that no other is sent. */
 const only = (row: Record<string, unknown>, keys: readonly string[]) =>
@@ -65,26 +34,43 @@ export function handApp(database: Database, secret: string) {
 		return claims as { sub: string; scope: string } | null;
 	};
 
+	/** `work` in a transaction of its own, undone when a statement fails. */
+	const transaction = <T>(work: () => T) => {
+		db.run(sql`BEGIN`);
+		try {
+			const done = work();
+			db.run(sql`COMMIT`);
+			return done;
+		} catch (error) {
+			db.run(sql`ROLLBACK`);
+			throw error;
+		}
+	};
+
 	return new Hono()
 		.get("/api/plans", (c) => {
-			db.run(sql`BEGIN`);
-			const rows = db
-				.select()
-				.from(Plan)
-				.orderBy(sql`${desc(Plan.createdAt)} NULLS LAST`, sql`rowid`)
-				.limit(20)
-				.all() as Record<string, unknown>[];
-			const [counted] = db
-				.select({ total: sql<number>`count(*)` })
-				.from(Plan)
-				.all();
-			db.run(sql`COMMIT`);
-			return c.json({
-				items: rows.map((row) => only(row, PLAN)),
-				total: counted?.total,
-				limit: 20,
-				offset: 0,
+			const asked = Object.entries(c.req.query()).map(([key, value]) => [
+				key,
+				/^-?\d+$/.test(value ?? "") ? Number(value) : value,
+			]);
+			const query = { limit: 20, offset: 0, ...Object.fromEntries(asked) };
+			if (!page.Check(query)) return invalid(c, page, query);
+			const { limit, offset } = query;
+			const [rows, counted] = transaction(() => {
+				const ordered = db
+					.select()
+					.from(Plan)
+					.orderBy(sql`${desc(Plan.createdAt)} NULLS LAST`, sql`rowid`)
+					.limit(limit);
+				return [
+					(offset ? ordered.offset(offset) : ordered).all(),
+					db.select({ total: sql<number>`count(*)` }).from(Plan).all(),
+				] as const;
 			});
+			const items = (rows as Record<string, unknown>[]).map((row) =>
+				only(row, PLAN),
+			);
+			return c.json({ items, total: counted[0]?.total, limit, offset });
 		})
 		.get("/api/memberships/mine", async (c) => {
 			const who = await caller(c);
@@ -107,44 +93,41 @@ export function handApp(database: Database, secret: string) {
 			if (!who.scope.split(" ").includes("writer")) {
 				return problem(c, "Forbidden");
 			}
-			const input = await c.req.json().catch(() => null);
-			if (!draft.Check(input)) {
-				const issues = [...draft.Errors(input)].map((error) => ({
-					path: error.instancePath.split("/").slice(1),
-					code: "invalid_value",
-					message: error.message,
-				}));
-				return problem(c, "InvalidUseCaseInput", { issues });
+			const sent = c.req.header("content-type") ?? "";
+			if (!/^application\/json\s*(;|$)/i.test(sent)) {
+				return problem(c, "UnsupportedMediaType");
 			}
+			const read = await c.req.json().then(
+				(value: unknown) => ({ value }),
+				() => undefined,
+			);
+			if (!read) return problem(c, "InvalidRequestBody");
+			// Trimmed, then checked: a blank text is no text.
+			const input = Object.fromEntries(
+				Object.entries(Object(read.value)).map(([key, value]) => [
+					key,
+					typeof value === "string" ? value.trim() : value,
+				]),
+			);
+			if (!draft.Check(input)) return invalid(c, draft, input);
 			const edition = {
 				id: Bun.randomUUIDv7(),
 				createdAt: new Date().toISOString(),
 				writerId: who.sub,
-				title: input.title.trim(),
-				body: input.body.trim(),
+				title: input.title,
+				body: input.body,
 				status: "draft",
 				// Given as values, as the application gives them.
 				...{ updatedAt: null, deletedAt: null, sendAt: null },
 			};
-			db.run(sql`BEGIN`);
-			db.select({ id: Edition.id })
-				.from(Edition)
-				.where(eq(Edition.id, edition.id))
-				.limit(1)
-				.all();
-			db.insert(Edition).values(edition).run();
-			db.run(sql`COMMIT`);
+			transaction(() => {
+				db.select({ id: Edition.id })
+					.from(Edition)
+					.where(eq(Edition.id, edition.id))
+					.limit(1)
+					.all();
+				db.insert(Edition).values(edition).run();
+			});
 			return c.json({ edition: only(edition, EDITION) });
 		});
-}
-
-if (import.meta.main) {
-	const database = new Database(process.env.MEMBERSHIPS_DB as string);
-	const app = handApp(database, process.env.JWT_SECRET as string);
-	const server = Bun.serve({ port: 0, fetch: app.fetch });
-	process.on("message", (message: { id: number }) => {
-		const { user, system } = process.cpuUsage();
-		process.send?.({ id: message.id, result: user + system });
-	});
-	process.send?.({ url: server.url.href });
 }

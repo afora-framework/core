@@ -21,33 +21,38 @@ describe("the measures", () => {
 		expect(growth([1, 2, 3])).toBeUndefined();
 	});
 
-	test("a short run gives every measure (#694)", async () => {
-		const report = await load({
-			database: "sqlite",
-			steady: 2000,
-			every: 500,
-			// More than the mail queue sends at once, so that some wait at the stop.
-			readers: 16,
-			slow: { readers: 3, delay: 1000 },
-		});
-		const { measures } = report;
-		expect(measures.answers).toBe(0);
-		expect(measures.invariants).toEqual([]);
-		expect(measures.frames).toBe(0);
-		expect(measures.jobs).toBe(0);
-		for (const measured of [
-			measures.waiting,
-			measures.latency,
-			measures.delay,
-			measures.stop,
-		]) {
-			expect(measured).toBeGreaterThan(0);
-		}
-		expect(Object.keys(report.operations)).toEqual(
-			expect.arrayContaining(["mine", "plans", "draft", "again", "socket"]),
-		);
-		expect(report.heap.length).toBeGreaterThan(0);
-		expect(report.payToFrame.count).toBe(16);
-		expect(JSON.stringify(report)).not.toContain("whsec_");
-	}, 30_000);
+	// Runs the application under load: in the `load` job of the CI.
+	test.skipIf(!process.env.MEMBERSHIPS_LOAD)(
+		"a short run gives every measure (#694)",
+		async () => {
+			const report = await load({
+				database: "sqlite",
+				steady: 2000,
+				every: 500,
+				// More than the mail queue sends at once, so that some wait at the stop.
+				readers: 16,
+				slow: { readers: 3, delay: 1000 },
+			});
+			const { measures } = report;
+			expect(measures.answers).toBe(0);
+			expect(measures.invariants).toEqual([]);
+			expect(measures.frames).toBe(0);
+			expect(measures.jobs).toBe(0);
+			for (const measured of [
+				measures.waiting,
+				measures.latency,
+				measures.delay,
+				measures.stop,
+			]) {
+				expect(measured).toBeGreaterThan(0);
+			}
+			expect(Object.keys(report.operations)).toEqual(
+				expect.arrayContaining(["mine", "plans", "draft", "again", "socket"]),
+			);
+			expect(report.heap.length).toBeGreaterThan(0);
+			expect(report.payToFrame.count).toBe(16);
+			expect(JSON.stringify(report)).not.toContain("whsec_");
+		},
+		30_000,
+	);
 });

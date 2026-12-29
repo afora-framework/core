@@ -117,7 +117,7 @@ Where the others win: compiled checkers are faster on valid input, Valibot is ah
 
 ## Under load
 
-[`examples/memberships`](../examples/memberships/README.md#under-load) is run with its database, sockets, jobs and schedules under traffic. A run first checks what has to be right: nothing lost, nothing twice, every answer the expected one. Then it holds wide times, the heap and the cost against three of its routes written by hand. The CI runs it short on every pull request, and a scheduled workflow runs it for 30 minutes. It measures one process, with a payment gateway, a mailer and a WebSocket hub in memory, and a database on the same machine.
+[`examples/memberships`](../examples/memberships/README.md#under-load) is run with its database, sockets, jobs and schedules under traffic. A run first checks what has to be right: nothing lost, nothing twice, every answer the expected one. Then it holds wide times, the heap and the cost against three of its routes written by hand, with a limit that is provisional until it is set from runs of the CI runner. The CI runs it short on every pull request, and a scheduled workflow runs it for 30 minutes. It measures one process, with a payment gateway, a mailer and a WebSocket hub in memory, and a database on the same machine.
 
 <!-- load:start -->
 

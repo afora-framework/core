@@ -62,7 +62,7 @@ export async function runCost({
 		});
 		const { plan } = (await added.json()) as { plan: { id: string } };
 		await afora.ask("members", { ids: made.readers, planId: plan.id });
-		const hand = await start(database.url, secrets, {}, "hand.ts");
+		const hand = await start(database.url, secrets, {}, "hand-serve.ts");
 		children.push(hand);
 
 		/** Asks `count` times, one at a time, and gives the CPU of each and the p50. */

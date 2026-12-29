@@ -11,7 +11,10 @@ interface Workflow {
 			readonly name?: string;
 			readonly permissions?: Record<string, string>;
 			readonly "timeout-minutes"?: number;
-			readonly steps: ReadonlyArray<{ readonly run?: string }>;
+			readonly steps: ReadonlyArray<{
+				readonly run?: string;
+				readonly env?: Record<string, string>;
+			}>;
 		}
 	>;
 }
@@ -45,6 +48,10 @@ describe("the load workflows", () => {
 		const [ci, weekly] = jobs.map((job) => runsOf(job as never));
 		expect(ci).toContain("--database sqlite");
 		expect(ci).toContain("--database postgres");
+		// The tests the unit tests skip run here, and the job fails if they did not.
+		const tests = jobs[0]?.steps.find((step) => step.run?.includes(" load/"));
+		expect(tests?.env?.MEMBERSHIPS_LOAD).toBe("1");
+		expect(ci).toContain("[1-9][0-9]* skip");
 		expect(weekly).toContain("--long --database sqlite");
 		expect(weekly).toContain("--long --database postgres");
 		expect(weekly).toContain("--variant leak --expect memory");

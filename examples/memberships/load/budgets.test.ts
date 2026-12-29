@@ -1,5 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { type BudgetName, judge, LIMITS, type Measures } from "./budgets.ts";
+import {
+	type BudgetName,
+	brokeOnly,
+	judge,
+	LIMITS,
+	type Measures,
+} from "./budgets.ts";
+import { latencyOf } from "./run.ts";
 
 const MB = 1024 * 1024;
 
@@ -50,5 +57,23 @@ describe("the budgets", () => {
 	test("a budget with nothing measured fails (#694)", () => {
 		expect(judge({}, NAMES).filter((one) => one.ok)).toEqual([]);
 		expect(judge({ cost: {} }, ["cost"])[0]?.ok).toBe(false);
+	});
+
+	test("latency with no steady sample is not measured, and fails (#694)", () => {
+		expect(latencyOf({ plan: { p99: 1 } })).toBeUndefined();
+		expect(latencyOf({ mine: {}, plans: { p99: 7 } })).toBe(7);
+		const latency = latencyOf({});
+		expect(judge({ latency }, ["latency"])[0]?.ok).toBe(false);
+	});
+
+	test("a control with nothing measured does not count (#694)", () => {
+		const none: Measures = { memory: undefined };
+		expect(brokeOnly(judge(none, ["memory"]), none, "memory")).toBe(false);
+		const leak: Measures = { memory: PAST.memory };
+		expect(brokeOnly(judge(leak, ["memory"]), leak, "memory")).toBe(true);
+		// Another budget broken with it is another reason to fail.
+		const both: Measures = { ...leak, frames: 1 };
+		const verdicts = judge(both, ["memory", "frames"]);
+		expect(brokeOnly(verdicts, both, "memory")).toBe(false);
 	});
 });

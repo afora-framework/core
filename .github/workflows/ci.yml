@@ -198,7 +198,15 @@ jobs:
         working-directory: examples/memberships
       - run: bun test ./scripts/load-workflow.test.ts
       # the tests that need Postgres are skipped everywhere else
-      - run: bun test --timeout 60000 postgres.test.ts load/
+      # MEMBERSHIPS_LOAD runs the tests that the unit tests skip; `bash` for the
+      # exit code to pass through `tee`
+      - run: bun test --timeout 60000 postgres.test.ts load/ 2>&1 | tee load-tests.log
+        shell: bash
+        env:
+          MEMBERSHIPS_LOAD: "1"
+        working-directory: examples/memberships
+      # they ran: some passed and none was skipped
+      - run: grep -Eq '^ *[1-9][0-9]* pass' load-tests.log && ! grep -Eq '^ *[1-9][0-9]* skip' load-tests.log
         working-directory: examples/memberships
       - run: bun run load -- --database sqlite --json load-sqlite.json
         working-directory: examples/memberships

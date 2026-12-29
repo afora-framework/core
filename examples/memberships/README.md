@@ -110,13 +110,13 @@ The Stripe adapter of `@afora/payments` is not used here. In the repository it i
 `bun run load` starts the application as `server.ts` serves it, in a process of its own, and drives it from another: 50 readers pay at once, then 8 callers with no wait between requests for 20 s (half read their membership, a fifth the plans, 15 % write a draft, a tenth is a webhook sent again, the rest reopens a socket) while an edition is sent every 10 s; then the gateway takes 2 s while 20 more subscribe; then it gets `SIGTERM` in the middle of an edition. It exits 1 and names each budget that is broken. From the root, `bun run load:memberships`.
 
 ```bash
-bun run load                                  # SQLite, about a minute
+bun run load                                  # SQLite
 MEMBERSHIPS_PG_URL=postgres://... bun run load -- --database postgres
 bun run load -- --long                        # 30 minutes of traffic, and the memory budget
 bun run load -- --variant leak --long --minutes 5   # a control: has to break `memory`
 ```
 
-A Postgres database with tables in it is left as it is: the run makes a `load_<pid>` beside it and drops it.
+A Postgres database with tables in it is left as it is: the run makes a `load_<pid>` beside it and drops it. An empty one is used as given, and keeps the tables of the run.
 
 What is right comes first: these fail on any machine. Times are wide, and no one of them tells a fast application from a slow one.
 
@@ -136,22 +136,11 @@ What is right comes first: these fail on any machine. Times are wide, and no one
 
 The limits and why are in [`load/budgets.ts`](load/budgets.ts). The controls are in [`load/variants.ts`](load/variants.ts), and nothing in `src/` knows of them: `held` asks the gateway inside a transaction, `leak` keeps every request, `slow` adds 1 ms to `GET /api/plans` and `twice` sends each mail twice.
 
-**What was measured** to set them, on an Apple M2 (8 cores, 16 GB, macOS, Bun 1.4.4) with other work on it, so read them as orders of size and not as the speed of the application:
+**No number of a run is published yet.** `bun run load:record` makes them on an idle machine (a long run on each database and the cost), and `bun run bench -- --render` at the root puts them in [the performance page](../../docs/performance.md#under-load). The `cost` limits are provisional until they are set from runs of the CI runner: [`load/budgets.ts`](load/budgets.ts) says which runs each one came from.
 
-| Measure                      | Seen                                           | Limit |
-| ---------------------------- | ---------------------------------------------- | ----- |
-| Slowest write, slow gateway  | 6 to 24 ms; 2 to 38 s with `held`              | 1 s   |
-| p99 of a steady operation    | 16 to 94 ms                                    | 2 s   |
-| p95 of a mail after its time | 1.8 to 2.4 s                                   | 10 s  |
-| Stop with work in flight     | about 1 s, the time of one mail here           | 5 s   |
-| Heap, 5 minutes              | -2.2 %; +160 % (460 MB) with `leak`            | 10 %  |
-| Cost: `plans`                | 1.98 to 2.23x over 5 runs (pairs 1.78 to 2.38) | 3.4x  |
-| Cost: `mine`                 | 1.53 to 1.60x (pairs 1.34 to 2.74)             | 2.4x  |
-| Cost: `editions`             | 1.13 to 1.21x (pairs 0.73 to 1.26)             | 1.8x  |
+The tests that run the application under load are skipped by `bun test`; `MEMBERSHIPS_LOAD=1 bun test load/` runs them.
 
-The cost limits are provisional until they are set from runs of the CI runner.
-
-**By hand.** [`load/hand.ts`](load/hand.ts) is `GET /api/plans`, `GET /api/memberships/mine` and `POST /api/editions` with Hono, TypeBox and Drizzle, on the same driver and on the same table objects, which `drizzleTableOf` of afora makes. A test holds it to the same status, the same body and, for the three answers, the same statements. A refusal has the same status and keys, not the same words. It has no jobs, events or sockets, and it is not the application: its refusals and its input are those of these routes alone.
+**By hand.** [`load/hand.ts`](load/hand.ts) is `GET /api/plans`, `GET /api/memberships/mine` and `POST /api/editions` with Hono, TypeBox and Drizzle (what they refuse is in [`load/hand-refusals.ts`](load/hand-refusals.ts)), on the same driver and on the same table objects, which `drizzleTableOf` of afora makes. A test holds it to the same status, the same body and, for the three answers, the same statements. It refuses what those routes refuse (a blank text, another content type, a page over 100) with the same status and keys, not the same words. It has no jobs, events or sockets, and it is not the application: its refusals and its input are those of these routes alone.
 
 **Not measured.** One process, with a gateway, a WebSocket hub and a mailer in memory, and a database on the same machine: no network to speak of. MySQL, more than one process, logins (argon2 and the limit of attempts stay out), and native memory (RSS is in the report, with no budget). The other invariants of the example, such as an outage of the gateway or a commit that fails, are not provoked under load: its tests do that.
 

@@ -65,11 +65,16 @@ export const LIMITS = {
 		why: "Only the jobs that run are waited for, a second each here.",
 	},
 	/**
-	 * Provisional: the highest of 5 runs on an Apple M2 (8 cores, Bun 1.4.4)
-	 * times 1.5. The medians of 5 pairs were plans 1.98 to 2.23, mine 1.53 to
-	 * 1.60 and editions 1.13 to 1.21; a single pair went from 0.73 to 2.74, so
-	 * never fewer than 5 are judged. It is to be set again as the highest of 5
-	 * runs on the CI runner times 1.3.
+	 * Provisional, each one. They are the highest median of 5 runs of 5 pairs on
+	 * an Apple M2 (8 cores, Bun 1.4.4, other work running) times 1.5, rounded:
+	 * plans 2.23, mine 1.60, editions 1.21. A single pair went from 0.73 to
+	 * 2.74, so never fewer than 5 are judged.
+	 *
+	 * One run of the CI job (Linux, pull request #952) then gave plans 2.33,
+	 * mine 1.63 and editions 1.39 (pairs 1.31 to 1.43). `editions` has the
+	 * least room: that run is already above the M2 highest, and 1.3 times it is
+	 * 1.8. All three are to be set again as the highest of 5 runs on the CI
+	 * runner times 1.3.
 	 */
 	cost: {
 		limit: { plans: 3.4, mine: 2.4, editions: 1.8 } as Readonly<
@@ -135,4 +140,21 @@ export function judge(
 			`${Math.round(value as number)} (limit ${limit})`,
 		);
 	});
+}
+
+/**
+ * Whether a control broke the budget it names and no other. One that "broke"
+ * it with nothing measured proved nothing.
+ */
+export function brokeOnly(
+	verdicts: readonly Verdict[],
+	measures: Measures,
+	budget: BudgetName,
+) {
+	const failed = verdicts.filter((one) => !one.ok);
+	return (
+		failed.length === 1 &&
+		failed[0]?.budget === budget &&
+		measures[budget] !== undefined
+	);
 }

@@ -10,7 +10,7 @@
  */
 import { cpus, totalmem } from "node:os";
 import { parseArgs } from "node:util";
-import { type BudgetName, judge, type Measures } from "./budgets.ts";
+import { type BudgetName, brokeOnly, judge, type Measures } from "./budgets.ts";
 import { secretsOfRun, start, within } from "./child.ts";
 import { runCost } from "./compare.ts";
 import { growth, percentile, summary } from "./measure.ts";
@@ -210,11 +210,10 @@ export async function load(options: Options) {
 			.filter(([, subject]) => subject.startsWith("load "))
 			.map(([, subject, sentAt]) => sentAt - Number(subject.slice(5)));
 		const seconds = options.steady / 1000;
-		const steadyOf = ["mine", "plans", "draft", "again", "socket"];
 		const operations = Object.fromEntries(
 			Object.entries(seen.latencies).map(([name, values]) => [
 				name,
-				summary(values, steadyOf.includes(name) ? seconds : undefined),
+				summary(values, STEADY.includes(name) ? seconds : undefined),
 			]),
 		);
 		const measures: Measures = {
@@ -224,7 +223,7 @@ export async function load(options: Options) {
 			jobs: stored.dead + Math.max(0, owed),
 			...(postgres && { held: seen.connections.held }),
 			waiting: seen.waiting.length ? Math.max(...seen.waiting) : undefined,
-			latency: Math.max(...steadyOf.map((name) => operations[name]?.p99 ?? 0)),
+			latency: latencyOf(operations),
 			delay: percentile(delays, 95),
 			// A stop with nothing left to do measured nothing.
 			stop: stored.left > 0 ? stop.ms : undefined,
@@ -259,6 +258,17 @@ export async function load(options: Options) {
 		await db.drop();
 	}
 }
+
+/** The highest p99 of the steady operations; `undefined` when none was timed. */
+export function latencyOf(
+	operations: Readonly<Record<string, { readonly p99?: number }>>,
+) {
+	const p99s = STEADY.flatMap((name) => operations[name]?.p99 ?? []);
+	return p99s.length > 0 ? Math.max(...p99s) : undefined;
+}
+
+/** The operations of the steady phase. */
+const STEADY = ["mine", "plans", "draft", "again", "socket"];
 
 /** The budgets a run of these options has to hold. */
 export function budgetsOf(options: Options): BudgetName[] {
@@ -313,17 +323,15 @@ export async function main(args: string[]) {
 	};
 	const report = await load(options);
 	const cost = options.cost ? await runCost({ variant }) : undefined;
-	const verdicts = judge(
-		{
-			...report.measures,
-			...(cost && {
-				cost: Object.fromEntries(
-					Object.entries(cost).map(([route, one]) => [route, one.ratio]),
-				),
-			}),
-		},
-		budgetsOf(options),
-	);
+	const measures: Measures = {
+		...report.measures,
+		...(cost && {
+			cost: Object.fromEntries(
+				Object.entries(cost).map(([route, one]) => [route, one.ratio]),
+			),
+		}),
+	};
+	const verdicts = judge(measures, budgetsOf(options));
 	const whole = { ...report, ...(cost && { cost }), budgets: verdicts };
 	if (values.json) {
 		await Bun.write(values.json, `${JSON.stringify(whole, null, "\t")}\n`);
@@ -340,7 +348,7 @@ export async function main(args: string[]) {
 	}
 	const failed = verdicts.filter((one) => !one.ok).map((one) => one.budget);
 	if (values.expect) {
-		const right = failed.length === 1 && failed[0] === values.expect;
+		const right = brokeOnly(verdicts, measures, values.expect as BudgetName);
 		console.log(
 			right
 				? `The control broke ${values.expect}, as it has to.`

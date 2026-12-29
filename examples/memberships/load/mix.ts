@@ -2,7 +2,7 @@
 import { jwtOf } from "@afora/core/adapters";
 import type { PaymentEvent } from "@afora/payments";
 import { memoryGateway } from "@afora/payments/testing";
-import type { Child, Mail, Secrets } from "./child.ts";
+import { type Child, type Mail, type Secrets, within } from "./child.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: a JSON body, read by the run
 type Json = any;
@@ -37,7 +37,13 @@ export function record() {
 }
 export type Seen = ReturnType<typeof record>;
 
-export async function clientOf(child: Child, secrets: Secrets, seen: Seen) {
+export async function clientOf(
+	child: Pick<Child, "url">,
+	secrets: Secrets,
+	seen: Seen,
+	/** How long a socket has to follow its membership, in ms. */
+	limit = 30_000,
+) {
 	const jwt = jwtOf({ secret: secrets.JWT_SECRET });
 	const signer = memoryGateway({
 		webhookSecret: secrets.PAYMENTS_WEBHOOK_SECRET,
@@ -149,19 +155,29 @@ export async function clientOf(child: Child, secrets: Secrets, seen: Seen) {
 				headers: { authorization: `Bearer ${reader.token}` },
 			},
 		);
-		await new Promise<void>((resolve, reject) => {
-			socket.onerror = () => reject(new Error("A socket was refused."));
-			socket.onclose = () => reject(new Error("A socket was closed."));
+		const named = `the socket of reader ${reader.id}`;
+		const followed = new Promise<void>((resolve, reject) => {
+			const fail = (how: string) => reject(new Error(`${named} ${how}.`));
+			socket.onerror = () => fail("was refused");
+			socket.onclose = () => fail("was closed");
 			socket.onmessage = ({ data }) => {
 				const frame = JSON.parse(String(data));
 				if (frame.subscribed) resolve();
 				else if (frame.event?.name === "activated") reader.activated += 1;
-				else if (frame.problem) seen.broken.add("access: a topic was refused");
+				else if (frame.problem) {
+					seen.broken.add("access: a topic was refused");
+					fail(`was refused its topic with ${frame.problem.status}`);
+				}
 			};
 			socket.onopen = () =>
 				socket.send(
 					JSON.stringify({ id: 1, subscribe: `memberships/${reader.id}` }),
 				);
+		});
+		// A handshake or a reply that never comes ends here, by name.
+		await within(limit, named, followed).catch((error: unknown) => {
+			socket.close();
+			throw error;
 		});
 		reader.socket = socket;
 	}
