@@ -52,6 +52,7 @@ import {
 	EditionStatus,
 	EditionTitle,
 	GatewayStatus,
+	JwtSecret,
 	MembershipStatus,
 	WebhookSecret,
 } from "./properties";
@@ -122,6 +123,7 @@ export const App = applicationOf({
 		EditionStatus,
 		EditionTitle,
 		GatewayStatus,
+		JwtSecret,
 		MembershipStatus,
 		WebhookSecret,
 	},

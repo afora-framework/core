@@ -13,6 +13,8 @@ export const GatewayStatus = enumOf(
 	["active", "past_due", "incomplete", "cancelled"],
 );
 
+export const JwtSecret = StringProperty.with({ min: 32 });
+
 export const MembershipStatus = enumOf(["pending", "active", "grace", "ended"]);
 
 export const WebhookSecret = StringProperty.with({

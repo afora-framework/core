@@ -23,7 +23,7 @@
 	"environments": {
 		"Settings": {
 			"fields": {
-				"JWT_SECRET": "string",
+				"JWT_SECRET": "JwtSecret",
 				"PAYMENTS_WEBHOOK_SECRET": "WebhookSecret",
 				"MEMBERSHIPS_DB": "string?",
 				"MAIL_FROM": "email?",
@@ -47,6 +47,12 @@
 			"with": {
 				"max": 200,
 				"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$"
+			}
+		},
+		"JwtSecret": {
+			"base": "string",
+			"with": {
+				"min": 32
 			}
 		},
 		"WebhookSecret": {

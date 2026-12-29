@@ -128,6 +128,23 @@ describe("accounts and plans", () => {
 		}
 	}, 30_000);
 
+	test("an empty or short token secret refuses the start (#344)", () => {
+		for (const secret of ["", "short-secret"]) {
+			const started = Bun.spawnSync(
+				[
+					process.execPath,
+					"-e",
+					'import { App } from "./src/domain"; await App.start();',
+				],
+				{ cwd: import.meta.dir, env: { ...process.env, JWT_SECRET: secret } },
+			);
+			const output = started.stderr.toString();
+			expect([secret, started.exitCode === 0]).toEqual([secret, false]);
+			expect(output).toContain("JWT_SECRET");
+			if (secret !== "") expect(output).not.toContain(secret);
+		}
+	}, 30_000);
+
 	test("only a writer adds a plan (#344)", async () => {
 		const world = await worldOf();
 		const body = { name: "Monthly", price: 1900, gatewayPlanId: "plan_m" };
