@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `@afora/storage`: `keyOf` gives `audio/mp4` keys the `.m4a` extension and `audio/flac` keys the `.flac` extension; both types were missing from `MEDIA_EXTENSIONS`, so their keys had no extension (#955).
+
 ## 27.1.0-rc.4 — 2026-12-26
 
 The fourth release candidate of 27.1. It fixes three vulnerabilities of the standard use cases, a counter of `@afora/drizzle` on Postgres that lost calls made at once, and a session that a refused `refresh` left open. Three changes may refuse what rc.3 accepted: read them first.

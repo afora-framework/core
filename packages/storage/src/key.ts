@@ -103,6 +103,8 @@ export const MEDIA_EXTENSIONS: Readonly<Record<string, string>> = Object.freeze(
 		"audio/ogg": "ogg",
 		"audio/wav": "wav",
 		"audio/webm": "weba",
+		"audio/mp4": "m4a",
+		"audio/flac": "flac",
 		"video/mp4": "mp4",
 		"video/webm": "webm",
 		"video/quicktime": "mov",

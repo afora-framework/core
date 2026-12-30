@@ -130,6 +130,11 @@ describe("keyOf", () => {
 		expect(() => keyOf("/abs")).toThrow(InvalidStorageKey);
 	});
 
+	test("an mp4 or flac audio gets its extension", () => {
+		expect(keyOf("a", "audio/mp4")).toEndWith(".m4a");
+		expect(keyOf("a", "audio/flac")).toEndWith(".flac");
+	});
+
 	test("every extension of the table is a safe segment (#331)", () => {
 		for (const extension of Object.values(MEDIA_EXTENSIONS)) {
 			expect(isStorageKey(`id.${extension}`)).toBe(true);
