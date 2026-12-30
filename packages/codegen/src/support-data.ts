@@ -4,6 +4,8 @@
 export interface SupportCell {
 	readonly state: "holds" | "not offered" | "fails" | "not run";
 	readonly partial?: boolean;
+	/** The code changed after the run that gave the cell. */
+	readonly stale?: boolean;
 	readonly reason?: string;
 	/** From the root of the repository. */
 	readonly page: string;

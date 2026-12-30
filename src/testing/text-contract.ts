@@ -114,7 +114,8 @@ export function textCases(kit: QueryCases): void {
 			provider.findMany(context, queryOf({ [operator]: "sao" })),
 		);
 		if (refused === undefined) return true;
-		expect(refused instanceof InvalidRepositoryQuery).toBe(true);
+		// Thrown, not asserted: a case that only saw a refusal holds nothing.
+		if (!(refused instanceof InvalidRepositoryQuery)) throw refused;
 		return false;
 	};
 

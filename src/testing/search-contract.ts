@@ -41,7 +41,8 @@ export function searchCases(kit: QueryCases): void {
 		// A table that keeps no words of the key refuses the search.
 		const refused = await failure(provider.count(context, queryOf(["none"])));
 		if (refused !== undefined) {
-			expect(refused instanceof InvalidRepositoryQuery).toBe(true);
+			// Thrown, not asserted: a case that only saw a refusal holds nothing.
+			if (!(refused instanceof InvalidRepositoryQuery)) throw refused;
 			return;
 		}
 		const rows = [

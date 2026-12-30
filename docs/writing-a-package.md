@@ -236,7 +236,7 @@ A formula that requires `tenant` needs the `repository` of its case, one with a 
 
 ## What your adapter supports
 
-`check --target <name>` can answer for your adapter too. Run the kit through `recordedRunner` of `@afora/core/testing` (experimental), write its report with a `name` and a `source` (what was run, such as your version), and name the file in the `"afora"` field:
+`check --target <name>` can answer for your adapter too. Run the kit through `recordedRunner` of `@afora/core/testing` (experimental), write its report with a `name` and a `source` (what was run, such as your version), and name the file in the `"afora"` field. A row counts only when the report has every case of it, so run the whole kit, without a filter:
 
 <!-- docs:code skip: needs your provider -->
 ```ts

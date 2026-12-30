@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { SUPPORT_CASES } from "../src/support-data";
 import { columnOf, discoverSupport, targetsOf } from "../src/target";
 
 const spec = {
@@ -39,6 +40,10 @@ async function project(report: unknown): Promise<string> {
 	return root;
 }
 
+const rowOf = (row: string) =>
+	Object.entries(SUPPORT_CASES).flatMap(([path, one]) =>
+		one === row ? [path] : [],
+	);
 const writes = "provider contract > writes and reads > remove deletes the row";
 const lock =
 	"provider contract > transactions > commits the writes when the callback resolves";
@@ -90,8 +95,16 @@ describe("check --target", () => {
 	test("the table of an application holds the report of a package outside core (#692)", async () => {
 		const root = await project(
 			report([
-				{ path: writes, state: "passed", assertions: 2 },
-				{ path: lock, state: "passed", assertions: 0 },
+				...rowOf("writes").map((path) => ({
+					path,
+					state: "passed",
+					assertions: 2,
+				})),
+				...rowOf("transactions").map((path) => ({
+					path,
+					state: "passed",
+					assertions: 0,
+				})),
 			]),
 		);
 		const { columns, issues } = await discoverSupport(root);
@@ -124,5 +137,124 @@ describe("check --target", () => {
 		const { columns, issues } = await discoverSupport(root);
 		expect(columns).toEqual([]);
 		expect(issues[0]?.code).toBe("invalid_support_report");
+	});
+});
+
+describe("check --target reads what the spec derives", () => {
+	const base = {
+		version: 1,
+		entities: {
+			Order: {
+				fields: {
+					total: "number",
+					contains: "string",
+					code: { type: "string", unique: true },
+				},
+			},
+		},
+	};
+	const rowsOn = (rest: object) =>
+		targetsOf({ ...base, ...rest }, ["dynamodb"]).issues.map(
+			({ message }) => message.split(" is not offered")[0],
+		);
+	const steps = (...implementation: object[]) => ({
+		repositories: { Orders: { entity: "Order" } },
+		useCases: {
+			Run: {
+				repositories: ["Orders"],
+				implementation: { steps: implementation },
+			},
+		},
+	});
+
+	test("a generic report on a repository with no actions (#692)", () => {
+		expect(
+			rowsOn({
+				repositories: { Orders: { entity: "Order" } },
+				useCases: {
+					R: {
+						generic: "report",
+						repository: "Orders",
+						options: { give: { orders: "count" } },
+					},
+				},
+			}),
+		).toContain("Aggregates");
+	});
+
+	test.each([
+		["Aggregates", { find: "Orders.aggregate", args: [{ give: {} }] }],
+		["Full-text search", { find: "Orders.search", args: [{}] }],
+		["Writes over many rows", { patchMany: "Orders", where: {}, set: {} }],
+		[
+			"`patch` of a unique key",
+			{ patch: "Orders", id: "x", set: { code: "a" } },
+		],
+		["Row locks", { find: "Orders.findById", lock: true }],
+		["Reads with `include`", { find: "Orders.findMany", include: { x: {} } }],
+		[
+			"`contains`",
+			{
+				find: "Orders.findMany",
+				args: [{ where: { code: { contains: "a" } } }],
+			},
+		],
+	])("a step: %s (#692)", (title, step) => {
+		expect(rowsOn(steps(step))).toContain(title);
+	});
+
+	test("ids the database assigns, and what a transaction holds (#692)", () => {
+		const rows = rowsOn({
+			entities: { Order: { id: "serial", fields: { total: "number" } } },
+			repositories: { Orders: { entity: "Order" } },
+			delivery: {},
+			idempotency: {},
+			useCases: {
+				P: { generic: "create", repository: "Orders", transaction: true },
+			},
+		});
+		for (const title of [
+			"Ids the database assigns",
+			"Transactions",
+			"Deliveries and jobs stored in a transaction",
+			"Idempotent operations in a transaction",
+		]) {
+			expect(rows).toContain(title);
+		}
+	});
+
+	test("a field named contains is not the operator (#692)", () => {
+		expect(
+			rowsOn(
+				steps({
+					find: "Orders.findMany",
+					args: [{ where: { contains: "a" } }],
+				}),
+			),
+		).not.toContain("`contains`");
+	});
+
+	test("a report with one case of a row does not hold it (#692)", () => {
+		const column = columnOf(
+			report([{ path: lock, state: "passed", assertions: 1 }]),
+			"p",
+		);
+		expect("cells" in column && column.cells.transactions?.state).toBe(
+			"not run",
+		);
+	});
+
+	test("a stale cell is told (#692)", () => {
+		const cells = {
+			writes: { state: "holds", page: "", stale: true },
+		} as const;
+		const { warnings } = targetsOf(
+			{ ...base, repositories: { Orders: { entity: "Order" } } },
+			["acme"],
+			[{ name: "acme", package: "acme-store", cells }],
+		);
+		expect(warnings.map(({ message }) => message).join()).toContain(
+			"older than the code",
+		);
 	});
 });

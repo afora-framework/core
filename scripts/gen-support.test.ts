@@ -3,12 +3,15 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+	cellOf,
+	comparable,
 	digestOf,
 	junitCases,
 	kitPaths,
 	mergedCases,
 	render,
 	rowsOf,
+	runKits,
 } from "./gen-support";
 import { PROVIDER_ROWS } from "./support-map";
 
@@ -86,6 +89,46 @@ describe("gen-support", () => {
 		expect(render(results as never, { memory: after }).block).toContain(
 			"(stale)",
 		);
+	});
+
+	it("a declared row whose cases did not run is not told as not offered (#692)", () => {
+		const reason = { reason: "none", page: "x.md" };
+		expect(cellOf(["a", "b"], {}, reason)).toEqual({ state: "not run" });
+		expect(cellOf(["a", "b"], { a: "holds" }, reason)).toEqual({
+			state: "not run",
+		});
+		// The kit ran, and registered none of the row.
+		expect(cellOf(["k > a"], { "k > z": "holds" }, reason)).toEqual({
+			state: "not offered",
+			reason,
+		});
+	});
+
+	it("a run of bun test that fails records nothing (#692)", async () => {
+		const out = mkdtempSync(join(folder, "kits-"));
+		const ran = await runKits(out, async (_, __, env) => {
+			writeFileSync(
+				join(
+					(env as { AFORA_SUPPORT_DIR: string }).AFORA_SUPPORT_DIR,
+					"m.json",
+				),
+				JSON.stringify({
+					adapter: "memory",
+					cases: [{ path: "a", state: "passed", assertions: 1 }],
+				}),
+			);
+			return 1;
+		});
+		expect(ran.cases).toEqual({});
+		expect(ran.problems.join()).toContain("bun test ended with 1");
+	});
+
+	it("what depends on the version of Node is not a difference (#692)", () => {
+		const one = { application: "holds" } as const;
+		expect(comparable("node", { ...one, passwords: "holds" })).toEqual(one);
+		expect(comparable("bun", { passwords: "holds" })).toEqual({
+			passwords: "holds",
+		});
 	});
 
 	it("merges the runs of an adapter, and reads a junit report (#692)", () => {

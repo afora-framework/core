@@ -7,10 +7,11 @@
 import { realpath } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { isInside } from "./boundary";
+import { deriveSpec } from "./derive";
 import { directDependencies, readJson } from "./discover";
 import { everyStepOf } from "./nested-steps";
 import { issue } from "./scope";
-import type { SpecIssue } from "./spec/types";
+import type { ResolvedSpec, Spec, SpecIssue } from "./spec/types";
 import {
 	SUPPORT,
 	SUPPORT_CASES,
@@ -73,7 +74,10 @@ export function columnOf(
 	if (TARGETS.includes(name)) {
 		return { problem: `"${name}" is the name of an adapter of afora` };
 	}
-	const byRow = new Map<string, { state: string; assertions: number }[]>();
+	const byRow = new Map<
+		string,
+		{ path: string; state: string; assertions: number }[]
+	>();
 	for (const one of cases as unknown[]) {
 		if (
 			!isObject(one) ||
@@ -92,16 +96,20 @@ export function columnOf(
 		const row = SUPPORT_CASES[one.path] as string;
 		byRow.set(row, [
 			...(byRow.get(row) ?? []),
-			{ state: one.state, assertions: one.assertions },
+			{ path: one.path, state: one.state, assertions: one.assertions },
 		]);
 	}
+	const rows = Object.values(SUPPORT_CASES);
 	const cells: Record<string, SupportCell> = {};
 	for (const [row, held] of byRow) {
+		// A report of part of a row, as one of `bun test -t`, says nothing of it.
+		const whole = rows.filter((one) => one === row).length;
 		const ran = held.filter(({ state }) => state !== "not-run");
 		const asserted = ran.filter(({ assertions }) => assertions > 0).length;
 		const state = ran.some((one) => one.state === "failed")
 			? "fails"
-			: ran.length < held.length || ran.length === 0
+			: new Set(held.map(({ path }) => path)).size < whole ||
+					ran.length < held.length
 				? "not run"
 				: asserted === 0
 					? "not offered"
@@ -174,13 +182,48 @@ export async function discoverSupport(
 	return { columns, issues };
 }
 
-/** The keys of every `where` of a value, at any depth. */
-function operatorsOf(value: unknown, found: Set<string>, within = false): void {
+/**
+ * The operators of a `where`: `or` and `not` hold more of them, and every
+ * other key names a field, whose value may be an object of operators.
+ */
+function operatorsOfWhere(where: unknown, found: Set<string>): void {
+	if (Array.isArray(where)) {
+		for (const one of where) operatorsOfWhere(one, found);
+	}
+	if (!isObject(where)) return;
+	for (const [key, held] of Object.entries(where)) {
+		if (key === "or" || key === "not") {
+			found.add(key);
+			operatorsOfWhere(held, found);
+		} else if (isObject(held)) {
+			for (const operator of Object.keys(held)) found.add(operator);
+		}
+	}
+}
+
+/** The operators of every `where` of a value, at any depth. */
+function operatorsOf(value: unknown, found: Set<string>): void {
 	if (typeof value !== "object" || value === null) return;
 	for (const [key, held] of Object.entries(value)) {
-		if (within) found.add(key);
-		operatorsOf(held, found, within || key === "where");
+		if (key === "where") operatorsOfWhere(held, found);
+		else operatorsOf(held, found);
 	}
+}
+
+/** The unique fields of the entity of a repository. */
+function uniqueKeysOf(spec: Json, repository: string): Set<string> {
+	const held = (section: string, name: unknown): Json => {
+		const all = spec[section];
+		const one = isObject(all) && typeof name === "string" ? all[name] : {};
+		return isObject(one) ? one : {};
+	};
+	const entity = held("entities", held("repositories", repository).entity);
+	const fields = isObject(entity.fields) ? entity.fields : {};
+	return new Set(
+		Object.entries(fields).flatMap(([name, field]) =>
+			isObject(field) && field.unique !== undefined ? [name] : [],
+		),
+	);
 }
 
 /** Where a spec declares what each row is about: the first place of each. */
@@ -275,7 +318,7 @@ function declaredOf(input: unknown): Map<string, Path> {
 		}
 	}
 	for (const [useCase, path] of entries(input, "useCases")) {
-		if (Array.isArray(useCase.implementation)) {
+		if (everyStepOf(useCase.implementation).length > 0) {
 			add("steps", [...path, "implementation"]);
 		}
 		for (const { step, path: within } of everyStepOf(useCase.implementation)) {
@@ -285,6 +328,20 @@ function declaredOf(input: unknown): Map<string, Path> {
 			for (const key of ["patchMany", "incrementMany", "deleteMany"]) {
 				if (step[key] !== undefined) add("many", [...at, key]);
 			}
+			for (const key of ["increment", "patch"]) {
+				if (step[key] !== undefined) add(key, [...at, key]);
+			}
+			const stored = step.patch ?? step.patchMany;
+			if (typeof stored === "string" && isObject(step.set)) {
+				const unique = uniqueKeysOf(input, stored);
+				if (Object.keys(step.set).some((key) => unique.has(key))) {
+					add("patch-unique", [...at, "set"]);
+				}
+			}
+			// A method of a repository, also one derivation does not list.
+			const called = typeof step.find === "string" ? step.find : "";
+			const method = actions[called.slice(called.indexOf(".") + 1)];
+			if (method) add(method, [...at, "find"]);
 			const used = new Set<string>();
 			operatorsOf(step, used);
 			for (const key of used) {
@@ -306,10 +363,17 @@ export function targetsOf(
 	spec: unknown,
 	targets: readonly string[],
 	columns: readonly SupportColumn[] = [],
+	from: {
+		extended?: Readonly<Record<string, ResolvedSpec>>;
+		options?: CodegenOptions;
+	} = {},
 ): { issues: SpecIssue[]; warnings: SpecIssue[] } {
 	const issues: SpecIssue[] = [];
 	const warnings: SpecIssue[] = [];
-	const declared = declaredOf(spec);
+	// The actions a repository does not list are those generation derives.
+	const declared = declaredOf(
+		deriveSpec(spec as Spec, from.extended, from.options).spec,
+	);
 	const runtimeOnly = new Set(
 		[
 			"records",
@@ -325,10 +389,12 @@ export function targetsOf(
 		const cells = column?.cells ?? SUPPORT[target] ?? {};
 		const providers = column !== undefined || PROVIDERS.has(target);
 		const unrun: string[] = [];
+		const old: string[] = [];
 		for (const [row, path] of declared) {
 			if (runtimeOnly.has(row) === providers) continue;
 			const cell = cells[row];
 			const title = SUPPORT_ROWS[row] ?? row;
+			if (cell?.stale) old.push(title);
 			const said = column ? ` (as ${column.package} reports)` : "";
 			if (cell?.state === "not offered" || cell?.state === "fails") {
 				const what = cell.state === "fails" ? "fails on" : "is not offered by";
@@ -342,6 +408,15 @@ export function targetsOf(
 					),
 				);
 			} else if (cell?.state !== "holds") unrun.push(title);
+		}
+		if (old.length > 0) {
+			warnings.push(
+				issue(
+					[],
+					"not_run_on_target",
+					`${target}: the run is older than the code, for: ${old.join("; ")}. ${PAGE}docs/support.md`,
+				),
+			);
 		}
 		if (unrun.length > 0) {
 			warnings.push(

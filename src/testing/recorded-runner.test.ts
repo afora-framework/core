@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { inMemoryProvider } from "../index";
+import { InvalidRepositoryQuery, inMemoryProvider } from "../index";
 import { providerContract } from "./provider-contract";
 import { recordedRunner } from "./recorded-runner";
 
@@ -102,6 +102,44 @@ describe("recordedRunner", () => {
 			expect(states.get(`${kit}patch encrypts what it writes`)).toBeGreaterThan(
 				0,
 			);
+		});
+	});
+
+	describe("on a provider that refuses every search and text query", () => {
+		const recorded = recordedRunner({ describe, it, expect });
+		providerContract(recorded.runner, () => {
+			const provider = inMemoryProvider();
+			const refuse = (query: unknown) => {
+				if (
+					/"(search|startsWith|contains)":/.test(JSON.stringify(query ?? {}))
+				) {
+					throw new InvalidRepositoryQuery({ reason: "not served" } as never);
+				}
+			};
+			return new Proxy(provider, {
+				get(target, key) {
+					const held = Reflect.get(target, key);
+					if (key === "capabilities")
+						return { ...(held as object), search: true };
+					if (key !== "findMany" && key !== "count") {
+						return typeof held === "function" ? held.bind(target) : held;
+					}
+					return async (context: never, query: never) => {
+						refuse(query);
+						return (held as Function).call(target, context, query);
+					};
+				},
+			});
+		});
+
+		it("a case that only saw a refusal asserted nothing (#692)", () => {
+			const refused = recorded
+				.report()
+				.cases.filter(({ path }) =>
+					/or refuses|finds what is written after the first search/.test(path),
+				);
+			expect(refused.length).toBeGreaterThan(3);
+			expect(refused.filter(({ assertions }) => assertions > 0)).toEqual([]);
 		});
 	});
 

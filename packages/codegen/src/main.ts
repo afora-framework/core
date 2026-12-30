@@ -1213,11 +1213,13 @@ export async function main(
 				);
 				return 2;
 			}
+			// `catalogOptions` takes the flag out.
+			const noDiscover = args.includes("--no-discover");
 			const catalogs = await catalogOptions(args);
 			const options = catalogs.options;
 			// The packages are read only when a target is asked about.
 			const reports =
-				targetAt === -1
+				targetAt === -1 || noDiscover
 					? { columns: [], issues: [] }
 					: await discoverSupport(process.cwd());
 			const known = [...TARGETS, ...reports.columns.map(({ name }) => name)];
@@ -1245,7 +1247,10 @@ export async function main(
 			);
 			// `generate` tells a version that is not accepted, and `check` refuses it.
 			const refusing = command === "check";
-			const targeted = targetsOf(loaded.spec, targets, reports.columns);
+			const targeted = targetsOf(loaded.spec, targets, reports.columns, {
+				extended: loaded.extended,
+				options,
+			});
 			const issues = [
 				...catalogs.issues,
 				...reports.issues,

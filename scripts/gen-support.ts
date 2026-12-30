@@ -111,24 +111,27 @@ export function cellOf(
 	if (states.includes("fails")) return { state: "fails" };
 	const holds = states.includes("holds");
 	const empty = paths.filter((_, at) => states[at] === "empty");
-	const absent = states.includes(undefined);
-	if (!holds && empty.length === 0) {
-		return reason && cases
-			? { state: "not offered", reason }
-			: { state: "not run" };
-	}
 	if (empty.length > 0 && !reason) {
 		return {
 			problem: `asserted nothing and declares no reason: "${empty.join('", "')}"`,
 		};
 	}
+	// A case that did not run says nothing. A kit does not register some cases
+	// of what a provider declares it lacks: none of the row ran, the kit did.
+	if (states.length === 0 || states.includes(undefined)) {
+		// "… in a transaction" is a kit a provider without one does not register.
+		const kit = `${paths[0]?.split(" > ")[0]?.replace(/ in a transaction$/, "")} > `;
+		return reason &&
+			states.every((state) => state === undefined) &&
+			Object.keys(cases ?? {}).some((path) => path.startsWith(kit))
+			? { state: "not offered", reason }
+			: { state: "not run" };
+	}
 	if (!holds) {
 		return { state: "not offered", reason: reason as Reason };
 	}
-	if (empty.length === 0 && !absent) return { state: "holds" };
-	return reason
-		? { state: "holds", partial: true, reason }
-		: { state: "not run" };
+	if (empty.length === 0) return { state: "holds" };
+	return { state: "holds", partial: true, reason: reason as Reason };
 }
 
 /** The runs of one adapter, as one: a failure wins, then what asserted. */
@@ -207,6 +210,14 @@ const SOURCES: Readonly<
 	browser: [["src", "tests/bundle-size/bundle-size.test.ts"]],
 };
 
+/** The image of the server of each column, as the job that reruns it pins it. */
+const SERVERS: Readonly<Record<string, string>> = {
+	postgres: "postgres",
+	mysql: "mysql",
+	mariadb: "mariadb",
+	dynamodb: "amazon/dynamodb-local",
+};
+
 function sourceOf(column: string): string {
 	const [paths, dependency] = SOURCES[column] as [string[], [string, string]?];
 	const files: [string, string][] = paths
@@ -215,6 +226,15 @@ function sourceOf(column: string): string {
 	if (dependency) {
 		const [name, range] = rangeOf(...dependency);
 		files.push([name, range]);
+	}
+	const image = SERVERS[column];
+	if (image) {
+		const workflow = readFileSync(
+			join(root, ".github/workflows/guarantees.yml"),
+			"utf8",
+		);
+		const used = workflow.match(new RegExp(`image: ${image}:\\S+`, "g")) ?? [];
+		files.push(["server", [...new Set(used)].join("\n")]);
 	}
 	return digestOf(files);
 }
@@ -262,6 +282,7 @@ export function render(
 		(cells[column] as Record<string, object>)[id] = {
 			state: cell.state,
 			...(cell.partial ? { partial: true } : {}),
+			...(cell.state !== "not run" && stale(column) ? { stale: true } : {}),
 			...(cell.reason
 				? { reason: cell.reason.reason, page: cell.reason.page }
 				: { page: file }),
@@ -356,6 +377,8 @@ export function render(
 export interface SupportCell {
 	readonly state: "holds" | "not offered" | "fails" | "not run";
 	readonly partial?: boolean;
+	/** The code changed after the run that gave the cell. */
+	readonly stale?: boolean;
 	readonly reason?: string;
 	/** From the root of the repository. */
 	readonly page: string;
@@ -438,13 +461,18 @@ const NEEDS: Readonly<Record<string, string | undefined>> = {
 };
 
 /** The adapters this run can try, and how each of their cases ended. */
-async function runKits(folder: string): Promise<Record<string, Kept["cases"]>> {
+export async function runKits(
+	folder: string,
+	run: typeof spawn = spawn,
+): Promise<Ran> {
 	const asked = Object.entries(NEEDS)
 		.filter(([, variable]) => !variable || process.env[variable])
 		.map(([id]) => id);
+	const problems: string[] = [];
+	const broken = new Set<string>();
 	for (const { cwd, files, adapters } of KIT_RUNS) {
 		if (!adapters.some((id) => asked.includes(id))) continue;
-		await spawn(
+		const exit = await run(
 			[
 				process.execPath,
 				"test",
@@ -457,6 +485,12 @@ async function runKits(folder: string): Promise<Record<string, Kept["cases"]>> {
 			join(root, cwd),
 			{ AFORA_SUPPORT_DIR: folder },
 		);
+		if (exit !== 0) {
+			for (const id of adapters) broken.add(id);
+			problems.push(
+				`bun test ended with ${exit} in ${cwd}: nothing recorded for ${adapters.join(", ")}.`,
+			);
+		}
 	}
 	const runs = new Map<string, RecordedCase[][]>();
 	for (const file of readdirSync(folder)) {
@@ -466,8 +500,39 @@ async function runKits(folder: string): Promise<Record<string, Kept["cases"]>> {
 		if (!adapter) continue;
 		runs.set(adapter, [...(runs.get(adapter) ?? []), cases]);
 	}
+	const cases: Ran["cases"] = {};
+	for (const id of asked) {
+		const merged = mergedCases(runs.get(id) ?? []);
+		if (!broken.has(id)) cases[id] = merged;
+		else problems.push(...failuresOf(id, merged));
+	}
+	return { cases, problems };
+}
+
+/** What the runs gave, by column, and why something of them is not recorded. */
+interface Ran {
+	readonly cases: Record<string, Kept["cases"]>;
+	readonly problems: string[];
+}
+
+const failuresOf = (column: string, cases: Kept["cases"]) =>
+	Object.entries(cases)
+		.filter(([, state]) => state === "fails")
+		.map(([path]) => `${column}: fails: ${path}`);
+
+/** The rows that need a newer Node than some runs have: argon2 is native from 24.7. */
+const VERSIONED: Readonly<Record<string, readonly string[]>> = {
+	node: ["passwords"],
+};
+
+/** What of a column says the same on every version the runs are made on. */
+export function comparable(
+	column: string,
+	cases: Readonly<Record<string, CaseState>>,
+): Record<string, CaseState> {
+	const skip = VERSIONED[column] ?? [];
 	return Object.fromEntries(
-		asked.map((id) => [id, mergedCases(runs.get(id) ?? [])]),
+		Object.entries(cases).filter(([id]) => !skip.includes(id)),
 	);
 }
 
@@ -487,7 +552,9 @@ export function junitCases(
 		/<testcase ([^>]*?)(?:\/>|>([\s\S]*?)<\/testcase>)/g,
 	)) {
 		const of = (key: string) =>
-			unescaped(new RegExp(`\\b${key}="([^"]*)"`).exec(attributes ?? "")?.[1] ?? "");
+			unescaped(
+				new RegExp(`\\b${key}="([^"]*)"`).exec(attributes ?? "")?.[1] ?? "",
+			);
 		if (inside?.includes("<skipped")) continue;
 		found.push({
 			file: of("file"),
@@ -524,10 +591,9 @@ function runtimeCases(
 }
 
 /** Runs the check of every runtime. */
-async function runRuntimes(
-	folder: string,
-): Promise<Record<string, Kept["cases"]>> {
-	const found: Record<string, Kept["cases"]> = {};
+async function runRuntimes(folder: string): Promise<Ran> {
+	const found: Ran["cases"] = {};
+	const problems: string[] = [];
 	// Builds dist/, which the browser cases read, and runs smoke.mjs on Node.
 	const smoke = await spawn([process.execPath, "run", "smoke"], root, {
 		AFORA_SUPPORT_DIR: folder,
@@ -537,13 +603,16 @@ async function runRuntimes(
 		smoke === 0 && existsSync(node)
 			? JSON.parse(readFileSync(node, "utf8")).checked
 			: [];
-	found.node = Object.fromEntries(
+	if (smoke !== 0) {
+		problems.push(`smoke ended with ${smoke}: nothing recorded for node.`);
+	}
+	const onNode = Object.fromEntries(
 		RUNTIME_ROWS.flatMap(({ id, on }): [string, CaseState][] => {
 			if (!on.node) return [];
-			if (smoke !== 0) return [[id, "fails"]];
 			return checked.includes(on.node) ? [[id, "holds"]] : [];
 		}),
 	);
+	if (smoke === 0) found.node = onNode;
 	for (const runtime of ["bun", "workers", "lambda", "browser"] as const) {
 		const files = [
 			...new Set(RUNTIME_ROWS.flatMap(({ on }) => on[runtime]?.file ?? [])),
@@ -556,10 +625,11 @@ async function runRuntimes(
 			byFolder.set(cwd, [...(byFolder.get(cwd) ?? []), rest]);
 		}
 		const ran: ReturnType<typeof junitCases> = [];
+		let broken = false;
 		for (const [cwd, own] of byFolder) {
 			const report = join(folder, `${runtime}.xml`);
 			rmSync(report, { force: true });
-			await spawn(
+			const exit = await spawn(
 				[
 					process.execPath,
 					"test",
@@ -572,13 +642,21 @@ async function runRuntimes(
 				join(root, cwd),
 				{},
 			);
+			if (exit !== 0) {
+				broken = true;
+				problems.push(
+					`bun test ended with ${exit} in ${cwd}: nothing recorded for ${runtime}.`,
+				);
+			}
 			if (existsSync(report)) {
 				ran.push(...junitCases(readFileSync(report, "utf8")));
 			}
 		}
-		found[runtime] = runtimeCases(runtime, ran);
+		const cases = runtimeCases(runtime, ran);
+		if (!broken) found[runtime] = cases;
+		else problems.push(...failuresOf(runtime, cases));
 	}
-	return found;
+	return { cases: found, problems };
 }
 
 async function main(argv: readonly string[]): Promise<number> {
@@ -611,17 +689,25 @@ async function main(argv: readonly string[]): Promise<number> {
 		}
 		const folder = mkdtempSync(join(tmpdir(), "afora-support-"));
 		try {
-			const ran = {
-				...(await runKits(folder)),
-				...(all || flags.has("--runtimes") ? await runRuntimes(folder) : {}),
-			};
-			for (const [column, cases] of Object.entries(ran)) {
+			const kits = await runKits(folder);
+			const runtimes =
+				all || flags.has("--runtimes")
+					? await runRuntimes(folder)
+					: { cases: {}, problems: [] };
+			problems.push(...kits.problems, ...runtimes.problems);
+			for (const [column, cases] of Object.entries({
+				...kits.cases,
+				...runtimes.cases,
+			})) {
 				if (Object.keys(cases).length === 0) {
 					problems.push(`${column} was asked and no case of it ran.`);
 					continue;
 				}
-				for (const [path, state] of Object.entries(cases)) {
-					if (state === "fails") problems.push(`${column}: fails: ${path}`);
+				problems.push(...failuresOf(column, cases));
+				// What this Node cannot run keeps what a newer one recorded.
+				for (const id of VERSIONED[column] ?? []) {
+					const held = results[column]?.cases[id];
+					if (held && !cases[id]) cases[id] = held;
 				}
 				next[column] = { source: sources[column] as string, cases };
 			}
@@ -644,10 +730,11 @@ async function main(argv: readonly string[]): Promise<number> {
 	if (check) {
 		const same = all
 			? // The same states: the run of a server gives no other word.
-				Object.entries(next).every(
-					([column, { cases }]) =>
-						JSON.stringify(results[column]?.cases) === JSON.stringify(cases),
-				)
+				Object.entries(next).every(([column, { cases }]) => {
+					const sorted = (held: Kept["cases"]) =>
+						JSON.stringify(Object.entries(comparable(column, held)).sort());
+					return sorted(results[column]?.cases ?? {}) === sorted(cases);
+				})
 			: true;
 		if (!same) problems.push("tests/support/results.json is not what ran.");
 		if (all) {
@@ -665,7 +752,9 @@ async function main(argv: readonly string[]): Promise<number> {
 		] as const) {
 			// The data file is formatted by biome after it is written.
 			const laid = file === data ? formatted : (text: string) => text;
-			if (unmarked(laid(held(file))) === unmarked(laid(content))) {
+			const read = (text: string) =>
+				unmarked(laid(text)).replaceAll("stale:true", "");
+			if (read(held(file)) === read(content)) {
 				continue;
 			}
 			problems.push(`${file} is stale: run \`bun run docs:support\`.`);
