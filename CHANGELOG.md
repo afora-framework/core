@@ -122,7 +122,7 @@ An application stops at start when it gives `smtpMail` an option it does not tak
 ### Deliveries and jobs
 
 - **The job and the stored event of an application generated from an `afora.json` with a `trace` link to their request,** since its `Delivery` has the key (#490).
-- **`app.migrate({ mode: "check" })` reports a column a table lacks** in `notes`, instead of the error of the driver, and two `apply` at once on `@afora/drizzle` both go on when one added the column first (#670).
+- **`app.migrate({ mode: "check" })` reports a missing `trace` column** in `notes`, instead of the error of the driver, and two `apply` at once on `@afora/drizzle` both go on when one added the column first (#670).
 - **The names, errors and stored forms of deliveries, queues, jobs, schedules, subscriptions and idempotency were reviewed** before they are promised: they stay experimental, and `packages/maturity.json` says what each still waits for (#670).
 
 ### Migration

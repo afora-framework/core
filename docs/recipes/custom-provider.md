@@ -47,7 +47,7 @@ This one delegates to `inMemoryProvider()`. A real provider turns each method in
 Experimental. This is for a provider that keeps one column for each key and brings tables up to date in `migrate`.
 
 - **`Symbol.for("afora.addedKeys")`** on an entity of afora is the list of the optional keys it got after a table could have been made for it (`["trace"]` on `Delivery`). No application has a lock of the earlier shape, so no plan adds them: `migrate` adds the nullable column of each one the table lacks, with or without a lock, and takes a column another process added meanwhile as done.
-- **`Symbol.for("afora.missingColumns")`** on the provider, optional, is `(context) => Promise<{ table, columns }>`, the columns the table lacks. `app.migrate` calls it in `check`, and reports them in `notes` instead of reading rows that cannot be read.
+- **`Symbol.for("afora.missingColumns")`** on the provider, optional, is `(context) => Promise<{ table, columns }>`, the columns of those keys that the table lacks. `app.migrate` calls it in `check`, and reports them in `notes` instead of reading rows that cannot be read.
 
 ## The query rules
 

@@ -816,10 +816,10 @@ async function existingIndexes(
 }
 
 /**
- * The columns the Drizzle table of `context` has and its table in the database
- * does not, for `app.migrate` to report in `check`, where rows cannot be read
- * without them. None when there is no such table, which is another problem.
- * Those of folded text and of words are not counted: nothing reads them yet.
+ * The columns of the keys afora added to an entity (`afora.addedKeys`) that its
+ * table in the database lacks, for `app.migrate` to report in `check`, where
+ * rows cannot be read without them. None when there is no such table, or when
+ * another column is missing too: that one stays an error of the read.
  */
 export async function missingColumnsOf(
 	settings: Settings,
@@ -837,13 +837,21 @@ export async function missingColumnsOf(
 	const kept = new Set(
 		keptOfTable(settings, context, table).map(({ property }) => property),
 	);
-	const columns =
+	const added =
+		(context.entity as { [ADDED_KEYS]?: readonly string[] })[ADDED_KEYS] ?? [];
+	const lacking =
 		found.size === 0
 			? []
 			: Object.entries(columnsOf(table))
 					.filter(([key]) => !kept.has(key))
-					.map(([, column]) => columnNameOf(column, db.dialect as DdlDialect))
-					.filter((column) => !found.has(foldOf(column, postgres)));
+					.map(([key, column]) => ({
+						key,
+						name: columnNameOf(column, db.dialect as DdlDialect),
+					}))
+					.filter(({ name }) => !found.has(foldOf(name, postgres)));
+	const columns = lacking.every(({ key }) => added.includes(key))
+		? lacking.map(({ name }) => name)
+		: [];
 	return { table: name, columns };
 }
 

@@ -3,7 +3,7 @@
 ## Unreleased
 
 - `app.migrate` adds the column `trace` to a table of `Delivery` made before the key, with or without a `lock` (#670).
-- `app.migrate({ mode: "check" })` reports the columns a table lacks, and `apply` goes on when another process added one first (#670).
+- `app.migrate({ mode: "check" })` reports a missing `trace` column, and `apply` goes on when another process added one first (#670).
 
 ## 27.2.0-beta.7 — 2026-12-28
 
