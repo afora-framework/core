@@ -847,6 +847,18 @@ async function runRuntimes(folder: string): Promise<Ran> {
 	return { cases: found, problems };
 }
 
+/** What a column of {@link ELSEWHERE} needs set, for `--all` to run it. */
+const VARIABLES: Readonly<Record<string, string>> = {
+	"storage-s3":
+		"STORAGE_INTEGRATION=1, AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY, with its MinIO",
+	"mail-smtp":
+		"MAIL_INTEGRATION=1, MAIL_INTEGRATION_USER, MAIL_INTEGRATION_PASS, MAIL_INTEGRATION_CA and MAIL_INTEGRATION_TLS_CA, with its two Mailpit",
+};
+
+/** How to record a column again. */
+export const howToRecord = (column: string) =>
+	`${VARIABLES[column] ? `set ${VARIABLES[column]}, and ` : ""}run \`bun run docs:support --all\` (CONTRIBUTING.md, "Record what runs where")`;
+
 /** Runs the columns that start with `only` and compares their states. */
 async function checkOnly(only: string, results: Results): Promise<number> {
 	const folder = mkdtempSync(join(tmpdir(), "afora-support-"));
@@ -858,7 +870,9 @@ async function checkOnly(only: string, results: Results): Promise<number> {
 			const sorted = (held: Kept["cases"]) =>
 				JSON.stringify(Object.entries(held).sort());
 			if (sorted(results[column]?.cases ?? {}) !== sorted(ran)) {
-				problems.push(`tests/support/results.json is not what ran: ${column}.`);
+				problems.push(
+					`tests/support/results.json is not what ran: ${column}. To record it, ${howToRecord(column)}.`,
+				);
 			}
 		}
 		if (problems.length === 0) return 0;
@@ -962,9 +976,7 @@ async function main(argv: readonly string[]): Promise<number> {
 		if (all) {
 			for (const [column, { source }] of Object.entries(results)) {
 				if (source !== sources[column]) {
-					problems.push(
-						`${column} is stale: run \`bun run docs:support --all\`.`,
-					);
+					problems.push(`${column} is stale: ${howToRecord(column)}.`);
 				}
 			}
 		}

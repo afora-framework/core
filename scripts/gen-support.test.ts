@@ -7,6 +7,7 @@ import {
 	comparable,
 	digestOf,
 	heldOn,
+	howToRecord,
 	junitCases,
 	kitPaths,
 	mergedCases,
@@ -193,6 +194,14 @@ describe("gen-support", () => {
 		);
 		expect(block).toContain(
 			"| Refunds | [holds](../packages/payments/src/contract.ts) | [not run](../packages/payments/src/contract.ts) |",
+		);
+	});
+
+	it("says what to set to record a column that --all does not ask for (#692)", () => {
+		expect(howToRecord("storage-s3")).toContain("STORAGE_INTEGRATION=1");
+		expect(howToRecord("mail-smtp")).toContain("MAIL_INTEGRATION=1");
+		expect(howToRecord("sqlite")).toStartWith(
+			"run `bun run docs:support --all`",
 		);
 	});
 

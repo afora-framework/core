@@ -417,7 +417,7 @@ export const SERVICES: readonly Service[] = [
 			{ id: "payments-stripe", title: "Stripe (test mode)" },
 			{ id: "payments-api-pix", title: "API Pix (sandbox)" },
 		],
-		note: "The kit over a gateway needs its secret, which the run that records this page does not have: those columns read not run.",
+		note: "Stripe in test mode and an API Pix sandbox need their credentials, which the run that records this page does not have. The kit also runs over both adapters on servers that imitate them, and those runs are not recorded here.",
 		notOffered: {},
 	},
 ];

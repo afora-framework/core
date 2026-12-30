@@ -134,8 +134,8 @@ Why something is not offered:
 | Charge and find a payment | [holds](../packages/payments/src/contract.ts) | [not run](../packages/payments/src/contract.ts) | [not run](../packages/payments/src/contract.ts) |
 | The rules of a service | [holds](../packages/payments/src/contract.ts) | [not run](../packages/payments/src/contract.ts) | [not run](../packages/payments/src/contract.ts) |
 
-The kit over a gateway needs its secret, which the run that records this page does not have: those columns read not run.
+Stripe in test mode and an API Pix sandbox need their credentials, which the run that records this page does not have. The kit also runs over both adapters on servers that imitate them, and those runs are not recorded here.
 
 <!-- support:end -->
 
-The calls at once and the processes that stop halfway have their own table, in [Guarantees](./guarantees.md). `bun run docs:support` writes this page; `bun run docs:support --all` runs every provider and runtime.
+The calls at once and the processes that stop halfway have their own table, in [Guarantees](./guarantees.md). `bun run docs:support` writes this page; `bun run docs:support --all` runs every provider and runtime. The S3 and SMTP columns run only with `STORAGE_INTEGRATION=1` and `MAIL_INTEGRATION=1` and their servers: [the command that records every column](../CONTRIBUTING.md#record-what-runs-where).
