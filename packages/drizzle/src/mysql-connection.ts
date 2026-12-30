@@ -10,7 +10,7 @@
  * error, even if its work caught it.
  */
 import { sql } from "drizzle-orm";
-import { losesTransaction } from "./driver-error";
+import { isDeadlock, losesTransaction } from "./driver-error";
 import type { Connection } from "./provider";
 
 /** A Drizzle database or transaction of MySQL. */
@@ -18,6 +18,27 @@ import type { Connection } from "./provider";
 type Executor = any;
 
 const READ_COMMITTED = { isolationLevel: "read committed" } as const;
+
+/** The times a call is made before its deadlock is told. */
+const DEADLOCK_ATTEMPTS = 5;
+
+/**
+ * `work`, again when the database ends it to break a deadlock: for what is a
+ * whole transaction of its own and runs no code of the caller, so that nothing
+ * of the attempt before stays. Writes of one key at once deadlock in InnoDB
+ * when the row they found taken goes, rolled back or deleted.
+ */
+export const againOnDeadlock = async <Result>(
+	work: () => Promise<Result>,
+): Promise<Result> => {
+	for (let attempt = 1; ; attempt++) {
+		try {
+			return await work();
+		} catch (error) {
+			if (attempt === DEADLOCK_ATTEMPTS || !isDeadlock(error)) throw error;
+		}
+	}
+};
 
 /** Whether `exec` is a transaction: only a transaction rolls back. */
 export const isMysqlTransaction = (exec: Executor): boolean =>

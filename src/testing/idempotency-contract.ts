@@ -189,8 +189,15 @@ export function idempotencyContract(
 			async () => {
 				const provider = await makeProvider();
 				const clock = manualClock();
-				const one = instanceOf(provider, { transaction, clock });
-				const two = instanceOf(provider, { transaction, clock });
+				// The one that runs is slow, so the others do wait. Their waits
+				// take the time they count, or the limit of them would pass in an
+				// instant and a 409, true by that clock, would end a slow winner.
+				const sleep = (ms: number) =>
+					new Promise<void>((resolve) => setTimeout(resolve, ms));
+				const after = () => sleep(100);
+				const settings = { transaction, clock, after, wait: sleep };
+				const one = instanceOf(provider, settings);
+				const two = instanceOf(provider, settings);
 				const answers = await Promise.all([
 					one.post("tea"),
 					two.post("tea"),

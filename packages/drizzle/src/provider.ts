@@ -92,6 +92,7 @@ import {
 	refuseValue,
 } from "./mysql-checks";
 import {
+	againOnDeadlock,
 	inOneTransaction,
 	inSavepoint,
 	isMysqlTransaction,
@@ -1698,8 +1699,13 @@ function providerOver(
 						await checks(at, context);
 						return work(at);
 					};
+		const attempt = () =>
+			alone && hooks.alone !== undefined ? hooks.alone(run) : hooks.guard(run);
 		return shielded(context.name, operation, () =>
-			alone && hooks.alone !== undefined ? hooks.alone(run) : hooks.guard(run),
+			// Outside a transaction of the caller, an operation is one of its own.
+			dialectOfDb(exec).operationsRunAlone && !hooks.inTransaction()
+				? againOnDeadlock(attempt)
+				: attempt(),
 		);
 	};
 

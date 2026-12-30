@@ -35,6 +35,10 @@ function hasCode(error: unknown, codes: ReadonlySet<string>): boolean {
 	return false;
 }
 
+/** Whether the database ended the call of `error` to break a deadlock. */
+export const isDeadlock = (error: unknown): boolean =>
+	hasCode(error, DEADLOCKS);
+
 /** Whether the transaction `error` failed in can no longer be written in. */
 export const losesTransaction = (error: unknown): boolean =>
 	hasCode(error, LOSSES);
