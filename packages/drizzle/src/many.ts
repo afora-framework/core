@@ -1,5 +1,6 @@
 import { keyOutsideOf, type ProviderManyWrite } from "@afora/core/adapters";
 import { type Column, inArray, type SQL } from "drizzle-orm";
+import type { SqlDialect } from "./dialect";
 
 /** A Drizzle database or transaction, as the provider drives them. */
 // biome-ignore lint/suspicious/noExplicitAny: the builders of the two dialects share no type
@@ -49,7 +50,7 @@ export function* manyWrittenBy(
 	tx: Executor,
 	{ table, id, matches, changes, added, bounds }: ManyTarget,
 	limit: number,
-	postgres: boolean,
+	dialect: SqlDialect,
 ): Statements<number> {
 	const found = tx
 		.select({ id })
@@ -58,9 +59,11 @@ export function* manyWrittenBy(
 		.orderBy(id)
 		.limit(limit + 1);
 	const write = (which: SQL) =>
-		(changes === undefined ? tx.delete(table) : tx.update(table).set(changes))
-			.where(which)
-			.returning({ ...added, [ID]: id });
+		(changes === undefined
+			? tx.delete(table)
+			: tx.update(table).set(changes)
+		).where(which);
+	const fields = { ...added, [ID]: id };
 	const inside = (rows: readonly Record<string, unknown>[]): number => {
 		for (const row of rows) {
 			const key = keyOutsideOf(row, bounds);
@@ -68,20 +71,30 @@ export function* manyWrittenBy(
 		}
 		return rows.length;
 	};
-	if (!postgres) {
-		const written = yield write(inArray(id, found));
+	if (!dialect.rowLocks) {
+		const written = yield write(inArray(id, found)).returning(fields);
 		if (written.length > limit) throw PAST_LIMIT;
 		return inside(written);
 	}
-	const held = yield found.for(
+	const held = yield dialect.hold(
+		found,
 		changes === undefined ? "update" : "no key update",
 	);
 	if (held.length > limit) throw PAST_LIMIT;
 	const ids = held.map((row: { readonly id: unknown }) => row.id);
 	let count = 0;
 	for (let from = 0; from < ids.length; from += IDS) {
-		const written = yield write(inArray(id, ids.slice(from, from + IDS)));
-		count += inside(written);
+		const chunk = ids.slice(from, from + IDS);
+		const which = inArray(id, chunk);
+		if (dialect.returning) {
+			count += inside(yield write(which).returning(fields));
+			continue;
+		}
+		// Every row is held, so each is written; what the numbers came to is read.
+		yield write(which);
+		if (Object.keys(added).length > 0)
+			inside(yield tx.select(fields).from(table).where(which));
+		count += chunk.length;
 	}
 	return count;
 }

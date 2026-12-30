@@ -12,6 +12,7 @@ exports[`every afora.json of the repository generates the code it did before for
   "examples/memberships/afora.json": "53848dfceafe9fca80f5fa0d1484ad9e8e8024631f45f3e9e9e95be659cb8e33",
   "examples/rental/afora.json": "3f243e6a8103f3b1bd89340b0389bfa590ee56f88d65ff45002612ac9dbf7377",
   "examples/team/afora.json": "e9320a301a80a86c25fba90978d62ae1af61b71cce3e5fe5fa6ba2c2b91d58ac",
+  "packages/create-afora/templates/drizzle-mysql/afora.json": "59a8999c07a909aaabea776c3a496e46b77c96118967cf08aea252b5ab6d83fa",
   "packages/create-afora/templates/drizzle/afora.json": "d5e050d6c4eebe76d04c7d6e52c134c48ce913200f7fa801229c69afd8de8a13",
   "packages/create-afora/templates/dynamodb/afora.json": "a4765a4ed531401dbbd43cfd18fb74e9badd37392cd747d986466f8d0e638887",
   "packages/create-afora/templates/memory/afora.json": "8da98637926363e532e826d12dfcc2e2464203e53435f711342bf7550e6c205f",

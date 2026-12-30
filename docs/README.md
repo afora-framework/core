@@ -118,6 +118,7 @@ One page per concept, the spec of its behavior. Reading them in this order works
 | [HTTP providers](providers.md)                       | Hono, Fastify, Express, Elysia: the same options and hooks, one behavior; writing a provider.              |
 | [Access](auth.md)                                    | `access` and `@Access`: scopes, owner, context from the caller; `Unauthenticated` and `Forbidden`; limits and API keys, experimental. |
 | [Security](security.md) | The OWASP API Security Top 10: what afora does for each risk, the test that shows it, and what stays with you. |
+| [Threat model](threat-model.md) | By surface: what afora defends, the test behind it, and what is left to the application, the operator and the platform. |
 | [Teams](teams.md) | The people of a tenant: `teamOf`, roles and their scopes, invitations, the API keys of a team. Experimental. |
 | [Applications](applications.md)                      | The manifest of declarations, composition, bound providers, `describe()`.                                  |
 | [Environments](environments.md)                      | Validated environment variables.                                                                           |

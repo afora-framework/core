@@ -20,11 +20,33 @@ import {
 	type SQL,
 	sql,
 } from "drizzle-orm";
+import type { SqlDialect } from "./dialect";
 
 /** What a language of a localized field holds. */
 export type LanguageKind = "text" | "number" | "boolean";
 
 type Schema = Readonly<Record<string, unknown>>;
+
+/** The schema of `language` of `base` of `entity`, and what follows its `$ref`. */
+function languageSchemaOf(
+	entity: object,
+	base: string,
+	language: string,
+): { readonly schema: Schema; readonly resolved: (schema: Schema) => Schema } {
+	const document = jsonSchemaOf(entity as never) as Schema;
+	const defs = (document.$defs ?? {}) as Readonly<Record<string, Schema>>;
+	const resolved = (schema: Schema): Schema =>
+		typeof schema.$ref === "string"
+			? resolved(defs[schema.$ref.replace(/^#\/\$defs\//, "")] as Schema)
+			: schema;
+	const field = resolved(
+		(document.properties as Readonly<Record<string, Schema>>)[base] as Schema,
+	);
+	const schema = (field.properties as Readonly<Record<string, Schema>>)[
+		language
+	] as Schema;
+	return { schema, resolved };
+}
 
 /** The kind of the values of `language` of `base` of `entity`. */
 export function languageKindOf(
@@ -32,12 +54,11 @@ export function languageKindOf(
 	base: string,
 	language: string,
 ): LanguageKind {
-	const document = jsonSchemaOf(entity as never) as Schema;
-	const defs = (document.$defs ?? {}) as Readonly<Record<string, Schema>>;
-	const resolved = (schema: Schema): Schema =>
-		typeof schema.$ref === "string"
-			? resolved(defs[schema.$ref.replace(/^#\/\$defs\//, "")] as Schema)
-			: schema;
+	const { schema: declared, resolved } = languageSchemaOf(
+		entity,
+		base,
+		language,
+	);
 	const of = (given: Schema): LanguageKind => {
 		const schema = resolved(given);
 		const branches = (schema.anyOf ?? schema.oneOf) as Schema[] | undefined;
@@ -52,42 +73,45 @@ export function languageKindOf(
 		if (first === "boolean") return "boolean";
 		return first === "number" || first === "integer" ? "number" : "text";
 	};
-	const field = resolved(
-		(document.properties as Readonly<Record<string, Schema>>)[base] as Schema,
-	);
-	return of(
-		(field.properties as Readonly<Record<string, Schema>>)[language] as Schema,
-	);
+	return of(declared);
 }
 
-/**
- * The value of `language` in the JSON of `column`, `NULL` when it has none.
- * The language is written in the statement, so that an index on it serves the
- * query: it is one the field was declared with, a BCP 47 tag, never a value of
- * a call. On Postgres the JSON is read through its text, which also reads what
- * Bun SQL stores, a JSON string holding the JSON; a text is compared by code
- * point.
- */
-export function languageExpression(
-	column: unknown,
+/** The most characters a text of `language` of `base` may have, if it is bound. */
+function languageLengthOf(
+	entity: object,
+	base: string,
 	language: string,
-	kind: LanguageKind,
-	postgres: boolean,
-): SQL {
-	if (!postgres) {
-		return sql`json_extract(${column}, ${sql.raw(`'$."${language}"'`)})`;
-	}
-	const text = sql`((${column} #>> '{}')::jsonb ->> ${sql.raw(`'${language}'`)})`;
-	if (kind === "number") return sql`(${text}::double precision)`;
-	if (kind === "boolean") return sql`(${text}::boolean)`;
-	return sql`(${text} COLLATE "C")`;
+): number {
+	const { schema: declared, resolved } = languageSchemaOf(
+		entity,
+		base,
+		language,
+	);
+	const of = (given: Schema): number => {
+		const schema = resolved(given);
+		const branches = (schema.anyOf ?? schema.oneOf) as Schema[] | undefined;
+		if (branches)
+			return Math.max(
+				...branches.filter((branch) => branch.type !== "null").map(of),
+			);
+		const values =
+			(schema.enum as unknown[] | undefined) ??
+			("const" in schema ? [schema.const] : undefined);
+		if (values) return Math.max(...values.map((value) => String(value).length));
+		return typeof schema.maxLength === "number"
+			? schema.maxLength
+			: Number.POSITIVE_INFINITY;
+	};
+	return of(declared);
 }
 
 /** One language of a localized field of a table, to query. */
 export interface LanguageField {
 	/** Its value, already in the collation it is compared in. */
 	readonly value: SQL;
-	readonly postgres: boolean;
+	readonly dialect: SqlDialect;
+	/** The most characters its values have; 0 for a number or a boolean. */
+	length(): number;
 	/** A value of a call as it is bound; `undefined` for one no row can hold. */
 	readonly bind: (value: unknown) => string | number | boolean | undefined;
 }
@@ -99,7 +123,7 @@ export interface LanguageField {
 export function languageFieldOf(
 	context: Pick<RepositoryContext, "entity">,
 	columns: Readonly<Record<string, Column>>,
-	postgres: boolean,
+	dialect: SqlDialect,
 	key: string,
 	invalid: (reason: string) => never,
 ): LanguageField | undefined {
@@ -114,12 +138,19 @@ export function languageFieldOf(
 	}
 	const kind = languageKindOf(context.entity, path.base, path.language);
 	return {
-		value: languageExpression(column, path.language, kind, postgres),
-		postgres,
+		// The language is written in the statement, so that an index on it serves
+		// the query: it is one the field was declared with, a BCP 47 tag, never a
+		// value of a call.
+		value: dialect.languageValue(column, path.language, kind),
+		dialect,
+		length: () =>
+			kind === "text"
+				? languageLengthOf(context.entity, path.base, path.language)
+				: 0,
 		bind: (value) => {
 			if (kind === "boolean") {
 				if (typeof value !== "boolean") return undefined;
-				return postgres ? value : Number(value);
+				return dialect.boundBoolean(value);
 			}
 			if (kind === "number") {
 				return typeof value === "number" && Number.isFinite(value)
@@ -127,8 +158,8 @@ export function languageFieldOf(
 					: undefined;
 			}
 			const text = value instanceof Date ? value.toISOString() : value;
-			// Postgres has no text with a NUL, so no row holds one.
-			return typeof text === "string" && !(postgres && text.includes("\0"))
+			// Not every database holds every text (a NUL on Postgres).
+			return typeof text === "string" && dialect.holdsText(text)
 				? text
 				: undefined;
 		},
@@ -196,9 +227,7 @@ export function languageConditionOf(
 					upper && end(field, "<", upper),
 				) as SQL;
 			}
-			return field.postgres
-				? sql`strpos(${value}, ${condition.value}) > 0`
-				: sql`instr(${value}, ${condition.value}) > 0`;
+			return field.dialect.contains(value, condition.value);
 		}
 	}
 }

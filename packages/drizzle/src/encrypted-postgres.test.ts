@@ -139,7 +139,6 @@ describe.skipIf(url === undefined)(
 			for (const statement of createStatementsOf(
 				[tables.Patient],
 				(drizzle({ client }) as unknown as { dialect: DdlDialect }).dialect,
-				true,
 			)) {
 				await client.unsafe(statement);
 			}
