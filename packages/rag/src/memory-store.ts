@@ -130,7 +130,7 @@ export function inMemoryVectorStore(): VectorStore {
 				.map((hit) => ({ ...hit, metadata: copyOf(hit.metadata) }));
 		},
 
-		async ids(filter, { after, limit }) {
+		async ids({ filter, after, limit }) {
 			if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LIMIT) {
 				throw new InvalidRetrieval({
 					source: SOURCE,

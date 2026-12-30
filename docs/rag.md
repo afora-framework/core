@@ -121,11 +121,13 @@ console.log((await planIndex({ chunks, index, embedder })).embed.length); // 0
 | Port          | Methods                                                       |
 | ------------- | ------------------------------------------------------------- |
 | `Embedder`    | `name`, `dimensions`, `embed(texts, { as })`: one vector per text, in order. `as` is `"query"` for what is asked and `"document"`, the default, for what is indexed; an embedder may ignore it. |
-| `VectorStore` | `identity`, `claim`, `upsert`, `search`, `remove`, `clear`.   |
+| `VectorStore` | `identity`, `claim`, `upsert`, `search`, `remove`, `clear`, and `ids({ filter, after, limit })` when it can list. |
 | `Reranker`    | `rerank(query, hits)`.                                        |
 | `Retriever`   | `retrieve(query, { limit?, filter? })`.                       |
 
 **A score is a similarity: the higher, the closer,** and `search` gives the best first, items of equal score in the order of their ids. A store that measures distance turns it around before it answers.
+
+**A store gives a whole page.** `search` and `ids` take a `limit` up to 1,000, and give fewer than `limit` only when no more items pass the filter: `rebuild` takes a short page of `ids` as the last one, so a store that caps a page lower would keep the chunks of rows that are gone. `ids` takes one object; with no `filter` it gives every id, in an order that does not change, and with `after` those past that id. The order is by the id alone, so that what is written or removed meanwhile moves no other id.
 
 **A vector store keeps which embedder built it.** The first `claim` of a name and a number of dimensions sets it; the same one again changes nothing, and another throws `EmbedderMismatch`, which says to rebuild the index. `clear` removes everything, the identity too. So an index is never searched with vectors of another model. Vectors are written after `claim`.
 
@@ -136,7 +138,7 @@ console.log((await planIndex({ chunks, index, embedder })).embed.length); // 0
 `hybridRetriever({ chunks, embedder, store, reranker, expand })`:
 
 - **It does not write to the store.** Index the chunks in it first, as above, with the ids of the chunks. A hit of the store whose id is no chunk is dropped.
-- **Words.** BM25 over the names and texts, a word of the name weighing 3 times one of the text. Case and accents do not count, and `CreateUser`, `create_user` and `create-user` find one another and "create user". `lexicalRanker(chunks)` is this ranking alone.
+- **Words.** BM25 over the names and texts, a word of the name weighing 3 times one of the text. Case and accents do not count, and `CreateUser`, `create_user` and `create-user` find one another and "create user". `lexicalRanker(chunks)` is this ranking alone, a `LexicalRanker`: `rank(query, { limit, filter })` gives `{ id, score }`, the best first.
 - **Fusion.** The two rankings are joined by reciprocal rank fusion, so a chunk that both place well comes before one that only one places first. Ties come in the order of the ids.
 - **Lexical only** without `embedder` and `store` (giving one without the other is refused), and while the store is empty and unclaimed. A store claimed by another embedder throws `EmbedderMismatch`.
 - **`limit`** is 8 unless you say otherwise, from 1 to 1000. An empty query or a bad limit throws `InvalidRetrieval`.
@@ -213,7 +215,7 @@ vectorStoreContract({ describe, it, expect }, () => inMemoryVectorStore());
 embedderContract({ describe, it, expect }, () => fakeEmbedder());
 ```
 
-**`vectorStoreContract(runner, makeStore, { name? })`.** `makeStore` gives a new, empty store that takes vectors of 3 dimensions and shares nothing with the ones it gave before; over a database, give each a table or namespace of its own. It checks identity, `claim` and `clear`, replacement on `upsert`, order by similarity and then by id, scores that are higher for what is closer, `limit`, the filter and that it comes before the limit, `remove`, the refusal of a wrong length or a number that is not finite, and the metadata as written. The vectors have length 1, so cosine, dot product and distance agree on the order. It compares scores with one another, never with a number.
+**`vectorStoreContract(runner, makeStore, { name? })`.** `makeStore` gives a new, empty store that takes vectors of 3 dimensions and shares nothing with the ones it gave before; over a database, give each a table or namespace of its own. It checks identity, `claim` and `clear`, replacement on `upsert`, order by similarity and then by id, scores that are higher for what is closer, `limit`, a whole page of 1,000 from `search` and `ids`, the filter and that it comes before the limit, `remove`, the refusal of a wrong length or a number that is not finite, and the metadata as written. The vectors have length 1, so cosine, dot product and distance agree on the order. It compares scores with one another, never with a number.
 
 **`embedderContract(runner, makeEmbedder, { name?, tolerance? })`.** It checks `name` and `dimensions`, that the same text gives the same vector, the number of dimensions of a query and of a document, that leaving `as` out gives what `as: "document"` gives, the order of a batch, that a batch gives what one text at a time gives, that a batch of 40, with a repeated text and long ones, keeps one vector per text in its place, `[]` for `[]`, a finite vector for the empty string and that the texts given are left as they were. `tolerance` is the cosine distance two vectors of one text may be apart, 0.001 by default. With a real model, each run calls it.
 
@@ -284,6 +286,8 @@ The application names three services: `embedder`, `vectorStore` and `retrieval: 
 **The retriever.** Its input is `query` (1 to 2,000 characters), `limit` (8, from 1 to 50) and `filters`, which takes the keys the formula declares; another is an input issue that names them. It answers `{ items: [{ entity, score }] }`, the best first. It has a route only if you give one.
 
 **The index.** A created, updated, deleted or restored row is read again by its id and its chunks are written or removed, so the order of the events does not matter. A text is split at 2,000 characters, by paragraph, up to 64 chunks a row. A repository with a `scope` keeps the tenant with each chunk, and an entity with `ownable` its owner.
+
+**What the store holds.** A chunk has the id `<Entity>:<row id>:<n>`, with `n` from 0, or `<Entity>:<tenant>:<row id>:<n>` in a repository with a `scope`, the tenant written with `encodeURIComponent`. Its metadata is `entity`, `row`, the keys of `filters`, `owner` with `ownable` and `tenant` with a `scope`; a key with no text, number or boolean is left out. `rebuild` and the retriever read these back. They carry no version marker, and are those of 27.2.0-beta.7: an index written by it is read as it is.
 
 **Rebuild.** The resource gives the operation `rebuild`, which the access of the resource must name. It indexes 100 rows a call: give the `next` it answers as `after` until there is none. The last page removes the chunks of rows that are gone. A store claimed by another embedder is refused with `EmbedderMismatch`. `force: true` clears the whole store, the chunks of every entity in it: rebuild each of them, or give each entity a store of its own. An entity in a repository with a `scope` is rebuilt one tenant at a time and can never force: after a change of embedder, clear its store yourself (`store.clear()`), then rebuild each tenant.
 

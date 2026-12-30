@@ -40,7 +40,9 @@ describe("two stores of one file (#398)", () => {
 			await second.claim(IDENTITY);
 			await second.upsert([item("other")]);
 			await second.clear();
-			expect(await first.ids({ a: "x" }, { limit: 10 })).toEqual(["kept"]);
+			expect(await first.ids({ filter: { a: "x" }, limit: 10 })).toEqual([
+				"kept",
+			]);
 		}
 	});
 
@@ -131,13 +133,13 @@ describe("ids and filters as the memory store has them (#398)", () => {
 		const sqlite = stores[1];
 		const paged: string[] = [];
 		for (;;) {
-			const page = await sqlite.ids({}, { after: paged.at(-1), limit: 1 });
+			const page = await sqlite.ids({ after: paged.at(-1), limit: 1 });
 			if (!page[0]) break;
 			paged.push(page[0]);
 		}
 		expect(paged).toEqual([...odd].sort());
 		await sqlite.remove(["\ud800"]);
-		expect(await sqlite.ids({}, { limit: 10 })).toHaveLength(odd.length - 1);
+		expect(await sqlite.ids({ limit: 10 })).toHaveLength(odd.length - 1);
 	});
 
 	test("takes a filter of 1,200 keys (#398)", async () => {
@@ -152,7 +154,7 @@ describe("ids and filters as the memory store has them (#398)", () => {
 		]);
 		const hits = await store.search([1, 0, 0], { limit: 10, filter });
 		expect(hits.map((hit) => hit.id)).toEqual(["all"]);
-		expect(await store.ids(filter, { limit: 10 })).toEqual(["all"]);
+		expect(await store.ids({ filter, limit: 10 })).toEqual(["all"]);
 	});
 });
 

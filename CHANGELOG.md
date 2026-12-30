@@ -11,6 +11,7 @@
 - **`afora check` refuses, in a standard use case an output serves, an `access.context` key that no `owner` or scoped repository gives,** in a command with no `context`. The application refused it when the output was made. A write of the MCP server that would leave such a spec, such as removing an `owner` and keeping its `access.context`, is refused too.
 - **`afora check` warns (`change_key_left_out`)** about a key in `change` that its plugin does not open to change. It is left out of the generated code, as before.
 - **`lambdaQueueHandler` is in `@afora/lambda/queue`,** with `LambdaQueueHandler`, `QueueApp`, `SqsEvent` and `SqsBatchResponse`, and `@afora/lambda` no longer exports them. It was in the 27.2 betas only, and stays experimental. Migration: change the import to `@afora/lambda/queue`. See [what it takes to be stable](packages/lambda/README.md#what-it-takes-to-be-stable) (#680).
+- **Breaking.** `VectorStore.ids` of `@afora/rag`, experimental, takes one object, `{ filter?, after?, limit }`. A store of your own with the old signature no longer type-checks and fails `vectorStoreContract`. Change it as said in Retrieval below (#404).
 
 ### Repositories
 
@@ -49,6 +50,19 @@
 
 - **Two new guarantees, stock and seats.** What is taken from a stock with `incrementMany` is never more than there is, and calls that join a team at once never take it past its seats. `guaranteeEntities` lists three more entities, so a provider with a table of its own for each adds them from it (#691).
 - **[Guarantees](docs/guarantees.md) has a column for MySQL 8.4,** and `bun run docs:guarantees --all` needs `AFORA_MYSQL_URL` (#691).
+
+### Retrieval
+
+- **`vectorStoreContract` has one more case:** `search` and `ids` give a whole page of 1,000, and fewer only when no more items pass. A store that caps a page lower passed before and fails now (#404).
+- **`lexicalRanker(...).rank` refuses a `limit` that is not a positive integer,** with `InvalidRetrieval` (#404).
+- **`LexicalRanker`, the type of what `lexicalRanker` returns,** is exported from `@afora/rag/experimental` (#404).
+- **The ports of retrieval stay experimental,** and `packages/maturity.json` says what each entry of `@afora/rag` still waits for. What `retrievable` writes to a vector store is in [Retrieval over entities](docs/rag.md#retrieval-over-entities), unchanged since 27.2.0-beta.7: no index is built again (#404).
+
+#### Migration
+
+`VectorStore.ids(filter, { after, limit })` → `ids({ filter, after, limit })`. `filter` is left out to list every id.
+
+A store written for 27.2.0-beta.7 may fail only on the last page of `rebuild`, or, in JavaScript with default arguments, answer no id and leave the chunks of rows that are gone, with no error. Run `vectorStoreContract` on a store of your own, and upgrade `@afora/vector-sqlite` together with `@afora/rag` (#404).
 
 ### Mail and payments
 
