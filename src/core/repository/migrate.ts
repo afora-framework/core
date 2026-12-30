@@ -577,6 +577,7 @@ export async function migrateRepository(
 		const names = missing.columns.map((column) => `"${column}"`).join(", ");
 		return {
 			...reportOf(tally),
+			deferred: false,
 			alreadyApplied: false,
 			notes: [
 				`The table "${missing.table}" has no column ${names}, so no row of ${options.plan.entity} was read. app.migrate({ mode: "apply" }) of a provider with migrations adds it (a key of your own needs the lock of the shape the table has), or add it with a migration of your own.`,
