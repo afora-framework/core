@@ -25,3 +25,4 @@
 - [ ] README updated, if behavior changed
 - [ ] New public exports go through `src/index.ts`
 - [ ] `bun run test:types` run, if public types changed
+- [ ] `docs/threat-model.md` updated, if this adds an output, a provider or a stored secret
