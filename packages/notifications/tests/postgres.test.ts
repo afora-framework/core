@@ -17,7 +17,7 @@ const schema = `afora_notifications_test_${process.pid}`;
 
 const IDENTITY = `id text PRIMARY KEY, "createdAt" text, "updatedAt" text, "deletedAt" text`;
 const TABLES: Readonly<Record<string, string>> = {
-	delivery: `${IDENTITY}, version integer NOT NULL, kind text NOT NULL, queue text NOT NULL, target text NOT NULL, status text NOT NULL, "dueAt" text NOT NULL, attempts integer NOT NULL, payload jsonb NOT NULL, key text UNIQUE, next text, "claimedBy" text, "lastError" text`,
+	delivery: `${IDENTITY}, version integer NOT NULL, kind text NOT NULL, queue text NOT NULL, target text NOT NULL, status text NOT NULL, "dueAt" text NOT NULL, attempts integer NOT NULL, payload jsonb NOT NULL, key text UNIQUE, next text, "claimedBy" text, "lastError" text, trace text`,
 	preference: `${IDENTITY}, owner text NOT NULL, notification text NOT NULL, channel text NOT NULL, enabled boolean NOT NULL, choice text NOT NULL UNIQUE`,
 	device: `${IDENTITY}, owner text NOT NULL, endpoint text NOT NULL UNIQUE, p256dh text NOT NULL, auth text NOT NULL`,
 	notice: `${IDENTITY}, "teamId" text NOT NULL, owner text NOT NULL, notification text NOT NULL, title text NOT NULL, text text NOT NULL, link text, "readAt" text, "archivedAt" text, unread boolean NOT NULL, archived boolean NOT NULL, delivery text NOT NULL, UNIQUE ("teamId", delivery)`,

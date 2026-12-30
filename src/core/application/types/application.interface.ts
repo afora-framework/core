@@ -277,9 +277,9 @@ export interface ApplicationSettings<
 	/**
 	 * Its named queues: how many deliveries of each run at once in a process,
 	 * so that a slow job does not hold the others. `default` and `events` are
-	 * always there. One named in `delivery.queues` too must say the same. An
-	 * application that extends it inherits them, its own winning a name. Needs
-	 * `delivery`.
+	 * always there; a queue an event policy names needs no entry, and one that
+	 * was renamed does, while it holds deliveries. An application that extends
+	 * it inherits them, its own winning a name. Needs `delivery`.
 	 *
 	 * @experimental
 	 */
@@ -330,15 +330,6 @@ export interface DeliverySettings {
 	 * @default { days: 7 }
 	 */
 	readonly retention?: EntityDuration;
-	/**
-	 * The settings of its queues, by name. `concurrency` is how many
-	 * deliveries of the queue run at once in each process, 5 by default. A
-	 * queue an event policy names needs no entry here; one that was renamed
-	 * does, while it holds deliveries.
-	 */
-	readonly queues?: {
-		readonly [name: string]: { readonly concurrency?: number };
-	};
 }
 
 /** The `idempotency` of an application. @experimental */
@@ -400,8 +391,6 @@ export interface DeliveryDescription {
 	readonly repository: string;
 	/** Present only when declared. */
 	readonly retention?: EntityDuration;
-	/** Present only when declared. */
-	readonly queues?: DeliverySettings["queues"];
 }
 
 /** One of the `subscriptions` of an application. @experimental */

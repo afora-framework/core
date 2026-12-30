@@ -258,7 +258,7 @@ export function checkJobs(
 	scope: Scope,
 	issues: SpecIssue[],
 ): void {
-	const { jobs, queues, delivery } = input;
+	const { jobs, queues } = input;
 	const inherited = specsOf(scope.extended);
 	const stored = declaresDelivery(input, scope);
 	const needsDelivery = (key: string) => {
@@ -271,8 +271,6 @@ export function checkJobs(
 			),
 		);
 	};
-	const beside = isObject(delivery) ? delivery.queues : undefined;
-
 	if (queues !== undefined) {
 		checkQueues(queues, ["queues"], "invalid_queue", issues, ["backend"]);
 		// One with a backend is stored nowhere: an output may only read it.
@@ -282,27 +280,6 @@ export function checkJobs(
 				(queue) => isObject(queue) && queue.backend !== undefined,
 			);
 		if (stores) needsDelivery("queues");
-		for (const [name, queue] of Object.entries(
-			isObject(queues) ? queues : {},
-		)) {
-			const other =
-				isObject(beside) && Object.hasOwn(beside, name)
-					? beside[name]
-					: undefined;
-			if (
-				isObject(queue) &&
-				isObject(other) &&
-				queue.concurrency !== other.concurrency
-			) {
-				issues.push(
-					issue(
-						["queues", name],
-						"queue_conflict",
-						`"${name}" is in "queues" and in "delivery.queues" with another concurrency: keep one.`,
-					),
-				);
-			}
-		}
 	}
 
 	const seen = new Map<string, JobDecl>();

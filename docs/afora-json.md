@@ -469,7 +469,7 @@ The id is the one in the warning; the parts are those of [`packages/maturity.jso
 }
 ```
 
-`run` is the name of a use case, or `<Command>.<operation>`. A queue other than `default` and `events` has to be in `queues` or in `delivery.queues`, here or in a spec this one extends. `context` has to hold what the context requires, since a job has no user. `"$input.<key>"` takes a required key of the input, such as the tenant: `"context": { "projectId": "$input.projectId" }`. Whoever enqueues the job [chooses that value](jobs.md#who-it-runs-as), so it must come from a checked context. `{ "literal": "$5" }` is a text that starts with `$`.
+`run` is the name of a use case, or `<Command>.<operation>`. A queue other than `default` and `events` has to be in `queues`, here or in a spec this one extends. `context` has to hold what the context requires, since a job has no user. `"$input.<key>"` takes a required key of the input, such as the tenant: `"context": { "projectId": "$input.projectId" }`. Whoever enqueues the job [chooses that value](jobs.md#who-it-runs-as), so it must come from a checked context. `{ "literal": "$5" }` is a text that starts with `$`.
 
 A queue waits in the database unless it has a `backend`: one of a package, `use` and its JSON `options`, or one written by hand, `{ "import": "./queues.ts#emails" }`. With `@afora/sqs` installed:
 

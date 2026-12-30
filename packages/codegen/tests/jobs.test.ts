@@ -368,11 +368,6 @@ describe("jobs: validation", () => {
 			"invalid_queue@queues.emails.concurrency",
 		],
 		[
-			"a queue that says two things",
-			(c) => (c.delivery.queues = { emails: { concurrency: 9 } }),
-			"queue_conflict@queues.emails",
-		],
-		[
 			"a step for a job that is not there",
 			(c) => (c.useCases.Place.implementation.steps[0].enqueue = "charge"),
 			`unknown_job@${PLACE}.enqueue`,

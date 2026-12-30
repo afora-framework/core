@@ -108,7 +108,7 @@ export const appWith = (send?: typeof fetch) =>
 
 Call `app.deliveries.start()` in a process that stays up, or `app.deliveries.drain()` from a cron. Each endpoint has a delivery of its own, tried up to 10 times with a growing wait, always with the same `webhook-id`. A failure of one shop does not send again to the others, and after 5 deliveries given up on in a row its endpoint is set inactive.
 
-**Slow endpoints delay the others.** All of them share the places of their queue, 5 per process by default, and each holds one until it answers or `timeout` ends, 10 seconds by default. Give `webhookPublisher` a shorter `timeout`, and the webhooks a queue of their own with more places: `outboxEvents({ publisher: "webhooks", topic: "orders/{id}", queue: "webhooks" })`, and `delivery: { repository: Deliveries, queues: { webhooks: { concurrency: 50 } } }`.
+**Slow endpoints delay the others.** All of them share the places of their queue, 5 per process by default, and each holds one until it answers or `timeout` ends, 10 seconds by default. Give `webhookPublisher` a shorter `timeout`, and the webhooks a queue of their own with more places: `outboxEvents({ publisher: "webhooks", topic: "orders/{id}", queue: "webhooks" })`, and `queues: { webhooks: { concurrency: 50 } }` in the application.
 
 **The shop of an order comes from who calls.** The event goes to the endpoints of its `shopId`, so the scope of `Orders` fills it from the context, and the input of `place` has no such key.
 

@@ -160,6 +160,8 @@ interface MigrationInput {
 	readonly unique: readonly string[];
 	/** The keys of its blueprint, those the lock records. */
 	readonly fields?: ReadonlySet<string>;
+	/** The keys the entity says it got after tables could have been made for it. */
+	readonly addedKeys?: readonly string[] | undefined;
 	/** The SQL names of the columns the table has in the database. */
 	readonly existing: readonly string[];
 	/** Their SQL types, by the name as compared, where a unique key depends on it. */
@@ -372,6 +374,9 @@ function uniqueKeysOf(
 	};
 }
 
+/** What an entity of afora names the optional keys it got later by. */
+const ADDED_KEYS = Symbol.for("afora.addedKeys");
+
 /**
  * The DDL of the structural changes of `plan` on one table, against the
  * columns it has: an added key is an `ADD COLUMN` of its Drizzle column, a
@@ -390,7 +395,8 @@ function uniqueKeysOf(
  * backfill handle them.
  *
  * A column the table lacks that no change adds is refused, not guessed: there
- * is no lock, or it is not that of the shape the table has.
+ * is no lock, or it is not that of the shape the table has. Those of
+ * `addedKeys` are added with or without one.
  */
 function migrationOf(input: MigrationInput): Migration {
 	const { columns, dialect, plan, engine, scope } = input;
@@ -763,6 +769,11 @@ function migrationOf(input: MigrationInput): Migration {
 		}
 		add(version.column);
 	}
+	// Those of an entity of afora, which no application has a lock to add.
+	for (const key of input.addedKeys ?? []) {
+		const column = columns[key];
+		if (column !== undefined && !column.notNull) add(key);
+	}
 	const lacking = [...names].filter(([, name]) => !existing.has(fold(name)));
 	const named = (missing: typeof lacking) =>
 		missing.map(([, name]) => `"${name}"`).join(", ");
@@ -818,6 +829,48 @@ export async function madeColumnsOf(
 			)
 			.map(({ name }) => name),
 	);
+}
+
+/**
+ * The columns of the keys afora added to an entity (`afora.addedKeys`) that its
+ * table in the database lacks, for `app.migrate` to report in `check`, where
+ * rows cannot be read without them. None when there is no such table, or when
+ * another column is missing too: that one stays an error of the read.
+ */
+export async function missingColumnsOf(
+	settings: Settings,
+	// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
+	db: any,
+	context: RepositoryContext,
+): Promise<{ readonly table: string; readonly columns: readonly string[] }> {
+	const table = tableOf(settings, context);
+	const engine = dialectOfTable(table);
+	const name = getTableName(table);
+	const existing = await shielded(context.name, "migrate", () =>
+		engine.existingColumns(db, name, schemaOf(table)),
+	);
+	const found = new Set(existing.map((each) => engine.foldName(each)));
+	const kept = new Set(
+		keptOfTable(settings, context, table).map(({ property }) => property),
+	);
+	const added =
+		(context.entity as { [ADDED_KEYS]?: readonly string[] })[ADDED_KEYS] ?? [];
+	const lacking =
+		found.size === 0
+			? []
+			: Object.entries(columnsOf(table))
+					.filter(([key]) => !kept.has(key))
+					.map(([key, column]) => ({
+						key,
+						name: columnNameOf(column, settings.dialect),
+					}))
+					.filter(
+						({ name }) => !found.has(engine.foldName(engine.storedName(name))),
+					);
+	const columns = lacking.every(({ key }) => added.includes(key))
+		? lacking.map(({ name }) => name)
+		: [];
+	return { table: name, columns };
 }
 
 /** The columns of a Drizzle table, by key. */
@@ -1561,7 +1614,13 @@ function migrateOf(
 		}
 	};
 
-	return async (db, context, plan, related = []) => {
+	const migrate = async (
+		// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
+		db: any,
+		context: RepositoryContext,
+		plan: MigrationPlan,
+		related: readonly Related[] = [],
+	): Promise<MigrationResult> => {
 		/** The statements of this call that ran. */
 		const done: string[] = [];
 		if (run.has(plan.entity)) {
@@ -1616,6 +1675,9 @@ function migrateOf(
 				taken: new Set([...taken, ...indexed]),
 				unique: context.unique,
 				...(fields === undefined ? {} : { fields }),
+				addedKeys: (context.entity as { [ADDED_KEYS]?: readonly string[] })[
+					ADDED_KEYS
+				],
 				file: migrations !== "apply",
 				columns,
 				existing: has,
@@ -1728,8 +1790,17 @@ function migrateOf(
 			// Apart: a new column locks its table, for reads too, until its
 			// transaction ends. A run stopped between the two brings the indexes
 			// the next time, as the database lacks them.
-			for (const each of [statements, slow])
-				if (each.length > 0) await apply(context.name, db, each, engine, done);
+			try {
+				for (const each of [statements, slow])
+					if (each.length > 0)
+						await apply(context.name, db, each, engine, done);
+			} catch (error) {
+				// Another process may have added some of the columns meanwhile: go
+				// on with what is still lacking, unless the table has no more now.
+				if ((await read()).length <= existing.length) throw error;
+				if (applied) recorded.add(plan.entity);
+				return migrate(db, context, plan, related);
+			}
 			return result(false);
 		}
 		statements.push(...slow);
@@ -1756,4 +1827,5 @@ function migrateOf(
 		written = true;
 		return result(true);
 	};
+	return migrate;
 }
