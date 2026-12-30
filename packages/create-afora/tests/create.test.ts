@@ -385,7 +385,7 @@ describe("prompts and modes", () => {
 				"Next steps:",
 				"  cd app",
 				"  npm install",
-				"  docker run -d -p 8000:8000 amazon/dynamodb-local",
+				"  docker run -d -p 127.0.0.1:8000:8000 amazon/dynamodb-local",
 				"  npm run db:create",
 				"  npm run test",
 				"  npm run start",

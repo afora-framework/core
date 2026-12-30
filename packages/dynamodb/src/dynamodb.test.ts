@@ -24,14 +24,14 @@ import { dynamoDbProvider } from "./index";
 
 /*
  * Runs against DynamoDB Local when DYNAMODB_ENDPOINT is set:
- *   docker run --rm -p 8000:8000 amazon/dynamodb-local
+ *   docker run --rm -p 127.0.0.1:8000:8000 amazon/dynamodb-local
  *   DYNAMODB_ENDPOINT=http://localhost:8000 bun test
  */
 const endpoint = process.env.DYNAMODB_ENDPOINT;
 
 if (!endpoint) {
 	console.warn(
-		"@afora/dynamodb: DYNAMODB_ENDPOINT is not set, so the tests against DynamoDB Local are skipped. Run `docker run --rm -p 8000:8000 amazon/dynamodb-local` and DYNAMODB_ENDPOINT=http://localhost:8000 bun test.",
+		"@afora/dynamodb: DYNAMODB_ENDPOINT is not set, so the tests against DynamoDB Local are skipped. Run `docker run --rm -p 127.0.0.1:8000:8000 amazon/dynamodb-local` and DYNAMODB_ENDPOINT=http://localhost:8000 bun test.",
 	);
 }
 

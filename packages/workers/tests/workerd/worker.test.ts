@@ -217,6 +217,19 @@ describe("workerOf in workerd", () => {
 				expect(callsOf(isolate, "connect")).toBe(1);
 			}, 20_000);
 
+			test("in workerd a start outlives its first client when nobody else waits for it (#893)", async () => {
+				const { isolate, url } = await start(date);
+				next.set(isolate, async () => {
+					await Bun.sleep(2_000);
+					return new Response("done");
+				});
+				expect(await ask(url, { ms: 300 })).toBe("TimeoutError");
+				// The start ends with no request open.
+				await Bun.sleep(3_000);
+				expect(await ask(url)).toEqual(OK);
+				expect(callsOf(isolate, "connect")).toBe(1);
+			}, 20_000);
+
 			test("in workerd a failed start answers each waiter and the next request tries again (#337)", async () => {
 				const { isolate, url } = await start(date);
 				next.set(isolate, async () => {
