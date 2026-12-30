@@ -1734,8 +1734,8 @@ output answers it as invalid input.
 *const* · tier: stable · `import { InvalidRepositoryQuery } from "@afora/core"`
 
 A query contains unsupported keys, ordering or pagination. One with
-`issues` names the values of a write that the store cannot hold, so an
-output answers it as invalid input.
+`issues` names the values that the store cannot hold, so an output answers
+it as invalid input (400). One without `issues` is a fault of the code (500).
 
 ### InvalidSchemaMigration
 
