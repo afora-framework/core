@@ -1,0 +1,70 @@
+import { describe, expect, it } from "bun:test";
+import { inMemoryProvider } from "../index";
+import { providerContract } from "./provider-contract";
+import { recordedRunner } from "./recorded-runner";
+
+/** A runner that runs nothing by itself: the cases are run by hand. */
+function byHand() {
+	const bodies: (() => unknown)[] = [];
+	const runner = {
+		describe: (_: string, body: () => void) => body(),
+		it: (_: string, body: () => unknown) => {
+			bodies.push(body);
+		},
+		expect,
+	};
+	const run = async () => {
+		for (const body of bodies) await Promise.resolve(body()).catch(() => {});
+	};
+	return { runner, run };
+}
+
+describe("recordedRunner", () => {
+	it("a case with no assertion is not told as holding (#692)", async () => {
+		const { runner, run } = byHand();
+		const recorded = recordedRunner(runner);
+		recorded.runner.describe("kit", () => {
+			recorded.runner.describe("group", () => {
+				recorded.runner.it("asserts", () => {
+					recorded.runner.expect(1).toBe(1);
+				});
+				recorded.runner.it("returns early", async () => {});
+				recorded.runner.it("fails", () => {
+					recorded.runner.expect(1).toBe(2);
+				});
+			});
+		});
+		expect(recorded.report().cases.map(({ state }) => state)).toEqual([
+			"not-run",
+			"not-run",
+			"not-run",
+		]);
+		await run();
+		expect(recorded.report()).toEqual({
+			kit: "kit",
+			cases: [
+				{ path: "kit > group > asserts", state: "passed", assertions: 1 },
+				{ path: "kit > group > returns early", state: "passed", assertions: 0 },
+				{ path: "kit > group > fails", state: "failed", assertions: 1 },
+			],
+		});
+	});
+
+	describe("on memory", () => {
+		const recorded = recordedRunner({ describe, it, expect });
+		providerContract(recorded.runner, () => inMemoryProvider(), {
+			indexes: true,
+		});
+
+		// Registered last, so it sees how every case above ended.
+		it("on memory every case that runs asserts (#692)", () => {
+			const { cases } = recorded.report();
+			expect(cases.length).toBeGreaterThan(100);
+			expect(
+				cases.filter(
+					({ state, assertions }) => state !== "passed" || !assertions,
+				),
+			).toEqual([]);
+		});
+	});
+});

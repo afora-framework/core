@@ -114,42 +114,51 @@ export function localizedCases(
 	});
 
 	it("matches a missing language with no condition (#677)", async () => {
-		const { find, provider } = await titled();
+		const { find } = await titled();
 		expect(await find({ "title.en": null })).toEqual([]);
+	});
+
+	it("leaves a missing language out under not (#677)", async () => {
+		const { find, provider } = await titled();
 		if (!serves(provider, "not") || unindexed(provider)) return;
 		const rest = { index: "byTitle", orderBy: [{ key: "title.en" }] };
 		expect((await find({ "title.en": { not: "b" } }, rest)).length).toBe(1);
 	});
 
-	it("compares ranges, starts and parts of one language (#677)", async () => {
-		const { find, provider, alfa, beta, gama } = await titled();
-		if (unindexed(provider)) return;
-		// A store may serve a range by an index alone.
-		const through = (index: string, key: string): ProviderQuery => ({
-			index,
-			orderBy: [{ key }, { key: "id" }],
-		});
-		if (serves(provider, "gt")) {
-			expect(
-				await find({ "title.en": { gt: "a" } }, through("byTitle", "title.en")),
-			).toEqual([alfa, beta]);
-			expect(
-				await find({ "rank.en": { gte: 10 } }, through("byRank", "rank.en")),
-			).toEqual([beta]);
-		}
-		if (serves(provider, "startsWith")) {
-			expect(
-				await find(
-					{ "title.en": { startsWith: 'a "', exact: true } },
-					through("byTitle", "title.en"),
-				),
-			).toEqual([alfa]);
-		}
-		if (serves(provider, "contains")) {
-			expect(
-				await find({ "title.pt": { contains: "am", exact: true } }),
-			).toEqual([gama]);
-		}
+	/** A store may serve a range by an index alone. */
+	const through = (index: string, key: string): ProviderQuery => ({
+		index,
+		orderBy: [{ key }, { key: "id" }],
+	});
+
+	it("compares ranges of one language (#677)", async () => {
+		const { find, provider, alfa, beta } = await titled();
+		if (unindexed(provider) || !serves(provider, "gt")) return;
+		expect(
+			await find({ "title.en": { gt: "a" } }, through("byTitle", "title.en")),
+		).toEqual([alfa, beta]);
+		expect(
+			await find({ "rank.en": { gte: 10 } }, through("byRank", "rank.en")),
+		).toEqual([beta]);
+	});
+
+	it("matches the start of one language (#677)", async () => {
+		const { find, provider, alfa } = await titled();
+		if (unindexed(provider) || !serves(provider, "startsWith")) return;
+		expect(
+			await find(
+				{ "title.en": { startsWith: 'a "', exact: true } },
+				through("byTitle", "title.en"),
+			),
+		).toEqual([alfa]);
+	});
+
+	it("matches a part of one language (#677)", async () => {
+		const { find, provider, gama } = await titled();
+		if (unindexed(provider) || !serves(provider, "contains")) return;
+		expect(await find({ "title.pt": { contains: "am", exact: true } })).toEqual(
+			[gama],
+		);
 	});
 
 	it("orders by one language, a missing one first ascending (#677)", async () => {
@@ -208,7 +217,7 @@ export function localizedCases(
 		}
 	});
 
-	it("follows an update and a patch of one language (#677)", async () => {
+	it("follows an update of one language (#677)", async () => {
 		const { find, provider, context, alfa } = await titled();
 		const stored = async () =>
 			(await provider.findOne(context, { where: { id: alfa } })) as Row;
@@ -227,7 +236,21 @@ export function localizedCases(
 		]);
 		// A flat copy of a language is never part of the row.
 		expect(Object.keys(await stored()).includes("title.en")).toBe(false);
+	});
+
+	it("follows a patch of one language (#677)", async () => {
+		const { find, provider, context, alfa } = await titled();
 		if (provider.patch === undefined) return;
+		const read = (title: string) =>
+			find(
+				{ "title.en": title },
+				{ index: "byTitle", orderBy: [{ key: "title.en" }] },
+			);
+		const stored = await provider.findOne(context, { where: { id: alfa } });
+		await provider.update(context, {
+			...(stored as Row),
+			title: { pt: "Delta", en: "d" },
+		});
 		await provider.patch(
 			context,
 			String(alfa),

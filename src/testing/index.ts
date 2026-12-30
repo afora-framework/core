@@ -56,6 +56,8 @@ export type {
 	ProviderContractOptions,
 } from "./provider-contract";
 export { providerContract } from "./provider-contract";
+export type { RecordedCase, RecordedReport } from "./recorded-runner";
+export { recordedRunner } from "./recorded-runner";
 export type {
 	ServiceContractCase,
 	ServiceContractSettings,
