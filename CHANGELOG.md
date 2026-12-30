@@ -135,7 +135,7 @@ An application stops at start when it gives `smtpMail` an option it does not tak
 
 ### Docs
 
-- [`examples/memberships`](examples/memberships/README.md): a paid newsletter in one `afora.json`, with payments by webhook, jobs, schedules, subscriptions, the outbox and mail, eleven invariants in memory and on SQLite, and what it does not do (#344).
+- [`examples/memberships`](examples/memberships/README.md): a paid newsletter in one `afora.json`, with payments by webhook, jobs, schedules, subscriptions, the outbox and mail, twelve invariants in memory and on SQLite, and what it does not do (#344).
 - **The memberships example is run under load:** `bun run load` checks that nothing is lost or done twice and holds budgets for held connections, delivery delay, stop, memory and the cost against three routes written by hand. It runs short in the CI and 30 minutes a week. The example also runs on Postgres. See [Under load](examples/memberships/README.md#under-load) (#694).
 
 ### `afora.json`
