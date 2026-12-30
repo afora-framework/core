@@ -528,16 +528,16 @@ function indexOf(
 }
 
 /**
- * What a listing matches, by the options `owner`, `where`, `filter`,
- * `search` and `orderBy`, checked: that of `list` and of `export`, so that an
- * export gives no row its listing would not.
+ * The keys of the option `where`, each one the input matches by equality,
+ * checked: that of the listings and of `report`. `check` refuses what only
+ * its caller does.
  */
-export function listingOf(
+export function matchedKeys(
 	target: UseCaseTargetInfo,
 	options: Options,
-	verb: string,
+	owner: Owner | undefined,
+	check?: (plan: UseCaseFieldPlan) => void,
 ) {
-	const owner = ownerOf(target, options);
 	const filters = keysOf(target, options, "where");
 	const filtered = new Set<string>();
 	for (const plan of filters) {
@@ -569,12 +569,29 @@ export function listingOf(
 				`where "${plan.key}" is the key of the scope of the repository, which every read already matches`,
 			);
 		}
+		check?.(plan);
+	}
+	return { filters, filtered };
+}
+
+/**
+ * What a listing matches, by the options `owner`, `where`, `filter`,
+ * `search` and `orderBy`, checked: that of `list` and of `export`, so that an
+ * export gives no row its listing would not.
+ */
+export function listingOf(
+	target: UseCaseTargetInfo,
+	options: Options,
+	verb: string,
+) {
+	const owner = ownerOf(target, options);
+	const { filters, filtered } = matchedKeys(target, options, owner, (plan) => {
 		if (plan.key === "limit" || plan.key === "offset") {
 			target.unavailable(
 				`where "${plan.key}" would take the input of the page`,
 			);
 		}
-	}
+	});
 	const meta = metaOf(target, options, verb);
 	const optional = listFiltersOf(
 		target,

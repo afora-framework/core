@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `report`, experimental, and `give` on the `include` of a `find` step: in the schema, validated, generated and extracted back; `diff` and subscriptions take `report` for a read (#663).
 - `services.<name>.methods` beside `import`, experimental: in the schema, validated (`invalid_service`, `unknown_method`, `invalid_args`, inherited services too), generated with `serviceWithMethodsOf` and extracted back. Needs the core of this version (#356).
 - `access.secondFactor`, experimental: in the schema, validated (refused with `public`, and on an operation a queue message runs), generated, extracted back, shown in the diagram and told by `diff` when an operation stops asking for it. The packages of this version need the core of this version (#668).
 - `check` warns once for each experimental part and package entry a spec uses (`experimental_part`), with the exit code unchanged (#695).

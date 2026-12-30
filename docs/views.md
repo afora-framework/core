@@ -111,6 +111,45 @@ The unmount that `mount(controller, host)` returns calls the unmount of each vie
 
 `ViewHost` and `mount` are in `@afora/mvc/experimental`, outside the compatibility policy (see [API tiers](api-tiers.md)), so the stable controller names no experimental type. They may change in any release until they are promoted, together: once one view host outside this repository passes the contract test below.
 
+## A view of an aggregate
+
+A response [view](use-cases.md#a-view-as-the-response) can show the sums of the children of an entity. A view reads nothing: the read asks for them with `give` of an [include](repositories.md#include), and the view is over a blueprint of what that read gives.
+
+```ts
+import { blueprintOf, entityOf, repositoryOf, viewOf } from "@afora/core";
+
+class Order extends entityOf(blueprintOf((ctx) => ({ title: ctx.string }))) {}
+class Line extends entityOf(
+	blueprintOf((ctx) => ({ orderId: ctx.string, price: ctx.integer })),
+) {}
+const Orders = repositoryOf({ entity: Order, actions: ["create", "findById"] });
+const Lines = repositoryOf({
+	entity: Line,
+	actions: ["create", "aggregate"],
+	parents: { orderId: { repository: Orders, onDelete: "cascade" } },
+});
+
+const Totals = blueprintOf((ctx) => ({
+	total: ctx.optional.integer, // absent for an order with no line
+	n: ctx.integer,
+}));
+const OrderView = viewOf(
+	blueprintOf(() => ({ entity: Order, lines: Totals })),
+	{ title: "$.entity.title", total: "$.lines.total", lines: "$.lines.n" },
+);
+
+const { id } = await Orders.create({ title: "March" });
+await Lines.create({ orderId: id, price: 30 });
+const found = await Orders.findById(id, {
+	include: {
+		lines: { repository: Lines, give: { total: { sum: "price" }, n: "count" } },
+	},
+});
+if (found) OrderView.present(found); // { title: "March", total: 30, lines: 1 }
+```
+
+A sensitive key of `Order` stays masked. In `afora.json` it is a blueprint, a view `of` it, and the `give` of the include of a `find` step.
+
 ## Testing
 
 `@afora/mvc/testing` has two things:

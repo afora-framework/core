@@ -636,6 +636,11 @@
 			"next": null,
 			"covers": ["std.search", "RepositoryIndexSpec.search"]
 		},
+		"report": {
+			"level": "experimental",
+			"next": null,
+			"covers": ["std.report"]
+		},
 		"transfer": {
 			"level": "experimental",
 			"next": null,
