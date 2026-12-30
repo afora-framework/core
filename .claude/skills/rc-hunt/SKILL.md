@@ -21,6 +21,8 @@ Arguments (all optional): a tag (`v27.0.0-rc.4`), `--surfaces <keys>` (comma lis
 
 ## Surfaces
 
+Read `docs/threat-model.md` first, as the map of what afora claims to defend and where each claim is proven.
+
 | key | targets | what to attack |
 |---|---|---|
 | `validation` | `src/core/{parse,record,blueprint,property,standard,schema}`, `src/std/properties` | undeclared keys at any depth, reserved keys, `__proto__`/`constructor`/`prototype`, bypass through `variantOf`/`listOf`/`optionalOf`/nested records, ReDoS in property regexes, depth and size limits, coercion that changes meaning, `safeParse` or `~standard.validate` throwing |
