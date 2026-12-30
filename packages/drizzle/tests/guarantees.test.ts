@@ -1,5 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { blueprintOf, entityOf, repositoryOf } from "@afora/core";
+import {
+	applicationOf,
+	blueprintOf,
+	entityOf,
+	repositoryOf,
+} from "@afora/core";
 import {
 	guarantees,
 	guaranteesContract,
@@ -35,12 +40,22 @@ for (const { name, url } of MYSQL_SERVERS) {
 			afterAll(() => server?.close(), 60_000);
 
 			it("each provider starts empty", async () => {
-				const peopleOf = async () =>
-					repositoryOf({
+				const peopleOf = async () => {
+					const provider = await server.make();
+					const people = repositoryOf({
 						entity: Person,
-						provider: await server.make(),
+						provider,
 						actions: ["create", "count"],
 					});
+					const app = applicationOf({
+						name: "guarantees",
+						provider,
+						entities: { GuaranteePerson: Person },
+						repositories: { people },
+					});
+					await app.migrate({ mode: "apply" });
+					return app.repositories.people;
+				};
 				await (await peopleOf()).create({ email: "a@example.com" });
 				expect(await (await peopleOf()).count()).toBe(0);
 			}, 60_000);
