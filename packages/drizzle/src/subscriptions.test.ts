@@ -139,7 +139,7 @@ const IDENTITY = `id text PRIMARY KEY, "createdAt" text NOT NULL, "updatedAt" te
 const createOf = (json: string, suffix = "") => [
 	`CREATE TABLE payment${suffix} (${IDENTITY}, "shopId" text NOT NULL, amount integer NOT NULL)`,
 	`CREATE TABLE receipt${suffix} (${IDENTITY}, "shopId" text NOT NULL, "paymentId" text NOT NULL)`,
-	`CREATE TABLE delivery${suffix} (${IDENTITY}, version integer NOT NULL, kind text NOT NULL, queue text NOT NULL, target text NOT NULL, status text NOT NULL, "dueAt" text NOT NULL, attempts integer NOT NULL, payload ${json} NOT NULL, key text UNIQUE, next text, "claimedBy" text, "lastError" text)`,
+	`CREATE TABLE delivery${suffix} (${IDENTITY}, version integer NOT NULL, kind text NOT NULL, queue text NOT NULL, target text NOT NULL, status text NOT NULL, "dueAt" text NOT NULL, attempts integer NOT NULL, payload ${json} NOT NULL, key text UNIQUE, next text, "claimedBy" text, "lastError" text, trace text)`,
 ];
 
 /** One instance serves every case; each gets fresh tables. */

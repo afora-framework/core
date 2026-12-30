@@ -174,15 +174,6 @@ export function checkQueueBackends(
 		return;
 	}
 
-	const tuned = isObject(input.delivery) ? input.delivery.queues : undefined;
-	for (const name of Object.keys(isObject(tuned) ? tuned : {})) {
-		if (!backends.has(name)) continue;
-		refuse(
-			["delivery", "queues", name],
-			`"${name}" has a backend in "queues", and "delivery.queues" tunes those of the database: take it out of here.`,
-		);
-	}
-
 	const own = isObject(input.jobs) ? input.jobs : {};
 	const jobs = jobsInScope(input, scope.extended);
 	const backendOfJob = (job: unknown) => {

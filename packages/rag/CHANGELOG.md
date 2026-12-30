@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Breaking.** `VectorStore.ids(filter, { after, limit })` is `ids({ filter, after, limit })`, and `filter` may be left out (#404).
+- `vectorStoreContract` checks that `search` and `ids` give a whole page of 1,000. `LexicalRanker`, the type of what `lexicalRanker` returns, is exported, and its `rank` refuses a `limit` that is not a positive integer (#404).
 - `retrieve` used as a dependency refuses a caller without a second factor when its `access` has `secondFactor` (experimental). The packages of this version need the core of this version (#668).
 - `retrievable` 1.1.0: a restored row is indexed again, by the event `retrievableRestored` and the subscription `indexOnRestored`; it needs `@afora/core` of the same release (#913).
 

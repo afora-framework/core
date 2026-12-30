@@ -324,19 +324,23 @@
 			"entries": {
 				".": {
 					"level": "experimental",
-					"next": 404
+					"next": 404,
+					"missing": "The entry exports nothing: nothing moves here until the exports of ./experimental are promoted."
 				},
 				"./experimental": {
 					"level": "experimental",
-					"next": 404
+					"next": 404,
+					"missing": "Embedder, VectorStore, Reranker and Retriever: each port has an implementation outside this package (a real model, a database, a reranker) and has not changed for one minor release (ids of VectorStore changed in 27.2.0-beta.8; Reranker has no implementation and no kit). hybridRetriever: with Retriever. chunksOf: the index of a project outside this repository is built from it, and the text of a chunk has not changed for one minor release. planIndex, applyIndex and indexFileOf: afora rag index keeps the index of a project outside this repository, and the format of the file has not changed for one minor release. The errors, types, lexicalRanker and inMemoryVectorStore follow their port."
 				},
 				"./domain": {
 					"level": "experimental",
-					"next": null
+					"next": null,
+					"missing": "Retrieval over entities has been used by an application for one minor release."
 				},
 				"./testing": {
 					"level": "experimental",
-					"next": null
+					"next": null,
+					"missing": "embedderContract: with Embedder, an embedder over a real model passes it. vectorStoreContract: with VectorStore, a store outside this package passes it. fakeEmbedder: tests outside this repository use it, and the vectors it gives have not changed for one minor release."
 				}
 			}
 		},
@@ -446,11 +450,13 @@
 		"delivery": {
 			"level": "experimental",
 			"next": 670,
+			"missing": "kit by an adapter and queue backend, and examples/memberships (#344) built on them: met. Missing: one published release without a break (27.2.0 is the first with these names); the stored fixtures read from a published release.",
 			"covers": ["Spec.delivery"]
 		},
 		"queues": {
 			"level": "experimental",
 			"next": 670,
+			"missing": "kit by an adapter and queue backend, and examples/memberships (#344) built on them: met. Missing: one published release without a break (27.2.0 is the first with these names); the stored fixtures read from a published release.",
 			"covers": ["Spec.queues"]
 		},
 		"on-restore": {
@@ -466,21 +472,25 @@
 		"jobs": {
 			"level": "experimental",
 			"next": 670,
+			"missing": "kit by an adapter and queue backend, and examples/memberships (#344) built on them: met. Missing: one published release without a break (27.2.0 is the first with these names); the stored fixtures read from a published release.",
 			"covers": ["Spec.jobs"]
 		},
 		"schedules": {
 			"level": "experimental",
 			"next": 670,
+			"missing": "kit by an adapter and queue backend, and examples/memberships (#344) built on them: met. Missing: one published release without a break (27.2.0 is the first with these names); the stored fixtures read from a published release.",
 			"covers": ["Spec.schedules"]
 		},
 		"subscriptions": {
 			"level": "experimental",
 			"next": 670,
+			"missing": "kit by an adapter and queue backend, and examples/memberships (#344) built on them: met. Missing: one published release without a break (27.2.0 is the first with these names); the stored fixtures read from a published release.",
 			"covers": ["Spec.subscriptions"]
 		},
 		"idempotency": {
 			"level": "experimental",
 			"next": 670,
+			"missing": "kit by an adapter and queue backend, and examples/memberships (#344) built on them: met. Missing: one published release without a break (27.2.0 is the first with these names); the stored fixtures read from a published release.",
 			"covers": ["Spec.idempotency"]
 		},
 		"audit": {

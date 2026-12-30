@@ -865,6 +865,13 @@ function emptyRegistry(): Registry {
 	) as Registry;
 }
 
+/** What to add to the refusal of a key that is the name of an entity of afora. */
+const reservedHintOf = (collection: string, name: string): string =>
+	collection === "entities" &&
+	(name === "Delivery" || name === "IdempotencyKey")
+		? ` "${name}" is the name of an entity of afora: name an entity of your own otherwise.`
+		: "";
+
 /** Adds the declarations of `settings`, after those of the applications it extends. */
 function resolve(
 	settings: ApplicationSettings<
@@ -982,7 +989,7 @@ function resolve(
 			if (declaredName !== name) {
 				invalid(
 					source,
-					`${collection}.${name} must be keyed by its name, "${declaredName}".`,
+					`${collection}.${name} must be keyed by its name, "${declaredName}".${reservedHintOf(collection, declaredName)}`,
 				);
 			}
 			add({
