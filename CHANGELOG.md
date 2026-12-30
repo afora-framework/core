@@ -40,6 +40,9 @@
 
 ### Data and files
 
+- **`@afora/drizzle` runs on MySQL 8.0.21 and MariaDB 11.4.5,** experimental: `dialect: "mysql"`, over a `mysql2` pool, with no full-text search, and with `app.migrate` not atomic. Inside a transaction of the caller, `increment` with `create` can end in `RepositoryDeadlock` under contention. The dialect is in the one entry, as the provider is made synchronously: minified, the package goes from about 152 to 190 KB, and with its dependencies from 322 to 418 KB, for every dialect. See [MySQL and MariaDB](packages/drizzle/README.md#mysql-and-mariadb) (#681).
+- **`create-afora --template drizzle --database mysql`** makes the project on MySQL or MariaDB (#681).
+- **The details of `InvalidRepositoryQuery` take an optional `issues`,** which names the key of a text longer than its column (#681).
 - **`s3Storage` is stable,** in a new entry of `@afora/storage`, `@afora/storage/s3`, with `s3StorageService` and `S3Credentials`. `@afora/storage/std` exports the same objects, and an `afora.json` generates the same code. `uploadUrl` and `stat` stay experimental. Its kit runs against MinIO in a CI job of its own. See [File storage](docs/storage.md#limits) (#485).
 - **An empty `AWS_SESSION_TOKEN` is no token,** and the default endpoint of a `cn-` region is under `.amazonaws.com.cn` (#485).
 - **`check` tells a step that calls `uploadUrl` or `stat` of an `s3Storage`,** as the experimental part `storage-uploads` (#485).
@@ -80,6 +83,7 @@ An application stops at start when it gives `smtpMail` an option it does not tak
 - `access: { secondFactor: true }`, experimental, asks that the caller signed in with a second factor, else a 403 `SecondFactorRequired`. `loginVerify` marks its tokens (the claim `afora_sf`), `refresh` keeps the mark, and a session made before this version counts as made without one. API keys have none, and passkeys are not part of it. `Principal` and `JwtSubject` take `secondFactor`, and `access.secondFactor` is in `afora.json`. Update `@afora/rag` and `@afora/ws` together with the core (#668).
 - **A recipe parses what another API answers** before a use case trusts it, and gives a `502` when it does not fit. See [Parse what another API answers](docs/recipes/parse-another-api.md) (#274).
 - **[Security](docs/security.md), a page on the OWASP API Security Top 10 (2023):** for each risk, what afora does, the test that shows it and what stays with the application (#277).
+- **[Threat model](docs/threat-model.md), a page by surface:** what afora defends, the test behind each claim and whether it has a negative control, and what is left to the application, the operator and the platform. A check in CI holds that every test it cites exists (#698).
 
 ### Scope
 

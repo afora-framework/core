@@ -25,6 +25,7 @@ import {
 } from "./install";
 import { nameProblem } from "./name";
 import {
+	DATABASE_NAMES,
 	DEFAULT_TEMPLATE,
 	TEMPLATE_NAMES,
 	TEMPLATES,
@@ -32,7 +33,7 @@ import {
 } from "./templates";
 
 /** The usage, printed by `--help` and after a misuse. */
-export const USAGE = `Usage: create-afora <name> [--template ${TEMPLATE_NAMES.join("|")}] [--yes] [--install]
+export const USAGE = `Usage: create-afora <name> [--template ${TEMPLATE_NAMES.join("|")}] [--database ${DATABASE_NAMES.join("|")}] [--yes] [--install]
 
   bun create afora my-app --template drizzle
   npm create afora@latest my-app -- --template drizzle
@@ -43,7 +44,8 @@ create, give the long flags (--template, --yes, --version): bun does not pass
 
 Options:
   -t, --template <name>  ${TEMPLATE_NAMES.join(", ")}
-  -y, --yes              take the template ${DEFAULT_TEMPLATE} when --template is not given, without asking
+      --database <name>  of the template drizzle: ${DATABASE_NAMES.join(", ")} (experimental: mysql, MariaDB included)
+  -y, --yes              take the template ${DEFAULT_TEMPLATE} when --template is not given, and sqlite for drizzle, without asking
       --install          run the install of the package manager that ran create-afora, and nothing else
       --plain            plain text, in a terminal too
       --lang en|pt       the language of the interface
@@ -59,6 +61,7 @@ const WORDS: Record<
 	Language,
 	{
 		readonly question: string;
+		readonly databaseQuestion: string;
 		readonly copy: (template: string) => string;
 		readonly install: (pm: PackageManager) => string;
 		readonly created: (name: string, template: string, files: number) => string;
@@ -67,6 +70,7 @@ const WORDS: Record<
 > = {
 	en: {
 		question: "Which template?",
+		databaseQuestion: "Which database?",
 		copy: (template) => `copy the template ${template}`,
 		install: (pm) => `install the dependencies with ${pm}`,
 		created: (name, template, files) =>
@@ -75,6 +79,7 @@ const WORDS: Record<
 	},
 	pt: {
 		question: "Qual template?",
+		databaseQuestion: "Qual banco?",
 		copy: (template) => `copiar o template ${template}`,
 		install: (pm) => `instalar as dependências com ${pm}`,
 		created: (name, template, files) =>
@@ -150,6 +155,21 @@ export async function run(
 			`Unknown template "${safeText(given)}"${near ? `; did you mean "${near}"?` : "."} The templates are ${TEMPLATE_NAMES.join(", ")}.`,
 		);
 	}
+	const database = values.database;
+	if (database !== undefined && !DATABASE_NAMES.includes(database))
+		return misuse(
+			io,
+			`Unknown database "${safeText(database)}": --database takes ${DATABASE_NAMES.join(" or ")}.`,
+		);
+	/** Why `--database` cannot go with the template `name`. */
+	const noDatabase = (name: string) =>
+		database === undefined || databasesOf(name).length > 0
+			? undefined
+			: `--database goes with --template drizzle, not with ${name}.`;
+	const unfit = noDatabase(
+		given ?? (values.yes ? DEFAULT_TEMPLATE : "drizzle"),
+	);
+	if (unfit !== undefined) return misuse(io, unfit);
 	const s = sessionOf(io, {
 		plain: values.plain,
 		motion: !values["no-motion"],
@@ -197,6 +217,29 @@ export async function run(
 		print(s, [words.cancelled], "err");
 		return 1;
 	}
+	const chosenUnfit = noDatabase(template);
+	if (chosenUnfit !== undefined) return misuse(io, chosenUnfit);
+	const databases = databasesOf(template);
+	// Asked only where there is a choice and a terminal to ask in.
+	const chosenDatabase =
+		database ??
+		(values.yes || s.display.mode !== "rich" || databases.length === 0
+			? databases[0]?.name
+			: await select(
+					s,
+					words.databaseQuestion,
+					databases.map((each) => ({
+						value: each.name,
+						label: each.name,
+						hint: each.hint[s.language],
+					})),
+				));
+	if (databases.length > 0 && chosenDatabase === undefined) {
+		print(s, [words.cancelled], "err");
+		return 1;
+	}
+	const overlaid =
+		chosenDatabase !== undefined && chosenDatabase !== databases[0]?.name;
 
 	// The target is checked again: the select may have waited a while.
 	let exists: boolean;
@@ -215,7 +258,18 @@ export async function run(
 					written = await copyTemplate(
 						join(options.templatesDir ?? TEMPLATES_DIR, template),
 						target,
-						{ name, exists },
+						{
+							name,
+							exists,
+							...(overlaid
+								? {
+										overlay: join(
+											options.templatesDir ?? TEMPLATES_DIR,
+											`${template}-${chosenDatabase}`,
+										),
+									}
+								: {}),
+						},
 					);
 				},
 			},
@@ -247,6 +301,8 @@ export async function run(
 		`cd ${name}`,
 		...(values.install && !installFailure ? [] : [`${pm} install`]),
 		...(chosen?.before?.(pm) ?? []),
+		...(databases.find((each) => each.name === chosenDatabase)?.before?.(pm) ??
+			[]),
 		`${pm} run test`,
 		`${pm} run start`,
 	];
@@ -275,6 +331,7 @@ function parseFlags(argv: readonly string[]) {
 		strict: true,
 		options: {
 			template: { type: "string", short: "t" },
+			database: { type: "string" },
 			yes: { type: "boolean", short: "y", default: false },
 			install: { type: "boolean", default: false },
 			plain: { type: "boolean", default: false },
@@ -285,6 +342,10 @@ function parseFlags(argv: readonly string[]) {
 		},
 	});
 }
+
+/** The databases the template `name` may be made for. */
+const databasesOf = (name: string) =>
+	TEMPLATES.find((each) => each.name === name)?.databases ?? [];
 
 /** A misuse: the message and the usage on standard error, exit `2`. */
 function misuse(io: Io, message: string): number {

@@ -21,14 +21,8 @@ import {
 	sql,
 } from "drizzle-orm";
 import { columnNameOf, type DdlDialect, schemaOf } from "./create-table";
-import {
-	existingColumns,
-	foldOf,
-	madeColumnsOf,
-	snakeCaseOf,
-	textColumnsOf,
-} from "./migrate";
-import { storedNameOf } from "./names";
+import { madeColumnsOf, snakeCaseOf } from "./migrate";
+import { inOneTransaction } from "./mysql-connection";
 import type { DrizzleTable, Mapping } from "./provider";
 import { searchOfTable, textOfTable } from "./scope-registry";
 import { wordsNameOf } from "./words";
@@ -360,6 +354,8 @@ function declaredColumnsOf(
 			...(textOfTable.get(table)?.columns.values() ?? []),
 			...(searchOfTable.get(table)?.columns.values() ?? []),
 		]);
+		for (const marker of textOfTable.get(table)?.pending ?? [])
+			properties.add(marker);
 		const folded = new Set(
 			[...(text.get(table) ?? [])].flatMap((key) => {
 				const column = columns[key];
@@ -401,19 +397,18 @@ export async function copiesInClearOf(
 	among: (ids: readonly unknown[]) => SQL,
 	keys: readonly string[],
 ): Promise<CopiesInClear | undefined> {
-	const { table, postgres } = mapping;
+	const { table, dialect: engine } = mapping;
+	const { foldName, storedName } = engine;
 	const tableName = getTableName(table);
-	const schema = schemaOf(table, postgres);
+	const schema = schemaOf(table);
 	const named = copyColumnsOf(mapping, keys, dialect);
 	const there = await run((exec) =>
-		textColumnsOf(exec, tableName, postgres, schema),
+		engine.textColumns(exec, tableName, schema),
 	);
-	const candidates = named.filter(({ name }) =>
-		there.has(foldOf(name, postgres)),
-	);
+	const candidates = named.filter(({ name }) => there.has(foldName(name)));
 	if (candidates.length === 0) return undefined;
 	const made = await run((exec) =>
-		madeColumnsOf(exec, tableName, candidates, postgres, schema),
+		madeColumnsOf(exec, tableName, candidates, engine, schema),
 	);
 	const here = declaredColumnsOf([table], text, dialect);
 	const { theirs, kept } = declaredColumnsOf(
@@ -423,7 +418,7 @@ export async function copiesInClearOf(
 				(each) =>
 					each !== table &&
 					getTableName(each) === tableName &&
-					schemaOf(each, postgres) === schema,
+					schemaOf(each) === schema,
 			),
 		],
 		text,
@@ -432,11 +427,11 @@ export async function copiesInClearOf(
 	const columns = candidates.map((candidate, index) => {
 		const { name } = candidate;
 		const declared = theirs.has(name);
-		const nullable = there.get(foldOf(name, postgres)) === true;
+		const nullable = there.get(foldName(name)) === true;
 		return {
 			...candidate,
 			at: `c${index}`,
-			sql: sql.identifier(storedNameOf(name, postgres)),
+			sql: sql.identifier(storedName(name)),
 			declared,
 			writable: !declared && nullable,
 			ours: !declared && nullable && (made.has(name) || kept.has(name)),
@@ -473,8 +468,7 @@ export async function copiesInClearOf(
 			const cleared: unknown[] = [];
 			const left: unknown[] = [];
 			const notes = new Set<string>();
-			const execute = (statement: SQL) =>
-				postgres ? exec.execute(statement) : exec.run(statement);
+			const execute = async (statement: SQL) => engine.run(exec, statement);
 			const emptied = new Set<(typeof columns)[0]>();
 			for (const row of found) {
 				const ofRow = values.get(String(row.id)) ?? {};
@@ -568,16 +562,11 @@ export async function fillFolded(
 	{ context, mapping, dialect, run, equals, after, byId }: Filling,
 	{ apply = true, pageSize = 500 }: FillOptions = {},
 ): Promise<number> {
-	const { table, postgres } = mapping;
+	const { table, dialect: engine } = mapping;
 	const id = mapping.columns.id as Column;
 	const existing = new Set(
 		await run((exec) =>
-			existingColumns(
-				exec,
-				getTableName(table),
-				postgres,
-				schemaOf(table, postgres),
-			),
+			engine.existingColumns(exec, getTableName(table), schemaOf(table)),
 		),
 	);
 	const keys = mapping.kept.map((kept) => {
@@ -587,7 +576,7 @@ export async function fillFolded(
 			own: mapping.columns[kept.key] as Column,
 			name,
 			/** Whether the database has the column by now. */
-			there: existing.has(storedNameOf(name, postgres)),
+			there: existing.has(engine.storedName(name)),
 		};
 	});
 	const lacking = keys.find(({ there }) => !there);
@@ -628,11 +617,18 @@ export async function fillFolded(
 		);
 	const write = (row: Record<string, unknown>, changes: object) =>
 		written(row, changes).catch((error: unknown) => {
+			const { code } =
+				(error as { details?: { code?: unknown } })?.details ?? {};
+			// MySQL and MariaDB: folding can make a text longer than its column.
+			if (code === "ER_DATA_TOO_LONG")
+				throw new InvalidRepositoryDeclaration({
+					source: context.name,
+					details: {
+						reason: `The folded text of the row "${String(row.id)}" is longer than its column in the table "${getTableName(table)}": shorten the text, or give the key a longer maxLength, then run app.migrate again.`,
+					},
+				});
 			// Postgres: the entry is too long for an index.
-			if (
-				(error as { details?: { code?: unknown } })?.details?.code !== "54000"
-			)
-				throw error;
+			if (code !== "54000") throw error;
 			const names = keys
 				.filter(({ property }) => Object.hasOwn(changes, property))
 				.map(({ name }) => `"${name}"`);
@@ -643,19 +639,37 @@ export async function fillFolded(
 				},
 			});
 		});
+	/** The row, while it holds what was read of it. */
+	const unchanged = (row: Record<string, unknown>) =>
+		and(
+			equals(id, row.id),
+			...keys.map(({ own }, at) => equals(own, row[`own${at}`])),
+		);
 	const written = (row: Record<string, unknown>, changes: object) =>
+		engine.returning ? returned(row, changes) : locked(row, changes);
+	// Without `RETURNING`, the row is held and read first: how many rows a
+	// statement says it changed tells nothing.
+	const locked = (row: Record<string, unknown>, changes: object) =>
+		run((exec) =>
+			inOneTransaction(exec, async (tx: Executor) => {
+				const [held] = (await tx
+					.select({ id })
+					.from(table)
+					.where(unchanged(row))
+					.for("update")) as unknown[];
+				if (held === undefined) return false;
+				await tx.update(table).set(changes).where(equals(id, row.id));
+				return true;
+			}),
+		);
+	const returned = (row: Record<string, unknown>, changes: object) =>
 		run(
 			async (exec) =>
 				(
 					(await exec
 						.update(table)
 						.set(changes)
-						.where(
-							and(
-								equals(id, row.id),
-								...keys.map(({ own }, at) => equals(own, row[`own${at}`])),
-							),
-						)
+						.where(unchanged(row))
 						.returning({ id })) as unknown[]
 				).length > 0,
 		);
