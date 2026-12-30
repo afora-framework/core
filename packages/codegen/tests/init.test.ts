@@ -58,6 +58,20 @@ const init = (dir: string, ...args: string[]) =>
 const SERVER = { command: "bunx", args: ["@afora/mcp", "--project", "."] };
 
 describe("afora-codegen init --agent (#309)", () => {
+	test("a mistyped client gets the one meant", async () => {
+		const result = await init(await temp(), "--agent", "calude");
+		expect(result.code).toBe(2);
+		expect(result.output).toContain('Did you mean "claude"?');
+	});
+
+	test("a far-off name and a missing value keep the old message", async () => {
+		const expected = "init needs --agent claude|agents|cursor.";
+		const farOff = await init(await temp(), "--agent", "unrelated");
+		const missing = await init(await temp(), "--agent");
+		expect(farOff.output).toStartWith(expected);
+		expect(missing.output).toStartWith(expected);
+	});
+
 	test("claude in an empty project writes the MCP entry, the instructions and the script; a second run changes nothing (#309)", async () => {
 		const dir = await temp();
 		const first = await init(dir, "--agent", "claude");
