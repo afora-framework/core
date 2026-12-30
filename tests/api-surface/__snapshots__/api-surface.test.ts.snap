@@ -3172,7 +3172,7 @@ exports[`exports of the package and their declarations 1`] = `
     "InvalidRepositoryPatch: import("../../index.js").DeclaredExceptionClass<{ readonly reason: string; readonly issues: readonly Issue[]; }>",
   ],
   "InvalidRepositoryQuery": [
-    "InvalidRepositoryQuery: import("../../index.js").DeclaredExceptionClass<{ readonly reason: string; }>",
+    "InvalidRepositoryQuery: import("../../index.js").DeclaredExceptionClass<{ readonly reason: string; readonly issues?: readonly Issue[]; }>",
   ],
   "InvalidSchemaMigration": [
     "InvalidSchemaMigration: import("../../index.js").DeclaredExceptionClass<{ readonly reason: string; }>",

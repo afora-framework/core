@@ -254,7 +254,9 @@ describe("inMemoryProvider", () => {
 					await tx.insert(context, row("t"));
 					await call();
 				});
-				await expect(failing).rejects.toThrow(
+				// A time limit of its own: without the refusal it never ends.
+				const limit = Bun.sleep(15_000).then(() => "never ended");
+				await expect(Promise.race([failing, limit])).rejects.toThrow(
 					"waits for the transaction it was made from",
 				);
 			}

@@ -120,6 +120,15 @@ describe.each(databases)("what arrived of an answer in $name", ({ make }) => {
 		await goesOn(chat, "Half an answer");
 	});
 
+	test("when what arrived ends on half a surrogate pair (#893)", async () => {
+		const chat = await started([
+			{ cut: true, text: "Hi \ud83d" },
+			{ text: "ok" },
+		]);
+		await expect(chat.send("Tell me")).rejects.toThrow();
+		await goesOn(chat, "Hi \ufffd");
+	});
+
 	test("when onPart throws (#676)", async () => {
 		const chat = await started([{ text: "Paris, of course." }, { text: "ok" }]);
 		let arrived = "";

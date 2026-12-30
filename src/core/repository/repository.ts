@@ -1634,6 +1634,15 @@ function assertWellFormed(source: string, data: RepositoryData): void {
 		source,
 		details: {
 			reason: `"${key}" takes a text without half a surrogate pair.`,
+			// With issues, so that an output answers it as invalid input.
+			issues: [
+				{
+					code: "invalid_value",
+					path: [key],
+					message: "Expected a text without half a surrogate pair.",
+					source,
+				},
+			],
 		},
 	});
 }

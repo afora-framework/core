@@ -226,11 +226,13 @@ export const messageSend = useCasePluginOf("messageSend", {
 					const call = service.stream(options);
 					const reply = (complete: boolean) => {
 						// By characters, as the blueprint counts: never half of one.
-						const characters = [...said];
+						// A stream cut between two parts may end on half a pair.
+						const whole = said.toWellFormed();
+						const characters = [...whole];
 						const fits = characters.length <= MAX_TEXT;
 						return {
 							role: "assistant",
-							text: fits ? said : characters.slice(0, MAX_TEXT).join(""),
+							text: fits ? whole : characters.slice(0, MAX_TEXT).join(""),
 							status: complete && fits ? "complete" : "incomplete",
 							...(used.length === 0 ? {} : { tools: [...used] }),
 						} as const;

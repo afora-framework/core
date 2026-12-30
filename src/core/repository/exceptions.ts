@@ -7,7 +7,13 @@ import type { Issue } from "../parse/types/parse.interface";
 export const InvalidRepositoryQuery = exceptionOf({
 	layer: ExceptionLayers.Repository,
 	name: "InvalidRepositoryQuery",
-	message: ({ reason }: { readonly reason: string }) => reason,
+	message: ({
+		reason,
+	}: {
+		readonly reason: string;
+		/** Set for a value of the caller, so that an output answers it as invalid input. */
+		readonly issues?: readonly Issue[];
+	}) => reason,
 });
 
 /**

@@ -108,8 +108,22 @@ export function prepareQuery(
 			for (const [key, value] of Object.entries(conditions)) {
 				if (key === "or" && branches !== undefined) continue;
 				if (holdsNul(value)) fail(`"${key}" takes a text without a NUL.`);
+				// With issues, so that an output answers it as invalid input.
 				if (holdsHalfPair(value))
-					fail(`"${key}" takes a text without half a surrogate pair.`);
+					throw new InvalidRepositoryQuery({
+						source: context.name,
+						details: {
+							reason: `"${key}" takes a text without half a surrogate pair.`,
+							issues: [
+								{
+									code: "invalid_value",
+									path: [key],
+									message: "Expected a text without half a surrogate pair.",
+									source: context.name,
+								},
+							],
+						},
+					});
 			}
 		where = normalizedWhere(context.entity, input.where, read);
 	}
