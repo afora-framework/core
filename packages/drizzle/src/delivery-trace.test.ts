@@ -141,6 +141,26 @@ for (const dialect of ["sqlite", "postgres"] as const) {
 			});
 		}
 
+		it("two migrates at once add the column once, and both go on (#670)", async () => {
+			const db = await open[dialect]();
+			const apps = [declare(db, dialect, true), declare(db, dialect, true)];
+			await Promise.all(apps.map((app) => app.migrate({ mode: "apply" })));
+			const deliveries = apps[1]?.repositories.Deliveries as Any;
+			const stored = await deliveries.create({ ...row });
+			expect((await deliveries.findById(stored.id)).trace).toBe("span-1");
+		});
+
+		for (const migrations of [false, true]) {
+			it(`check before apply reports the missing column, ${migrations ? "with" : "without"} migrations (#670)`, async () => {
+				const app = declare(await open[dialect](), dialect, migrations);
+				const report = (await app.migrate({ mode: "check" })) as Any;
+				expect(report.entities.Delivery.scanned).toBe(0);
+				expect(report.entities.Delivery.notes).toEqual([
+					expect.stringContaining('has no column "trace"'),
+				]);
+			});
+		}
+
 		it("without the column the write fails and nothing is stored (#670)", async () => {
 			const db = await open[dialect]();
 			const app = declare(db, dialect, false);

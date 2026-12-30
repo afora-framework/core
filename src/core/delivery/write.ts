@@ -133,7 +133,7 @@ function keepsTrace(repository: DeliveryRepository): boolean {
  * worker never finds one that points to a delivery not stored yet.
  *
  * `span` is the one that stores them, which each is stored with when the entity
- * of the repository has a `trace` (`TracedDelivery`).
+ * of the repository has the key `trace`, as `Delivery` does.
  */
 export function deliveryWriterOf(
 	repository: DeliveryRepository,

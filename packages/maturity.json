@@ -446,13 +446,13 @@
 		"delivery": {
 			"level": "experimental",
 			"next": 670,
-			"missing": "kit by an adapter and queue backend: met. Missing: examples/memberships (#344) merged; one published release without a break (27.2.0 is the first with these names); the stored fixtures read from a published release.",
+			"missing": "kit by an adapter and queue backend, and examples/memberships (#344) built on them: met. Missing: one published release without a break (27.2.0 is the first with these names); the stored fixtures read from a published release.",
 			"covers": ["Spec.delivery"]
 		},
 		"queues": {
 			"level": "experimental",
 			"next": 670,
-			"missing": "kit by an adapter and queue backend: met. Missing: examples/memberships (#344) merged; one published release without a break (27.2.0 is the first with these names); the stored fixtures read from a published release.",
+			"missing": "kit by an adapter and queue backend, and examples/memberships (#344) built on them: met. Missing: one published release without a break (27.2.0 is the first with these names); the stored fixtures read from a published release.",
 			"covers": ["Spec.queues"]
 		},
 		"on-restore": {
@@ -468,25 +468,25 @@
 		"jobs": {
 			"level": "experimental",
 			"next": 670,
-			"missing": "kit by an adapter and queue backend: met. Missing: examples/memberships (#344) merged; one published release without a break (27.2.0 is the first with these names); the stored fixtures read from a published release.",
+			"missing": "kit by an adapter and queue backend, and examples/memberships (#344) built on them: met. Missing: one published release without a break (27.2.0 is the first with these names); the stored fixtures read from a published release.",
 			"covers": ["Spec.jobs"]
 		},
 		"schedules": {
 			"level": "experimental",
 			"next": 670,
-			"missing": "kit by an adapter and queue backend: met. Missing: examples/memberships (#344) merged; one published release without a break (27.2.0 is the first with these names); the stored fixtures read from a published release.",
+			"missing": "kit by an adapter and queue backend, and examples/memberships (#344) built on them: met. Missing: one published release without a break (27.2.0 is the first with these names); the stored fixtures read from a published release.",
 			"covers": ["Spec.schedules"]
 		},
 		"subscriptions": {
 			"level": "experimental",
 			"next": 670,
-			"missing": "kit by an adapter and queue backend: met. Missing: examples/memberships (#344) merged; one published release without a break (27.2.0 is the first with these names); the stored fixtures read from a published release.",
+			"missing": "kit by an adapter and queue backend, and examples/memberships (#344) built on them: met. Missing: one published release without a break (27.2.0 is the first with these names); the stored fixtures read from a published release.",
 			"covers": ["Spec.subscriptions"]
 		},
 		"idempotency": {
 			"level": "experimental",
 			"next": 670,
-			"missing": "kit by an adapter and queue backend: met. Missing: examples/memberships (#344) merged; one published release without a break (27.2.0 is the first with these names); the stored fixtures read from a published release.",
+			"missing": "kit by an adapter and queue backend, and examples/memberships (#344) built on them: met. Missing: one published release without a break (27.2.0 is the first with these names); the stored fixtures read from a published release.",
 			"covers": ["Spec.idempotency"]
 		},
 		"audit": {

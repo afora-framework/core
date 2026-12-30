@@ -86,7 +86,7 @@ import {
 	languageFieldOf,
 } from "./localized";
 import { manyWrittenBy, OutsideBounds, PAST_LIMIT } from "./many";
-import { evolutionOf, snakeCaseOf } from "./migrate";
+import { evolutionOf, missingColumnsOf, snakeCaseOf } from "./migrate";
 import { distinctUniqueNameOf, storedNameOf, uniqueNameOf } from "./names";
 import {
 	hasEnded,
@@ -2514,6 +2514,11 @@ export function drizzleProvider(
 				: exec.run(query),
 		);
 	};
+	// What `app.migrate` asks in `check`, by a symbol the core knows.
+	Object.assign(provider, {
+		[Symbol.for("afora.missingColumns")]: (context: RepositoryContext) =>
+			missingColumnsOf(settings, db, context),
+	});
 	if (migrations === undefined)
 		return Object.assign(provider, { ping }) as DrizzleProvider;
 	return Object.assign(provider, {

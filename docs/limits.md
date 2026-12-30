@@ -71,7 +71,7 @@ Experimental. See [Deliveries](deliveries.md).
 
 - **One minor beside the next, no further.** See [While two versions of afora run](schema-evolution.md#while-two-versions-of-afora-run). The betas of a minor are not run beside each other.
 - **A new key on DynamoDB is not rolling,** nor is a new enum value, a wider type, a `scope` added there or a renamed column: see [what can roll](schema-evolution.md#while-two-versions-of-afora-run).
-- **Some of what afora stores is not read back from an earlier version by any test:** the rows of `@afora/store`, `content` and `notifications`, `@afora/payments` and the threads of `@afora/ai`, the vector tables and rag index files, the files of exports and imports, the names on disk of `@afora/storage`, preview tokens, the OAuth flow token, webhook requests in transit, the trace of a `TracedDelivery`, sealed push, and SQS, Redis and cache messages. Feature flag buckets and limit keys are held to a snapshot of what they are computed from, with no recorded row. See [Releases](../CONTRIBUTING.md#releases).
+- **Some of what afora stores is not read back from an earlier version by any test:** the rows of `@afora/store`, `content` and `notifications`, `@afora/payments` and the threads of `@afora/ai`, the vector tables and rag index files, the files of exports and imports, the names on disk of `@afora/storage`, preview tokens, the OAuth flow token, webhook requests in transit, the `trace` of a `Delivery`, sealed push, and SQS, Redis and cache messages. Feature flag buckets and limit keys are held to a snapshot of what they are computed from, with no recorded row. See [Releases](../CONTRIBUTING.md#releases).
 
 ## `@afora/drizzle`
 

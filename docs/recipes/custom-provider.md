@@ -42,6 +42,13 @@ A provider is an object with `findOne`, `findMany`, `insert`, `update`, `remove`
 
 This one delegates to `inMemoryProvider()`. A real provider turns each method into a query of its store, throws `RepositoryUniqueViolation` for a unique key already held and `RepositoryEntityNotFound` for an unknown id on `update` and `remove`, and keeps one table per `recordNameOf(context.entity)`. To check it, run `providerContract` of `@afora/core/testing` against it, as `recipes.test.ts` does for this one.
 
+## Tables made before a key
+
+Experimental. This is for a provider that keeps one column for each key and brings tables up to date in `migrate`.
+
+- **`Symbol.for("afora.addedKeys")`** on an entity of afora is the list of the optional keys it got after a table could have been made for it (`["trace"]` on `Delivery`). No application has a lock of the earlier shape, so no plan adds them: `migrate` adds the nullable column of each one the table lacks, with or without a lock, and takes a column another process added meanwhile as done.
+- **`Symbol.for("afora.missingColumns")`** on the provider, optional, is `(context) => Promise<{ table, columns }>`, the columns the table lacks. `app.migrate` calls it in `check`, and reports them in `notes` instead of reading rows that cannot be read.
+
 ## The query rules
 
 A store that cannot filter, order or page by itself (a key-value store, a file, a cache) still has to answer `findMany`, `findOne` and `count` as `inMemoryProvider` does, and `providerContract` fails a provider that does not. `@afora/core/adapters` exports the rules `inMemoryProvider` applies, so a provider reads the rows it can reach and leaves the rest to them:

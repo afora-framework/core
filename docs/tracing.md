@@ -99,9 +99,11 @@ export const App = applicationOf({
 
 An application generated from an `afora.json` with a `trace` links its queue the same way. Rows stored before the key link to nothing.
 
-**A table made before the key** needs the column, a nullable text column named `trace`, before the new version takes a delivery: without it, a delivery cannot be stored or read. [`app.migrate({ mode: "apply" })`](schema-evolution.md#appmigrate) of `@afora/drizzle` with `migrations` adds it, with or without a `lock`. A table you write by hand, or one drizzle-kit migrates, gets it from your own migration (`ALTER TABLE delivery ADD COLUMN trace text`), and a table you declare in Drizzle declares it too.
+**A table made before the key** needs the column, a nullable text column named `trace`, before the new version takes a delivery: without it, a delivery cannot be stored or read. [`app.migrate({ mode: "apply" })`](schema-evolution.md#appmigrate) of `@afora/drizzle` with `migrations` adds it, with or without a `lock`. A table you write by hand, or one drizzle-kit migrates, gets it from your own migration (`ALTER TABLE delivery ADD COLUMN trace text`), and a table you declare in Drizzle declares it too. Use `@afora/drizzle` 27.2.0-beta.8 or later: an earlier one does not add the column without a `lock`. `app.migrate({ mode: "check" })` of that version reports the column that is missing.
 
 **From 27.2.0-beta.7 while two versions run.** In memory and on `@afora/dynamodb`, a process of that version cannot read a row stored with its `trace`: the row [stays where it is](deliveries.md#running-them) and is logged as `delivery-unreadable`. The new version reads the rows of both.
+
+**To go back to 27.2.0-beta.7.** On SQL, deploy it: the column can stay, and beta 7 runs a row that has a `trace`. In memory and on `@afora/dynamodb`, it does not run such a row, and an `enqueue` with the key of one throws `InvalidRepositoryData`: drain the rows stored with a `trace` first, or go forward again to release them. Those that are done (kept for the `retention`) and dead count too.
 
 The identifier says nothing of the request: with `@afora/otel` it is the W3C `traceparent` of the span, and the span of the delivery has a link to it. Each attempt links to the same span. In the message of [a queue outside the database](jobs.md#a-queue-outside-the-database) it is read only when it is hexadecimal digits and dashes, as a `traceparent` is.
 

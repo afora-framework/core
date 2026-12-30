@@ -512,6 +512,16 @@ async function copiesInClearOf(
 	};
 }
 
+/** What a provider of tables names the columns they lack by. */
+const MISSING_COLUMNS = Symbol.for("afora.missingColumns");
+
+interface ProviderWithColumns {
+	readonly [MISSING_COLUMNS]?: (context: RepositoryContext) => Promise<{
+		readonly table: string;
+		readonly columns: readonly string[];
+	}>;
+}
+
 /**
  * Brings the stored rows of the repository of `state` up to the current
  * shape of its entity (see `app.migrate`): in `apply`, first gives
@@ -559,6 +569,20 @@ export async function migrateRepository(
 		removedKeys: new Set(),
 	};
 	const alreadyApplied = apply && options.alreadyApplied === true;
+	// A column that is not there yet fails every read: said, not thrown.
+	const missing = apply
+		? undefined
+		: await (state.provider as ProviderWithColumns)[MISSING_COLUMNS]?.(context);
+	if (missing !== undefined && missing.columns.length > 0) {
+		const names = missing.columns.map((column) => `"${column}"`).join(", ");
+		return {
+			...reportOf(tally),
+			alreadyApplied: false,
+			notes: [
+				`The table "${missing.table}" has no column ${names}, so no row of ${options.plan.entity} was read. app.migrate({ mode: "apply" }) of a provider with migrations adds it (a key of your own needs the lock of the shape the table has), or add it with a migration of your own.`,
+			],
+		};
+	}
 	let notes: { readonly notes?: readonly string[] } = {};
 	if (apply && !alreadyApplied) {
 		const migrated = await provider.migrate?.(

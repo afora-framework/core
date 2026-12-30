@@ -815,6 +815,38 @@ async function existingIndexes(
 	return indexes;
 }
 
+/**
+ * The columns the Drizzle table of `context` has and its table in the database
+ * does not, for `app.migrate` to report in `check`, where rows cannot be read
+ * without them. None when there is no such table, which is another problem.
+ * Those of folded text and of words are not counted: nothing reads them yet.
+ */
+export async function missingColumnsOf(
+	settings: Settings,
+	// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
+	db: any,
+	context: RepositoryContext,
+): Promise<{ readonly table: string; readonly columns: readonly string[] }> {
+	const table = tableOf(settings, context);
+	const postgres = isPostgres(table);
+	const name = getTableName(table);
+	const existing = await shielded(context.name, "migrate", () =>
+		existingColumns(db, name, postgres, schemaOf(table, postgres)),
+	);
+	const found = new Set(existing.map((each) => foldOf(each, postgres)));
+	const kept = new Set(
+		keptOfTable(settings, context, table).map(({ property }) => property),
+	);
+	const columns =
+		found.size === 0
+			? []
+			: Object.entries(columnsOf(table))
+					.filter(([key]) => !kept.has(key))
+					.map(([, column]) => columnNameOf(column, db.dialect as DdlDialect))
+					.filter((column) => !found.has(foldOf(column, postgres)));
+	return { table: name, columns };
+}
+
 /** The columns of a Drizzle table, by key. */
 const columnsOf = (table: DrizzleTable): Record<string, Column> =>
 	getTableColumns(table) as Record<string, Column>;
@@ -1560,7 +1592,11 @@ function migrateOf(
 		}
 	};
 
-	return async (context, plan, related = []) => {
+	const migrate = async (
+		context: RepositoryContext,
+		plan: MigrationPlan,
+		related: readonly Related[] = [],
+	): Promise<MigrationResult> => {
 		if (run.has(plan.entity)) {
 			run = new Set();
 			fresh = new Set();
@@ -1711,8 +1747,16 @@ function migrateOf(
 			// Apart: a new column locks its table, for reads too, until its
 			// transaction ends. A run stopped between the two brings the indexes
 			// the next time, as the database lacks them.
-			for (const each of [statements, slow])
-				if (each.length > 0) await apply(context.name, db, each, postgres);
+			try {
+				for (const each of [statements, slow])
+					if (each.length > 0) await apply(context.name, db, each, postgres);
+			} catch (error) {
+				// Another process may have added some of the columns meanwhile: go
+				// on with what is still lacking, unless the table has no more now.
+				if ((await read()).length <= existing.length) throw error;
+				if (applied) recorded.add(plan.entity);
+				return migrate(context, plan, related);
+			}
 			return result(false);
 		}
 		statements.push(...slow);
@@ -1739,4 +1783,5 @@ function migrateOf(
 		written = true;
 		return result(true);
 	};
+	return migrate;
 }
