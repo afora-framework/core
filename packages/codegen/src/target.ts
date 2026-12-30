@@ -11,7 +11,12 @@ import { deriveSpec } from "./derive";
 import { directDependencies, readJson } from "./discover";
 import { everyStepOf } from "./nested-steps";
 import { issue } from "./scope";
-import type { ResolvedSpec, Spec, SpecIssue } from "./spec/types";
+import type {
+	CodegenOptions,
+	ResolvedSpec,
+	Spec,
+	SpecIssue,
+} from "./spec/types";
 import {
 	SUPPORT,
 	SUPPORT_CASES,

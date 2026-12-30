@@ -699,6 +699,7 @@ async function main(argv: readonly string[]): Promise<number> {
 				...kits.cases,
 				...runtimes.cases,
 			})) {
+				const kept: Record<string, CaseState> = { ...cases };
 				if (Object.keys(cases).length === 0) {
 					problems.push(`${column} was asked and no case of it ran.`);
 					continue;
@@ -707,9 +708,9 @@ async function main(argv: readonly string[]): Promise<number> {
 				// What this Node cannot run keeps what a newer one recorded.
 				for (const id of VERSIONED[column] ?? []) {
 					const held = results[column]?.cases[id];
-					if (held && !cases[id]) cases[id] = held;
+					if (held && !kept[id]) kept[id] = held;
 				}
-				next[column] = { source: sources[column] as string, cases };
+				next[column] = { source: sources[column] as string, cases: kept };
 			}
 		} finally {
 			rmSync(folder, { recursive: true, force: true });

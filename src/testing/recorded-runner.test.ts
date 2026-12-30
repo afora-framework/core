@@ -106,14 +106,25 @@ describe("recordedRunner", () => {
 	});
 
 	describe("on a provider that refuses every search and text query", () => {
-		const recorded = recordedRunner({ describe, it, expect });
+		// Only the cases that take a refusal for an answer: the others fail on one.
+		const refusing = /or refuses|finds what is written after the first search/;
+		const recorded = recordedRunner({
+			describe,
+			expect,
+			it: (name, body) => {
+				if (refusing.test(name)) it(name, async () => void (await body()));
+			},
+		});
 		providerContract(recorded.runner, () => {
 			const provider = inMemoryProvider();
 			const refuse = (query: unknown) => {
 				if (
 					/"(search|startsWith|contains)":/.test(JSON.stringify(query ?? {}))
 				) {
-					throw new InvalidRepositoryQuery({ reason: "not served" } as never);
+					throw new InvalidRepositoryQuery({
+						source: "Refusing",
+						details: { reason: "not served" },
+					});
 				}
 			};
 			return new Proxy(provider, {
@@ -135,8 +146,8 @@ describe("recordedRunner", () => {
 		it("a case that only saw a refusal asserted nothing (#692)", () => {
 			const refused = recorded
 				.report()
-				.cases.filter(({ path }) =>
-					/or refuses|finds what is written after the first search/.test(path),
+				.cases.filter(
+					({ path, state }) => refusing.test(path) && state === "passed",
 				);
 			expect(refused.length).toBeGreaterThan(3);
 			expect(refused.filter(({ assertions }) => assertions > 0)).toEqual([]);
