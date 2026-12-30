@@ -168,6 +168,25 @@ describe("a formula of a package in afora.json", () => {
 		).toEqual([{ secondFactor: true }]);
 	}, 60_000);
 
+	test("a resource with a flag alone takes a formula", async () => {
+		// The package gives its operation the access the resource gives every one.
+		const access = { public: true, flag: "beta" };
+		const given = structuredClone(entries);
+		given[0].gives.useCases.review.access = { flag: "beta" };
+		const catalog: CodegenOptions = { formulas: given };
+		const spec = specWith([reviewable]);
+		spec.flags = { beta: { field: "boolean", default: true } };
+		spec.commands.Desk.resources.Items.access = { flag: access.flag };
+		expect(validateSpec(spec, {}, catalog)).toEqual([]);
+		const project = await buildProject([{ root: ".", spec }], catalog, extra);
+		const { useCases } = project.domains["."].App.describe();
+		expect(
+			Object.entries<Any>(useCases)
+				.filter(([name]) => /review/i.test(name))
+				.map(([, described]) => described.access),
+		).toEqual([{ flag: "beta" }]);
+	}, 60_000);
+
 	test("without its package it is unknown, and with it what it requires is checked (#654)", () => {
 		const codes = (spec: Any, options?: CodegenOptions) =>
 			validateSpec(spec, {}, options).map(({ code }) => code);

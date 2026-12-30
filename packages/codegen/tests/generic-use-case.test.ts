@@ -170,6 +170,7 @@ describe("catalog", () => {
 				"restore",
 				"search",
 				"findCursor",
+				"aggregate",
 			],
 			indexes: { words: { where: [], search: ["title"] } },
 		});

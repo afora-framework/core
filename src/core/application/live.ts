@@ -5,6 +5,7 @@ import type { AnyOutput } from "../output/types/output.interface";
 import { inspectRepository } from "../repository/state";
 import { useCaseLiveOf } from "../use-case/live";
 import { liveInputOf } from "../use-case/live-input";
+import { isReport } from "../use-case/origin";
 import { useCaseOriginOf } from "../use-case/plugin";
 import type { LiveDeclaration } from "../use-case/types/live.interface";
 import { type AnyUseCaseClass, isUseCaseClass } from "../use-case/use-case";
@@ -28,6 +29,7 @@ function mayWrite(
 	if (origin !== undefined) {
 		return (
 			!READING.includes(origin.plugin.name) &&
+			!isReport(UseCase) &&
 			entityOfRepository(origin.repository) === entity
 		);
 	}

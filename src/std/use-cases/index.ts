@@ -21,6 +21,7 @@ import {
 	passwordResetSend,
 	passwordResetStart,
 } from "./password-reset";
+import { report } from "./report";
 import { search } from "./search";
 import {
 	loginVerify,
@@ -50,7 +51,7 @@ import {
  * The standard use cases, by name, for the `useCases` of `commandOf` to
  * pick from, as `(ctx) => ({ create: ctx.create(Posts) })`: `create`, `get`,
  * `list`, `update`, `delete` and `restore` for any entity; `search` for one
- * whose repository has an index with `search`; `export` and `import` for a
+ * whose repository has an index with `search`; `report` for what one with `aggregate` adds up; `export` and `import` for a
  * listing as a CSV or JSON Lines file, with `exportRun`, `importRun` and
  * `transferStatus` for the large ones that a job runs; `publish`,
  * `unpublish`, `archive`, `unarchive`, `tag` and `untag` for the entities
@@ -77,6 +78,7 @@ export const StdUseCases: IUseCaseCatalog<StdUseCasePlugins> = useCaseCatalogOf(
 	delete_,
 	restore,
 	search,
+	report,
 	export_,
 	exportRun,
 	import_,

@@ -13,7 +13,7 @@ A paid newsletter in one [`afora.json`](afora.json): writers publish editions, r
 | Subscriptions                    | `Payment.paid` and `BillingNotice.noticed` run the use case that changes the membership.                                                                                                                                                                                                                                                    | `subscriptions`                                                                            |
 | Jobs and schedules               | Every minute: grace that ended and a period that passed with no renewal are asked about, and events not handled are queued again. An edition is sent at its time; mail goes on a queue of its own.                                                                                                                                          | `jobs`, `schedules`, `queues`                                                              |
 | Outbox and live update           | A membership event is published only if its transaction committed, and the reader's WebSocket is told.                                                                                                                                                                                                                                      | `Lifecycle`, `Billing`, [`live.ts`](src/live.ts)                                           |
-| Two stores                       | In memory, or SQLite through [`@afora/drizzle`](../../packages/drizzle/README.md).                                                                                                                                                                                                                                                          | [`database.ts`](src/database.ts)                                                           |
+| Two stores                       | In memory, or SQLite or Postgres through [`@afora/drizzle`](../../packages/drizzle/README.md).                                                                                                                                                                                                                                              | [`database.ts`](src/database.ts)                                                           |
 
 ## From an event to a membership
 
@@ -52,14 +52,14 @@ await app.stop();'
 
 No route simulates a payment either: the checkout address that `subscribe` answers belongs to the memory gateway and opens no page. The tests pay it.
 
-| Variable                                           |                                                                                                                          |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `JWT_SECRET`                                       | Required. At least 32 characters.                                                                                        |
-| `PAYMENTS_WEBHOOK_SECRET`                          | Required. The secret of the webhook: `whsec_` and at least 32 characters of base64. Else the application does not start. |
-| `MEMBERSHIPS_DB`                                   | A path or `:memory:` for SQLite. Unset, data is in memory. A `scheme://` address is refused.                             |
-| `MAIL_FROM`                                        | Who editions are from.                                                                                                   |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | With `SMTP_HOST`, mail goes over SMTP; without it, it is kept in memory and goes nowhere.                                |
-| `PORT`                                             | 3000 by default.                                                                                                         |
+| Variable                                           |                                                                                                                                                   |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `JWT_SECRET`                                       | Required. At least 32 characters.                                                                                                                 |
+| `PAYMENTS_WEBHOOK_SECRET`                          | Required. The secret of the webhook: `whsec_` and at least 32 characters of base64. Else the application does not start.                          |
+| `MEMBERSHIPS_DB`                                   | A path or `:memory:` for SQLite, or a `postgres://` address, on a pool of 10. Unset, data is in memory. Any other `scheme://` address is refused. |
+| `MAIL_FROM`                                        | Who editions are from.                                                                                                                            |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | With `SMTP_HOST`, mail goes over SMTP; without it, it is kept in memory and goes nowhere.                                                         |
+| `PORT`                                             | 3000 by default.                                                                                                                                  |
 
 ## The files
 
@@ -105,12 +105,51 @@ No test waits on real time: the clock is `manualClock`, and queued work runs whe
 
 The Stripe adapter of `@afora/payments` is not used here. In the repository it is tested only over recorded fixtures, not against the service. The handler of the webhook reads the `{ events }` body of the memory gateway; another gateway is [`gateway.ts`](src/gateway.ts), the webhook `scheme` in `afora.json` and that handler.
 
+## Under load
+
+`bun run load` starts the application as `server.ts` serves it, in a process of its own, and drives it from another: 50 readers pay at once, then 8 callers with no wait between requests for 20 s (half read their membership, a fifth the plans, 15 % write a draft, a tenth is a webhook sent again, the rest reopens a socket) while an edition is sent every 10 s; then the gateway takes 2 s while 20 more subscribe; then it gets `SIGTERM` in the middle of an edition. It exits 1 and names each budget that is broken. From the root, `bun run load:memberships`.
+
+```bash
+bun run load                                  # SQLite
+MEMBERSHIPS_PG_URL=postgres://... bun run load -- --database postgres
+bun run load -- --long                        # 30 minutes of traffic, and the memory budget
+bun run load -- --variant leak --long --minutes 5   # a control: has to break `memory`
+```
+
+A Postgres database with tables in it is left as it is: the run makes a `load_<pid>` beside it and drops it. An empty one is used as given, and keeps the tables of the run.
+
+What is right comes first: these fail on any machine. Times are wide, and no one of them tells a fast application from a slow one.
+
+| Budget       | Fails when                                                                                                                                                                                                                                                                    |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `answers`    | A request gets another status than the right one, or none in 30 s.                                                                                                                                                                                                            |
+| `invariants` | Something is lost or done twice (a draft, an event, its record, a mail, a delivery at the stop), a member is not active on the paid plan, someone who did not pay gets a mail, a reader is given another membership, or an answer holds a password hash or a subscription id. |
+| `frames`     | A reader who paid is not told on their socket.                                                                                                                                                                                                                                |
+| `jobs`       | A delivery is dead, or a mail of the steady phase is still owed 10 s after it.                                                                                                                                                                                                |
+| `held`       | Postgres: a connection is idle in a transaction for over 500 ms.                                                                                                                                                                                                              |
+| `waiting`    | A write takes 1 s or more while the gateway takes 2 s.                                                                                                                                                                                                                        |
+| `latency`    | The p99 of an operation of the steady phase is over 2 s: a hang.                                                                                                                                                                                                              |
+| `delay`      | The p95 of the time a mail leaves after its time is over 10 s.                                                                                                                                                                                                                |
+| `stop`       | The process takes over 5 s to exit with work in flight, or nothing was in flight.                                                                                                                                                                                             |
+| `cost`       | A route takes more CPU than the same route by hand, times its limit. SQLite, short run.                                                                                                                                                                                       |
+| `memory`     | The long run: the median heap of the last third is over that of the first by 8 MB or 10 %, after the first fifth.                                                                                                                                                             |
+
+The limits and why are in [`load/budgets.ts`](load/budgets.ts). The controls are in [`load/variants.ts`](load/variants.ts), and nothing in `src/` knows of them: `held` asks the gateway inside a transaction, `leak` keeps every request, `slow` adds 1 ms to `GET /api/plans` and `twice` sends each mail twice.
+
+**No number of a run is published yet.** `bun run load:record` makes them on an idle machine (a long run on each database and the cost), and `bun run bench -- --render` at the root puts them in [the performance page](../../docs/performance.md#under-load). The `cost` limits are provisional until they are set from runs of the CI runner: [`load/budgets.ts`](load/budgets.ts) says which runs each one came from.
+
+The tests that run the application under load are skipped by `bun test`; `MEMBERSHIPS_LOAD=1 bun test load/` runs them.
+
+**By hand.** [`load/hand.ts`](load/hand.ts) is `GET /api/plans`, `GET /api/memberships/mine` and `POST /api/editions` with Hono, TypeBox and Drizzle (what they refuse is in [`load/hand-refusals.ts`](load/hand-refusals.ts)), on the same driver and on the same table objects, which `drizzleTableOf` of afora makes. A test holds it to the same status, the same body and, for the three answers, the same statements. It refuses what those routes refuse (a blank text, another content type, a page over 100) with the same status and keys, not the same words. It has no jobs, events or sockets, and it is not the application: its refusals and its input are those of these routes alone.
+
+**Not measured.** One process, with a gateway, a WebSocket hub and a mailer in memory, and a database on the same machine: no network to speak of. MySQL, more than one process, logins (argon2 and the limit of attempts stay out), and native memory (RSS is in the report, with no budget). The other invariants of the example, such as an outage of the gateway or a commit that fails, are not provoked under load: its tests do that.
+
 ## Limits
 
 - **Refunds and disputes are not handled.** A refund event names no subscription and is skipped, so access stays until the gateway says the subscription changed. After refunding or losing a dispute, cancel the subscription at the gateway: its event, or the check after the period, ends the membership.
 - **A reader can be charged twice.** A membership ended by grace is not cancelled at the gateway: if the reader subscribes and pays again, two subscriptions can be live, one of them ignored. Subscribing twice before paying does the same, and if the one the membership holds then ends by grace, the reader is without it until an event of the other arrives. Watch the `membership-other-subscription-ignored` log, and cancel and refund the extra subscription at the gateway. If the old one is collected while the membership is `ended`, the member is active again.
 - **`cancelled` ends at once,** also with a paid period ahead: the example takes it to mean the subscription is over. A grace that is over also ends on a subscription the gateway does not show.
-- **An event that cannot be handled is asked about every hour, with no end:** a subscription the gateway does not show, or a paid plan the catalog does not have (`membership-plan-unknown` in the log; add the plan and it is applied). Its row in `GatewayEvent` stays `handled: false`. Handled rows are never removed. While the gateway says `active`, a member on such a plan is not ended: a grace that is over is put a day ahead.
+- **An event that cannot be handled is asked about every hour, with no end:** a subscription the gateway does not show, or a paid plan the catalog does not have (`membership-plan-unknown` in the log; add the plan and it is applied). Its row in `GatewayEvent` stays `handled: false`. Handled rows are never removed. While the gateway says `active`, a member on such a plan is not ended: an `active` answer of an unknown plan during grace leaves the status `grace`, and a deadline that is over is put only a day ahead (one still to come is kept), so add the missing plan promptly.
 - **A dead `recordAnswer` job stays stored** until `app.deliveries.discard(id)` lets it go. Its event, if not handled, is queued again without it.
 - **A lost event is found only for an `active` or `grace` membership:** `active` ones are asked about daily from a day after `paidThrough` (when the gateway gives no end of period, `paidThrough` is when it first said `active`), those in grace when the grace ends. A first payment (`pending`) or a reactivation (`ended`) whose event never arrived is not looked for: send it again from the gateway.
 - **`dispatch` reads every member in one query,** as steps do not page: a large list is all in memory at once.
