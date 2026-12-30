@@ -78,6 +78,35 @@ export function assertMysqlDeclaration(
 	}
 }
 
+const CHAR = /^char\b/i;
+const INTEGER = /^(?:(?:tiny|small|medium|big)?int|serial|year)/i;
+
+/* The columns the database has as `char` or as an integer, whatever is declared. */
+const trimmed = new WeakSet<Column>();
+const integral = new WeakSet<Column>();
+
+/**
+ * Whether `column` would store another value than `value`: a `char` drops the
+ * spaces at the end of a text, and an integer rounds a fraction.
+ */
+export const altered = (column: Column, value: unknown): string | undefined => {
+	const type = column.getSQLType();
+	if (
+		typeof value === "string" &&
+		value.endsWith(" ") &&
+		(trimmed.has(column) || CHAR.test(type))
+	)
+		return "ends with a space, which a char column drops";
+	if (
+		typeof value === "number" &&
+		!Number.isInteger(value) &&
+		column.dataType !== "boolean" &&
+		(integral.has(column) || INTEGER.test(type))
+	)
+		return "has a fraction, which an integer column rounds";
+	return undefined;
+};
+
 /** A column that would round or move a date and time, with the one to use. */
 function refuseDate(table: string, column: string, type: string): never {
 	invalid(
@@ -141,8 +170,11 @@ export function mysqlChecksOf(
 			...Object.values(mapping.columns),
 			...mapping.kept.map(({ column }) => column),
 		]) {
-			if (!isBinary(collationOf(columnNameOf(column, settings.dialect))))
-				mapping.dialect.markLoose?.(column);
+			const name = columnNameOf(column, settings.dialect);
+			if (!isBinary(collationOf(name))) mapping.dialect.markLoose?.(column);
+			const type = typeOf(name) ?? "";
+			if (CHAR.test(type)) trimmed.add(column);
+			if (INTEGER.test(type)) integral.add(column);
 		}
 		const refuse = (what: string, collation: unknown) =>
 			invalid(
@@ -151,7 +183,13 @@ export function mysqlChecksOf(
 		for (const key of keys) {
 			const column = mapping.columns[key];
 			if (column === undefined) continue;
-			const collation = collationOf(columnNameOf(column, settings.dialect));
+			const name = columnNameOf(column, settings.dialect);
+			const type = typeOf(name);
+			if (type !== undefined && CHAR.test(type))
+				invalid(
+					`The column of "${key}" of "${context.name}" is ${type}, which drops the spaces at the end of a text, so two that differ are stored as one: change it to a varchar of the same length and collation.`,
+				);
+			const collation = collationOf(name);
 			if (!isBinary(collation))
 				refuse(`The column of "${key}" of "${context.name}"`, collation);
 		}
@@ -249,6 +287,8 @@ export function assertFits(
 		const value = row[property];
 		if (mapping.dialect.writable?.(column, value) === false)
 			refuseValue(context, key, `${what} is not of the kind of its column.`);
+		const other = altered(column, value);
+		if (other !== undefined) refuseValue(context, key, `${what} ${other}.`);
 		const length = lengthOf(column.getSQLType());
 		if (typeof value !== "string" || length === undefined) return;
 		if (value.length <= length) return;

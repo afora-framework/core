@@ -19,6 +19,7 @@ import {
 	date,
 	datetime,
 	decimal,
+	double,
 	int,
 	mysqlTable,
 	timestamp,
@@ -448,6 +449,62 @@ for (const { name: server, url } of MYSQL_SERVERS) {
 			]);
 			expect(counted).toBe(1);
 			await pool.end();
+		});
+	});
+}
+
+/** A tenant, a unique key and an owner held in `char`, and a count in `int`. */
+const fixed = mysqlTable("fixed", {
+	id: binary("id", "varchar(255)").primaryKey(),
+	owner: binary("owner", "varchar(20)"),
+	body: binary("body", "varchar(20)"),
+	count: double("count"),
+});
+const collated = "CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin";
+
+for (const { name: server, url } of MYSQL_SERVERS) {
+	describe.skipIf(url === undefined)(`char and integers on ${server}`, () => {
+		let scratch: ScratchDatabase;
+		beforeAll(async () => {
+			scratch = await scratchDatabase(url as string, "fixed");
+			await scratch.pool.query(
+				`create table fixed (id varchar(255) ${collated} primary key, owner char(20) ${collated}, body char(20) ${collated}, count int)`,
+			);
+		});
+		afterAll(async () => {
+			await scratch?.drop();
+		});
+		const store = () =>
+			drizzleProvider({
+				db: drizzle(scratch.pool),
+				tables: { Note: fixed },
+			});
+
+		it("a scope or a unique key in a char column is refused (#681)", async () => {
+			for (const more of [
+				{ scope: { key: "owner", value: "acme" } },
+				{ unique: ["id", "body"] },
+			] as Partial<RepositoryContext>[])
+				await expect(store().findMany(context(more))).rejects.toThrow(
+					InvalidRepositoryDeclaration,
+				);
+		});
+
+		it("a space a char column would drop, and a fraction an int would round, are refused (#681)", async () => {
+			const provider = store();
+			const row = { id: "1", owner: "bob", body: "b", count: 1 };
+			await provider.insert(context(), row);
+			for (const work of [
+				() => provider.insert(context(), { ...row, id: "2", owner: "bob " }),
+				() => provider.insert(context(), { ...row, id: "2", count: 1.5 }),
+				() => provider.update(context(), { ...row, count: 1.5 }),
+				async () => provider.increment?.(context(), "1", { count: 0.5 }),
+			])
+				await expect(work()).rejects.toThrow();
+			const [rows] = await scratch.pool.query(
+				"select id, owner, count from fixed",
+			);
+			expect(rows as unknown).toEqual([{ id: "1", owner: "bob", count: 1 }]);
 		});
 	});
 }
