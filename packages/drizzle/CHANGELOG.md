@@ -5,6 +5,7 @@
 - `app.migrate` adds the column `trace` to a table of `Delivery` made before the key, with or without a `lock` (#670).
 - `app.migrate({ mode: "check" })` reports a missing `trace` column, and `apply` goes on when another process added one first (#670).
 - MySQL 8.0.21 and MariaDB 11.4.5, experimental: `dialect: "mysql"` in `drizzleTableOf`, `drizzleSequencesTable` and `drizzleCatalogOf`, and a `mysql2` pool as `db`. The dialect is in the one entry, as the provider is made synchronously: minified, the package goes from about 152 to 190 KB, and with its dependencies from 322 to 418 KB, for every dialect. See [MySQL and MariaDB](README.md#mysql-and-mariadb) (#681).
+- On MySQL and MariaDB an operation outside a transaction is made again, up to 5 times, when the database ends it to break a deadlock (#681).
 - On MySQL and MariaDB a write is refused where the column would store something else: a text that ends in a space in a `char` column, and a fraction in an integer column (#681).
 
 ## 27.2.0-beta.7 — 2026-12-28

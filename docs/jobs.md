@@ -107,6 +107,8 @@ Prefer an operation in `run` when the job writes or raises events: it runs with 
 | `at`    | Runs from a date on: a `Date`, or ISO 8601 text with its offset. Not with `delay`. A past date means now, and a day that does not exist is refused. |
 | `key`   | Stores it once: while a job of the same name and key is stored, `enqueue` gives that one, `stored: false`. |
 
+On MySQL and MariaDB, two enqueues of one `key` at once can deadlock in the database. Outside a command with `transaction: true` the `enqueue` is made again by itself; inside one, the command ends in `RepositoryDeadlock` with nothing stored, and is run again: give the `call` a `retry` that names it.
+
 There are three places to call it from:
 
 - **A use case**, through the dependency `jobOf("sendReceipt", SendReceipt)`, as above. The use case says what the job runs, which types its input, and `applicationOf` refuses a name that is not in `jobs` or that runs another use case. A test replaces it as any dependency: `execute({ receipts: { enqueue } })`.
