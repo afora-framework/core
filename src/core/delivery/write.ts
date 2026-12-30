@@ -31,10 +31,10 @@ import type {
 	DeliveryRowInput,
 } from "./types/engine.interface";
 
-/** `repository` reading and writing through the providers of `scope`. @internal */
 /** The times a keyed delivery is inserted before its deadlock is told. */
 const DEADLOCK_ATTEMPTS = 5;
 
+/** `repository` reading and writing through the providers of `scope`. @internal */
 export function scopedTo<Repository extends object>(
 	repository: Repository,
 	scope: ExecutionScope,
