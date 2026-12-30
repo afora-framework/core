@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   guarantees:
-    name: Guarantees (memory, SQLite, Postgres 17, DynamoDB)
+    name: Guarantees (memory, SQLite, Postgres 17, MySQL 8.4, DynamoDB)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -39,8 +39,21 @@ jobs:
           --health-interval 2s
           --health-timeout 5s
           --health-retries 15
+      # the health check goes over TCP, which the server of the first start of
+      # the image does not listen on
+      mysql:
+        image: mysql:8.4@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea
+        env:
+          MYSQL_ROOT_PASSWORD: afora
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -pafora"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 60
     env:
       AFORA_POSTGRES_URL: postgres://postgres:afora@localhost:5432/postgres
+      AFORA_MYSQL_URL: mysql://root:afora@127.0.0.1:3306/afora
       DYNAMODB_ENDPOINT: http://localhost:8000
       AWS_REGION: local
       AWS_ACCESS_KEY_ID: local
