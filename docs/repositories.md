@@ -612,7 +612,7 @@ await School.repositories.Courses.delete(course); // its modules (soft) and thei
 
 ## Include
 
-A read that gives entities takes `include`, which loads with each one the children of a repository whose [`parents`](#parents) name the repository read, or their number. Experimental.
+A read that gives entities takes `include`, which loads with each one the children of a repository whose [`parents`](#parents) name the repository read, their number, or values added up over them. Experimental.
 
 <!-- docs:code skip: repositories declared elsewhere -->
 ```ts
@@ -636,6 +636,7 @@ The result is `{ entity, <include>: ... }` in place of the entity: a list of tho
 | `orderBy`    | The order of the children of each parent.                                                                                                |
 | `limit`      | At most this many children of each parent, not of all of them.                                                                           |
 | `count`      | `true` gives the number of children in place of the list. It takes `where`, and neither `orderBy` nor `limit`.                           |
+| `give`       | What to give of the children of each parent in place of them, as `give` of [`aggregate`](#aggregate). It takes `where`, and neither `count`, `orderBy` nor `limit`.                        |
 | `by`         | The key that holds the parent. Only needed when the children name the same parent by more than one key, such as `fromId` and `toId`.     |
 
 - Each include is one query, whatever the number of parents: a list of 50 projects with two includes is three queries. No parent found, no query.
@@ -649,6 +650,18 @@ The result is `{ entity, <include>: ... }` in place of the entity: a list of tho
 - To answer with some keys of the entity and of its children, declare a [view](use-cases.md#a-view-as-the-response) of the result.
 - A class that replaces a read hands on the options too, `super.findById(id, options)` and not `super.findById(id)`. One that drops them drops the `include` too, and the caller gets the entity alone.
 - A test that replaces the read of the parent gives the whole answer, `{ entity, languages: [] }`.
+
+**Sums of the children.** With `give`, `{ entity, lines }` holds values and no child: `lines: { total: 90, n: 3 }`. A count is always there, 0 for no child; a sum, an average, a minimum or a maximum is absent for none. It is one query for all the parents, with the rules of [`aggregate`](#aggregate): sensitive keys are refused, and money is never added across currencies. Two parents may each have a currency of their own; one parent with two fails the whole read, not only its row. It needs `capabilities.aggregates`, not `capabilities.groups`. To answer with some of it, see [a view of an aggregate](views.md#a-view-of-an-aggregate).
+
+<!-- docs:code skip: repositories declared elsewhere -->
+```ts
+const found = await Orders.findById(id, {
+	include: {
+		lines: { repository: Lines, give: { total: { sum: "price" }, n: "count" } },
+	},
+});
+found?.lines; // { total?: number; n: number }
+```
 
 ## Tenants
 
@@ -950,7 +963,7 @@ It reads the rows `findMany` would: the tenant, soft deletion and expiry apply, 
 
 It needs a provider with `capabilities.aggregates`: `inMemoryProvider` and `@afora/drizzle`, which sends one statement. Another one, as `@afora/dynamodb`, is refused when the repository is declared: keep the number in an entity that [`increment`](use-cases.md#counters) changes. A date stored in a form afora does not write may fall in the wrong period, as it may be left out of a [range](#ranges).
 
-In a use case it is a [step](use-cases.md#aggregates-in-a-step), and the response the use case declares is what OpenAPI and the clients describe.
+In a use case it is the standard use case [`report`](std-use-cases.md#report), or a [step](use-cases.md#aggregates-in-a-step), and the response of the use case is what OpenAPI and the clients describe.
 
 ## Writes over many rows
 

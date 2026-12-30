@@ -30,6 +30,7 @@ import {
 	withSummary,
 	withTables,
 } from "./render.ts";
+import { type LoadRecord, withLoad } from "./render-load.ts";
 
 const args = process.argv.slice(2);
 const flag = (name: string) => args.includes(name);
@@ -51,6 +52,8 @@ const rounds = Math.max(
 );
 
 const latest = `${here}results/latest.json`;
+/** Written by `bun run load:record` of examples/memberships; absent until then. */
+const load = `${here}results/load.json`;
 const generated = {
 	results: `${here}RESULTS.md`,
 	chart: `${here}results/chart.svg`,
@@ -64,9 +67,11 @@ async function rendered(report: Report) {
 		results: renderResults(report),
 		chart: renderChart(report),
 		readme: withSummary(await Bun.file(generated.readme).text(), report),
-		performance: withTables(
-			await Bun.file(generated.performance).text(),
-			report,
+		performance: withLoad(
+			withTables(await Bun.file(generated.performance).text(), report),
+			(await Bun.file(load).exists())
+				? ((await Bun.file(load).json()) as LoadRecord)
+				: undefined,
 		),
 	};
 }
@@ -259,7 +264,7 @@ if (process.env.BENCH_CHILD === "1") {
 	}
 	if (stale.length > 0) {
 		console.log(
-			`Not what bench/results/latest.json gives:\n${stale.map((file) => `  ${file}`).join("\n")}\nThese are generated: run \`bun run bench -- --render\` instead of editing them.`,
+			`Not what bench/results/latest.json and load.json give:\n${stale.map((file) => `  ${file}`).join("\n")}\nThese are generated: run \`bun run bench -- --render\` instead of editing them.`,
 		);
 		process.exit(1);
 	}

@@ -550,6 +550,12 @@ export const teamCreate = useCasePluginOf<"teamCreate", TeamCreateMaker>(
 				}
 			}
 			const rules = rulesOf(team, meta.name as string);
+			const Taken = errorOf(
+				target,
+				options,
+				"conflict",
+				RepositoryUniqueViolation,
+			);
 			/**
 			 * Refuses an id the rows of a team would not keep as it is, and one
 			 * a team that is gone left rows under: they would be of this one.
@@ -577,7 +583,7 @@ export const teamCreate = useCasePluginOf<"teamCreate", TeamCreateMaker>(
 						(await invitationsIn(run).findMany(of)).length > 0) ||
 					(await hasKeysOf(team, rules.membersOf(run), id));
 				if (left) {
-					throw new RepositoryUniqueViolation({
+					throw new Taken({
 						source: target.entityName,
 						details: { key: "id" },
 					});

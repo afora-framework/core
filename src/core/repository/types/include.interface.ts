@@ -1,3 +1,4 @@
+import type { AggregateRow, AggregateValue } from "./aggregate.interface";
 import type { RepositoryOrder, RepositoryWhere } from "./query.interface";
 import type {
 	AnyRepository,
@@ -15,7 +16,7 @@ type EntityOfRepository<Repository> = Repository extends {
 /**
  * An include of a read: the children of each entity it gives, held by
  * `repository`, whose `parents` name the repository read. With `count`, their
- * number.
+ * number; with `give`, values added up over them.
  */
 export interface RepositoryInclude<
 	Repository extends AnyRepository = AnyRepository,
@@ -31,6 +32,15 @@ export interface RepositoryInclude<
 	readonly limit?: number;
 	/** The number of children in place of them; not with `orderBy` nor `limit`. */
 	readonly count?: true;
+	/**
+	 * What to give of the children of each entity in place of them, as `give`
+	 * of `aggregate`, with one query: not with `count`, `orderBy` nor `limit`.
+	 * A sum, an average, a minimum or a maximum is absent for no child. Needs
+	 * a provider with `capabilities.aggregates`.
+	 *
+	 * @experimental
+	 */
+	readonly give?: Readonly<Record<string, AggregateValue>>;
 	/** The key of the children that holds the id, when their `parents` name the repository read by more than one. */
 	readonly by?: string;
 }
@@ -43,9 +53,24 @@ type CheckedIncludes<Includes> = {
 	readonly [Name in keyof Includes]: Includes[Name] extends {
 		readonly repository: infer Repository extends AnyRepository;
 	}
-		? RepositoryInclude<Repository> & UnknownKeys<Includes[Name], Repository>
+		? RepositoryInclude<Repository> &
+				UnknownKeys<Includes[Name], Repository> &
+				CheckedGive<Includes[Name], Repository>
 		: Includes[Name];
 };
+
+/** What refuses a value of `give` of a key the entity of `Repository` lacks. */
+type CheckedGive<Include, Repository> = Include extends {
+	readonly give: infer Give;
+}
+	? {
+			readonly give: {
+				readonly [Name in keyof Give]: AggregateValue<
+					EntityOfRepository<Repository>
+				>;
+			};
+		}
+	: unknown;
 
 /** What refuses the keys of `where` that the entity of `Repository` lacks. */
 type UnknownKeys<Include, Repository> = Include extends {
@@ -61,7 +86,7 @@ type UnknownKeys<Include, Repository> = Include extends {
 		}
 	: unknown;
 
-/** An entity read with `Includes`: `{ entity, <include>: children or their number }`. */
+/** An entity read with `Includes`: `{ entity, <include>: children, their number or what `give` asks of them }`. */
 export type WithIncludes<Entity, Includes> = {
 	readonly entity: Entity;
 } & {
@@ -69,9 +94,14 @@ export type WithIncludes<Entity, Includes> = {
 		readonly count: true;
 	}
 		? number
-		: Includes[Name] extends { readonly repository: infer Repository }
-			? EntityInstanceOf<EntityOfRepository<Repository>>[]
-			: never;
+		: Includes[Name] extends {
+					readonly repository: infer Repository;
+					readonly give: infer Give;
+				}
+			? AggregateRow<EntityOfRepository<Repository>, readonly [], Give>
+			: Includes[Name] extends { readonly repository: infer Repository }
+				? EntityInstanceOf<EntityOfRepository<Repository>>[]
+				: never;
 };
 
 /**

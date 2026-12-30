@@ -161,6 +161,13 @@ function planOf(
 	for (const key of [...CREATE, "before", "dependencies", "throws", "errors"]) {
 		if (options[key] !== undefined) createOptions[key] = options[key];
 	}
+	// A row that repeats a key is told by the report with its column, which the
+	// exception of `errors.conflict` would not carry.
+	const errors = createOptions.errors;
+	if (errors !== null && typeof errors === "object") {
+		const { conflict: _, ...rest } = errors as Record<string, unknown>;
+		createOptions.errors = rest;
+	}
 	const { before } = options;
 	if (typeof before === "function") {
 		// The id a job stores a row under is no input of the application's.

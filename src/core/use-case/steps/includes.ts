@@ -3,7 +3,7 @@ import {
 	cannotInclude,
 	INCLUDED_ENTITY,
 	includeRefusal,
-	lacksGroups,
+	lacksCapability,
 } from "../../repository/include";
 import { keyReaderOf } from "../../repository/key-reader";
 import { findState, type RepositoryState } from "../../repository/state";
@@ -71,10 +71,26 @@ export function includeProblem(
 		}
 		const refused = includeRefusal(parent, child, options, true);
 		if (refused !== undefined) return problem(refused, [name]);
-		if (cannotInclude(child)) return problem(lacksGroups(child.name), [name]);
+		const aggregates = options.give !== undefined;
+		if (cannotInclude(child, false, aggregates)) {
+			return problem(lacksCapability(child.name, aggregates), [name]);
+		}
 	}
 	return undefined;
 }
+
+/** `include` without the `give` of each one, which holds names and no value of the call. */
+export const includeValues = (
+	include: unknown,
+): Readonly<Record<string, unknown>> =>
+	Object.fromEntries(
+		Object.entries(include as object).map(([name, options]) => {
+			const { give: _give, ...values } = options as Readonly<
+				Record<string, unknown>
+			>;
+			return [name, values];
+		}),
+	);
 
 /** The options of the read of a `find` with `include`, over the dependencies of the call. */
 export function includeOptionsOf(
@@ -84,17 +100,22 @@ export function includeOptionsOf(
 ): { readonly include: Readonly<Record<string, unknown>> } {
 	return {
 		include: Object.fromEntries(
-			Object.entries(include as object).map(([name, options]) => [
-				name,
-				{
-					...(resolvedQuery(
-						keyReaderOf(dependencies[name]),
-						options,
-						resolver,
-					) as object),
-					repository: dependencies[name],
-				},
-			]),
+			Object.entries(include as object).map(([name, options]) => {
+				// `give` is data: nothing in it is a reference.
+				const { give, ...query } = options as Readonly<Record<string, unknown>>;
+				return [
+					name,
+					{
+						...(resolvedQuery(
+							keyReaderOf(dependencies[name]),
+							query,
+							resolver,
+						) as object),
+						...(give === undefined ? {} : { give }),
+						repository: dependencies[name],
+					},
+				];
+			}),
 		),
 	};
 }
@@ -111,6 +132,8 @@ export interface StepInclude {
 	readonly useCase: string;
 	readonly name: string;
 	readonly repository: RepositoryState;
+	/** Whether it has `give`, which needs a provider that adds up. */
+	readonly aggregates: boolean;
 }
 
 /** The includes of the steps of `UseCases`. */
@@ -119,12 +142,23 @@ export function includesOf(
 ): StepInclude[] {
 	return UseCases.flatMap((UseCase) =>
 		everyStep(interpretedStepsOf(UseCase) ?? []).flatMap(([, { include }]) =>
-			Object.keys((include as object | undefined) ?? {}).flatMap((name) => {
-				const repository = findState(UseCase.dependencies[name]);
-				return repository === undefined
-					? []
-					: [{ useCase: UseCase.useCaseName, name, repository }];
-			}),
+			Object.entries((include as object | undefined) ?? {}).flatMap(
+				([name, options]) => {
+					const repository = findState(UseCase.dependencies[name]);
+					const aggregates =
+						(options as { readonly give?: unknown }).give !== undefined;
+					return repository === undefined
+						? []
+						: [
+								{
+									useCase: UseCase.useCaseName,
+									name,
+									repository,
+									aggregates,
+								},
+							];
+				},
+			),
 		),
 	);
 }
@@ -133,11 +167,11 @@ export function includesOf(
 export function boundIncludeRefusal(
 	UseCases: readonly AnyUseCaseClass[],
 ): string | undefined {
-	const refused = includesOf(UseCases).find(({ repository }) =>
-		cannotInclude(repository, true),
+	const refused = includesOf(UseCases).find(({ repository, aggregates }) =>
+		cannotInclude(repository, true, aggregates),
 	);
 	return (
 		refused &&
-		`The include "${refused.name}" of ${refused.useCase} cannot run. ${lacksGroups(refused.repository.name)}`
+		`The include "${refused.name}" of ${refused.useCase} cannot run. ${lacksCapability(refused.repository.name, refused.aggregates)}`
 	);
 }

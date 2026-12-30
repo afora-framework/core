@@ -71,6 +71,8 @@ interface AggregatedKey {
 	readonly order: ReturnType<typeof orderKindOf>;
 	readonly money: Money | undefined;
 	readonly integer: boolean;
+	/** Whether an entity may hold no value for it. */
+	readonly optional: boolean;
 }
 
 function keyOf(
@@ -107,6 +109,7 @@ function keyOf(
 		order: orderKindOf(entity, key),
 		money: moneyOfProperty(property),
 		integer: type === "integer",
+		optional: property.type.optional === true,
 	};
 }
 
@@ -118,10 +121,24 @@ interface Given {
 	readonly order: AggregatedKey["order"];
 	readonly money: Money | undefined;
 	readonly integer: boolean;
+	readonly optional: boolean;
 	/** The index of the value, of the number of values, and of the first and last currency. */
 	readonly at: number;
 	readonly count: number;
 	readonly currencies: readonly [number, number] | undefined;
+}
+
+/**
+ * One name of the rows: what its value is (that of the entity's key, a text, a
+ * whole number, a number or an amount with its currency), and whether a row may
+ * lack it.
+ */
+export interface AggregateShape {
+	readonly name: string;
+	readonly kind: "key" | "text" | "integer" | "number" | "money";
+	/** For `kind: "key"`, the key of the entity whose value it is. */
+	readonly key?: string;
+	readonly optional: boolean;
 }
 
 /** `aggregate` read and checked: what to ask of the provider, and what to give of its rows. */
@@ -131,6 +148,8 @@ export interface ReadAggregate {
 		"where" | "withDeleted" | "withExpired"
 	>;
 	readonly asked: ProviderAggregation;
+	/** The names of the rows, those of `by` and then those of `give`. */
+	readonly shape: readonly AggregateShape[];
 	rowsOf(given: readonly ProviderAggregate[]): Record<string, unknown>[];
 }
 
@@ -172,9 +191,9 @@ export function readAggregate(
 		names.add(name);
 	};
 	const groups = by.map((group: unknown) => {
-		const { name, ...read } = groupOf(entity, group, fail);
+		const { name, optional, ...read } = groupOf(entity, group, fail);
 		taken(name);
-		return { name, read };
+		return { name, optional, read };
 	});
 	if (
 		!isPlain(give) ||
@@ -204,7 +223,25 @@ export function readAggregate(
 		taken(name);
 		return givenOf(entity, name, value, ask, fail);
 	});
+	// Without `by` there may be no entity, and only a count is then sure.
+	const grouped = groups.length > 0;
 	return {
+		shape: Object.freeze([
+			...groups.map(
+				({ name, optional, read }): AggregateShape =>
+					read.every === undefined && read.part === undefined
+						? { name, kind: "key", key: read.key, optional }
+						: { name, kind: "text", optional },
+			),
+			...given.map((one): AggregateShape => {
+				const counts = one.give === "count" || one.give === "countDistinct";
+				return {
+					name: one.name,
+					kind: counts ? "integer" : kindOf(one),
+					optional: !counts && (!grouped || one.optional),
+				};
+			}),
+		]),
 		query: Object.fromEntries(
 			OPTIONS.flatMap((key) =>
 				options[key] === undefined ? [] : [[key, options[key]]],
@@ -247,6 +284,21 @@ export function readAggregate(
 	};
 }
 
+/** What a sum, an average, a minimum or a maximum is. */
+function kindOf({
+	give,
+	order,
+	money,
+	integer,
+}: Given): "text" | "integer" | "number" | "money" {
+	if (money === "carried") return "money";
+	if (order !== "number") return "text";
+	// The average of whole numbers is one only for money, which is rounded.
+	return integer && (give !== "avg" || money !== undefined)
+		? "integer"
+		: "number";
+}
+
 /** `value` as a row gives it: a date as its text, and a missing one as `undefined`. */
 const plainOf = (value: unknown): unknown =>
 	value instanceof Date ? value.toISOString() : (value ?? undefined);
@@ -263,24 +315,31 @@ function groupOf(
 	entity: AnyRepositoryEntity,
 	group: unknown,
 	fail: (reason: string) => never,
-): ProviderGroup & { readonly name: string } {
+): ProviderGroup & { readonly name: string; readonly optional: boolean } {
 	if (typeof group === "string") {
-		if (!keyOf(entity, group, "by", fail).scalar) {
+		const { scalar, optional } = keyOf(entity, group, "by", fail);
+		if (!scalar) {
 			fail(
 				`by names "${group}", which does not hold a scalar. An amount groups by its currency: { currency: "${group}" }.`,
 			);
 		}
-		return { name: group, key: group };
+		return { name: group, key: group, optional };
 	}
 	const names = isPlain(group) ? Object.keys(group) : [];
 	if (names.join() === "currency") {
 		const { currency } = group as Json;
-		if (keyOf(entity, currency, "by", fail).money !== "carried") {
+		const { money, optional } = keyOf(entity, currency, "by", fail);
+		if (money !== "carried") {
 			fail(
 				`by names the currency of "${currency}", which holds no amount with its currency.`,
 			);
 		}
-		return { name: "currency", key: currency as string, part: "currency" };
+		return {
+			name: "currency",
+			key: currency as string,
+			part: "currency",
+			optional,
+		};
 	}
 	const { key, every, zone } = group as Json;
 	if (
@@ -295,8 +354,8 @@ function groupOf(
 	if (!PERIODS.includes(every as AggregatePeriod)) {
 		fail(`"every" of "${key}" must be one of ${PERIODS.join(", ")}.`);
 	}
-	const { order } = keyOf(entity, key, "by", fail);
-	const read = { name: key as string, key: key as string };
+	const { order, optional } = keyOf(entity, key, "by", fail);
+	const read = { name: key as string, key: key as string, optional };
 	const period = every as AggregatePeriod;
 	if (order === "date") {
 		if (zone !== undefined || period === "hour") {
@@ -336,6 +395,7 @@ function givenOf(
 			order: undefined,
 			money: undefined,
 			integer: true,
+			optional: false,
 			at: -1,
 			count: -1,
 			currencies: undefined,
@@ -353,7 +413,12 @@ function givenOf(
 	}
 	const fn = give as AggregateFunction;
 	const key = (value as Json)[fn] as string;
-	const { scalar, order, money, integer } = keyOf(entity, key, name, fail);
+	const { scalar, order, money, integer, optional } = keyOf(
+		entity,
+		key,
+		name,
+		fail,
+	);
 	const numeric = order === "number" || money === "carried";
 	if (fn === "countDistinct" ? !scalar : !numeric) {
 		if (fn === "countDistinct" || fn === "sum" || fn === "avg" || !order) {
@@ -372,6 +437,7 @@ function givenOf(
 		order: numeric ? "number" : order,
 		money,
 		integer: whole,
+		optional,
 		at: ask(
 			sums
 				? { give: "sum", key, ...part, integer: whole }

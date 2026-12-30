@@ -4,7 +4,9 @@
 	"type": "module",
 	"scripts": {
 		"generate": "bun ../../packages/codegen/src/cli.ts generate afora.json --stages ./catalogs.ts",
-		"start": "bun src/server.ts"
+		"start": "bun src/server.ts",
+		"load": "bun load/run.ts",
+		"load:record": "bun load/record.ts"
 	},
 	"devDependencies": {
 		"@types/bun": "^1.4.5",

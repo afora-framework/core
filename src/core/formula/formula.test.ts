@@ -1026,7 +1026,7 @@ describe("formulaOf and formulaCatalogOf", () => {
 		expect(refused({ useCases: { create: { plugin: "create" } } })).toContain(
 			"add options to it with operations",
 		);
-		for (const key of ["owner", "secondFactor"]) {
+		for (const key of ["owner", "secondFactor", "flag", "verified"]) {
 			expect(refused({ useCases: { [key]: { plugin: "get" } } })).toContain(
 				"a key of access",
 			);
