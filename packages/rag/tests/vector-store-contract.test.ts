@@ -203,6 +203,19 @@ const WRONG: Readonly<Record<string, Record<string, () => VectorStore>>> = {
 				(await store.ids?.({ filter, limit })) ?? [],
 		})),
 		"reads the options as its filter": oldSignature,
+		"filters after the limit": broken((store) => {
+			const written = new Map<string, Metadata>();
+			return {
+				upsert: async (items) => {
+					await store.upsert(items);
+					for (const { id, metadata } of items) written.set(id, metadata);
+				},
+				ids: async ({ filter, after, limit }) =>
+					((await store.ids?.({ after, limit })) ?? []).filter((id) =>
+						passes(written.get(id) ?? {}, filter),
+					),
+			};
+		}),
 	},
 	"goes on listing after the ids it gave were removed, when it can": {
 		"takes after for a place in what is left": (() => {

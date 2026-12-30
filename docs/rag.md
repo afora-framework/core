@@ -127,7 +127,7 @@ console.log((await planIndex({ chunks, index, embedder })).embed.length); // 0
 
 **A score is a similarity: the higher, the closer,** and `search` gives the best first, items of equal score in the order of their ids. A store that measures distance turns it around before it answers.
 
-**A store gives a whole page.** `search` and `ids` take a `limit` up to 1,000, and give fewer than `limit` only when no more items pass the filter: `rebuild` takes a short page of `ids` as the last one, so a store that caps a page lower would keep the chunks of rows that are gone. `ids` takes one object; with no `filter` it gives every id, in an order that does not change, and with `after` those past that id.
+**A store gives a whole page.** `search` and `ids` take a `limit` up to 1,000, and give fewer than `limit` only when no more items pass the filter: `rebuild` takes a short page of `ids` as the last one, so a store that caps a page lower would keep the chunks of rows that are gone. `ids` takes one object; with no `filter` it gives every id, in an order that does not change, and with `after` those past that id. The order is by the id alone, so that what is written or removed meanwhile moves no other id.
 
 **A vector store keeps which embedder built it.** The first `claim` of a name and a number of dimensions sets it; the same one again changes nothing, and another throws `EmbedderMismatch`, which says to rebuild the index. `clear` removes everything, the identity too. So an index is never searched with vectors of another model. Vectors are written after `claim`.
 

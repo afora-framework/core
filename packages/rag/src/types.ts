@@ -66,8 +66,9 @@ export interface VectorStore {
 	 * The ids of the items that pass `filter`, of every item without one, in an
 	 * order that does not change, up to `limit`; with `after`, those past that
 	 * id. A store takes a `limit` up to 1,000, and gives fewer than `limit` only
-	 * when no more are left: a short page is taken as the last one. A store that
-	 * cannot list leaves it out.
+	 * when no more are left: a short page is taken as the last one. The order is
+	 * by the id alone, so that what is written or removed meanwhile moves no
+	 * other id. A store that cannot list leaves it out.
 	 */
 	ids?(options: {
 		filter?: Filter;

@@ -46,12 +46,15 @@
 ### Retrieval
 
 - **`vectorStoreContract` has one more case:** `search` and `ids` give a whole page of 1,000, and fewer only when no more items pass. A store that caps a page lower passed before and fails now (#404).
+- **`lexicalRanker(...).rank` refuses a `limit` that is not a positive integer,** with `InvalidRetrieval` (#404).
 - **`LexicalRanker`, the type of what `lexicalRanker` returns,** is exported from `@afora/rag/experimental` (#404).
 - **The ports of retrieval stay experimental,** and `packages/maturity.json` says what each entry of `@afora/rag` still waits for. What `retrievable` writes to a vector store is in [Retrieval over entities](docs/rag.md#retrieval-over-entities), unchanged since 27.2.0-beta.7: no index is built again (#404).
 
 #### Migration
 
-`VectorStore.ids(filter, { after, limit })` → `ids({ filter, after, limit })`. `filter` is left out to list every id (#404).
+`VectorStore.ids(filter, { after, limit })` → `ids({ filter, after, limit })`. `filter` is left out to list every id.
+
+A store written for 27.2.0-beta.7 may fail only on the last page of `rebuild`, or, in JavaScript with default arguments, answer no id and leave the chunks of rows that are gone, with no error. Run `vectorStoreContract` on a store of your own, and upgrade `@afora/vector-sqlite` together with `@afora/rag` (#404).
 
 ### Mail and payments
 

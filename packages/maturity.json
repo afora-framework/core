@@ -330,17 +330,17 @@
 				"./experimental": {
 					"level": "experimental",
 					"next": 404,
-					"missing": "Embedder and VectorStore: one published release without a break (ids of VectorStore changed in 27.2.0-beta.8). Reranker: no implementation and no kit. Retriever and hybridRetriever: a second implementation, outside the package. chunksOf, planIndex and applyIndex: the index of a project outside this repository. The errors, types, lexicalRanker and inMemoryVectorStore follow their port."
+					"missing": "Embedder, VectorStore, Reranker and Retriever: each port has an implementation outside this package (a real model, a database, a reranker) and has not changed for one minor release (ids of VectorStore changed in 27.2.0-beta.8; Reranker has no implementation and no kit). hybridRetriever: with Retriever. chunksOf: the index of a project outside this repository is built from it, and the text of a chunk has not changed for one minor release. planIndex, applyIndex and indexFileOf: afora rag index keeps the index of a project outside this repository, and the format of the file has not changed for one minor release. The errors, types, lexicalRanker and inMemoryVectorStore follow their port."
 				},
 				"./domain": {
 					"level": "experimental",
 					"next": null,
-					"missing": "Retrieval over entities used by an application for one minor release; one published release that keeps the chunk ids and metadata it writes to the store."
+					"missing": "Retrieval over entities has been used by an application for one minor release."
 				},
 				"./testing": {
 					"level": "experimental",
 					"next": null,
-					"missing": "The kits: a store and an embedder over a real model, outside @afora/rag, pass them for one release (no kit for Reranker). fakeEmbedder: tests outside this repository use it and its vectors have not changed for one minor release."
+					"missing": "embedderContract: with Embedder, an embedder over a real model passes it. vectorStoreContract: with VectorStore, a store outside this package passes it. fakeEmbedder: tests outside this repository use it, and the vectors it gives have not changed for one minor release."
 				}
 			}
 		},

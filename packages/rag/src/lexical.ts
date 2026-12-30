@@ -1,3 +1,4 @@
+import { InvalidRetrieval } from "./exceptions";
 import { filterableOf, matchesFilter } from "./filter";
 import { tokenize } from "./tokens";
 import type { Chunk, Filter, Metadata } from "./types";
@@ -75,6 +76,12 @@ export function lexicalIndexOf(
 	return {
 		visited: () => visited,
 		rank(query, { limit, filter }) {
+			if (!Number.isInteger(limit) || limit < 1) {
+				throw new InvalidRetrieval({
+					source: "lexicalRanker",
+					details: { reason: "limit must be a positive integer" },
+				});
+			}
 			const scores = new Map<Doc, number>();
 			for (const token of new Set(tokenize(query))) {
 				const list = postings.get(token);

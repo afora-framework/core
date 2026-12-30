@@ -208,7 +208,7 @@ export function vectorStoreContract(
 			if (!store) return;
 			await store.upsert(
 				["c", "a", "d", "b"].map((id) =>
-					item(id, EAST, { kind: id === "d" ? "other" : "one" }),
+					item(id, EAST, { kind: id === "b" ? "other" : "one" }),
 				),
 			);
 			const filter = { kind: "one" };
@@ -220,8 +220,8 @@ export function vectorStoreContract(
 			});
 			expect([...(first ?? []), ...(rest ?? [])].sort()).toEqual([
 				"a",
-				"b",
 				"c",
+				"d",
 			]);
 			expect(rest?.length).toBe(1);
 		});
