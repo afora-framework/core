@@ -68,7 +68,6 @@ async function convert(dialect: "sqlite" | "postgres") {
 	for (const statement of createStatementsOf(
 		[drizzleTableOf(Before, { dialect })],
 		dialect === "postgres" ? new PgDialect() : new SQLiteSyncDialect(),
-		dialect === "postgres",
 	)) {
 		await run(statement);
 	}

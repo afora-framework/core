@@ -1,4 +1,6 @@
+import { Type } from "typebox";
 import { blueprintBuilderOf } from "../core/blueprint/blueprint";
+import { propertyOf } from "../core/property/property";
 import { InvalidRepositoryQuery } from "../core/repository/exceptions";
 import { repositoryOf } from "../core/repository/repository";
 import type { ProviderQuery } from "../core/repository/types/query.interface";
@@ -16,11 +18,18 @@ type Row = Record<string, unknown>;
 const I18n = localizedPluginOf({ default: "pt", others: ["en", "pt-BR"] });
 const localizedBlueprintOf = blueprintBuilderOf(Std, I18n);
 
+/** A text of a bound length, which every store can order by. */
+const Title = propertyOf({
+	name: "title",
+	schema: Type.String({ maxLength: 40 }),
+	default: "title",
+});
+
 /** An entity with a localized text and a localized number, in a table of its own. */
 class ContractLocalized extends entityOf(
 	localizedBlueprintOf((ctx) => ({
 		group: ctx.integer,
-		title: ctx.optionalOf(ctx.localizedOf(ctx.string)),
+		title: ctx.optionalOf(ctx.localizedOf(Title)),
 		rank: ctx.optionalOf(ctx.localizedOf(ctx.integer)),
 	})),
 	{ name: "LocalizedAccounts" },

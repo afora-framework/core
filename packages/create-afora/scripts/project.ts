@@ -83,16 +83,18 @@ export const tempDir = (prefix: string) =>
  * Makes `name` in `parent` from `template` with create-afora itself, then
  * points its `@afora/*` dependencies at `tarballs` (and overrides the
  * `@afora/*` packages they depend on, so none comes from the registry), and
- * installs it with Bun. Gives the directory of the project.
+ * installs it with Bun. `flags` are more flags for create-afora. Gives the
+ * directory of the project.
  */
 export async function projectOf(
 	template: string,
 	parent: string,
 	tarballs: Readonly<Record<string, string>>,
 	name = "app",
+	flags: readonly string[] = [],
 ): Promise<string> {
 	let err = "";
-	const code = await run(["--template", template, "--plain", name], {
+	const code = await run(["--template", template, ...flags, "--plain", name], {
 		out: () => {},
 		err: (text) => {
 			err += text;

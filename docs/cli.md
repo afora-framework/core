@@ -611,14 +611,15 @@ npm create afora@latest my-app -- --template dynamodb   # npm passes flags after
 With `bun create`, give the long flags (`--template`, `--yes`, `--version`): bun does not pass `-t`, `-y` and `-v` on to `create-afora`.
 
 ```text
-create-afora <name> [--template memory|drizzle|dynamodb] [--yes] [--install] [--plain] [--lang en|pt] [--no-motion]
+create-afora <name> [--template memory|drizzle|dynamodb] [--database sqlite|mysql] [--yes] [--install] [--plain] [--lang en|pt] [--no-motion]
 ```
 
 | Flag                               | What it does                                                                                         |
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | `<name>`                           | the directory made in the current one, and the `name` of its `package.json`                          |
 | `-t`, `--template`                 | `memory`, `drizzle` or `dynamodb`; without it, a terminal asks with a select                         |
-| `-y`, `--yes`                      | `memory` when `--template` is not given, without asking: for scripts and agents                      |
+| `--database`                       | only with `drizzle`: `sqlite` (the default) or `mysql`; without it, a terminal asks with a select    |
+| `-y`, `--yes`                      | `memory` when `--template` is not given, `sqlite` for `drizzle`, without asking: for scripts and agents |
 | `--install`                        | runs `install` of the package manager that ran `create-afora` in the new directory, and nothing else |
 | `--plain`, `--lang`, `--no-motion` | as for `afora` ([In a terminal](#in-a-terminal)); plain output is English                            |
 | `-h`, `--help`, `-v`, `--version`  | the usage, or the version of `create-afora`                                                          |
@@ -640,6 +641,8 @@ It never writes into the target and never follows a symbolic link: it copies the
 | `memory`   | memory (`inMemory`)                                                                                                                                                                 | None                                                                                                                                                                                                                                                           |
 | `drizzle`  | SQLite through `@afora/drizzle`, as the provider `sqlite` of the project's own `"afora"` field (`drizzleTableOf`, `dialect: "sqlite"`), so `generate` writes `src/domain/schema.ts` | `src/db.ts` (`bun:sqlite`, applies the migrations), `drizzle.config.ts`, `drizzle/` (the migration of drizzle-kit, committed), `pnpm-workspace.yaml` (lets pnpm 10 and 11 run the install script of esbuild, which drizzle-kit uses), the script `db:generate` |
 | `dynamodb` | one table through `@afora/dynamodb`, DynamoDB Local in development; its command has no transaction, which DynamoDB cannot run                                                       | `src/dynamodb.ts` (the table and the client), `scripts/create-table.ts` (the table and its five GSIs), the script `db:create`                                                                                                                                  |
+
+**`drizzle` with MySQL.** `--database mysql` copies the files of the template with MySQL over those of `drizzle`: the provider `mysql` (`drizzleTableOf`, `dialect: "mysql"`), `src/db.ts` over a `mysql2` pool of `DATABASE_URL`, which migrates only when `db:migrate` or the tests ask, the migration of `drizzle/` and a `Dockerfile` with no volume. It takes MySQL 8.0.21 or MariaDB 11.4.5 at least, and its test needs a server: CI runs it on both. The support is experimental.
 
 The common files: `.gitignore`, `.yarnrc.yml` (`nodeLinker: node-modules`, so Yarn 2 and later make the `node_modules` that `afora` and Bun read), `README.md`, `afora.json`, `package.json`, `tsconfig.json`, `src/hash-password.ts`, `src/server.ts`, `src/domain/*.ts` (`application`, `commands`, `entities`, `exceptions`, `index`, `outputs`, `repositories`, `use-cases`) and `tests/accounts.test.ts`. The flags, the exit codes and these file lists are the contract of `create-afora`; the text it prints is not. Its test makes each template in a temporary directory from the packages of the repository, runs `check` and `generate` (the generated files must equal the committed ones), the type check and the tests of the template, and runs the application of `memory` and `dynamodb` built for Node 22.
 

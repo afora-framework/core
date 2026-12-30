@@ -13,9 +13,16 @@ import { PGlite } from "@electric-sql/pglite";
 import { SQL } from "bun";
 import { drizzle as server } from "drizzle-orm/bun-sql";
 import { drizzle as sqlite } from "drizzle-orm/bun-sqlite";
+import * as my from "drizzle-orm/mysql-core";
+import { drizzle as mysql2 } from "drizzle-orm/mysql2";
 import * as pg from "drizzle-orm/pg-core";
 import { drizzle as pglite } from "drizzle-orm/pglite";
 import * as lite from "drizzle-orm/sqlite-core";
+import {
+	MYSQL_SERVERS,
+	type ScratchDatabase,
+	scratchDatabase,
+} from "../tests/mysql";
 import {
 	type DrizzleProviderOptions,
 	drizzleProvider,
@@ -25,7 +32,8 @@ import { createStatementsOf, type DdlDialect } from "./create-table";
 
 /*
  * `aggregate` gives on SQLite and Postgres what it gives in memory (#663): on
- * PGlite, and on a Postgres server when `AFORA_POSTGRES_URL` names one.
+ * PGlite, and on a Postgres server when `AFORA_POSTGRES_URL` names one. So do
+ * MySQL and MariaDB (#681), when their variables name them.
  */
 
 setDefaultTimeout(60_000);
@@ -49,7 +57,7 @@ class Sale extends entityOf(
 
 type Db = DrizzleProviderOptions["db"];
 interface Store {
-	readonly dialect: "sqlite" | "postgres";
+	readonly dialect: "sqlite" | "postgres" | "mysql";
 	readonly db: Db;
 	run(statement: string): Promise<void>;
 }
@@ -96,6 +104,22 @@ if (url !== undefined) {
 			dialect: "postgres",
 			db: server({ client: pool }),
 			run: async (statement) => void (await pool.unsafe(statement)),
+		};
+	};
+}
+
+for (const { name, url: server } of MYSQL_SERVERS) {
+	if (server === undefined) continue;
+	let scratch: ScratchDatabase | undefined;
+	closing.push(async () => scratch?.drop());
+	stores[name] = async () => {
+		await scratch?.drop();
+		scratch = await scratchDatabase(server, "aggregate");
+		const { pool } = scratch;
+		return {
+			dialect: "mysql",
+			db: mysql2(pool),
+			run: async (statement) => void (await pool.query(statement)),
 		};
 	};
 }
@@ -189,11 +213,22 @@ for (const [label, open] of Object.entries(stores)) {
 	describe(`aggregate on ${label}`, () => {
 		const ready = async () => {
 			const store = await open();
-			const table = drizzleTableOf(Sale, { dialect: store.dialect });
+			const table = drizzleTableOf(Sale, {
+				dialect: store.dialect,
+				// MariaDB groups by no longer text than 255 characters.
+				...(store.dialect === "mysql"
+					? {
+							indexes: {
+								byName: { where: ["name"] },
+								byStatus: { where: ["status"] },
+								byTenant: { where: ["tenant"] },
+							},
+						}
+					: {}),
+			});
 			for (const statement of createStatementsOf(
 				[table],
 				(store.db as unknown as { dialect: DdlDialect }).dialect,
-				store.dialect === "postgres",
 			))
 				await store.run(statement);
 			const provider = drizzleProvider({
@@ -319,30 +354,47 @@ for (const [label, open] of Object.entries(stores)) {
 				{ name: "Visit" },
 			) {}
 			const postgres = store.dialect === "postgres";
-			await store.run(
-				postgres
-					? 'CREATE TABLE visit (id text PRIMARY KEY, name uuid, n numeric, at timestamptz, "createdAt" text, "updatedAt" text, "deletedAt" text)'
-					: 'CREATE TABLE visit (id text PRIMARY KEY, name text COLLATE NOCASE, n real, at integer, "createdAt" text, "updatedAt" text, "deletedAt" text)',
-			);
-			const table = postgres
-				? pg.pgTable("visit", {
-						id: pg.text("id").primaryKey(),
-						name: pg.uuid("name"),
-						n: pg.numeric("n", { mode: "number" }),
-						at: pg.timestamp("at", { withTimezone: true }),
-						createdAt: pg.text("createdAt"),
-						updatedAt: pg.text("updatedAt"),
-						deletedAt: pg.text("deletedAt"),
-					})
-				: lite.sqliteTable("visit", {
-						id: lite.text("id").primaryKey(),
-						name: lite.text("name"),
-						n: lite.real("n"),
-						at: lite.integer("at", { mode: "timestamp_ms" }),
-						createdAt: lite.text("createdAt"),
-						updatedAt: lite.text("updatedAt"),
-						deletedAt: lite.text("deletedAt"),
-					});
+			const mysql = store.dialect === "mysql";
+			if (mysql)
+				await store.run(
+					"CREATE TABLE visit (id varchar(255) COLLATE utf8mb4_0900_bin PRIMARY KEY, name varchar(255) COLLATE utf8mb4_general_ci, n double, at datetime(3), createdAt varchar(30), updatedAt varchar(30), deletedAt varchar(30))",
+				);
+			else
+				await store.run(
+					postgres
+						? 'CREATE TABLE visit (id text PRIMARY KEY, name uuid, n numeric, at timestamptz, "createdAt" text, "updatedAt" text, "deletedAt" text)'
+						: 'CREATE TABLE visit (id text PRIMARY KEY, name text COLLATE NOCASE, n real, at integer, "createdAt" text, "updatedAt" text, "deletedAt" text)',
+				);
+			const own = my.mysqlTable("visit", {
+				id: my.varchar("id", { length: 255 }).primaryKey(),
+				name: my.varchar("name", { length: 255 }),
+				n: my.double("n"),
+				at: my.datetime("at", { fsp: 3 }),
+				createdAt: my.varchar("createdAt", { length: 30 }),
+				updatedAt: my.varchar("updatedAt", { length: 30 }),
+				deletedAt: my.varchar("deletedAt", { length: 30 }),
+			});
+			const table = mysql
+				? own
+				: postgres
+					? pg.pgTable("visit", {
+							id: pg.text("id").primaryKey(),
+							name: pg.uuid("name"),
+							n: pg.numeric("n", { mode: "number" }),
+							at: pg.timestamp("at", { withTimezone: true }),
+							createdAt: pg.text("createdAt"),
+							updatedAt: pg.text("updatedAt"),
+							deletedAt: pg.text("deletedAt"),
+						})
+					: lite.sqliteTable("visit", {
+							id: lite.text("id").primaryKey(),
+							name: lite.text("name"),
+							n: lite.real("n"),
+							at: lite.integer("at", { mode: "timestamp_ms" }),
+							createdAt: lite.text("createdAt"),
+							updatedAt: lite.text("updatedAt"),
+							deletedAt: lite.text("deletedAt"),
+						});
 			const visits = (provider: IRepositoryProvider) =>
 				repositoryOf({
 					entity: Visit,
