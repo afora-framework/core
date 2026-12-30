@@ -50,6 +50,7 @@
 ### Data and files
 
 - **`@afora/drizzle` runs on MySQL 8.0.21 and MariaDB 11.4.5,** experimental: `dialect: "mysql"`, over a `mysql2` pool, with no full-text search, and with `app.migrate` not atomic. Inside a transaction of the caller, `increment` with `create` can end in `RepositoryDeadlock` under contention. The dialect is in the one entry, as the provider is made synchronously: minified, the package goes from about 152 to 190 KB, and with its dependencies from 322 to 418 KB, for every dialect. See [MySQL and MariaDB](packages/drizzle/README.md#mysql-and-mariadb) (#681).
+- **On MySQL and MariaDB, a deadlock of writes of one key at once is tried again** where the write is one of its own, outside a transaction: an operation of the provider, and the insert of a delivery with a `key` (#681).
 - **`create-afora --template drizzle --database mysql`** makes the project on MySQL or MariaDB (#681).
 - **The details of `InvalidRepositoryQuery` take an optional `issues`,** which names the key of a text longer than its column (#681).
 - **`s3Storage` is stable,** in a new entry of `@afora/storage`, `@afora/storage/s3`, with `s3StorageService` and `S3Credentials`. `@afora/storage/std` exports the same objects, and an `afora.json` generates the same code. `uploadUrl` and `stat` stay experimental. Its kit runs against MinIO in a CI job of its own. See [File storage](docs/storage.md#limits) (#485).

@@ -420,6 +420,8 @@ A table written by hand follows the same rules. A write is refused (`InvalidRepo
 
 **Isolation and locks.** The provider writes at `read committed`, and nests with savepoints. MySQL has one strength of `for update`, so a lock, and a claim of a delivery or of an idempotency key, also makes an insert that refers to the row by a foreign key wait. A deadlock is `RepositoryDeadlock`; a lock wait timeout is an `UnexpectedError`. Either loses all of it: later operations reject with the same error, and nothing is stored. Run the whole command again, or give the `call` a `retry: { times: 2, when: ["RepositoryDeadlock"] }`. A connection lost during a commit leaves unknown whether it was written, and deliveries are at least once: make handlers idempotent.
 
+**Writes of one key at once** can deadlock on their own in InnoDB, when the row they found taken is rolled back or deleted. An operation outside a `call` with a transaction, the keyed `enqueue` included, is then made again by itself, up to 5 times. Inside one it is not: it ends in `RepositoryDeadlock`, as above.
+
 **`increment` with `create` inside the caller's own `tx`.** When several callers create the same row at once, some end in `RepositoryDeadlock` and have to be run again. With 50 callers on one new row, 20 times: 329 to 419 of 1000 on MySQL 8.4, 74 to 108 on MariaDB 11.8. Outside one the provider starts over by itself, and every call counts. Where a counter is contended, call `increment` outside it.
 
 **Unique keys** are told by the name of the index in the error of the server. Keep the names `drizzleTableOf` gives, or those of the table you write. Names longer than 64 characters that afora makes end in a digest. Table names are compared without case, as servers on macOS and Windows do.

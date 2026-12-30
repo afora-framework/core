@@ -2,6 +2,7 @@ import { currentTime } from "../clock";
 import { Exception } from "../exception/exception";
 import {
 	RepositoryConcurrencyConflict,
+	RepositoryDeadlock,
 	RepositoryEntityNotFound,
 	RepositoryUniqueViolation,
 } from "../repository/exceptions";
@@ -31,6 +32,9 @@ import type {
 } from "./types/engine.interface";
 
 /** `repository` reading and writing through the providers of `scope`. @internal */
+/** The times a keyed delivery is inserted before its deadlock is told. */
+const DEADLOCK_ATTEMPTS = 5;
+
 export function scopedTo<Repository extends object>(
 	repository: Repository,
 	scope: ExecutionScope,
@@ -89,22 +93,37 @@ async function createOnce(
 	const found = await repository.findByKey(input.key);
 	if (found !== undefined) return { row: found, stored: false };
 	const root = providerOfRepository(repository);
-	const transaction =
+	const current =
 		scope === undefined || root === undefined
 			? undefined
-			: scopedProvider<IRepositoryProvider>(scope, root).transaction;
+			: scopedProvider<IRepositoryProvider>(scope, root);
+	const transaction = current?.transaction;
+	// With no transaction of the call, the insert is one of its own, and can be
+	// made again when the database ends it to break a deadlock.
+	const attempts = current === root ? DEADLOCK_ATTEMPTS : 1;
+	const insert = () =>
+		scope === undefined || root === undefined || transaction === undefined
+			? repository.create(input)
+			: transaction((nested) =>
+					scopedTo(repository, {
+						...scope,
+						providers: new Map([...scope.providers, [root, nested]]),
+					}).create(input),
+				);
 	try {
 		// In a transaction, the insert has one of its own (a savepoint): a key
 		// taken meanwhile would otherwise abort everything the call wrote.
-		const row =
-			scope === undefined || root === undefined || transaction === undefined
-				? await repository.create(input)
-				: await transaction((nested) =>
-						scopedTo(repository, {
-							...scope,
-							providers: new Map([...scope.providers, [root, nested]]),
-						}).create(input),
-					);
+		let row: DeliveryRow;
+		for (let attempt = 1; ; attempt++) {
+			try {
+				row = await insert();
+				break;
+			} catch (error) {
+				const deadlock =
+					error instanceof Exception && error.is(RepositoryDeadlock);
+				if (!deadlock || attempt >= attempts) throw error;
+			}
+		}
 		return { row, stored: true };
 	} catch (error) {
 		if (!(error instanceof Exception) || !error.is(RepositoryUniqueViolation)) {
