@@ -61,7 +61,7 @@ A standard use case takes `label` alone, since its factory makes its input: say 
 | `unknown_field` | A key that is not one of the declaration. |
 | `unknown_value` | A value that is not one of the enum. |
 | `presentation_sensitive` | A sensitive or encrypted key in `title`, `columns`, `search` or `filters`, or with `values`; or a path inside one, anywhere. |
-| `presentation_unfilterable` | A filter on a path, an object or a list, or on a key no index serves when every repository of the entity has `scans: "reject"`. |
+| `presentation_unfilterable` | A filter on a path, an object or a list, or on a key no index serves when every repository of the entity has `scans: "reject"`. `validateSpec` reports it, and in code `applicationOf` throws `InvalidApplicationDeclaration` with the same message. |
 | `invalid_presentation` | A wrong shape, a key that does not apply there, or a text too long or empty. |
 
 A sensitive key may still be in `order` and have a `label`, which is what a form calls the input a person types. Its presentation never has a value, a default or an example. What the key holds is not named at all: with `bank` sensitive, `bank` may have a label and `bank.iban` is refused. A path is sensitive when any step of it is, through blueprints, lists, variants, entities held and the keys an input takes from a record.

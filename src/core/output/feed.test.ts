@@ -97,9 +97,15 @@ describe("feed", () => {
 	});
 
 	test("escapes every character XML minds (#679)", async () => {
-		const document = await built([
-			{ title: HOSTILE, slug: 'a"<b>&', text: HOSTILE },
-		]);
+		// Given by the map: a repository refuses to store half a surrogate pair.
+		const document = await built([{ title: "one", slug: 'a"<b>&' }], {
+			map: {
+				title: () => HOSTILE,
+				link: (row) => `/p/${row.slug}`,
+				content: () => HOSTILE,
+				updated: "day",
+			},
+		});
 		const { texts } = xmlOf((await document.handle()).body as string);
 		expect(texts.title?.[1]).toBe(HELD);
 		expect(texts.content?.[0]).toBe(HELD);

@@ -283,6 +283,24 @@ describe("import (#665)", () => {
 		expect((await all()).rows).toBe(2);
 	});
 
+	test("a text with half a surrogate pair is an issue of its row, in all and in valid (#893)", async () => {
+		for (const [mode, stored] of [
+			["all", 0],
+			["valid", 2],
+		] as const) {
+			const { run } = setUp({ mode });
+			const report = await run("import", {
+				content: csv("title,rank", "a,1", "b\ud800,2", "c,3"),
+			});
+			expect(report).toMatchObject({
+				status: "done",
+				stored,
+				failed: 1,
+				issues: [{ row: 3, column: "title", code: "invalid_value" }],
+			});
+		}
+	});
+
 	test("every row passes the rules of create: owner and tenant come from the call (#665)", async () => {
 		const { run, all } = setUp();
 		await run("import", { content: csv("title,rank", "a,1") });

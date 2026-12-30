@@ -936,7 +936,7 @@ Experimental. `increment` adds to number keys of a stored entity in one atomic w
 - **`create`** is the entity to create when the `id` holds none, as in [`increment(id, deltas, { create })`](repositories.md): each delta is added to its value there, or to 0. Of two calls at once, one creates it and both are counted. Without `create`, that is `RepositoryEntityNotFound`.
 - **`as`** binds the entity as stored after the write, so what an `ensure` checks is the count of this call.
 - **It is a write.** `catch` and `retry` apply as to the others, a `retry` after it in a transaction is refused, and a scoped repository keeps the tenant. The repository needs the action `increment`.
-- **The minimum and the maximum of a key do not limit it.** The sum is stored before it is validated, so one past them leaves a row that cannot be read. When a delta may go past them, run the use case in a command with `transaction: true`, which undoes the write, or leave the key unbounded and check with an `ensure`.
+- **The minimum and the maximum of a key do not limit it.** The sum is stored before it is validated, so one past them leaves a row that cannot be read. When a delta may go past them, run the use case in a command with `transaction: true`, which undoes the write (not on `@afora/dynamodb`, which has no transaction: check the bound before the step, or [write with a `where`](repositories.md#writes-over-many-rows)), or leave the key unbounded and check with an `ensure`.
 - **A call that is refused has already counted,** unless a transaction undoes it: run the use case in a command with `transaction: true` when a refused call must not count.
 
 #### Conditions and cases

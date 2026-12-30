@@ -236,6 +236,21 @@ jobs:
       # what the smallest entries weigh in a browser bundle, over the dist/ test:api built
       - run: bun test ./tests/bundle-size
 
+  type-perf:
+    name: Type cost per edit
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      # counts type instantiations and records hovers, completions and errors: the same on any machine
+      - run: bun run test:type-perf
+
   packages:
     # The rulesets of main, dev and release/** require this check by this exact
     # name, so it stays as it is when a package is added (mvc, cli, payments,

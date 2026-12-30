@@ -5,6 +5,7 @@ import {
 	applicationOf,
 	blueprintOf,
 	commandOf,
+	type Exception,
 	ExceptionLayers,
 	entityOf,
 	environmentOf,
@@ -93,6 +94,36 @@ describe("start", () => {
 			environments: { Database: ["DATABASE_URL"], Mail: ["FROM", "PORT"] },
 		});
 		expect(app.started).toBe(false);
+	});
+
+	test("names the variables when the error of an environment wraps InvalidEnvironment", async () => {
+		const Database = environmentOf(
+			blueprintOf((ctx) => ({ DATABASE_URL: ctx.string })),
+			{ source: () => ({}) },
+		);
+		const Wrapped = Object.freeze({
+			...Database,
+			load: (): never => {
+				try {
+					Database.load();
+				} catch (error) {
+					throw (error as Exception).propagate({
+						layer: ExceptionLayers.Environment,
+						source: "wrapped",
+						name: "Wrapped",
+					});
+				}
+				throw new Error("unreachable");
+			},
+		});
+		const app = applicationOf({
+			name: "a",
+			environments: { Database: Wrapped },
+		});
+		const error = await failureOf(() => app.start());
+		expect(error.details).toEqual({
+			environments: { Database: ["DATABASE_URL"] },
+		});
 	});
 
 	test("is idempotent, and gives the application", async () => {
