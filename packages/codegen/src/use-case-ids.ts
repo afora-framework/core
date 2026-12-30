@@ -275,7 +275,7 @@ function genericIdsOf(walk: IdWalk, spec: Json, value: Json): UseCaseIds {
 		const keys =
 			generic === "update"
 				? strings(entity.change)
-				: generic === "list"
+				: generic === "list" || generic === "report"
 					? [
 							...strings(options.where),
 							...filterKeysOf(options.filter).flatMap(({ key, range }) =>

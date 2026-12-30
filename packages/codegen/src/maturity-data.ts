@@ -394,6 +394,10 @@ export const MATURITY_PARTS: Readonly<
 		level: "experimental",
 		next: null,
 	},
+	report: {
+		level: "experimental",
+		next: null,
+	},
 	transfer: {
 		level: "experimental",
 		next: null,

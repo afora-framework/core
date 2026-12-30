@@ -18,3 +18,23 @@ export function useCaseOriginOf(
 			]
 		: undefined;
 }
+
+/**
+ * The plugins that only read although a step of theirs may be taken for a
+ * write. By the object: a plugin of an application may take any name.
+ */
+const reading = new WeakSet<object>();
+
+/** Says that what `plugin` makes only reads. */
+export function readsOnly(plugin: object): void {
+	reading.add(plugin);
+}
+
+/**
+ * Whether the standard `report` made `UseCase`: it only reads, although it
+ * has a `run` step, which builds what its read matches.
+ */
+export function isReport(UseCase: unknown): boolean {
+	const origin = useCaseOriginOf(UseCase);
+	return origin !== undefined && reading.has(origin.plugin);
+}

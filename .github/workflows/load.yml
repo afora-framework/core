@@ -1,0 +1,60 @@
+name: Load, long
+
+# The long run of examples/memberships (#694): 30 minutes of traffic on each
+# database, where a leak shows, and the control that proves it would. It reads
+# the repository and writes nothing to it. `workflow_dispatch` and `schedule`
+# only work once this file is on the default branch.
+on:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: load-long
+  cancel-in-progress: false
+
+jobs:
+  long:
+    name: Long run and its control
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    services:
+      postgres:
+        image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+        env:
+          POSTGRES_PASSWORD: afora
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      MEMBERSHIPS_PG_URL: postgres://postgres:afora@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      - run: bun install --frozen-lockfile
+        working-directory: examples/memberships
+      - run: bun run load -- --long --database sqlite --json load-long-sqlite.json
+        working-directory: examples/memberships
+      - run: bun run load -- --long --database postgres --json load-long-postgres.json
+        if: success() || failure()
+        working-directory: examples/memberships
+      # the control: a leaking application has to break the memory budget, and no other
+      - run: bun run load -- --long --minutes 5 --variant leak --expect memory --json load-leak.json
+        if: success() || failure()
+        working-directory: examples/memberships
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: success() || failure()
+        with:
+          name: load-long
+          path: examples/memberships/load-*.json

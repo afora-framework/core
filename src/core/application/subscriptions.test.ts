@@ -23,8 +23,10 @@ import {
 	publishEvents,
 	recordOf,
 	repositoryOf,
+	StdUseCases,
 	UnregisteredApplicationReference,
 	useCaseOf,
+	useCasePluginOf,
 } from "../../index";
 import { Delivery, deliveriesOf } from "../../std/delivery";
 import { manualClock, memoryPublisher } from "../../testing/index";
@@ -96,6 +98,20 @@ const given = {
 };
 
 /** Payments whose `paid` runs `Receipts.issue`. */
+/** A plugin of an application that takes the name of the standard `report`, and writes in a `run`. */
+const reportAPost = useCasePluginOf("report", {
+	compile: ({ repository }) => ({
+		name: "ReportAPost",
+		blueprint: blueprintOf(() => ({})),
+		response: blueprintOf(() => ({})),
+		dependencies: { repository },
+		steps: [
+			{ run: "write", fn: () => ({}), args: [], as: "written" },
+			{ return: {} },
+		],
+	}),
+});
+
 function shop({
 	subscriptions = {
 		issueOnPaid: {
@@ -112,12 +128,14 @@ function shop({
 	settings = {} as object,
 	fail = () => undefined as Error | undefined,
 	scoped = false,
+	reports = false,
+	ownReport = false,
 	deskContext = blueprintOf((ctx) => ({ shopId: ctx.string })) as object,
 } = {}) {
 	const ran: { input: unknown; context: unknown; delivery: unknown }[] = [];
 	const Payments = repositoryOf({
 		entity: Payment,
-		actions: ["create", "update", "findById", "count"],
+		actions: ["create", "update", "findById", "count", "aggregate"],
 	});
 	const Receipts = repositoryOf({
 		entity: Receipt,
@@ -222,7 +240,32 @@ function shop({
 		entities: { Payment, Receipt, Delivery },
 		repositories: { Payments, Receipts, Deliveries },
 		useCases: { Open, Pay, Issue, Issued },
-		commands: { Cashier, Receipts: Desk },
+		commands: {
+			Cashier,
+			Receipts: Desk,
+			...(reports
+				? {
+						// No transaction: it only reads.
+						Reports: commandOf({
+							name: "Reports",
+							useCases: {
+								report: StdUseCases.context.report(Payments, {
+									by: ["status"],
+									give: { total: { sum: "amount" } },
+								}),
+							},
+						}),
+					}
+				: {}),
+			...(ownReport
+				? {
+						Posts: commandOf({
+							name: "Posts",
+							useCases: { report: reportAPost.make(Payments, {}) },
+						}),
+					}
+				: {}),
+		},
 		publishers: { broker },
 		delivery: { repository: Deliveries },
 		log: { providers: [log], level: "debug" },
@@ -507,6 +550,19 @@ describe("subscriptions: declaration", () => {
 	test("a command that may raise the event needs a transaction (#202)", () => {
 		expect(refused(one(), { transaction: false })).toContain(
 			'The command "Cashier" may raise "Payment.paid"',
+		);
+	});
+
+	test("a report starts in a command without transaction over a subscribed entity (#663)", async () => {
+		const { App, opened } = shop({ reports: true });
+		await opened();
+		const answered = await App.commands.Reports?.execute("report", {});
+		expect(answered?.value.items).toEqual([{ status: "open", total: 10 }]);
+	});
+
+	test("a plugin named report is not taken for the standard one (#663)", () => {
+		expect(refused(one(), { ownReport: true })).toContain(
+			'The command "Posts" may raise "Payment.paid"',
 		);
 	});
 

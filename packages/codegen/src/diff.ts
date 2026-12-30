@@ -1046,7 +1046,7 @@ function runBy(model: Model, run: unknown): string {
 }
 
 /** Standard use cases that write nothing, so raise no event. */
-const READING = ["get", "list", "search", "count", "exists"];
+const READING = ["get", "list", "report", "search", "count", "exists"];
 const WRITING_STEPS =
 	/"(create|update|delete|restore|increment|patch|invoke|run|service)":/;
 
