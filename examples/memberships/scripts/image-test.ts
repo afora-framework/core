@@ -7,10 +7,10 @@
  *
  * It removes the containers, the volume, the image and the database it made.
  */
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { contextOf } from "./context.ts";
+import { contextOf, EXAMPLE } from "./context.ts";
 import { addressOf, answers, composeOf, must, sh } from "./docker.ts";
 import { databaseFor, secretsOfRun } from "./local.ts";
 
@@ -34,8 +34,20 @@ const env = {
 	MEMBERSHIPS_DB: database.url,
 	PORT: "0",
 };
+// The .env a reader makes from the example, with its secrets filled in: the
+// values of the process win over it, so what it leaves empty is what is tried.
+const envFile = join(context, ".env.filled");
+await writeFile(
+	envFile,
+	(await readFile(join(EXAMPLE, ".env.example"), "utf8"))
+		.replace(/^JWT_SECRET=$/m, `JWT_SECRET=${env.JWT_SECRET}`)
+		.replace(
+			/^PAYMENTS_WEBHOOK_SECRET=$/m,
+			`PAYMENTS_WEBHOOK_SECRET=${env.PAYMENTS_WEBHOOK_SECRET}`,
+		),
+);
 const compose = (...args: string[]) =>
-	must([...composeOf(NAME), ...args], { env });
+	must([...composeOf(NAME), "--env-file", envFile, ...args], { env });
 let url = "";
 const get = async (path: string) => {
 	const response = await fetch(`${url}${path}`);

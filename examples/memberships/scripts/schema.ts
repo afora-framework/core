@@ -2,7 +2,8 @@
  * Run inside the image, by scripts/deploy.ts.
  *
  *   bun scripts/schema.ts lock       the lock of the schema of this version
- *   bun scripts/schema.ts diff       the changes from LOCK to it
+ *   bun scripts/schema.ts diff       the changes from LOCK to it; with no
+ *                                    LOCK, what the database holds and it lacks
  *   bun scripts/schema.ts migrate    checks, then applies, from LOCK when set
  */
 import {
@@ -10,8 +11,40 @@ import {
 	type SchemaLock,
 	schemaLockOf,
 } from "@afora/core/adapters";
+import { SQL } from "bun";
+import { getTableConfig } from "drizzle-orm/pg-core";
 import { App } from "../src/domain";
 import "../src/register.ts";
+import { tablesFor } from "../src/schema.ts";
+
+/**
+ * The columns of the database that no key of this version declares, as
+ * removals. With no lock of a version that ran, this is what tells that a
+ * deploy would leave stored data behind. Postgres only.
+ */
+async function unknownColumns() {
+	const url = process.env.MEMBERSHIPS_DB ?? "";
+	if (!/^postgres(ql)?:/i.test(url)) return [];
+	const sql = new SQL(url, { max: 1 });
+	try {
+		const found = [];
+		for (const table of Object.values(tablesFor("postgres"))) {
+			const { name, columns: declaredColumns } = getTableConfig(table);
+			const declared = new Set(declaredColumns.map((column) => column.name));
+			const columns: { column_name: string }[] = await sql`
+				select column_name from information_schema.columns
+				where table_schema = 'public' and table_name = ${name}`;
+			for (const { column_name: key } of columns) {
+				if (!declared.has(key)) {
+					found.push({ entity: name, key, change: "removed" });
+				}
+			}
+		}
+		return found;
+	} finally {
+		await sql.end();
+	}
+}
 
 const [command] = process.argv.slice(2);
 const lock = process.env.LOCK
@@ -20,8 +53,14 @@ const lock = process.env.LOCK
 
 if (command === "lock") {
 	console.log(JSON.stringify(schemaLockOf(App.describe())));
-} else if (command === "diff" && lock) {
-	console.log(JSON.stringify(diffSchemas(lock, schemaLockOf(App.describe()))));
+} else if (command === "diff") {
+	console.log(
+		JSON.stringify(
+			lock
+				? diffSchemas(lock, schemaLockOf(App.describe()))
+				: await unknownColumns(),
+		),
+	);
 } else if (command === "migrate") {
 	const app = await App.start();
 	try {
@@ -40,5 +79,5 @@ if (command === "lock") {
 		await app.stop();
 	}
 } else {
-	throw new Error("lock, diff (with LOCK) or migrate.");
+	throw new Error("lock, diff or migrate.");
 }

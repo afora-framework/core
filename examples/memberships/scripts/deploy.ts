@@ -1,8 +1,10 @@
 /**
  * Puts a version of the reference application in place of the one that runs,
  * on this Docker: build, `afora check`, migration, swap, `/ready`, and the note
- * of the upgrade. It stops at the first failure and leaves the old version
- * serving. Schema changes other than additions are refused; nothing rolls a
+ * of the upgrade. The new image is first started beside the one that serves,
+ * with no job and no port, and the old one is stopped only once it answers
+ * `/ready`. With no state of an earlier deploy, a running application is left
+ * alone and the deploy is refused. It stops at the first failure. Schema changes other than additions are refused; nothing rolls a
  * schema back.
  *
  *   bun scripts/deploy.ts <version>
@@ -21,7 +23,15 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { contextOf, EXAMPLE } from "./context.ts";
-import { addressOf, answers, composeOf, type Env, must, sh } from "./docker.ts";
+import {
+	addressOf,
+	answers,
+	COMPOSE,
+	composeOf,
+	type Env,
+	must,
+	sh,
+} from "./docker.ts";
 import {
 	changeOf,
 	checkCountsOf,
@@ -126,6 +136,55 @@ export async function deploy({
 		return answers(() => `${addressOf(name, options)}/ready`, readyMs);
 	};
 
+	const running = must([...composeOf(name), "ps", "--quiet", "app"], {
+		env: of(image, version),
+	});
+	if (current === undefined && running !== "") {
+		console.error(
+			`An application of "${name}" runs and ${join(state, "current.json")} is missing, so what it runs is unknown and it is left as it is. Restore that file (DEPLOY_STATE), or stop it yourself (docker compose -p ${name} -f ${COMPOSE} stop app; the database is kept) and deploy again.`,
+		);
+		return note("refused");
+	}
+
+	/** Whether the new image, started beside what serves, answers `/ready`. */
+	const preflight = async () => {
+		const candidate = `${name}-candidate`;
+		const options = of(image, version);
+		sh(["docker", "rm", "--force", candidate]);
+		try {
+			must(
+				[
+					...composeOf(name),
+					"run",
+					"--detach",
+					...alone,
+					"--name",
+					candidate,
+					"--env",
+					"PREFLIGHT=1",
+					// Its requests are not those of the version that serves.
+					"--env",
+					"STATUS_FILE=",
+					"app",
+				],
+				{ env: options },
+			);
+			const until = Date.now() + readyMs;
+			while (Date.now() < until) {
+				const asked = sh([
+					...["docker", "exec", candidate, "bun", "-e"],
+					"process.exit((await fetch('http://127.0.0.1:3000/ready')).ok ? 0 : 1)",
+				]);
+				if (asked.code === 0) return true;
+				await Bun.sleep(500);
+			}
+			console.error(sh(["docker", "logs", "--tail", "40", candidate]).output);
+			return false;
+		} finally {
+			sh(["docker", "rm", "--force", candidate]);
+		}
+	};
+
 	const cli = join(EXAMPLE, "../../packages/codegen/src/cli.ts");
 	const checked = sh(
 		[
@@ -146,13 +205,13 @@ export async function deploy({
 	try {
 		await contextOf(context, example);
 		must(["docker", "build", "--tag", image, context]);
-		if (current) {
-			const changes = JSON.parse(inImage("diff", current.lock));
-			schema = changes.map(changeOf);
-			if (refusedOf(changes).length > 0) return note("refused");
-		}
+		// With no earlier deploy, against what the database holds.
+		const changes = JSON.parse(inImage("diff", current?.lock));
+		schema = changes.map(changeOf);
+		if (refusedOf(changes).length > 0) return note("refused");
 		lock = JSON.parse(inImage("lock"));
 		inImage("migrate", current?.lock);
+		if (!(await preflight())) return note("failed");
 	} catch (error) {
 		// On the terminal of whoever deploys, never in the note.
 		console.error(error);

@@ -1,5 +1,5 @@
 // The services afora.json names.
-import type { ServiceFactory } from "@afora/core";
+import type { ILogger, ServiceFactory } from "@afora/core";
 import type { MailService } from "@afora/mail";
 import { smtpMail } from "@afora/mail/smtp";
 import { memoryMail } from "@afora/mail/testing";
@@ -7,6 +7,9 @@ import { Settings } from "./domain/environments";
 import { gateway } from "./gateway.ts";
 
 export const payments = () => gateway();
+
+/** The logger of the call, as a service: a step calls no logger of its own. */
+export const log: ServiceFactory<ILogger> = ({ logger }) => logger;
 
 let made: ServiceFactory<MailService> | undefined;
 

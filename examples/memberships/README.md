@@ -118,12 +118,14 @@ cd examples/memberships
 bun install
 bun scripts/context.ts .context           # the build context
 docker build -t afora-memberships:dev .context
-cp .env.example .env                      # fill in the secrets
+cp .env.example .env                      # fill in the three secrets, as it says
 docker compose up -d                      # the application and its Postgres
 curl http://localhost:3000/ready
 ```
 
-`GET /health` and `GET /ready` are at the root ([health and readiness](../../docs/recipes/container.md#health-and-readiness)). On SIGTERM the server takes no more requests, answers the open ones, stops the application and exits 0, within `SHUTDOWN_TIMEOUT_MS`. MySQL is not offered: the example runs on SQLite, Postgres or memory.
+`GET /health` and `GET /ready` are at the root ([health and readiness](../../docs/recipes/container.md#health-and-readiness)). On SIGTERM the server takes no more requests, answers the open ones, stops the application and exits 0.
+
+**How long a stop takes.** compose.yaml gives it `SHUTDOWN_TIMEOUT_MS=30000` and waits 35 s. The open requests get 18 s of it, after which their connections are closed; the jobs that run then have up to 25 s. A job that runs longer is left: the process exits 0 with a `delivery-stop-timeout` line. If the whole takes over 30 s, it writes `stop-timeout` and exits 1. In both cases the job left behind is run again, by any process, once its lease of 5 minutes ends ([jobs](../../docs/jobs.md)). With the 9 s of a server run without compose, a job of more than a few seconds ends that way. MySQL is not offered: the example runs on SQLite, Postgres or memory.
 
 ### A new version
 
@@ -131,9 +133,36 @@ curl http://localhost:3000/ready
 bun scripts/deploy.ts <version>
 ```
 
-It runs `afora check`, builds the image, compares the lock of the schema with that of the version that runs, applies the migration, stops the old container, starts the new one and waits for `/ready`. A failure before the swap leaves the old version serving; if the new one is never ready, the old one is started again. There is a short gap while the containers are swapped.
+It runs `afora check`, builds the image, compares the lock of the schema with that of the version that runs, applies the migration, and starts the new image beside the old one, with no job and no port. Only once that candidate answers `/ready` is the old container stopped and the new one started; until then every failure leaves the old version serving. If the one that takes its place is not ready after all, the old one is started again. There is a short gap while the containers are swapped.
+
+The first deploy of a state directory compares the new version with the columns of the database instead, and refuses one the version no longer declares. If an application of that name already runs and `.deploy/current.json` is missing (it was started with `docker compose up`, or the state was lost), the deploy is refused and touches nothing: restore the file, or stop the application yourself (`docker compose stop app`; the database is kept) and deploy again. To deploy over the application started above, stop it first that way, with `DEPLOY_NAME` set to the name of its compose project (the directory, `memberships`, by default).
 
 Only additions are applied: a new entity or a new optional key. A rename, a removal, a new required key or any other change is refused, because the version that ran before must still work on the new schema. No schema change is rolled back. Every run adds one note to `.deploy/upgrades.jsonl`: versions, paths of the spec that differ (no values), issue codes of `afora check` with counts, schema changes and the duration.
+
+### The log
+
+The application writes one JSON line per warning and error to standard output (`docker compose logs app`). No line holds an e-mail address, a token or a secret. A payment that was made and did not activate its membership leaves one of these:
+
+To retry a dead job by the `id` of its line:
+
+```bash
+docker compose exec app bun -e 'const { App } = await import("./src/domain");
+const app = await App.start();
+await app.deliveries.retry("<id>");
+await app.stop();'
+```
+
+| Line | What happened | What to do |
+| --- | --- | --- |
+| `membership-plan-unknown` | The gateway says a plan is paid that the catalog does not have. It is asked again every hour. | Add the plan with `POST /api/plans`, with that `gatewayPlanId`. It is applied within the hour. |
+| `delivery-failed`, then `delivery-dead` | A job failed, was tried 10 times over about 85 minutes, and was given up on. The reading of an event is queued again an hour later. | Read its `error` and `target`, mend the cause, then `app.deliveries.retry(id)` with the `id` of the line. |
+| `membership-event-subscription-unknown`, `membership-subscription-unknown` | The gateway does not know the subscription, as the memory gateway after a restart. An event is asked about every hour, with no end. | Find the subscription at the gateway. If it is gone, refund there what was paid. |
+| `membership-event-dropped` | The event names no membership of this application (`reason`), and is marked handled: it is not asked about again. | Find the event by `eventId` at the gateway and its payer; send it again, or refund. |
+| `membership-answer-changed` | Two answers of the gateway disagreed about whose subscription it is. It is asked again in an hour. | Nothing, unless it repeats. |
+| `webhook-refused` | A webhook was refused, with its status: a signature that does not match, or a body it cannot read. | Check `PAYMENTS_WEBHOOK_SECRET`; the gateway sends it again. |
+| `webhook-items-skipped` | Items of a webhook had no ids, or were of a connected account. They were answered 200 and are not sent again. | Look at them at the gateway. |
+| `stop-timeout`, `crash`, `delivery-stop-timeout` | The process ended with work running. | Nothing for a job: it runs again 5 minutes later. A process killed from outside writes no line. |
+| `delivery-drain-failed` | The queue could not read or write the database. | Look at the database; what is queued waits. |
 
 ### The status page
 

@@ -33,7 +33,15 @@ export async function apply(
 		}
 	};
 	const membership = await memberships.findById(membershipId, { lock: true });
-	if (membership === undefined) return handled();
+	if (membership === undefined) {
+		if (eventId !== undefined) {
+			logger.warn("membership-event-dropped", {
+				eventId,
+				reason: "no-membership",
+			});
+		}
+		return handled();
+	}
 	if (membership.revision !== revision) {
 		await resync.enqueue({
 			membershipId,

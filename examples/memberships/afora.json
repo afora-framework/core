@@ -11,6 +11,9 @@
 		}
 	},
 	"provider": "database",
+	"log": {
+		"providers": ["json"]
+	},
 	"trace": {
 		"import": "../status.ts#tracer"
 	},
@@ -21,6 +24,9 @@
 		},
 		"mail": {
 			"import": "../services.ts#mail"
+		},
+		"log": {
+			"import": "../services.ts#log"
 		}
 	},
 	"environments": {
@@ -734,7 +740,8 @@
 			"dependencies": {
 				"inbox": "Inbox",
 				"deliveries": "Deliveries",
-				"readEvent": "jobs.readEvent"
+				"readEvent": "jobs.readEvent",
+				"logger": "Logger"
 			},
 			"errors": ["TooManyEvents"],
 			"access": {
@@ -762,7 +769,8 @@
 			"dependencies": {
 				"inbox": "Inbox",
 				"memberships": "Memberships",
-				"payments": "payments"
+				"payments": "payments",
+				"log": "log"
 			},
 			"implementation": {
 				"steps": [
@@ -779,6 +787,13 @@
 								"on": ["PaymentNotFound"],
 								"steps": [
 									{
+										"service": "log.warn",
+										"args": [
+											"membership-event-subscription-unknown",
+											{ "eventId": "$input.eventId" }
+										]
+									},
+									{
 										"return": {}
 									}
 								]
@@ -794,6 +809,13 @@
 								"set": {
 									"handled": true
 								}
+							},
+							{
+								"service": "log.warn",
+								"args": [
+									"membership-event-dropped",
+									{ "eventId": "$input.eventId", "reason": "no-reference" }
+								]
 							},
 							{
 								"return": {}
@@ -816,6 +838,13 @@
 								}
 							},
 							{
+								"service": "log.warn",
+								"args": [
+									"membership-event-dropped",
+									{ "eventId": "$input.eventId", "reason": "no-membership" }
+								]
+							},
+							{
 								"return": {}
 							}
 						]
@@ -833,10 +862,27 @@
 								"on": ["PaymentNotFound"],
 								"steps": [
 									{
+										"service": "log.warn",
+										"args": [
+											"membership-event-subscription-unknown",
+											{ "eventId": "$input.eventId" }
+										]
+									},
+									{
 										"return": {}
 									}
 								]
 							}
+						]
+					},
+					{
+						"when": {
+							"ne": ["$answer.reference", "$first.reference"]
+						},
+						"service": "log.warn",
+						"args": [
+							"membership-answer-changed",
+							{ "eventId": "$input.eventId" }
 						]
 					},
 					{
@@ -1009,7 +1055,8 @@
 			},
 			"dependencies": {
 				"memberships": "Memberships",
-				"payments": "payments"
+				"payments": "payments",
+				"log": "log"
 			},
 			"implementation": {
 				"steps": [
@@ -1061,6 +1108,13 @@
 							{
 								"on": ["PaymentNotFound"],
 								"steps": [
+									{
+										"service": "log.warn",
+										"args": [
+											"membership-subscription-unknown",
+											{ "membershipId": "$input.membershipId" }
+										]
+									},
 									{
 										"enqueue": "recordAnswer",
 										"input": {

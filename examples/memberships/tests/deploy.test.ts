@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EXAMPLE } from "../scripts/context.ts";
 import { deploy } from "../scripts/deploy.ts";
-import { addressOf, composeOf, sh } from "../scripts/docker.ts";
+import { addressOf, answers, composeOf, sh } from "../scripts/docker.ts";
 import { databaseFor, secretsOfRun } from "../scripts/local.ts";
 import { pageOf, upgradesOf } from "../scripts/status-page.ts";
 import {
@@ -132,7 +132,15 @@ describe.skipIf(!process.env.MEMBERSHIPS_DOCKER)("a deploy", () => {
 		await rm(dir, { recursive: true, force: true });
 	}, 120_000);
 
+	/** The container of the application and when it started. */
+	const container = () =>
+		sh([
+			...["docker", "inspect", "-f", "{{.Id}} {{.State.StartedAt}}"],
+			`${name}-app-1`,
+		]).stdout.trim();
+
 	test("a version that never gets ready leaves the old one serving (#693)", async () => {
+		const before = container();
 		const example = await changed(
 			"src/server.ts",
 			() => "setInterval(() => {}, 1000);\n",
@@ -145,6 +153,8 @@ describe.skipIf(!process.env.MEMBERSHIPS_DOCKER)("a deploy", () => {
 		});
 		expect(note.outcome).toBe("failed");
 		expect(running()).toBe(`${name}:1.0.0`);
+		// It was never stopped.
+		expect(container()).toBe(before);
 		expect((await signIn()).status).toBe(200);
 	}, 600_000);
 
@@ -158,6 +168,41 @@ describe.skipIf(!process.env.MEMBERSHIPS_DOCKER)("a deploy", () => {
 		expect(note.outcome).toBe("refused");
 		expect(running()).toBe(`${name}:1.0.0`);
 		expect((await signIn()).status).toBe(200);
+	}, 600_000);
+
+	test("with no state and an application running, nothing is touched (#693)", async () => {
+		const before = container();
+		const note = await deploy({
+			version: "1.1.1",
+			...options(),
+			state: join(dir, "lost"),
+		});
+		expect(note.outcome).toBe("refused");
+		expect(container()).toBe(before);
+		expect((await signIn()).status).toBe(200);
+	}, 600_000);
+
+	test("a first deploy refuses to leave stored data behind (#693)", async () => {
+		const example = await changed("src/domain/entities.ts", (text) =>
+			text.replace(/\n\t\tname: ctx\.text,(?=\n\t\tprice)/, ""),
+		);
+		sh([...composeOf(name), "stop", "app"], { env: compose() });
+		try {
+			const note = await deploy({
+				version: "1.1.2",
+				example,
+				...options(),
+				state: join(dir, "first"),
+			});
+			expect(note.schema.join()).toMatch(/plan.*name: removed/i);
+			expect(note.outcome).toBe("refused");
+			expect(running()).toBe("");
+		} finally {
+			sh([...composeOf(name), "start", "app"], { env: compose() });
+		}
+		expect(
+			await answers(() => `${addressOf(name, compose())}/ready`, 120_000),
+		).toBe(true);
 	}, 600_000);
 
 	test("an added optional key is migrated, swapped and noted (#693)", async () => {

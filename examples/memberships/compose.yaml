@@ -11,20 +11,21 @@ services:
       - MEMBERSHIPS_DB=${MEMBERSHIPS_DB:-postgres://memberships:${POSTGRES_PASSWORD:-}@db:5432/memberships}
       - STATUS_FILE=/app/data/status.jsonl
       - APP_VERSION=${APP_VERSION:-dev}
+      # The requests get 6 tenths of it; then the jobs have up to 25 s.
+      - SHUTDOWN_TIMEOUT_MS=${SHUTDOWN_TIMEOUT_MS:-30000}
       # Passed on only when they are set.
       - MAIL_FROM
       - SMTP_HOST
       - SMTP_PORT
       - SMTP_USER
       - SMTP_PASS
-      - SHUTDOWN_TIMEOUT_MS
       - NODE_EXTRA_CA_CERTS
     volumes:
       - status:/app/data
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    # Longer than SHUTDOWN_TIMEOUT_MS (9000 by default).
-    stop_grace_period: 10s
+    # Longer than SHUTDOWN_TIMEOUT_MS.
+    stop_grace_period: 35s
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "bun", "-e", "process.exit((await fetch('http://127.0.0.1:3000/health')).ok ? 0 : 1)"]

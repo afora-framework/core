@@ -3,8 +3,8 @@
  * server stops taking requests and the open ones end, then the application
  * stops and the process exits. Open requests get part of the time; after it
  * their connections are closed, so the application always gets to stop. After
- * the whole time the process exits anyway, with code 1: keep it under the
- * grace period of the platform.
+ * the whole time the process calls `onGiveUp` and exits anyway, with code 1:
+ * keep it under the grace period of the platform.
  */
 import type { Server } from "node:http";
 
@@ -52,13 +52,17 @@ export function nodeServer(server: Server): Closable {
  */
 export function onStopSignal(
 	timeoutMs = Number(process.env.SHUTDOWN_TIMEOUT_MS) || 9000,
+	onGiveUp: () => void = () => {},
 ): (server: Closable, stop: () => unknown) => void {
 	let signalled = false;
 	let shutdown: (() => Promise<void>) | undefined;
 	const signal = () => {
 		if (signalled) return;
 		signalled = true;
-		setTimeout(() => process.exit(1), timeoutMs);
+		setTimeout(() => {
+			onGiveUp();
+			process.exit(1);
+		}, timeoutMs);
 		void shutdown?.();
 	};
 	process.on("SIGTERM", signal);

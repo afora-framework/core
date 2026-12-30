@@ -1,4 +1,4 @@
-import type { Principal } from "@afora/core";
+import type { ILogger, Principal } from "@afora/core";
 import { jwtOf } from "@afora/core/adapters";
 import type { WsSession } from "@afora/ws";
 import type { App } from "./domain";
@@ -7,6 +7,8 @@ import "./register.ts";
 
 /** What is served of a started application: its two outputs. */
 export interface Served {
+	/** Told of a webhook that was refused: no use case runs for it. */
+	readonly logger?: Pick<ILogger, "warn">;
 	readonly outputs: {
 		readonly Api: {
 			build(): { fetch(request: Request): Response | Promise<Response> };
@@ -43,6 +45,13 @@ export function serve(app: Served, port: number) {
 			const { pathname } = new URL(request.url);
 			if (pathname === "/health" || pathname === "/ready") {
 				return probes.fetch(request);
+			}
+			if (pathname === "/api/billing/webhook") {
+				const response = await api.fetch(request);
+				if (response.status >= 400) {
+					app.logger?.warn("webhook-refused", { status: response.status });
+				}
+				return response;
 			}
 			if (pathname !== "/ws") return api.fetch(request);
 			// The socket is whoever the token of the upgrade says, and no one else.
