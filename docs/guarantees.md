@@ -176,7 +176,7 @@ await notesOver(store).count(); // 1: it was stored
 | Key   | What it is                                                                                                                                        | Default                                      |
 | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
 | `at`  | `"before-commit"`, `"after-commit"` or `"mid-batch"`. A commit is the end of a transaction, or a write outside of one.                            | Required                                     |
-| `as`  | `"stop"`: no call answers any more, and open transactions are undone. `"error"`: the caller gets an error, and the next calls work.                | `"stop"`                                     |
+| `as`  | `"stop"`: no call answers any more, and what is not committed is undone. `"error"`: the caller gets an error, and the next calls work.                | `"stop"`                                     |
 | `on`  | Which writes count, from `{ operation, entity, args }`.                                                                                           | All of them                                  |
 | `nth` | Which one fails, from 1.                                                                                                                          | The first commit, or the second write of a batch |
 
