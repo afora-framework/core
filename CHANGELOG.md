@@ -68,6 +68,7 @@ An application stops at start when it gives `smtpMail` an option it does not tak
 - `access: { secondFactor: true }`, experimental, asks that the caller signed in with a second factor, else a 403 `SecondFactorRequired`. `loginVerify` marks its tokens (the claim `afora_sf`), `refresh` keeps the mark, and a session made before this version counts as made without one. API keys have none, and passkeys are not part of it. `Principal` and `JwtSubject` take `secondFactor`, and `access.secondFactor` is in `afora.json`. Update `@afora/rag` and `@afora/ws` together with the core (#668).
 - **A recipe parses what another API answers** before a use case trusts it, and gives a `502` when it does not fit. See [Parse what another API answers](docs/recipes/parse-another-api.md) (#274).
 - **[Security](docs/security.md), a page on the OWASP API Security Top 10 (2023):** for each risk, what afora does, the test that shows it and what stays with the application (#277).
+- **[Threat model](docs/threat-model.md), a page by surface:** what afora defends, the test behind each claim and whether it has a negative control, and what is left to the application, the operator and the platform. A check in CI holds that every test it cites exists (#698).
 
 ### Scope
 
