@@ -139,6 +139,35 @@ for (const { name: server, url } of MYSQL_SERVERS) {
 			);
 		});
 
+		it("inside a transaction of the caller nothing runs again (#681)", async () => {
+			const store = provider();
+			await scratch.pool.query("delete from coupon");
+			let runs = 0;
+			let n = 0;
+			const results = await overAGoneRow(
+				"insert into coupon (id, createdAt, code) values ('held', now(3), 'MINE')",
+				() =>
+					(store.transaction as NonNullable<typeof store.transaction>)(
+						async (tx) => {
+							runs++;
+							await tx.insert(coupons, {
+								id: `t${n++}`,
+								createdAt: new Date().toISOString(),
+								code: "MINE",
+							});
+						},
+					),
+			);
+			expect(runs).toBe(2);
+			expect(
+				results
+					.map((result) =>
+						result.status === "fulfilled" ? "stored" : result.reason.name,
+					)
+					.sort(),
+			).toEqual(["RepositoryDeadlock", "stored"]);
+		});
+
 		it("two enqueues of one key store one job (#681)", async () => {
 			const stored = provider();
 			const Deliveries = deliveriesOf();
