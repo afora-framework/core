@@ -212,8 +212,9 @@ export function vectorStoreContract(
 				),
 			);
 			const filter = { kind: "one" };
-			const first = await store.ids?.(filter, { limit: 2 });
-			const rest = await store.ids?.(filter, {
+			const first = await store.ids?.({ filter, limit: 2 });
+			const rest = await store.ids?.({
+				filter,
 				limit: 2,
 				after: first?.[1] as string,
 			});
@@ -229,13 +230,31 @@ export function vectorStoreContract(
 			const store = await listing();
 			if (!store) return;
 			await store.upsert(["a", "b", "c"].map((id) => item(id, EAST)));
-			const first = (await store.ids?.({}, { limit: 2 })) ?? [];
+			const first = (await store.ids?.({ limit: 2 })) ?? [];
 			await store.remove(first);
-			const rest = await store.ids?.(
-				{},
-				{ limit: 2, after: first[1] as string },
-			);
+			const rest = await store.ids?.({
+				limit: 2,
+				after: first[1] as string,
+			});
 			expect([...first, ...(rest ?? [])].sort()).toEqual(["a", "b", "c"]);
+		});
+
+		it("gives fewer than the limit only when no more are left", async () => {
+			const store = await claimed();
+			const all = Array.from({ length: 1001 }, (_, at) => `item-${at}`);
+			for (let at = 0; at < all.length; at += 100) {
+				await store.upsert(all.slice(at, at + 100).map((id) => item(id, EAST)));
+			}
+			const hits = await store.search([...EAST], { limit: 1000 });
+			expect(hits.length).toBe(1000);
+			if (!store.ids) return;
+			const first = await store.ids({ limit: 1000 });
+			expect(first.length).toBe(1000);
+			const rest = await store.ids({
+				limit: 1000,
+				after: first.at(-1) as string,
+			});
+			expect([...first, ...rest].sort()).toEqual([...all].sort());
 		});
 
 		it("removes what it is told to", async () => {

@@ -54,7 +54,8 @@ export interface VectorStore {
 	): Promise<void>;
 	/**
 	 * The nearest items that pass the filter, best first; items of equal score
-	 * in the order of their ids.
+	 * in the order of their ids. A store takes a `limit` up to 1,000, and gives
+	 * fewer than `limit` only when no more items pass the filter.
 	 */
 	search(
 		vector: number[],
@@ -62,14 +63,17 @@ export interface VectorStore {
 	): Promise<Hit[]>;
 	remove(ids: readonly string[]): Promise<void>;
 	/**
-	 * The ids of the items that pass the filter, in an order that does not
-	 * change, up to `limit`; with `after`, those past that id. A store that
+	 * The ids of the items that pass `filter`, of every item without one, in an
+	 * order that does not change, up to `limit`; with `after`, those past that
+	 * id. A store takes a `limit` up to 1,000, and gives fewer than `limit` only
+	 * when no more are left: a short page is taken as the last one. A store that
 	 * cannot list leaves it out.
 	 */
-	ids?(
-		filter: Filter,
-		options: { after?: string; limit: number },
-	): Promise<string[]>;
+	ids?(options: {
+		filter?: Filter;
+		after?: string;
+		limit: number;
+	}): Promise<string[]>;
 	/** Removes everything, the identity too. */
 	clear(): Promise<void>;
 }

@@ -324,19 +324,23 @@
 			"entries": {
 				".": {
 					"level": "experimental",
-					"next": 404
+					"next": 404,
+					"missing": "The entry exports nothing: nothing moves here until the exports of ./experimental are promoted."
 				},
 				"./experimental": {
 					"level": "experimental",
-					"next": 404
+					"next": 404,
+					"missing": "Embedder and VectorStore: one published release without a break (ids of VectorStore changed in 27.2.0-beta.8). Reranker: no implementation and no kit. Retriever and hybridRetriever: a second implementation, outside the package. chunksOf, planIndex and applyIndex: the index of a project outside this repository. The errors, types, lexicalRanker and inMemoryVectorStore follow their port."
 				},
 				"./domain": {
 					"level": "experimental",
-					"next": null
+					"next": null,
+					"missing": "Retrieval over entities used by an application for one minor release; one published release that keeps the chunk ids and metadata it writes to the store."
 				},
 				"./testing": {
 					"level": "experimental",
-					"next": null
+					"next": null,
+					"missing": "The kits: a store and an embedder over a real model, outside @afora/rag, pass them for one release (no kit for Reranker). fakeEmbedder: tests outside this repository use it and its vectors have not changed for one minor release."
 				}
 			}
 		},

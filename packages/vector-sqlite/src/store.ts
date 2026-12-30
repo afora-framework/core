@@ -34,13 +34,15 @@ export interface SqliteVectorStoreOptions {
 /** A {@link VectorStore} that holds a file open. */
 export interface SqliteVectorStore extends VectorStore {
 	/**
-	 * The ids of the items that pass the filter, `{}` for all, in the order of
-	 * their ids: those after `after`, `limit` of them at most (1 to 1000).
+	 * The ids of the items that pass `filter`, every id without one, in the
+	 * order of their ids: those after `after`, `limit` of them at most (1 to
+	 * 1000), and fewer only when no more are left.
 	 */
-	ids(
-		filter: Filter,
-		options: { readonly after?: string; readonly limit: number },
-	): Promise<string[]>;
+	ids(options: {
+		filter?: Filter;
+		after?: string;
+		limit: number;
+	}): Promise<string[]>;
 	/** Releases the file; the next call opens it again. */
 	close(): void;
 }
@@ -425,7 +427,7 @@ export function sqliteVectorStore({
 			});
 		},
 
-		async ids(filter, { after, limit }) {
+		async ids({ filter, after, limit }) {
 			assertLimit(limit);
 			return used((connection) => {
 				const { conditions, values } = conditionsOf(filter, tags);

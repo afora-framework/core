@@ -192,7 +192,8 @@ export async function pruneRows(
 		const prefix = prefixOf(indexed.entity, tenant);
 		let after: string | undefined;
 		for (;;) {
-			const page = await store.ids(filter, {
+			const page = await store.ids({
+				filter,
 				limit: 1000,
 				...(after === undefined ? {} : { after }),
 			});
