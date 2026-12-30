@@ -78,7 +78,7 @@ Experimental. See [Deliveries](deliveries.md).
 - **MySQL and MariaDB are experimental,** from 8.0.21 and 11.4.5, over a `mysql2` pool only: no single connection, PlanetScale or TiDB. See [MySQL and MariaDB](../packages/drizzle/README.md#mysql-and-mariadb).
 - **No full-text search and no index on a localized language** on MySQL and MariaDB. See [MySQL and MariaDB](../packages/drizzle/README.md#mysql-and-mariadb).
 - **A text in an index or a unique key takes 768 characters at most,** 255 without a `maxLength`, and the keys of one index share 3072 bytes. A row takes 65,535 bytes. See [MySQL and MariaDB](../packages/drizzle/README.md#mysql-and-mariadb).
-- **On MariaDB, no order, group or cursor over a text that may have more than 255 characters,** since it sorts only the first 1024 bytes. See [MySQL and MariaDB](../packages/drizzle/README.md#mysql-and-mariadb).
+- **On MariaDB, no order, group or cursor over a text that may have more than 256 characters,** since it sorts only the first 1024 bytes. That includes the walk of `app.migrate` by `id`: an entity whose `id` is longer is refused there. A server with `max_sort_length` under 1024 is refused. See [MySQL and MariaDB](../packages/drizzle/README.md#mysql-and-mariadb).
 - **On MySQL a sorted read over very large JSON can fail** (error 1038) when no index serves the order. Declare the index. See [MySQL and MariaDB](../packages/drizzle/README.md#mysql-and-mariadb).
 - **A sum of numbers that are not integers takes values from 1e-13 to under 1e34** in size, and zero, on MySQL and MariaDB. See [MySQL and MariaDB](../packages/drizzle/README.md#mysql-and-mariadb).
 - **`app.migrate` is not atomic on MySQL and MariaDB,** which commit each statement of DDL by itself. It goes on where it stopped, under a lock another process waits for up to 3600 seconds. See [MySQL and MariaDB](../packages/drizzle/README.md#mysql-and-mariadb).
@@ -185,7 +185,7 @@ Experimental. See [Deliveries](deliveries.md).
 - **The hits of the project name the file, not the line,** and a section of the docs longer than the model reads is matched by meaning from its start only. See [Search by meaning](../packages/mcp/README.md#search-by-meaning).
 
 
-- **`check` knows the methods of a service only when they are listed,** in `methods` beside `import` or in the catalog entry of `use`. Without them, for a [remote](afora-json.md#deployed-applications-as-services) or for a `use` inherited through `extends`, the compiler alone checks a `service` step, and the types of its arguments are its work in every case. See [Calling a service from a step](afora-json.md#calling-a-service-from-a-step).
+- **`check` knows the methods of a service only when they are listed,** in `methods` beside `import` or in the catalog entry of `use`. Without them, for a [remote](afora-json.md#deployed-applications-as-services) or for a `use` inherited through `extends`, the compiler alone checks a `service` step, and the types of its arguments are its work in every case. An argument that may be absent, given where the method requires one, passes `check` and fails to type-check in the generated file. See [Calling a service from a step](afora-json.md#calling-a-service-from-a-step).
 
 ## Sitemap and feed
 
@@ -318,6 +318,7 @@ Of [`@afora/payments/plans`](plans-and-seats.md):
 - **A start of `workerOf` that never ends is not replaced.** Its isolate answers 500 until it is evicted, so give the calls of a provider their own timeout. See [When the start fails](recipes/cloudflare-workers.md#when-the-start-fails).
 - **On Workers an environment and a provider are made once per isolate,** from the variables of then. String variables and secrets, and JSON variables as their JSON text, reach `process.env`; other bindings do not. Import a binding that is an object from `cloudflare:workers`. A connection that holds a socket cannot be shared between requests. See [Bindings a provider needs](recipes/cloudflare-workers.md#bindings-a-provider-needs).
 - **`login` keeps one dummy hash per hasher, shared by requests.** On Workers, a hasher whose `hash` waits on I/O of a request that is cancelled can leave it pending, so give a hasher that does no I/O. See [Passwords](recipes/cloudflare-workers.md#passwords).
+- **The memberships example is not deployed.** Its image, deploy script and status page are tried on a local Docker: no host, no mail service and no real payment gateway. The script refuses every schema change but an addition, rolls no schema back, and leaves a short gap while it swaps containers. The status page covers one process, as the process sees itself. MySQL is not offered. See [In a container](../examples/memberships/README.md#in-a-container).
 - **The load run of the memberships example measures one process,** with its gateway, hub and mailer in memory and its database on the same machine. No number of it has been recorded on an idle machine, and its cost limit was set on a developer's machine. MySQL and more than one process are not run. See [Under load](../examples/memberships/README.md#under-load).
 
 ## The agent-built evaluation

@@ -15,9 +15,11 @@ import {
 	AddPlan,
 	DispatchEdition,
 	Draft,
+	Health,
 	ListPlans,
 	Login,
 	Mine,
+	Ready,
 	Register,
 	Schedule,
 	Subscribe,
@@ -33,6 +35,11 @@ export const Catalog = commandOf({
 	name: "Catalog",
 	useCases: { addPlan: AddPlan, listPlans: ListPlans },
 	transaction: true,
+});
+
+export const Probes = commandOf({
+	name: "Probes",
+	useCases: { health: Health, ready: Ready },
 });
 
 export const Reading = commandOf({

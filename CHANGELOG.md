@@ -27,6 +27,7 @@
 
 ### Repositories
 
+- **An id that is not a well-formed text is refused** by `patch`, `increment`, `delete` and `restore` before the provider is called, with `InvalidRepositoryQuery` and its `issues`, as `findById` does (#893).
 - **`report`, a standard use case,** experimental: what `aggregate` gives of the entities the caller may list, `{ items }`, with `where`, `filter` and `owner` as `list`. See [Report](docs/std-use-cases.md#report) (#663).
 - **An include takes `give`,** experimental: sums, counts and more of the children of each entity, in one query, also in a `find` step (#663).
 - **A `find` step whose include has `count` and another key type-checks with `bun check`:** a reference to it was refused (#663).
@@ -61,6 +62,11 @@
 - **`s3Storage` is stable,** in a new entry of `@afora/storage`, `@afora/storage/s3`, with `s3StorageService` and `S3Credentials`. `@afora/storage/std` exports the same objects, and an `afora.json` generates the same code. `uploadUrl` and `stat` stay experimental. Its kit runs against MinIO in a CI job of its own. See [File storage](docs/storage.md#limits) (#485).
 - **An empty `AWS_SESSION_TOKEN` is no token,** and the default endpoint of a `cn-` region is under `.amazonaws.com.cn` (#485).
 - **`check` tells a step that calls `uploadUrl` or `stat` of an `s3Storage`,** as the experimental part `storage-uploads` (#485).
+### Guarantees
+
+- **Two new guarantees, stock and seats.** A stock with a `min` never goes below it when many take from it with `incrementMany` at once, and calls that join a team at once never take it past its seats. `guaranteeEntities` lists three more entities, so a provider with a table of its own for each adds them from it (#691).
+- **[Guarantees](docs/guarantees.md) has a column for MySQL 8.4,** and `bun run docs:guarantees --all` needs `AFORA_MYSQL_URL` (#691).
+
 ### Retrieval
 
 - **`vectorStoreContract` has one more case:** `search` and `ids` give a whole page of 1,000, and fewer only when no more items pass. A store that caps a page lower passed before and fails now (#404).
@@ -135,9 +141,13 @@ An application stops at start when it gives `smtpMail` an option it does not tak
 - [GOVERNANCE.md](GOVERNANCE.md) says who decides, who owns each front and how someone becomes an owner or a maintainer (#701).
 - A release reads the npm owners of every package: a prerelease warns, and a stable version is refused, until each one lists two publishers (#701).
 
+### Reference application
+
+- `examples/memberships` can be run as it would be in production, on a local Docker (#693): an image and a `compose.yaml` with Postgres, `GET /health` and `GET /ready`, a stop on SIGTERM that answers the open requests, a script that replaces the running version and notes the upgrade, and a status page made from its traces with no personal data. It is not deployed anywhere.
+
 ### Docs
 
-- [`examples/memberships`](examples/memberships/README.md): a paid newsletter in one `afora.json`, with payments by webhook, jobs, schedules, subscriptions, the outbox and mail, eleven invariants in memory and on SQLite, and what it does not do (#344).
+- [`examples/memberships`](examples/memberships/README.md): a paid newsletter in one `afora.json`, with payments by webhook, jobs, schedules, subscriptions, the outbox and mail, twelve invariants in memory and on SQLite, and what it does not do (#344).
 - **The memberships example is run under load:** `bun run load` checks that nothing is lost or done twice and holds budgets for held connections, delivery delay, stop, memory and the cost against three routes written by hand. It runs short in the CI and 30 minutes a week. The example also runs on Postgres. See [Under load](examples/memberships/README.md#under-load) (#694).
 
 ### `afora.json`

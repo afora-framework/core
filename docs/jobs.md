@@ -157,7 +157,7 @@ A [scoped repository](repositories.md#tenants) then reads and writes in the proj
 
 ## Failing
 
-After `maxAttempts` the job is dead: it is logged as an error and stays stored, with its last error. `app.deliveries.retry(id)` runs it again, with all its attempts, and `app.deliveries.discard(id)` lets it go. A job that can never succeed throws `DeliveryRejected`, and is dead at once. See [Failing](deliveries.md#failing).
+After `maxAttempts` the job is dead: an application with a [`log`](logging.md) logs it as an error (without one nothing is written), and it stays stored, with its last error. `app.deliveries.retry(id)` runs it again, with all its attempts, and `app.deliveries.discard(id)` lets it go. A job that can never succeed throws `DeliveryRejected`, and is dead at once. See [Failing](deliveries.md#failing).
 
 A key is taken for as long as its job is stored: `retention` days after it is done, and until `discard` when it is dead. Keys are global to the application: with [tenants](repositories.md#tenants), make the tenant a part of them.
 

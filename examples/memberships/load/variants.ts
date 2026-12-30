@@ -41,6 +41,7 @@ const wrapped =
 	(app: Served): Served => ({
 		outputs: {
 			Live: app.outputs.Live,
+			ProbeApi: app.outputs.ProbeApi,
 			Api: {
 				build: () => {
 					const api = app.outputs.Api.build();

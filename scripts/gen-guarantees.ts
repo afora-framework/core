@@ -3,8 +3,8 @@
  * the tables of docs/guarantees.md. How each check ended is kept in
  * tests/guarantees/results.json, so the page is checked without a server.
  *
- * In memory and SQLite always run. Postgres runs with AFORA_POSTGRES_URL and
- * DynamoDB Local with DYNAMODB_ENDPOINT; what does not run keeps its last
+ * In memory and SQLite always run. Postgres runs with AFORA_POSTGRES_URL,
+ * MySQL with AFORA_MYSQL_URL and DynamoDB Local with DYNAMODB_ENDPOINT; what does not run keeps its last
  * result, with a digest of the checks that gave it: once their code changes,
  * the result is stale and the server is needed. A guarantee that does not hold is never written: the script fails
  * and says what it found.
@@ -71,7 +71,11 @@ const source = digestOfChecks();
  */
 const storesOf = (name: string) =>
 	import(join(root, `packages/${name}/tests/guarantees.ts`));
-const { AFORA_POSTGRES_URL: postgres, DYNAMODB_ENDPOINT: dynamo } = process.env;
+const {
+	AFORA_POSTGRES_URL: postgres,
+	AFORA_MYSQL_URL: mysql,
+	DYNAMODB_ENDPOINT: dynamo,
+} = process.env;
 
 const providers: {
 	readonly id: string;
@@ -98,6 +102,12 @@ const providers: {
 		title: "Postgres 17",
 		needs: { name: "AFORA_POSTGRES_URL", value: postgres },
 		open: async () => (await storesOf("drizzle")).postgresStore(postgres),
+	},
+	{
+		id: "mysql",
+		title: "MySQL 8.4",
+		needs: { name: "AFORA_MYSQL_URL", value: mysql },
+		open: async () => (await storesOf("drizzle")).mysqlStore(mysql),
 	},
 	{
 		id: "dynamodb",
@@ -156,7 +166,7 @@ function cellOf(provider: string, { id, checks, limits }: Guarantee): string {
 	const states = checks.map((one) => next[provider]?.outcomes[id]?.[one.id]);
 	if (states.includes(undefined)) {
 		problems.push(
-			`${provider} has no result for ${id}: run \`bun run docs:guarantees --all\` with both servers.`,
+			`${provider} has no result for ${id}: run \`bun run docs:guarantees --all\` with every server.`,
 		);
 		return "";
 	}

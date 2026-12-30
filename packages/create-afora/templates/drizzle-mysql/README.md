@@ -6,7 +6,7 @@ It takes MySQL 8.0.21 or MariaDB 11.4.5 at least; their support in `@afora/drizz
 
 ```bash
 bun install
-docker run -d -p 3306:3306 -e MYSQL_ROOT_PASSWORD=afora -e MYSQL_DATABASE=app mysql:8.4
+docker run -d -p 127.0.0.1:3306:3306 -e MYSQL_ROOT_PASSWORD=afora -e MYSQL_DATABASE=app mysql:8.4
 echo "DATABASE_URL=mysql://root:afora@127.0.0.1:3306/app" > .env   # Bun reads it
 bun run db:migrate  # applies drizzle/
 bun run test        # the tests of tests/, on the database of DATABASE_URL
@@ -27,7 +27,14 @@ bun run start       # the API on http://localhost:3000
 2. `bun run generate`: writes `src/domain/`, `schema.ts` included.
 3. `bun run db:generate`: drizzle-kit writes a migration for the tables that changed; `bun run db:migrate` applies it. MySQL commits each statement of DDL by itself, so a migration that fails half way is not undone. Read the file before you apply it: one that renames a key searched by its text (`text`) has to be [edited first](https://github.com/afora-framework/core/tree/main/packages/drizzle#mysql-and-mariadb).
 
-`afora schema lock` and `afora schema check` import the application, which reads `DATABASE_URL`: set it (Bun reads `.env`). No server has to run.
+`afora schema lock` and `afora schema check` import the application, which reads `DATABASE_URL`. They do not read `.env`, so give the variable on the command line:
+
+```bash
+DATABASE_URL=mysql://root:afora@127.0.0.1:3306/app bunx --bun afora schema lock src/domain/index.ts#App
+DATABASE_URL=mysql://root:afora@127.0.0.1:3306/app bunx --bun afora schema check src/domain/index.ts#App
+```
+
+No server has to run.
 
 ## Scripts
 
@@ -42,7 +49,7 @@ bun run start       # the API on http://localhost:3000
 
 ## In a container
 
-`docker build -t app .`, then `docker run -p 3000:3000 -e DATABASE_URL=… app`: the image runs on Bun, as a user that is not root. `docker run -e DATABASE_URL=… app bun src/migrate.ts` applies the migrations before the new version takes traffic. `GET /health` says the process is up and `GET /ready` that its providers answer; on SIGTERM the server ends the open requests, stops the application and exits (`SHUTDOWN_TIMEOUT_MS`, 9000 by default). See [Run in a container](https://github.com/afora-framework/core/blob/main/docs/recipes/container.md).
+`docker build -t app .`, then `docker run -p 127.0.0.1:3000:3000 -e DATABASE_URL=… app`: the image runs on Bun, as a user that is not root. `docker run -e DATABASE_URL=… app bun src/migrate.ts` applies the migrations before the new version takes traffic. `GET /health` says the process is up and `GET /ready` that its providers answer; on SIGTERM the server ends the open requests, stops the application and exits (`SHUTDOWN_TIMEOUT_MS`, 9000 by default). See [Run in a container](https://github.com/afora-framework/core/blob/main/docs/recipes/container.md).
 
 ## Next
 

@@ -7,7 +7,7 @@ What afora defends an application against, what it leaves to it, and the test be
 - **Defended** is one claim, with the declaration that turns it on. It says what its test asserts and no more.
 - **Proof** is a test, or "not proven by a test here".
 - **Negative control** is the careless variant of a guarantee: the same operation written without the defence, which the check must find broken. "none" means the proof shows the defence refusing, and nothing shows that the test would fail without it.
-- A guarantee (a proof in `src/testing/guarantees/`) is run in memory by [`guarantees.test.ts`](../src/testing/guarantees.test.ts), and on SQLite, Postgres and DynamoDB Local by the run behind [Guarantees](guarantees.md), except where [Guarantees](guarantees.md) says a provider does not offer it. The last two need a server. The other tests cited here run without one.
+- A guarantee (a proof in `src/testing/guarantees/`) is run in memory by [`guarantees.test.ts`](../src/testing/guarantees.test.ts), and on SQLite, Postgres 17, MySQL 8.4 and DynamoDB Local by the run behind [Guarantees](guarantees.md), except where [Guarantees](guarantees.md) says a provider does not offer it. MariaDB 11.8 runs them in [`guarantees.test.ts` of `@afora/drizzle`](../packages/drizzle/tests/guarantees.test.ts). Postgres, MySQL, MariaDB and DynamoDB need a server. The other tests cited here run without one.
 - A part marked experimental may change in any release: see [API tiers](api-tiers.md).
 
 ## Boundaries

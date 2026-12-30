@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The `docker run` commands of the templates, and those `create-afora` prints, publish their ports on 127.0.0.1 (#893).
 - The template `drizzle` takes `--database mysql`, and a terminal asks for it: the project on MySQL or MariaDB, experimental (#681).
 
 ## 27.2.0-beta.7 — 2026-12-28

@@ -53,7 +53,7 @@ export const TEMPLATES: readonly Template[] = [
 					pt: "MySQL ou MariaDB (experimental)",
 				},
 				before: (pm) => [
-					"docker run -d -p 3306:3306 -e MYSQL_ROOT_PASSWORD=afora -e MYSQL_DATABASE=app mysql:8.4",
+					"docker run -d -p 127.0.0.1:3306:3306 -e MYSQL_ROOT_PASSWORD=afora -e MYSQL_DATABASE=app mysql:8.4",
 					'echo "DATABASE_URL=mysql://root:afora@127.0.0.1:3306/app" > .env',
 					`${pm} run db:migrate`,
 				],
@@ -67,7 +67,7 @@ export const TEMPLATES: readonly Template[] = [
 			pt: "uma tabela DynamoDB, DynamoDB Local no desenvolvimento",
 		},
 		before: (pm) => [
-			"docker run -d -p 8000:8000 amazon/dynamodb-local",
+			"docker run -d -p 127.0.0.1:8000:8000 amazon/dynamodb-local",
 			`${pm} run db:create`,
 		],
 	},

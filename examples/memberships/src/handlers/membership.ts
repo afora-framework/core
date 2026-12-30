@@ -1,6 +1,6 @@
 import { MembershipBase, MembershipEvents } from "../domain/membership.entity";
 
-/** How long a member keeps the newsletter after a renewal was not paid. */
+/** How long a member keeps the newsletter after they stop paying. */
 const GRACE = 7 * 86_400_000;
 
 /** When a paid membership that cannot be applied in full is asked about again. */
@@ -38,7 +38,12 @@ export class Membership extends MembershipBase {
 			else this.stillPaid(answer, now);
 		} else if (this.status === "ended") return true;
 		else if (answer.status === "cancelled" || this.lapsed(now)) this.end();
-		else if (answer.status === "past_due" && this.status === "active") {
+		// Only an `active` one gets here as `incomplete` with a grace to give: it
+		// was paused. A first payment still to go through leaves it `pending`.
+		else if (
+			(answer.status === "past_due" || answer.status === "incomplete") &&
+			this.status === "active"
+		) {
 			this.change.status("grace");
 			this.change.graceUntil(new Date(now.getTime() + GRACE).toISOString());
 			this.emit(MembershipEvents.graceStarted);

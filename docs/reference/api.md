@@ -1734,8 +1734,8 @@ output answers it as invalid input.
 *const* · tier: stable · `import { InvalidRepositoryQuery } from "@afora/core"`
 
 A query contains unsupported keys, ordering or pagination. One with
-`issues` names the values of a write that the store cannot hold, so an
-output answers it as invalid input.
+`issues` names the values that the store cannot hold, so an output answers
+it as invalid input (400). One without `issues` is a fault of the code (500).
 
 ### InvalidSchemaMigration
 
@@ -10872,9 +10872,11 @@ Experimental.
 What afora states and a provider has a part in, each with the checks that
 try it: `guaranteesContract` and `runGuarantees` run them, and
 `docs/guarantees.md` shows how they end on each provider. A guarantee is
-added to the list of its file: what is stored (`storage.ts`), what a
+added to the list of its file: what is stored (`storage.ts`), what is
+sold (`stock.ts`), what a
 query gives (`queries.ts`), what runs
-once or later (`calls.ts`, `webhooks.ts`), who comes in (`accounts.ts`), what a password and an email hold to
+once or later (`calls.ts`, `webhooks.ts`), who comes in (`accounts.ts`), who
+takes a seat (`seats.ts`), what a password and an email hold to
 (`credentials.ts`), and a second factor (`factors.ts`), what is answered
 (`answers.ts`). Experimental.
 

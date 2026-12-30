@@ -6,13 +6,20 @@
 import type { Database } from "bun:sqlite";
 import { desc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sqlite";
+import type { SQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";
 import { type Context, Hono } from "hono";
 import { verify } from "hono/jwt";
 import { tablesFor } from "../src/schema.ts";
 import { draft, invalid, page, problem } from "./hand-refusals.ts";
 
-// biome-ignore lint/suspicious/noExplicitAny: the columns of the shared tables
-const { Plan, Membership, Edition } = tablesFor("sqlite") as any;
+/** A shared table, with the columns the routes name. */
+type Table<Column extends string> = SQLiteTable & Record<Column, SQLiteColumn>;
+
+const { Plan, Membership, Edition } = tablesFor("sqlite") as unknown as {
+	Plan: Table<"createdAt">;
+	Membership: Table<"id">;
+	Edition: Table<"id">;
+};
 
 /** The declared keys of a row that hold a value, so that no other is sent. */
 const only = (row: Record<string, unknown>, keys: readonly string[]) =>

@@ -365,7 +365,7 @@ export const providers = [
 `bun run test:dynamodb` runs `providerContract` against DynamoDB Local, with a fresh table per case, plus repository-level tests and unit tests of the encoding, the error mapping and the retries. The contract also runs on a DynamoDB in memory that evaluates the expressions the provider writes. Without `DYNAMODB_ENDPOINT`, the tests that need DynamoDB Local are skipped with a message:
 
 ```bash
-docker run --rm -p 8000:8000 amazon/dynamodb-local
+docker run --rm -p 127.0.0.1:8000:8000 amazon/dynamodb-local
 DYNAMODB_ENDPOINT=http://localhost:8000 bun run test:dynamodb
 ```
 
