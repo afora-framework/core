@@ -12,6 +12,13 @@
 - **`afora check` warns (`change_key_left_out`)** about a key in `change` that its plugin does not open to change. It is left out of the generated code, as before.
 - **`lambdaQueueHandler` is in `@afora/lambda/queue`,** with `LambdaQueueHandler`, `QueueApp`, `SqsEvent` and `SqsBatchResponse`, and `@afora/lambda` no longer exports them. It was in the 27.2 betas only, and stays experimental. Migration: change the import to `@afora/lambda/queue`. See [what it takes to be stable](packages/lambda/README.md#what-it-takes-to-be-stable) (#680).
 
+### What runs where
+
+- [`docs/support.md`](docs/support.md) says which capability each provider has and which feature ran on each runtime, generated from the contract kits and the check of each runtime (`bun run docs:support`) (#692).
+- `recordedRunner` in `@afora/core/testing`, experimental: it records how each case of a kit ended and how many assertions it made (#692).
+- Cases of `providerContract` that stopped at a capability after asserting are now cases of their own, so a provider may see more of them. What they assert is the same (#692).
+- `afora check --target <targets>` lists what `afora.json` declares that a provider or a runtime does not offer (`unsupported_on_target`), warns of what has no run, and reads the report a package publishes in `"afora": { "support": "./support.json" }` (#692).
+
 ### Repositories
 
 - **`report`, a standard use case,** experimental: what `aggregate` gives of the entities the caller may list, `{ items }`, with `where`, `filter` and `owner` as `list`. See [Report](docs/std-use-cases.md#report) (#663).

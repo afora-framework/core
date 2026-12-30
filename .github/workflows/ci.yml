@@ -141,6 +141,8 @@ jobs:
       - run: bun run docs:coverage
       # docs/guarantees.md is what the run gives, in memory and on SQLite (every provider: guarantees.yml)
       - run: bun run docs:guarantees:check
+      # docs/support.md is what tests/support/results.json gives (the runs: guarantees.yml)
+      - run: bun run docs:support:check
       # the badges, the Level column and the codegen data are what packages/maturity.json gives
       - run: bun run docs:maturity:check
       # the table of supported versions is what the dated releases of CHANGELOG.md give

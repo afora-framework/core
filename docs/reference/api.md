@@ -10422,7 +10422,7 @@ const { name } = await Greet.run({ name: "Ana" });
 
 ## @afora/core/testing
 
-Tier: testing. 58 exports.
+Tier: testing. 61 exports.
 
 ### ClockSpan
 
@@ -10601,6 +10601,20 @@ An event as {@link eventsOf} gives it: its `name`, the `topic` it was
 published to (only for a publisher), and as its `payload` the one it
 declares, else the entity it carries (the instance for an entity, its JSON
 for a publisher).
+
+### RecordedCase
+
+*interface* · tier: testing · `import type { RecordedCase } from "@afora/core/testing"`
+
+How one case of a kit ended. `assertions` counts the calls of `expect` it
+made: one that passed with none was not tried, as a kit returns early from
+what a provider does not take.
+
+### RecordedReport
+
+*interface* · tier: testing · `import type { RecordedReport } from "@afora/core/testing"`
+
+The cases of a run of a kit.
 
 ### Sequence
 
@@ -11010,6 +11024,14 @@ propertyContract({ describe, it, expect }, Sku, {
 Registers the behavior every `IRepositoryProvider` v2 must have. Pass the
 `describe`, `it` and `expect` of your runner and a factory of fresh, empty
 providers (called once per case).
+
+### recordedRunner
+
+*function* · tier: testing · `import { recordedRunner } from "@afora/core/testing"`
+
+A runner to give to a kit in place of `runner`, which records how each case
+ended. `report()` is read after the cases ran, in an `afterAll`, for
+instance. The cases of a runner run one at a time.
 
 ### runGuarantees
 

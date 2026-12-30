@@ -69,6 +69,7 @@ assert.match(first, /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-/);
 assert.ok(first < second);
 
 // password: native argon2 needs Node >= 24.7
+let nativeArgon2 = false;
 let hash = Password.demo().value;
 try {
 	const password = await Password.hash("Str0ng!pass");
@@ -78,6 +79,7 @@ try {
 	assert.equal(await password.verify("wrong"), false);
 	assert.equal(password.verifySync("Str0ng!pass"), true);
 	console.log("password: native argon2 used");
+	nativeArgon2 = true;
 } catch (error) {
 	assert.ok(error instanceof PasswordHasherRequired);
 	console.log("password: native argon2 missing, explicit exception thrown");
@@ -682,3 +684,26 @@ assert.equal(kept.toJSON().document, MASK);
 await clinic.stop();
 
 console.log(`smoke ok on node ${process.version}`);
+
+// What ran, for the runtime table of docs/support.md (scripts/gen-support.ts).
+// Every check above threw if it failed.
+if (process.env.AFORA_SUPPORT_DIR) {
+	const { writeFileSync } = await import("node:fs");
+	const { join } = await import("node:path");
+	const checked = [
+		"records",
+		...(nativeArgon2 ? ["passwords"] : []),
+		"steps",
+		"client",
+		"routes",
+		"jwt",
+		"uploads",
+		"webhooks",
+		"encryption",
+		"cli",
+	];
+	writeFileSync(
+		join(process.env.AFORA_SUPPORT_DIR, "node.json"),
+		JSON.stringify({ version: process.versions.node, checked }),
+	);
+}

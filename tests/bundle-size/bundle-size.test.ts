@@ -193,3 +193,11 @@ test("an HTTP output with no document has no byte of the sitemap or the feed (#6
 		sites.bytesOf(/core[\\/]output[\\/](sitemap|feed|site-document)\./),
 	).toBeGreaterThan(0);
 });
+
+test("the client entry bundles for the browser (#692)", async () => {
+	const client = await bundle(
+		`export * from ${JSON.stringify(join(root, "dist/client.js"))};
+`,
+	);
+	expect(client.gzip).toBeGreaterThan(0);
+});

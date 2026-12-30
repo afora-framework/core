@@ -33,6 +33,7 @@ import {
 	text,
 	uniqueIndex,
 } from "drizzle-orm/sqlite-core";
+import { recorded } from "../../../tests/support/record";
 import {
 	type DrizzleProvider,
 	drizzleCatalogOf,
@@ -136,7 +137,7 @@ function contractDatabase() {
 
 // It takes the declared index and leaves the plan to the database.
 providerContract(
-	{ describe, it, expect },
+	recorded("sqlite", { describe, it, expect }),
 	() => drizzleProvider(contractDatabase()),
 	{ indexes: true },
 );
@@ -1105,7 +1106,7 @@ function derivedContractDatabase() {
 
 describe("over tables derived by drizzleTableOf", () => {
 	providerContract(
-		{ describe, it, expect },
+		recorded("sqlite", { describe, it, expect }),
 		() =>
 			drizzleProvider({ ...derivedContractDatabase(), migrations: "apply" }),
 		{ indexes: true },

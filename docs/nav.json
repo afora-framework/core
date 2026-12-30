@@ -158,6 +158,11 @@
 					"type": "guide"
 				},
 				{
+					"title": "What runs where",
+					"path": "docs/support.md",
+					"type": "reference"
+				},
+				{
 					"title": "Known limits",
 					"path": "docs/limits.md",
 					"type": "reference"

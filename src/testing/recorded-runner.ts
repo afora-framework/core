@@ -59,16 +59,19 @@ export function recordedRunner(runner: ContractRunner): {
 				};
 				cases.push(entry);
 				runner.it(name, async () => {
+					// One still running passed its time: what it asserts from here
+					// on cannot be told apart, so neither is trusted as holding.
+					if (running) running.state = "failed";
 					running = entry;
 					entry.assertions = 0;
 					try {
 						await body();
-						entry.state = "passed";
+						if (running === entry) entry.state = "passed";
 					} catch (error) {
 						entry.state = "failed";
 						throw error;
 					} finally {
-						running = undefined;
+						if (running === entry) running = undefined;
 					}
 				});
 			},

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { recorded } from "../../tests/support/record";
 import type {
 	IRepositoryProvider,
 	RepositoryContext,
@@ -201,7 +202,8 @@ function referenceProvider(): IRepositoryProvider {
 providerContract({ describe, it, expect }, referenceProvider);
 describe("inMemoryProvider", () => {
 	// It ignores indexes, so an indexed query answers as the scan does.
-	providerContract({ describe, it, expect }, () => inMemoryProvider(), {
+	const runner = recorded("memory", { describe, it, expect });
+	providerContract(runner, () => inMemoryProvider(), {
 		indexes: true,
 	});
 });

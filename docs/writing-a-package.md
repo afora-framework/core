@@ -234,6 +234,30 @@ A formula that requires `tenant` needs the `repository` of its case, one with a 
 - Do not import a Node or Bun API at load if the package says it runs on Workers or in a browser.
 - Run the kit of your kind against the lowest core you accept and against `@afora/core@next`.
 
+## What your adapter supports
+
+`check --target <name>` can answer for your adapter too. Run the kit through `recordedRunner` of `@afora/core/testing` (experimental), write its report with a `name` and a `source` (what was run, such as your version), and name the file in the `"afora"` field:
+
+<!-- docs:code skip: needs your provider -->
+```ts
+import { writeFileSync } from "node:fs";
+import { providerContract, recordedRunner } from "@afora/core/testing";
+import { afterAll, describe, expect, it } from "bun:test";
+
+const recorded = recordedRunner({ describe, it, expect });
+providerContract(recorded.runner, () => myProvider());
+afterAll(() => {
+	const report = { name: "mystore", source: "1.0.0", ...recorded.report() };
+	writeFileSync("support.json", JSON.stringify(report));
+});
+```
+
+```json
+{ "afora": { "support": "./support.json" } }
+```
+
+Put `support.json` in the `files` of your package. An application that depends on it can then run `afora check --target mystore`, and the message names your package: it is your word, which afora does not check. A case with no assertion counts as not offered. A report with the name of an adapter of afora, or with a case or a state afora does not know, is refused.
+
 ## Naming
 
 `@afora/*` is the scope of this repository. A community package is `afora-<kind>-<name>` (`afora-provider-mongodb`, `afora-sink-koa`) or `@<scope>/afora-<name>`. The names inside the package's catalog are short and in lower camel case, as `drizzle`, `hono` and `inMemory` are.

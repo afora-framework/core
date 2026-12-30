@@ -35,6 +35,7 @@ import { drizzle as proxy } from "drizzle-orm/mysql-proxy";
 import { drizzle } from "drizzle-orm/mysql2";
 import { sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { createConnection, createPool, type Pool } from "mysql2/promise";
+import { recorded } from "../../../tests/support/record";
 import {
 	lockWait,
 	MYSQL_SERVERS,
@@ -442,16 +443,21 @@ for (const { name: server, url } of MYSQL_SERVERS) {
 			]);
 		});
 
-		providerContract({ describe, expect, it }, async () => {
-			await empty();
-			await scratch.pool.query("drop table if exists afora_migrations");
-			return drizzleProvider({
-				db: drizzle(scratch.pool),
-				tables: contractTables(),
-				// The journal and the cases of encrypted keys go through `app.migrate`.
-				migrations: "apply",
-			});
-		});
+		providerContract(
+			recorded(server.toLowerCase(), { describe, expect, it }),
+			async () => {
+				await empty();
+				await scratch.pool.query("drop table if exists afora_migrations");
+				return drizzleProvider({
+					db: drizzle(scratch.pool),
+					tables: contractTables(),
+					// The journal and the cases of encrypted keys go through `app.migrate`.
+					migrations: "apply",
+				});
+			},
+			// Takes the declared index and leaves the plan to the server.
+			{ indexes: true },
+		);
 
 		it("refuses a single connection, a loose sql_mode, NO_BACKSLASH_ESCAPES (#681)", async () => {
 			const tables = contractTables();

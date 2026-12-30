@@ -11742,6 +11742,12 @@ exports[`testing entry (contract) 1`] = `
   "RaisedEvent": [
     "export interface RaisedEvent { readonly name: string; readonly topic?: string; readonly payload: unknown; }",
   ],
+  "RecordedCase": [
+    "export interface RecordedCase { readonly path: string; readonly state: "passed" | "failed" | "not-run"; readonly assertions: number; }",
+  ],
+  "RecordedReport": [
+    "export interface RecordedReport { readonly kit: string; readonly cases: readonly RecordedCase[]; }",
+  ],
   "Sequence": [
     "export interface Sequence<Value> { readonly [SequenceBrand]: (n: number) => Value; }",
   ],
@@ -11810,6 +11816,9 @@ exports[`testing entry (contract) 1`] = `
   ],
   "providerContract": [
     "export declare function providerContract(runner: ContractRunner, makeProvider: () => IRepositoryProvider | Promise<IRepositoryProvider>, options?: ProviderContractOptions): void;",
+  ],
+  "recordedRunner": [
+    "export declare function recordedRunner(runner: ContractRunner): { readonly runner: ContractRunner; report(): RecordedReport; };",
   ],
   "runGuarantees": [
     "export declare function runGuarantees(makeProvider: MakeProvider, options?: GuaranteesOptions): Promise<GuaranteeReport[]>;",

@@ -50,6 +50,61 @@ describe("recordedRunner", () => {
 		});
 	});
 
+	it("a case still running when the next starts is not told as holding (#692)", async () => {
+		const bodies: (() => unknown)[] = [];
+		const recorded = recordedRunner({
+			describe: (_, body) => body(),
+			it: (_, body) => {
+				bodies.push(body);
+			},
+			expect,
+		});
+		let release = () => {};
+		recorded.runner.it(
+			"slow",
+			() =>
+				new Promise<void>((resolve) => {
+					release = resolve;
+				}),
+		);
+		recorded.runner.it("next", () => {
+			recorded.runner.expect(1).toBe(1);
+		});
+		const slow = bodies[0]?.();
+		await bodies[1]?.();
+		release();
+		await slow;
+		expect(recorded.report().cases.map(({ state }) => state)).toEqual([
+			"failed",
+			"passed",
+		]);
+	});
+
+	describe("on a provider without increment", () => {
+		const recorded = recordedRunner({ describe, it, expect });
+		providerContract(recorded.runner, () => {
+			const provider = inMemoryProvider();
+			return Object.assign(Object.create(provider), {
+				capabilities: { ...provider.capabilities, atomic: false },
+			});
+		});
+
+		it("a case that stops at a capability after asserting is not holding (#692)", () => {
+			const states = new Map(
+				recorded
+					.report()
+					.cases.map(({ path, assertions }) => [path, assertions]),
+			);
+			const kit = "provider contract > encrypted keys > ";
+			expect(
+				states.get(`${kit}increment encrypts what it sets and creates`),
+			).toBe(0);
+			expect(states.get(`${kit}patch encrypts what it writes`)).toBeGreaterThan(
+				0,
+			);
+		});
+	});
+
 	describe("on memory", () => {
 		const recorded = recordedRunner({ describe, it, expect });
 		providerContract(recorded.runner, () => inMemoryProvider(), {
