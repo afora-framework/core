@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SUPPORT_CASES } from "../src/support-data";
 import { columnOf, discoverSupport, targetsOf } from "../src/target";
+import { run } from "./project";
 
 const spec = {
 	version: 1,
@@ -54,6 +55,59 @@ const report = (cases: unknown[], name = "acme") => ({
 });
 
 describe("check --target", () => {
+	test.each([
+		[
+			"the unique list of the entity",
+			{ fields: { code: "string" }, unique: ["code"] },
+		],
+		["a slug", { fields: { code: "slug" } }],
+	])(
+		"check refuses a patch of a key unique by %s on dynamodb (#692)",
+		async (_, order) => {
+			const root = await mkdtemp(join(tmpdir(), "afora-target-"));
+			folders.push(root);
+			await writeFile(
+				join(root, "afora.json"),
+				JSON.stringify({
+					version: 1,
+					entities: { Order: { ...order, change: ["code"] } },
+					repositories: { Orders: { entity: "Order" } },
+					useCases: {
+						Rename: {
+							input: { id: "uuid", code: "string" },
+							repositories: ["Orders"],
+							response: { id: "uuid" },
+							implementation: {
+								steps: [
+									{
+										patch: "Orders",
+										id: "$input.id",
+										set: { code: "$input.code" },
+										as: "order",
+									},
+									{ return: { id: "$input.id" } },
+								],
+							},
+						},
+					},
+				}),
+			);
+			const cli = join(import.meta.dir, "../src/cli.ts");
+			const checked = await run(
+				root,
+				"bun",
+				cli,
+				"check",
+				"--target",
+				"dynamodb",
+			);
+			expect(checked.output).toContain(
+				"`patch` of a unique key is not offered",
+			);
+			expect(checked.code).toBe(1);
+		},
+	);
+
 	test("transaction: true against dynamodb gets that line with its page (#692)", () => {
 		const { issues } = targetsOf(spec, ["dynamodb"]);
 		expect(issues).toEqual([
@@ -148,8 +202,9 @@ describe("check --target reads what the spec derives", () => {
 				fields: {
 					total: "number",
 					contains: "string",
-					code: { type: "string", unique: true },
+					code: "string",
 				},
+				unique: ["code"],
 			},
 		},
 	};

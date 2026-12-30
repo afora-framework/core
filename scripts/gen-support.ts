@@ -59,8 +59,42 @@ export interface Kept {
 	/** Of the code that gave the result. */
 	readonly source: string;
 	readonly cases: Readonly<Record<string, CaseState>>;
+	/** For a row of {@link VERSIONED}: the Node and the code that ran it. */
+	readonly on?: Readonly<Record<string, { node: string; source: string }>>;
 }
 export type Results = Record<string, Kept>;
+
+/**
+ * What to keep of a run. A row this Node cannot run keeps what a newer one
+ * recorded, with the version and the code of that run.
+ */
+export function heldOn(
+	column: string,
+	cases: Kept["cases"],
+	previous: Kept | undefined,
+	source: string,
+	node: string,
+): Kept {
+	const kept = { ...cases };
+	const on: Record<string, { node: string; source: string }> = {};
+	for (const id of VERSIONED[column] ?? []) {
+		if (kept[id]) {
+			on[id] = { node, source };
+			continue;
+		}
+		const held = previous?.cases[id];
+		const ran = previous?.on?.[id];
+		if (held && ran) {
+			kept[id] = held;
+			on[id] = ran;
+		}
+	}
+	return {
+		source,
+		cases: kept,
+		...(Object.keys(on).length > 0 ? { on } : {}),
+	};
+}
 
 /** Every case the kits register, whatever a provider takes. */
 export function kitPaths(): string[] {
@@ -89,14 +123,29 @@ const SERVICE_KITS: Readonly<Record<string, (runner: ContractRunner) => void>> =
 				create: () => ({}) as never,
 				received: () => undefined,
 			}),
+		// Every capability of the gateway in memory, so each case of it is listed.
+		payments: (runner) => {
+			const kit = require("../packages/payments/src/testing");
+			kit.paymentGatewayContract(runner, {
+				create: () => kit.memoryGateway(),
+				settle: () => {},
+				completeCheckout: () => "",
+				subscription: { plan: "plan", customer: "customer" },
+			});
+		},
 	};
 
 /** The kit names its suite after the implementation: the rows do not. */
 export const unnamed = (service: string, path: string) =>
-	path.replace(
-		/^(?:.*? > )?service contract(?: \(.*?\))? > /,
-		`${service} contract > `,
-	);
+	path
+		.replace(
+			/^(?:.*? > )?service contract(?: \(.*?\))? > /,
+			`${service} contract > `,
+		)
+		.replace(
+			/^payment gateway contract(?: \(.*?\))?: /,
+			`${service} contract > `,
+		);
 
 /** The cases of the kit of a service. */
 export function servicePaths(service: string): string[] {
@@ -249,6 +298,7 @@ const SOURCES: Readonly<
 	"storage-s3": [["src/testing", "packages/storage/src"]],
 	"mail-memory": [["src/testing", "packages/mail/src"]],
 	"mail-smtp": [["src/testing", "packages/mail/src"]],
+	"payments-memory": [["src/testing", "packages/payments/src"]],
 };
 
 /** The image of the server of each column, as the job that reruns it pins it. */
@@ -384,7 +434,11 @@ export function render(
 						? { state: "fails" }
 						: { state: "not run" };
 			tell(id, one.id, cell, file);
-			return file === "" ? "not run" : text(id, cell, file);
+			if (file === "") return "not run";
+			const ran = results[id]?.on?.[one.id];
+			if (!ran || cell.state === "not run") return text(id, cell, file);
+			const old = ran.source === sources[id] ? "" : " (stale)";
+			return `${text(id, cell, file).replace(" (stale)", "")} on Node ${ran.node}${old}`;
 		}),
 	]);
 
@@ -432,14 +486,14 @@ export function render(
 					rows,
 				),
 				...(why.length > 0 ? ["", ...why.sort()] : []),
+				...(service.note ? ["", service.note] : []),
 			];
 		});
-	const listed = new Intl.ListFormat("en-GB").format(NO_ROWS);
 
 	const block = [
 		START,
 		"",
-		`No row yet for ${listed}: their contract kits are not recorded, so this page says nothing of what runs there.`,
+		NO_ROWS,
 		"",
 		"## By provider",
 		"",
@@ -560,6 +614,11 @@ const KIT_RUNS = [
 		files: ["tests/memory.test.ts", "tests/smtp-integration.test.ts"],
 		adapters: ["mail-memory", "mail-smtp"],
 	},
+	{
+		cwd: "packages/payments",
+		files: ["tests/memory.test.ts"],
+		adapters: ["payments-memory"],
+	},
 ] as const;
 
 const NEEDS: Readonly<Record<string, string | undefined>> = {
@@ -574,6 +633,7 @@ const NEEDS: Readonly<Record<string, string | undefined>> = {
 	"storage-s3": "STORAGE_INTEGRATION",
 	"mail-memory": undefined,
 	"mail-smtp": "MAIL_INTEGRATION",
+	"payments-memory": undefined,
 };
 
 /** Run by the job of their package, with its server: `--all` does not ask for them. */
@@ -600,7 +660,7 @@ export async function runKits(
 				"--timeout",
 				"180000",
 				"-t",
-				"provider contract|delivery contract|idempotent operations|service contract",
+				"provider contract|delivery contract|idempotent operations|service contract|webhook signatures",
 				...files,
 			],
 			join(root, cwd),
@@ -809,6 +869,13 @@ async function checkOnly(only: string, results: Results): Promise<number> {
 	}
 }
 
+/** The major and minor of the `node` that runs the smoke check. */
+const nodeVersion = () =>
+	Bun.spawnSync(["node", "--version"])
+		.stdout.toString()
+		.trim()
+		.replace(/^v(\d+\.\d+).*$/, "$1");
+
 async function main(argv: readonly string[]): Promise<number> {
 	const flags = new Set(argv);
 	const [check, all] = [flags.has("--check"), flags.has("--all")];
@@ -853,18 +920,18 @@ async function main(argv: readonly string[]): Promise<number> {
 				...kits.cases,
 				...runtimes.cases,
 			})) {
-				const kept: Record<string, CaseState> = { ...cases };
 				if (Object.keys(cases).length === 0) {
 					problems.push(`${column} was asked and no case of it ran.`);
 					continue;
 				}
 				problems.push(...failuresOf(column, cases));
-				// What this Node cannot run keeps what a newer one recorded.
-				for (const id of VERSIONED[column] ?? []) {
-					const held = results[column]?.cases[id];
-					if (held && !kept[id]) kept[id] = held;
-				}
-				next[column] = { source: sources[column] as string, cases: kept };
+				next[column] = heldOn(
+					column,
+					cases,
+					results[column],
+					sources[column] as string,
+					VERSIONED[column] ? nodeVersion() : "",
+				);
 			}
 		} finally {
 			rmSync(folder, { recursive: true, force: true });

@@ -305,6 +305,8 @@ export interface Service {
 	readonly title: string;
 	readonly rows: readonly Row[];
 	readonly columns: readonly { readonly id: string; readonly title: string }[];
+	/** Said under the table. */
+	readonly note?: string;
 	readonly notOffered: Readonly<
 		Record<string, Readonly<Record<string, Reason>>>
 	>;
@@ -315,6 +317,9 @@ const storage = (id: string, title: string, cases: RegExp) =>
 
 const mail = (id: string, title: string, cases: RegExp) =>
 	row(id, title, cases, "packages/mail/src/testing.ts");
+
+const payments = (id: string, title: string, cases: RegExp) =>
+	row(id, title, cases, "packages/payments/src/contract.ts");
 
 const noUrl: Reason = {
 	reason: "it gives no URL to upload to",
@@ -378,7 +383,45 @@ export const SERVICES: readonly Service[] = [
 		],
 		notOffered: {},
 	},
+	{
+		id: "payments",
+		title: "Payments",
+		rows: [
+			payments(
+				"webhooks",
+				"Webhooks and their signatures",
+				/> (webhook signatures|a webhook|an event delivered twice)/,
+			),
+			payments("portal", "Customer portal", /> (a )?customerPortal/),
+			payments(
+				"checkout",
+				"Subscription checkout",
+				/> (a |a completed )?subscriptionCheckout/,
+			),
+			payments(
+				"subscriptions",
+				"Subscriptions",
+				/> (subscribe|findSubscription|changeSubscription)/,
+			),
+			payments("refund", "Refunds", /refund/),
+			payments("capture", "Capture", /captur/),
+			payments(
+				"charge",
+				"Charge and find a payment",
+				/> (charge |find |a charge of a method|an amount|Pix in)/,
+			),
+			payments("service", "The rules of a service", /^payments contract > /),
+		],
+		columns: [
+			{ id: "payments-memory", title: "In memory" },
+			{ id: "payments-stripe", title: "Stripe (test mode)" },
+			{ id: "payments-api-pix", title: "API Pix (sandbox)" },
+		],
+		note: "The kit over a gateway needs its secret, which the run that records this page does not have: those columns read not run.",
+		notOffered: {},
+	},
 ];
 
-/** The kits of services that have no table yet. */
-export const NO_ROWS: readonly string[] = ["payments", "hubs"];
+/** The kits of services that have no table yet, said on the page. */
+export const NO_ROWS =
+	"No row yet for hubs: `hubContract` takes no `expect`, so a run could not tell a case that asserted from one that returned early.";

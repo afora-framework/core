@@ -6,6 +6,7 @@ import {
 	cellOf,
 	comparable,
 	digestOf,
+	heldOn,
 	junitCases,
 	kitPaths,
 	mergedCases,
@@ -133,6 +134,18 @@ describe("gen-support", () => {
 		});
 	});
 
+	it("a result kept from a newer Node keeps the version and the code it ran on (#692)", () => {
+		const old = heldOn("node", { passwords: "holds" }, undefined, "a", "24.21");
+		const kept = heldOn("node", {}, old, "b", "22.23");
+		expect(kept.on).toEqual({ passwords: { node: "24.21", source: "a" } });
+		expect(render({ node: kept }, { node: "b" }).block).toContain(
+			"[holds](../scripts/smoke.mjs) on Node 24.21 (stale)",
+		);
+		expect(render({ node: old }, { node: "a" }).block).toContain(
+			"[holds](../scripts/smoke.mjs) on Node 24.21 |",
+		);
+	});
+
 	it("the page says which kits have no row (#692)", () => {
 		expect(render({}, {}).block).toContain("No row yet for");
 	});
@@ -155,7 +168,7 @@ describe("gen-support", () => {
 		expect(block).toContain(
 			"| [not run](../packages/storage/src/contract.ts) |",
 		);
-		expect(block).toContain("No row yet for payments and hubs");
+		expect(block).toContain("No row yet for hubs");
 	});
 
 	it("mail has a row for each case of its kit, under a describe of its own or not (#692)", () => {
@@ -164,6 +177,23 @@ describe("gen-support", () => {
 		expect(
 			unnamed("mail", "STARTTLS > service contract (mail: a) > cases > x"),
 		).toBe("mail contract > cases > x");
+	});
+
+	it("payments has a row for each case, webhook signatures included, and a gateway never run reads not run (#692)", () => {
+		const service = SERVICES.find(({ id }) => id === "payments");
+		const paths = servicePaths("payments");
+		expect(rowsOf(paths, service?.rows ?? []).problems).toEqual([]);
+		expect(paths.some((path) => path.includes("> webhook signatures >"))).toBe(
+			true,
+		);
+		const cases = Object.fromEntries(paths.map((path) => [path, "holds"]));
+		const { block } = render(
+			{ "payments-memory": { source: "a", cases } } as never,
+			{ "payments-memory": "a" },
+		);
+		expect(block).toContain(
+			"| Refunds | [holds](../packages/payments/src/contract.ts) | [not run](../packages/payments/src/contract.ts) |",
+		);
 	});
 
 	it("merges the runs of an adapter, and reads a junit report (#692)", () => {

@@ -1360,6 +1360,12 @@
 			"webhooks": "holds",
 			"encryption": "holds",
 			"cli": "holds"
+		},
+		"on": {
+			"passwords": {
+				"node": "24.21",
+				"source": "2d468fce4e91784e"
+			}
 		}
 	},
 	"bun": {
@@ -1519,6 +1525,58 @@
 			"mail contract > shared > each call to create gives an independent value": "holds",
 			"mail contract > shared > is described by the catalog as \"smtpMail\"": "holds",
 			"mail contract > shared > nothing leaks between two values": "holds"
+		}
+	},
+	"payments-memory": {
+		"source": "dde1fc8621d27b1b",
+		"cases": {
+			"payments contract > cases > Pix in a currency other than BRL is refused (#316)": "holds",
+			"payments contract > cases > a charge of a method it does not take throws PaymentMethodNotSupported (#316)": "holds",
+			"payments contract > cases > a completed subscriptionCheckout gives a subscription with its plan and reference (#557)": "holds",
+			"payments contract > cases > a customerPortal whose returnUrl is not an absolute https: URL is refused (#558)": "holds",
+			"payments contract > cases > a partial refund of a paid payment is kept (card) (#316)": "holds",
+			"payments contract > cases > a partial refund of a paid payment is kept (pix) (#316)": "holds",
+			"payments contract > cases > a refund above what was captured is refused (card) (#316)": "holds",
+			"payments contract > cases > a refund above what was captured is refused (pix) (#316)": "holds",
+			"payments contract > cases > a refund in another currency is refused (card) (#316)": "holds",
+			"payments contract > cases > a refund in another currency is refused (pix) (#316)": "holds",
+			"payments contract > cases > a subscriptionCheckout with a field that is not valid is refused (#557)": "holds",
+			"payments contract > cases > a webhook of subscription.payment_failed gives the subscription (#559)": "holds",
+			"payments contract > cases > a webhook of subscription.started gives the subscription (#559)": "holds",
+			"payments contract > cases > a webhook of subscription.updated gives the subscription (#559)": "holds",
+			"payments contract > cases > a webhook with a good signature gives its event, with the method (#316)": "holds",
+			"payments contract > cases > a whole refund makes the payment refunded, and a stale copy refunds nothing more (card) (#316)": "holds",
+			"payments contract > cases > a whole refund makes the payment refunded, and a stale copy refunds nothing more (pix) (#316)": "holds",
+			"payments contract > cases > an amount that is not a positive integer is refused (#316)": "holds",
+			"payments contract > cases > an authorized payment is captured once, and not above what was authorized (card) (#316)": "holds",
+			"payments contract > cases > an event delivered twice, and two delivered out of order, end in the right state through findSubscription (#559)": "holds",
+			"payments contract > cases > capture (pix) throws PaymentCapabilityMissing (#316)": "holds",
+			"payments contract > cases > changeSubscription moves the subscription to the plan, and keeps the rest (#658)": "holds",
+			"payments contract > cases > changeSubscription of an unknown subscription throws PaymentNotFound (#658)": "holds",
+			"payments contract > cases > charge (card) gives the payment and the instructions of card (#316)": "holds",
+			"payments contract > cases > charge (pix) gives the payment and the instructions of pix (#316)": "holds",
+			"payments contract > cases > customerPortal gives a link for a customer the gateway knows (#558)": "holds",
+			"payments contract > cases > customerPortal of an unknown customer throws PaymentCustomerNotFound (#558)": "holds",
+			"payments contract > cases > find (card) gives the payment charged (#316)": "holds",
+			"payments contract > cases > find (card) gives the payment of the id asked for, not another (#316)": "holds",
+			"payments contract > cases > find (pix) gives the payment charged (#316)": "holds",
+			"payments contract > cases > find (pix) gives the payment of the id asked for, not another (#316)": "holds",
+			"payments contract > cases > find of an unknown payment throws PaymentNotFound (#316)": "holds",
+			"payments contract > cases > findSubscription gives the subscription of the id asked for, and its cancellation (#559)": "holds",
+			"payments contract > cases > findSubscription of an unknown subscription throws PaymentNotFound (#559)": "holds",
+			"payments contract > cases > part of an authorized payment is captured (card) (#316)": "holds",
+			"payments contract > cases > subscribe, then cancel (#316)": "holds",
+			"payments contract > cases > subscriptionCheckout gives a page of its own, for a new customer and for a known one (#557)": "holds",
+			"payments contract > cases > two whole refunds at once refund the captured amount once (card) (#316)": "holds",
+			"payments contract > cases > two whole refunds at once refund the captured amount once (pix) (#316)": "holds",
+			"payments contract > shared > an error it throws is an Exception of the layer \"service\"": "holds",
+			"payments contract > shared > create gives a value, sync or async": "holds",
+			"payments contract > shared > each call to create gives an independent value": "holds",
+			"payments contract > shared > nothing leaks between two values": "holds",
+			"payments contract > webhook signatures > InvalidWebhookSignature is the exception of @afora/core (#316)": "holds",
+			"payments contract > webhook signatures > a bad signature throws InvalidWebhookSignature (#316)": "holds",
+			"payments contract > webhook signatures > a modified body throws InvalidWebhookSignature (#316)": "holds",
+			"payments contract > webhook signatures > a stale timestamp throws InvalidWebhookSignature (#316)": "holds"
 		}
 	}
 }
