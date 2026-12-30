@@ -127,6 +127,7 @@ export function mysqlChecksOf(
 		if (found === undefined) return;
 		const { collationOf, typeOf } = found;
 		for (const column of Object.values(mapping.columns)) {
+			if (!mapping.dialect.holdsDates?.(column)) continue;
 			const name = columnNameOf(column, settings.dialect);
 			const type = typeOf(name);
 			if (

@@ -142,7 +142,7 @@ for (const { name: server, url } of MYSQL_SERVERS) {
 			))
 				await scratch.pool.query(statement);
 			await scratch.pool.query(
-				"create table dated (id varchar(255) collate utf8mb4_0900_bin primary key, name datetime)",
+				"create table dated (id varchar(255) collate utf8mb4_0900_bin primary key, name datetime(3))",
 			);
 			await scratch.pool.query(
 				"create table loose_note (id varchar(255) collate utf8mb4_0900_bin primary key, name varchar(100) collate utf8mb4_general_ci)",
@@ -274,7 +274,7 @@ for (const { name: server, url } of MYSQL_SERVERS) {
 				tables: {
 					Note: mysqlTable("dated", {
 						id: varchar("id", { length: 255 }).primaryKey(),
-						name: datetime("name"),
+						name: datetime("name", { fsp: 3 }),
 					}),
 				},
 			});
