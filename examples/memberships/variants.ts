@@ -220,6 +220,22 @@ export const VARIANTS: readonly Variant[] = [
 		},
 	},
 	{
+		name: "gateway adapter that calls a paused subscription paid",
+		fails: "unpaid",
+		open: () =>
+			worldOf({
+				around: (gateway) => ({
+					...gateway,
+					findSubscription: async (id) => {
+						const answer = await gateway.findSubscription(id);
+						return answer.status === "incomplete"
+							? { ...answer, status: "active" }
+							: answer;
+					},
+				}),
+			}),
+	},
+	{
 		name: "session with no one to ask who owns a topic",
 		fails: "access",
 		async open() {

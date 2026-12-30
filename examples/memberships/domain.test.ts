@@ -74,7 +74,7 @@ describe("memberships", () => {
 		["pending", "past_due", "pending", []],
 		["pending", "incomplete", "pending", []],
 		["pending", undefined, "pending", []],
-		["active", "incomplete", "active", []],
+		["active", "incomplete", "grace", ["graceStarted"]],
 		["active", undefined, "active", []],
 		["ended", "past_due", "ended", []],
 		["ended", "incomplete", "ended", []],
@@ -123,7 +123,12 @@ describe("memberships", () => {
 		}
 		// `active` and `grace` hear only their own; the revision still moves
 		for (const from of ["active", "grace"] as const) {
-			for (const gateway of ["active", "cancelled", "past_due"] as const) {
+			for (const gateway of [
+				"active",
+				"cancelled",
+				"past_due",
+				"incomplete",
+			] as const) {
 				const member = membership(from);
 				expect(member.hear(answer(gateway, "sub_2"), NOW, "plan")).toBe(false);
 				expect([member.status, member.subscriptionId]).toEqual([from, "sub_1"]);

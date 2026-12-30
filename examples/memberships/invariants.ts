@@ -20,6 +20,7 @@ export const INVARIANTS = {
 	kept: "A paid event is applied once, after any outage or dead job",
 	found: "A cancellation that no event told is found after the period",
 	paying: "An answer that says active never ends a membership",
+	unpaid: "A subscription that is no longer paid ends after the grace",
 } as const;
 export type Invariant = keyof typeof INVARIANTS;
 export const INVARIANT_IDS = Object.keys(INVARIANTS) as Invariant[];
@@ -596,6 +597,29 @@ const SCENARIOS: Record<
 		await settle(world, claim);
 		const status = await statusOf(world, reader.id);
 		claim("who the gateway says pays is not ended", status !== "ended", status);
+	},
+
+	async unpaid(world, claim) {
+		const { reader, subscription } = await world.member();
+		// A checkout that was not finished.
+		const bia = await world.subscriber("bia");
+		world.says(bia.subscription.id, { status: "incomplete" });
+		await world.deliver(bia.event);
+		// Paused at the gateway: in force no more, and no renewal fails.
+		await world.deliver(
+			world.gateway.raise("subscription.updated", subscription.id, {
+				status: "incomplete",
+			}),
+		);
+		await settle(world, claim);
+		const first = await statusOf(world, bia.reader.id);
+		claim("an unfinished checkout stays pending", first === "pending", first);
+		const paused = await statusOf(world, reader.id);
+		claim("who is paused is in grace", paused === "grace", paused);
+		world.advance(8 * DAY);
+		await settle(world, claim);
+		const status = await statusOf(world, reader.id);
+		claim("and is ended after it", status === "ended", status);
 	},
 };
 
