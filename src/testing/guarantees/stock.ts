@@ -5,6 +5,7 @@ import type { IRepositoryProvider } from "../../core/repository/types/repository
 import { useCaseOf } from "../../core/use-case/use-case";
 import { blueprintOf } from "../../std/blueprint";
 import { commandOf } from "../../std/command";
+import { entityOf } from "../../std/entity";
 import { Effect, Product } from "./entities";
 import {
 	at,
@@ -19,6 +20,19 @@ import {
 import type { Guarantee, GuaranteeWorld } from "./types";
 
 const Nothing = blueprintOf(() => ({}));
+
+/** `Product` with no `min` on its stock, over the same rows. */
+class Unbounded extends entityOf(
+	blueprintOf((ctx) => ({ stock: ctx.integer })),
+	{ name: "GuaranteeProduct", change: ["stock"] },
+) {}
+
+const unboundedOf = (provider: IRepositoryProvider) =>
+	repositoryOf({
+		entity: Unbounded,
+		provider,
+		actions: ["incrementMany"],
+	});
 
 const productsOf = (provider: IRepositoryProvider) =>
 	repositoryOf({
@@ -50,7 +64,12 @@ const stockOf = async (provider: IRepositoryProvider, id: Product["id"]) =>
 async function sellOut(
 	{ provider, crowd, callers, careless }: GuaranteeWorld,
 	sell: (products: Products, id: Product["id"]) => Promise<boolean>,
-	...refusals: string[]
+	refusals: readonly string[] = [],
+	/** Another careless variant than reading and then writing. */
+	unsafe?: (
+		provider: IRepositoryProvider,
+		id: Product["id"],
+	) => Promise<boolean>,
 ): Promise<void> {
 	const units = Math.ceil(callers / 3);
 	const { id } = await productsOf(provider).create({ stock: units });
@@ -66,7 +85,11 @@ async function sellOut(
 	};
 	refusedOnlyBy(
 		await together(callers, async () => {
-			const sold = careless ? await readThenWrite() : await sell(Over, id);
+			const sold = careless
+				? await (unsafe
+						? unsafe(crowd(at("GuaranteeProduct", "writeMany")), id)
+						: readThenWrite())
+				: await sell(Over, id);
 			if (sold) await salesOf(provider).create({ of: String(id) });
 		}),
 		...refusals,
@@ -114,7 +137,7 @@ export const stockGuarantees: readonly Guarantee[] = [
 	{
 		id: "stock",
 		states:
-			"What is taken from a stock with `incrementMany` never takes more than there is, and an order of two stopped halfway takes neither.",
+			"A stock with a `min` never goes below it when many take from it with `incrementMany` at once, and an order of two in a command with `transaction: true`, stopped halfway, takes neither.",
 		docs: "repositories.md#writes-over-many-rows",
 		needs: ["many"],
 		limits: "repositories.md#writes-over-many-rows",
@@ -137,7 +160,7 @@ export const stockGuarantees: readonly Guarantee[] = [
 				kind: "concurrency",
 				holds:
 					"With a `where` that does not look at the stock, the `min` of the key refuses what would take more than there is.",
-				careless: "reads the stock, then writes one less",
+				careless: "writes the same over a stock with no `min`",
 				run: (world) =>
 					sellOut(
 						world,
@@ -149,7 +172,15 @@ export const stockGuarantees: readonly Guarantee[] = [
 							});
 							return true;
 						},
-						"InvalidRepositoryIncrement",
+						["InvalidRepositoryIncrement"],
+						async (provider, id) => {
+							await unboundedOf(provider).incrementMany({
+								where: { id },
+								by: { stock: -1 },
+								limit: 1,
+							});
+							return true;
+						},
 					),
 			},
 			{

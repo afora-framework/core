@@ -123,7 +123,7 @@ What it does not show:
 
 - The failures are made at the provider, not in the network below it. What a driver or an SDK repeats by itself is in the page of its package, such as an `increment` whose answer was lost [on DynamoDB](../packages/dynamodb/README.md#capabilities).
 - Postgres runs at its default isolation, read committed, MySQL with the writes of the provider at read committed, and DynamoDB as DynamoDB Local.
-- No check calls `increment` with `create` inside a transaction of the caller. On MySQL and MariaDB that can end in `RepositoryDeadlock` when many callers create the same row at once, and the call has to be run again: see [MySQL and MariaDB](../packages/drizzle/README.md#mysql-and-mariadb).
+- No check calls `increment` with `create` inside a transaction, such as a command with `transaction: true`. On MySQL and MariaDB that can end in `RepositoryDeadlock` when many callers create the same row at once, which keeps nothing of the transaction: run all of it again. Orders that take the same items in opposite orders can end there too, with nothing oversold: take the items in one order, such as by `id`. See [MySQL and MariaDB](../packages/drizzle/README.md#mysql-and-mariadb).
 - SQLite is one database in memory on one connection. Two processes, or two connections, on one file take turns at the file itself, where a write can meet `database is locked`: see [Transactions](../packages/drizzle/README.md#transactions).
 - The endpoints of a webhook and the mail service are stand-ins in the process, and passwords are not hashed with argon2, so that the runs take seconds.
 - A race that was not lost in these runs is not a proof that it cannot be lost.

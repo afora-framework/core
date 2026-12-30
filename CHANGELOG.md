@@ -56,7 +56,7 @@
 - **`check` tells a step that calls `uploadUrl` or `stat` of an `s3Storage`,** as the experimental part `storage-uploads` (#485).
 ### Guarantees
 
-- **Two new guarantees, stock and seats.** What is taken from a stock with `incrementMany` is never more than there is, and calls that join a team at once never take it past its seats. `guaranteeEntities` lists three more entities, so a provider with a table of its own for each adds them from it (#691).
+- **Two new guarantees, stock and seats.** A stock with a `min` never goes below it when many take from it with `incrementMany` at once, and calls that join a team at once never take it past its seats. `guaranteeEntities` lists three more entities, so a provider with a table of its own for each adds them from it (#691).
 - **[Guarantees](docs/guarantees.md) has a column for MySQL 8.4,** and `bun run docs:guarantees --all` needs `AFORA_MYSQL_URL` (#691).
 
 ### Retrieval

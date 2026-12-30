@@ -1,4 +1,5 @@
 import { digestOfSecret, newSecret } from "../../core/auth/secret";
+import { currentTime } from "../../core/clock";
 import { repositoryOf } from "../../core/repository/repository";
 import type { IRepositoryProvider } from "../../core/repository/types/repository.interface";
 import { teamOf } from "../../core/team/team";
@@ -95,7 +96,7 @@ async function opened(repositories: Repositories, guests: number) {
 			email,
 			role: "reader",
 			invitedBy: owner.id,
-			expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+			expiresAt: new Date(currentTime() + 3_600_000).toISOString(),
 			digest: await digestOfSecret(
 				"team-invitation:GuaranteeInvitation",
 				secret,
