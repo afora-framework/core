@@ -17,7 +17,7 @@ What afora defends an application against, what it leaves to it, and the test be
 - **The provider and its database are trusted.** Who can write to the database can change anything, the audit log included.
 - **A client is never trusted.**
 - **A package installed is application code.**
-- **A spec** is trusted by `@afora/codegen` as the code beside it, and not trusted by `@afora/mcp` when an agent sends it ([security policy](../SECURITY.md#trust-model-of-the-tools-that-write-code)).
+- **A spec** is trusted by `@afora/codegen` as the code beside it, and not trusted by `@afora/mcp` when an agent sends it ([security policy](../SECURITY.md), "Trust model of the tools that write code").
 
 ## The guarantees of the README
 
@@ -62,7 +62,7 @@ The five rows of [Why afora](../README.md#why-afora), each as narrow as its chec
 | Row | Defended | Proof | Negative control | Not defended | Who must |
 | --- | --- | --- | --- | --- | --- |
 | M1 | A tool of `mcpTools` with an `access` is closed to a call with no caller. | [`access.test.ts`](../packages/mcp/tests/access.test.ts): "without a caller, a tool with an access is closed; the others run" | none | `mcpTools` has no `auth.check`, `auth.team` or idempotency key, and the host or your `authenticator` says who calls. | Application |
-| M2 | The `@afora/mcp` server rejects a spec whose import leaves the project. | [`project.test.ts`](../packages/mcp/tests/project.test.ts): "an import that leaves the project is rejected, wherever it is" | none | What the code of the project does when it is imported, its dependencies, and an agent that has other tools to write files ([security policy](../SECURITY.md#trust-model-of-the-tools-that-write-code)). | Operator |
+| M2 | The `@afora/mcp` server rejects a spec whose import leaves the project. | [`project.test.ts`](../packages/mcp/tests/project.test.ts): "an import that leaves the project is rejected, wherever it is" | none | What the code of the project does when it is imported, its dependencies, and an agent that has other tools to write files ([security policy](../SECURITY.md), "Trust model of the tools that write code"). | Operator |
 | M3 | It does not read an `extends` that leaves the project through a package path or a symlink. | [`project.test.ts`](../packages/mcp/tests/project.test.ts): "an extends through a package path or a symlink that leaves the project is not read" | none | The same as M2. | Operator |
 | M4 | `afora_generate` does not overwrite a file that is not generated, and then writes nothing else. | [`mcp.test.ts`](../packages/mcp/tests/mcp.test.ts): "a file that is not generated is never overwritten, and nothing else is written" | none | A change to the spec itself that the agent is allowed to write: review the diff. | Application |
 
