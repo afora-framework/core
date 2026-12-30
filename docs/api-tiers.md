@@ -1085,6 +1085,9 @@ Every export of the entry (#305), with the condition its `// promote when:` comm
 
 | Export                         | Kind  | Tier    | Reason                                                                                          |
 | ------------------------------ | ----- | ------- | ----------------------------------------------------------------------------------------------- |
+| `recordedRunner`               | value | testing | Experimental: a runner of the kits that tells which cases asserted, for a support report.       |
+| `RecordedReport`               | type  | testing | Experimental: what `recordedRunner` gives of a run.                                             |
+| `RecordedCase`                 | type  | testing | Experimental: one case of a `RecordedReport`.                                                   |
 | `testApplicationOf`            | value | testing | An application for one test: a store of its own, started, stopped; `ids` sets its id generator. |
 | `TestApplication`              | type  | testing | Type of `testApplicationOf`.                                                                    |
 | `TestApplicationOptions`       | type  | testing | The options of `testApplicationOf`.                                                             |

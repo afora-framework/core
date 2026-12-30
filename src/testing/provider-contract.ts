@@ -2027,8 +2027,15 @@ export function providerContract(
 						}),
 					),
 				).toEqual(made.slice(-3).reverse());
+			});
+
+			generated("a cursor over integer ids compares numbers", async () => {
+				const { provider, context, insert } = await numbered();
 				const keyset = options.keyset ?? provider.capabilities?.keyset === true;
 				if (!keyset) return;
+				const made: unknown[] = [];
+				for (let index = 0; index < 12; index++) made.push(await insert());
+				const orderBy = [{ key: "id" }] as const;
 				// 9 and 10 compare as numbers, not as text.
 				expect(
 					ids(

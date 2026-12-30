@@ -42,7 +42,7 @@ export const COMMANDS: readonly Command[] = [
 	{
 		name: "check",
 		owner: "codegen",
-		flags: { ...CATALOG, out: string, lock: string },
+		flags: { ...CATALOG, out: string, lock: string, target: string },
 		args: [0, 1],
 	},
 	{

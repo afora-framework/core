@@ -22,6 +22,7 @@ import {
 } from "@afora/core/experimental";
 import { MySqlDialect } from "drizzle-orm/mysql-core";
 import { drizzle } from "drizzle-orm/mysql2";
+import { recorded } from "../../../tests/support/record";
 import {
 	MYSQL_SERVERS,
 	type ScratchDatabase,
@@ -71,7 +72,10 @@ for (const { name: server, url } of MYSQL_SERVERS) {
 			await scratch?.drop();
 		});
 
-		idempotencyContract({ describe, it, expect }, fresh);
+		idempotencyContract(
+			recorded(server.toLowerCase(), { describe, it, expect }),
+			fresh,
+		);
 
 		for (const transaction of [false, true]) {
 			it(`two calls of one key run once${transaction ? ", in a transaction" : ""} (#681)`, async () => {

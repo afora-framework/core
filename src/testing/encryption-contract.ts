@@ -125,46 +125,55 @@ export function encryptionCases(kit: EncryptionCases): void {
 		}
 	});
 
-	it("patch, increment and writeMany encrypt what they write", async () => {
-		const { provider, context, stored } = await fixture();
-		const { store } = opened(provider, ONE);
+	/** One stored row, sealed by the first key. */
+	const written = async () => {
+		const made = await fixture();
+		const { store } = opened(made.provider, ONE);
 		const data = row({ name: "Ana", visits: 1 });
-		const { capabilities } = provider;
-		const id = data.id as string;
-		await store.insert(context, data);
-		if (capabilities?.patch === true) {
-			const patched = await store.patch?.(context, id, { name: "Bia" });
-			expect(patched).toEqual({ ...data, name: "Bia" });
-			expect(sealedWith((await stored(id)).name, "one")).toBe(true);
-		}
-		if (capabilities?.atomic === true) {
-			const added = await store.increment?.(
-				context,
-				id,
-				{ visits: 1 },
-				{ set: { name: "Cy" } },
-			);
-			expect(added).toEqual({ ...data, name: "Cy", visits: 2 });
-			expect(sealedWith((await stored(id)).name, "one")).toBe(true);
-			const other = row({ name: "Di", visits: 1 });
-			await store.increment?.(
-				context,
-				other.id as string,
-				{ visits: 1 },
-				{ create: other },
-			);
-			expect(sealedWith((await stored(other.id)).name, "one")).toBe(true);
-		}
-		if (capabilities?.many === true) {
-			await store.writeMany?.(
-				context,
-				{ where: { id } },
-				{ set: { name: "Eva" }, limit: 10 },
-			);
-			expect(sealedWith((await stored(id)).name, "one")).toBe(true);
-			const read = await store.findOne(context, { where: { id } });
-			expect(read?.name).toBe("Eva");
-		}
+		await store.insert(made.context, data);
+		return { ...made, store, data, id: data.id as string };
+	};
+
+	it("patch encrypts what it writes", async () => {
+		const { provider, context, stored, store, data, id } = await written();
+		if (provider.capabilities?.patch !== true) return;
+		const patched = await store.patch?.(context, id, { name: "Bia" });
+		expect(patched).toEqual({ ...data, name: "Bia" });
+		expect(sealedWith((await stored(id)).name, "one")).toBe(true);
+	});
+
+	it("increment encrypts what it sets and creates", async () => {
+		const { provider, context, stored, store, data, id } = await written();
+		if (provider.capabilities?.atomic !== true) return;
+		const added = await store.increment?.(
+			context,
+			id,
+			{ visits: 1 },
+			{ set: { name: "Cy" } },
+		);
+		expect(added).toEqual({ ...data, name: "Cy", visits: 2 });
+		expect(sealedWith((await stored(id)).name, "one")).toBe(true);
+		const other = row({ name: "Di", visits: 1 });
+		await store.increment?.(
+			context,
+			other.id as string,
+			{ visits: 1 },
+			{ create: other },
+		);
+		expect(sealedWith((await stored(other.id)).name, "one")).toBe(true);
+	});
+
+	it("writeMany encrypts what it writes", async () => {
+		const { provider, context, stored, store, id } = await written();
+		if (provider.capabilities?.many !== true) return;
+		await store.writeMany?.(
+			context,
+			{ where: { id } },
+			{ set: { name: "Eva" }, limit: 10 },
+		);
+		expect(sealedWith((await stored(id)).name, "one")).toBe(true);
+		const read = await store.findOne(context, { where: { id } });
+		expect(read?.name).toBe("Eva");
 	});
 
 	it("a transaction encrypts what it writes", async () => {

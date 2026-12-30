@@ -1,5 +1,8 @@
 import { describe, expect, it } from "bun:test";
+import { recorded } from "../../tests/support/record";
 import { inMemoryProvider } from "../index";
 import { deliveryContract } from "./delivery-contract";
 
-deliveryContract({ describe, it, expect }, () => inMemoryProvider());
+deliveryContract(recorded("memory", { describe, it, expect }), () =>
+	inMemoryProvider(),
+);

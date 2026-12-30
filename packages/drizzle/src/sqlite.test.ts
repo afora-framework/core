@@ -29,10 +29,18 @@ import { drizzle } from "drizzle-orm/bun-sqlite";
 import {
 	getTableConfig,
 	integer,
+	SQLiteSyncDialect,
 	sqliteTable,
 	text,
 	uniqueIndex,
 } from "drizzle-orm/sqlite-core";
+import { recorded } from "../../../tests/support/record";
+import {
+	onlyCases,
+	SEARCH_CASES,
+	searchedTable,
+	TEXT_CASES,
+} from "../tests/kit-search";
 import {
 	type DrizzleProvider,
 	drizzleCatalogOf,
@@ -136,10 +144,28 @@ function contractDatabase() {
 
 // It takes the declared index and leaves the plan to the database.
 providerContract(
-	{ describe, it, expect },
+	recorded("sqlite", { describe, it, expect }),
 	() => drizzleProvider(contractDatabase()),
 	{ indexes: true },
 );
+
+onlyCases(TEXT_CASES, recorded("sqlite", { describe, it, expect }), () =>
+	drizzleProvider({ ...contractDatabase(), text: { Accounts: ["name"] } }),
+);
+
+onlyCases(SEARCH_CASES, recorded("sqlite", { describe, it, expect }), () => {
+	const sqlite = new Database(":memory:");
+	const { table, statements } = searchedTable(
+		"sqlite",
+		"searched",
+		new SQLiteSyncDialect(),
+	);
+	for (const statement of statements) sqlite.run(statement);
+	return drizzleProvider({
+		db: drizzle(sqlite),
+		tables: { Accounts: table },
+	});
+});
 
 describe("catalog", () => {
 	it("names the factory for codegen", () => {
@@ -1105,7 +1131,7 @@ function derivedContractDatabase() {
 
 describe("over tables derived by drizzleTableOf", () => {
 	providerContract(
-		{ describe, it, expect },
+		recorded("sqlite", { describe, it, expect }),
 		() =>
 			drizzleProvider({ ...derivedContractDatabase(), migrations: "apply" }),
 		{ indexes: true },

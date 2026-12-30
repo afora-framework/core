@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { deliveryContract } from "@afora/core/experimental";
+import { recorded } from "../../../tests/support/record";
 import { dynamoDbProvider } from "../src/index";
 import { dropTables, endpoint, freshTable, localClient } from "./support";
 
@@ -9,7 +10,9 @@ setDefaultTimeout(120_000);
 afterAll(dropTables);
 
 describe.skipIf(!endpoint)("the deliveries on DynamoDB", () => {
-	deliveryContract({ describe, it: test, expect }, async () =>
-		dynamoDbProvider({ table: await freshTable(), client: localClient }),
+	deliveryContract(
+		recorded("dynamodb", { describe, it: test, expect }),
+		async () =>
+			dynamoDbProvider({ table: await freshTable(), client: localClient }),
 	);
 });

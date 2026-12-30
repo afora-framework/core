@@ -24,6 +24,7 @@ import { manualClock } from "@afora/core/testing";
 import { MySqlDialect } from "drizzle-orm/mysql-core";
 import { drizzle } from "drizzle-orm/mysql2";
 import { createPool, type Pool } from "mysql2/promise";
+import { recorded } from "../../../tests/support/record";
 import {
 	lockWait,
 	MYSQL_SERVERS,
@@ -135,7 +136,10 @@ for (const { name: server, url } of MYSQL_SERVERS) {
 			await scratch?.drop();
 		});
 
-		deliveryContract({ describe, it, expect }, () => fresh());
+		deliveryContract(
+			recorded(server.toLowerCase(), { describe, it, expect }),
+			() => fresh(),
+		);
 
 		it("a claim goes to one worker (#681)", async () => {
 			const provider = await fresh(Delivery, another());

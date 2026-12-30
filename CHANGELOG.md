@@ -18,6 +18,14 @@
 - **Breaking. `lambdaQueueHandler` moved to `@afora/lambda/queue`,** with `LambdaQueueHandler`, `QueueApp`, `SqsEvent` and `SqsBatchResponse`: `@afora/lambda` no longer exports them. They were in the 27.2 betas only, and stay experimental. See [what it takes to be stable](packages/lambda/README.md#what-it-takes-to-be-stable) (#680).
 - **Breaking.** `VectorStore.ids` of `@afora/rag`, experimental, takes one object, `{ filter?, after?, limit }`. A store of your own with the old signature no longer type-checks and fails `vectorStoreContract`. Change it as said in Retrieval below (#404).
 
+### What runs where
+
+- [`docs/support.md`](docs/support.md) says which capability each provider has and which feature ran on each runtime, generated from the contract kits and the check of each runtime (`bun run docs:support`) (#692).
+- `recordedRunner` in `@afora/core/testing`, experimental: it records how each case of a kit ended and how many assertions it made (#692).
+- Cases of `providerContract` that stopped at a capability after asserting are now cases of their own, so a provider may see more of them. What they assert is the same (#692).
+- `afora check --target <targets>` lists what `afora.json` declares that a provider or a runtime does not offer (`unsupported_on_target`), warns of what has no run, and reads the report a package publishes in `"afora": { "support": "./support.json" }` (#692).
+- `providerContract`: a case of `startsWith`, `contains` or `search` that the provider refuses passes as before and asserts nothing, so a report does not count it as holding (#692).
+
 ### Repositories
 
 - **`report`, a standard use case,** experimental: what `aggregate` gives of the entities the caller may list, `{ items }`, with `where`, `filter` and `owner` as `list`. See [Report](docs/std-use-cases.md#report) (#663).

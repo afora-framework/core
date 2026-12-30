@@ -77,7 +77,7 @@ const isRecord = (value: unknown): value is Json =>
 	typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** Reads `file` as JSON; `undefined` when it is not there. */
-async function readJson(
+export async function readJson(
 	file: string,
 ): Promise<
 	{ readonly value: unknown } | { readonly invalid: true } | undefined
@@ -96,7 +96,7 @@ async function readJson(
 }
 
 /** The names of the packages `manifest` lists in `dependencies` and `devDependencies`, sorted. */
-function directDependencies(manifest: Json): string[] {
+export function directDependencies(manifest: Json): string[] {
 	const names = new Set<string>();
 	for (const key of ["dependencies", "devDependencies"]) {
 		const deps = manifest[key];

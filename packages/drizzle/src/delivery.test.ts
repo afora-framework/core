@@ -15,13 +15,14 @@ import {
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle as drizzleSqlite } from "drizzle-orm/bun-sqlite";
 import { drizzle as drizzlePglite } from "drizzle-orm/pglite";
+import { recorded } from "../../../tests/support/record";
 import { drizzleProvider, drizzleTableOf } from "./index";
 
 // The case of the 1,000 deliveries makes thousands of statements.
 setDefaultTimeout(60_000);
 
 describe("on SQLite", () => {
-	deliveryContract({ describe, it, expect }, () => {
+	deliveryContract(recorded("sqlite", { describe, it, expect }), () => {
 		const sqlite = new Database(":memory:");
 		sqlite.run(
 			`CREATE TABLE delivery (id TEXT PRIMARY KEY, "createdAt" TEXT NOT NULL, "updatedAt" TEXT, "deletedAt" TEXT, version INTEGER NOT NULL, kind TEXT NOT NULL, queue TEXT NOT NULL, target TEXT NOT NULL, status TEXT NOT NULL, "dueAt" TEXT NOT NULL, attempts INTEGER NOT NULL, payload TEXT NOT NULL, key TEXT UNIQUE, next TEXT, "claimedBy" TEXT, "lastError" TEXT, trace TEXT)`,

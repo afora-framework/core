@@ -83,6 +83,7 @@ import type {
 	SpecIssue,
 	StageCatalogEntry,
 } from "./spec/types";
+import { discoverSupport, TARGETS, targetsOf } from "./target";
 import {
 	generateValidators,
 	type ValidatorsOptions,
@@ -98,7 +99,7 @@ export const USAGE = `afora-codegen: generate @afora/core code from an afora.jso
 (the same commands are \`afora <command>\` with @afora/cli: afora check, afora generate...)
 
 Usage:
-  afora-codegen check [afora.json] [--out dir] [--lock afora.lock.json] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover]
+  afora-codegen check [afora.json] [--target a,b] [--out dir] [--lock afora.lock.json] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover]
                                                     validate the spec, and the pin of its remotes
                                                     against their files (no network)
   afora-codegen generate [afora.json] [--out dir] [--check] [--lock afora.lock.json] [--max-bytes n] [--timeout ms] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover]
@@ -1198,6 +1199,11 @@ export async function main(
 			const maxBytes = flag(args, "--max-bytes");
 			const timeoutFlag = flag(args, "--timeout");
 			const lockFlag = flag(args, "--lock");
+			const targetAt = command === "check" ? args.indexOf("--target") : -1;
+			const targets =
+				targetAt === -1
+					? []
+					: (args.splice(targetAt, 2)[1] ?? "").split(",").filter(Boolean);
 			const checkOnly = command === "generate" && args.includes("--check");
 			if (checkOnly) args.splice(args.indexOf("--check"), 1);
 			const limits = limitsOf(maxBytes, timeoutFlag);
@@ -1207,8 +1213,23 @@ export async function main(
 				);
 				return 2;
 			}
+			// `catalogOptions` takes the flag out.
+			const noDiscover = args.includes("--no-discover");
 			const catalogs = await catalogOptions(args);
 			const options = catalogs.options;
+			// The packages are read only when a target is asked about.
+			const reports =
+				targetAt === -1 || noDiscover
+					? { columns: [], issues: [] }
+					: await discoverSupport(process.cwd());
+			const known = [...TARGETS, ...reports.columns.map(({ name }) => name)];
+			const unknown = targets.find((target) => !known.includes(target));
+			if (targetAt !== -1 && (targets.length === 0 || unknown !== undefined)) {
+				warn(
+					`--target takes ${known.join(", ")}, separated by commas.\n\n${usage()}`,
+				);
+				return 2;
+			}
 			const file = resolve(args[0] ?? "afora.json");
 			const loaded = await loadSpec(file, options);
 			reporter({ kind: "loaded", command, file, spec: loaded.spec });
@@ -1226,8 +1247,14 @@ export async function main(
 			);
 			// `generate` tells a version that is not accepted, and `check` refuses it.
 			const refusing = command === "check";
+			const targeted = targetsOf(loaded.spec, targets, reports.columns, {
+				extended: loaded.extended,
+				options,
+			});
 			const issues = [
 				...catalogs.issues,
+				...reports.issues,
+				...targeted.issues,
 				...checked.issues,
 				...(refusing ? locked.issues : []),
 			];
@@ -1236,6 +1263,7 @@ export async function main(
 			const warnings = [
 				...checked.warnings,
 				...checked.notes,
+				...targeted.warnings,
 				...(refusing ? locked.warnings : locked.issues),
 				...(refusing
 					? experimentalPartsOf(loaded.spec, loaded.extended, options)

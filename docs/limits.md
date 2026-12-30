@@ -335,6 +335,17 @@ Of [`@afora/payments/plans`](plans-and-seats.md):
 - **`examples/agent-built` is not listed.** Its `package.json` declares no `@afora/*` package, and its `tsconfig.json` and tests point at the sources of this repository, so a pinned `ref` of it would test the sources of that `ref`, not the next core. It [cannot be listed](../CONTRIBUTING.md#listing-a-package-in-the-ecosystem-check) as it is.
 - **The weekly run starts from `main`.** Until the check is there, only a pull request runs it ([releases](../CONTRIBUTING.md#releases)).
 
+## The table of what runs where
+
+[`docs/support.md`](support.md) and `check --target` say what a run said, no more.
+
+- **A runtime and a provider are checked apart.** No pair of them is claimed, such as [DynamoDB](../packages/dynamodb/README.md) on [Lambda](recipes/lambda.md).
+- **The runtimes have few cases.** Each row of the runtime table is one test file or one check of the smoke run; most declarations are **not run** there. See [the table](support.md#by-runtime).
+- **Storage, mail, payments and hubs have no row.** Their kits ([storage](storage.md), [mail](mail.md), [payments](payments.md), [hubs](real-time.md)) are not recorded.
+- **`check --target` reads `afora.json`.** It does not see TypeScript written by hand, the specs of `extends`, nor an operator that a use case takes from its input. See [`afora.json`](afora-json.md).
+- **Lambda is run on recorded events, the browser as a bundle.** Neither is run where it would be deployed. See [Lambda](recipes/lambda.md).
+- **A report of a package is its word.** `check` does not run it. See [Writing a package](writing-a-package.md#what-your-adapter-supports).
+
 ## Stability
 
 An experimental part may change in any release, outside [the compatibility policy](../VERSIONING.md#what-is-not-the-contract). Pin the version if you depend on one. [API tiers](api-tiers.md) lists the tier of every export.

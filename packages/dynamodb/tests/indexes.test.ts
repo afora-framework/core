@@ -14,6 +14,7 @@ import {
 	GetCommand,
 	UpdateCommand,
 } from "@aws-sdk/lib-dynamodb";
+import { recorded } from "../../../tests/support/record";
 import * as encoding from "../src/encoding";
 import { dynamoDbProvider } from "../src/index";
 import {
@@ -444,7 +445,7 @@ describe("declared indexes served from a GSI, through a client that records its 
 
 describe.skipIf(!endpoint)("declared indexes on DynamoDB Local", () => {
 	providerContract(
-		{ describe, it: test, expect },
+		recorded("dynamodb", { describe, it: test, expect }),
 		async () =>
 			dynamoDbProvider({ table: await freshTable(), client: localClient }),
 		{ indexes: true, patchUniqueKeys: false },

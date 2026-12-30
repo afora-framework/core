@@ -8,6 +8,7 @@ import {
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle as drizzleSqlite } from "drizzle-orm/bun-sqlite";
 import { drizzle as drizzlePglite } from "drizzle-orm/pglite";
+import { recorded } from "../../../tests/support/record";
 import { drizzleProvider, drizzleTableOf } from "./index";
 
 const keys = (name: string) =>
@@ -16,7 +17,7 @@ const orders = (name: string) =>
 	`CREATE TABLE ${name} (id text PRIMARY KEY, "createdAt" text NOT NULL, "updatedAt" text, "deletedAt" text, item text NOT NULL, pin text NOT NULL)`;
 
 describe("on SQLite", () => {
-	idempotencyContract({ describe, it, expect }, () => {
+	idempotencyContract(recorded("sqlite", { describe, it, expect }), () => {
 		const sqlite = new Database(":memory:");
 		sqlite.run(keys("idempotency_key"));
 		sqlite.run(orders("orders"));
