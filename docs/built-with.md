@@ -39,4 +39,4 @@ Consent can be withdrawn at any time: ask in a [new discussion](https://github.c
 
 ## Case notes
 
-For an application whose owner agrees, a short write-up: what was built, what was hard and what afora did not have. The last part is published too.
+For an application whose owner agrees, there can be a short write-up: what was built, what was hard and what afora did not have. The last part is published too.

@@ -28,7 +28,7 @@ Issues labelled [`good first issue`](https://github.com/afora-framework/core/lab
 - **A recipe** with tested code: a page of [docs/recipes/](docs/recipes), and its example under `examples/interop/`.
 - **A case in a contract kit**, the tests every implementation of a kind passes (`src/testing/*-contract.ts`, and the kits of the packages).
 - **A provider capability**: something a provider could do and its kit does not yet ask.
-- **A formula**, or a provider, sink, service or property in a package of its own ([Writing a package](docs/writing-a-package.md)). This starts one with a passing contract test:
+- **A formula**, or a provider, sink, service or property in a package of its own ([Writing a package](docs/writing-a-package.md)). These commands start one with a passing contract test:
 
   ```bash
   bun run build:packages
@@ -47,7 +47,7 @@ The library ships to Bun **and** Node >= 22 and must load in browsers and Worker
 - `src/std/`: concrete properties (`Id`, `Email`, `Password`…), `blueprintOf`, `entityOf` and the standard use cases.
 - `src/index.ts`, `src/client.ts`, `src/adapters.ts`, `src/experimental.ts`, `src/steps.ts` and `src/testing/index.ts`: the six public entry points (`@afora/core`, `/client`, `/adapters`, `/experimental`, `/steps`, `/testing`; see [docs/api-tiers.md](docs/api-tiers.md)). Anything exported goes through one of them.
 - `docs/`: the spec of behavior, one file per concept ([index](docs/README.md)).
-- `packages/*`: `@afora/codegen`, `@afora/mcp`, `@afora/hono`, `@afora/fastify`, `@afora/express`, `@afora/elysia`, `@afora/ws`, `@afora/drizzle`, `@afora/dynamodb`, `@afora/otel`, `@afora/mvc`, `@afora/payments`, `@afora/store`, `@afora/mail`, `@afora/storage`, `@afora/sqs`, `@afora/cache`, `@afora/lambda`, `@afora/workers`, `@afora/cli` and `create-afora`, each with its own build and tests.
+- `packages/*`: `@afora/codegen`, `@afora/mcp`, `@afora/hono`, `@afora/fastify`, `@afora/express`, `@afora/elysia`, `@afora/ws`, `@afora/drizzle`, `@afora/dynamodb`, `@afora/otel`, `@afora/mvc`, `@afora/payments`, `@afora/store`, `@afora/mail`, `@afora/storage`, `@afora/sqs`, `@afora/cache`, `@afora/lambda`, `@afora/workers`, `@afora/ai`, `@afora/rag`, `@afora/embed-local`, `@afora/vector-sqlite`, `@afora/content`, `@afora/notifications`, `@afora/cli` and `create-afora`, each with its own build and tests.
 - `examples/`, `tests/types-compat`, `tests/type-perf`, `bench/`: interop, type compatibility, editor performance and benchmarks, each with its own scripts.
 
 ## Making a change
@@ -97,7 +97,7 @@ bun run smoke           # the build, run on plain Node
 
 ## Reviewing a change
 
-A pull request from someone who is not a maintainer is reviewed by a maintainer before it is merged. A maintainer's own pull request is merged by its author after the checks pass. Once the second maintainer is confirmed and set up ([Continuity](GOVERNANCE.md#continuity)), one that changes `.github/` or how releases are made is reviewed by the other maintainer first; until then the lead's own changes do not wait for a review.
+A pull request from someone who is not a maintainer is reviewed by a maintainer before it is merged. A maintainer's own pull request is merged by its author after the checks pass. Once the second maintainer is confirmed and set up ([Continuity](GOVERNANCE.md#continuity)), a maintainer's pull request that changes `.github/` or how releases are made is reviewed by the other maintainer first; until then the lead's own changes do not wait for a review.
 
 The reviewer checks that:
 
@@ -140,7 +140,7 @@ The check installs the package with Bun, once with the control version and once 
 | `control-failed` | The pinned `ref` could not be fetched, or it fails with the published core | A warning; blocks nothing |
 | `untestable` | It passes with the published core and needs an `@afora/*` package that is not built from this repository: it cannot be tested here | A warning, named in the report; blocks nothing |
 
-A listed project can turn the check red: a pinned `ref` does not pin what its install fetches, and its test can tell the two cores apart. Any maintainer of this repository may remove an entry, without waiting for the project's answer, when its failure is not shown to be the core's; a release may go on once the entry is removed from the branch being released.
+A listed project can turn the check red through no fault of the core: a pinned `ref` does not pin what its install fetches, and its test can tell the two cores apart. Any maintainer of this repository may remove an entry, without waiting for the project's answer, when its failure is not shown to be the core's; a release may go on once the entry is removed from the branch being released.
 
 A job with no result (cancelled or timed out) fails the check, as does a problem of the runner itself (Docker, the image, npm).
 
@@ -193,7 +193,7 @@ The manual way still works:
 
 **The Next** needs no pull request: every push to `dev` that changes `src/`, `packages/*/src/` or `package.json` publishes `<base>-alpha.<run>` to the `next` dist-tag, after CI. The version is written in the run (`bun scripts/release-channel.ts set-version`) and never committed, and it gets no git tag and no GitHub release.
 
-**Maintenance branches.** To patch a stable line while `dev` moves on, open `release/<YY>.<minor>` from the tag of its first release, once: `git switch -c release/27.0 v27.0.0 && git push -u origin release/27.0`. A line can also get its branch before its first release, from the tag of its last candidate, so that the rc closes there while `dev` starts the next minor; [A release candidate on its own branch](VERSIONING.md#a-release-candidate-on-its-own-branch) has the steps. A fix goes in a pull request against that branch, with `bun run release:version 27.0.<patch>`; the merge publishes it to `latest` if it is the newest version, and to the `release-27.0` dist-tag otherwise (its GitHub release is then not marked as the latest). The branch publishes only stable and rc versions of its line: the patches and their candidates `27.0.<patch>-rc.<n>`, which go to `release-27.0` too, and `27.0.0` and its candidates when the rc closes there (to `latest` and `rc`) (`npm install @afora/core@release-27.0`). Backport every fix to `dev` in its own pull request (`git cherry-pick -x <commit>`), so the next minor has it too. When a later `.0` has ended the line (the next minor, or the next major), copy its `## <version> — <date>` heading to the end of the line's `CHANGELOG.md` before preparing a patch, so that the table and `afora check` of that patch have the end date ([Supported versions](VERSIONING.md#supported-versions)).
+**Maintenance branches.** To patch a stable line that still [gets fixes](VERSIONING.md#supported-versions) while `dev` moves on, open `release/<YY>.<minor>` from the tag of its first release, once: `git switch -c release/27.0 v27.0.0 && git push -u origin release/27.0`. A line can also get its branch before its first release, from the tag of its last candidate, so that the rc closes there while `dev` starts the next minor; [A release candidate on its own branch](VERSIONING.md#a-release-candidate-on-its-own-branch) has the steps. A fix goes in a pull request against that branch, with `bun run release:version 27.0.<patch>`; the merge publishes it to `latest` if it is the newest version, and to the `release-27.0` dist-tag otherwise (its GitHub release is then not marked as the latest). The branch publishes only stable and rc versions of its line: the patches and their candidates `27.0.<patch>-rc.<n>`, which go to `release-27.0` too, and `27.0.0` and its candidates when the rc closes there (to `latest` and `rc`) (`npm install @afora/core@release-27.0`). Backport every fix to `dev` in its own pull request (`git cherry-pick -x <commit>`), so the next minor has it too. When a later `.0` has ended the line (the next minor, or the next major), copy its `## <version> — <date>` heading to the end of the line's `CHANGELOG.md` before preparing a patch, so that the table and `afora check` of that patch have the end date ([Supported versions](VERSIONING.md#supported-versions)).
 
 **Moving a dist-tag by hand.** When a tag points to the wrong version, move it for each package, logged in to npm with 2FA: `npm dist-tag add @afora/<package>@<version> <tag>` (for instance after a release made before the channels, `npm dist-tag add @afora/core@27.0.0-rc.1 rc`), and `npm dist-tag ls @afora/core` to check.
 

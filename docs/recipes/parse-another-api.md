@@ -1,6 +1,6 @@
 # Parse what another API answers
 
-A use case calls the API of a catalog that is not yours. What comes back is input like any other: it is parsed by a blueprint before the use case gives or trusts it, and an answer that does not fit is a `502` with a fixed `detail`, not a `500`.
+A use case calls the API of a catalog that is not yours. What comes back is input like any other: it is parsed by a blueprint before the use case returns or trusts it, and an answer that does not fit is a `502` with a fixed `detail`, not a `500`.
 
 ```ts
 import {
