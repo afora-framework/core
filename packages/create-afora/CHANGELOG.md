@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The template `drizzle` takes `--database mysql`, and a terminal asks for it: the project on MySQL or MariaDB, experimental (#681).
+
 ## 27.2.0-beta.7 — 2026-12-28
 
 A candidate of 27.2.0, with no changes since 27.2.0-beta.6. See the [root CHANGELOG](../../CHANGELOG.md).

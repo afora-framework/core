@@ -1,6 +1,6 @@
 import { type Column, entityKind, type SQL, sql } from "drizzle-orm";
 
-/** Reads the text of a JSON column of Postgres. */
+/** Reads the text of a JSON column of Postgres or MySQL. */
 export type JsonReader = (text: string) => unknown;
 
 const parsed: JsonReader = (text) => JSON.parse(text);
@@ -30,11 +30,15 @@ export function jsonReaderOf(db: unknown): JsonReader {
 }
 
 /**
- * What a read of `column` selects on Postgres. A JSON column is read as its
- * text and parsed here: some drivers parse it and some do not, and Drizzle
- * parses again what is a string by then, so the text "7" would be the number.
+ * What a read of `column` selects on Postgres and MySQL. A JSON column is read
+ * as its text and parsed here: some drivers parse it and some do not (MariaDB
+ * keeps JSON as a text), and Drizzle parses again what is a string by then, so
+ * the text "7" would be the number.
  */
-export const readOf = (column: Column, read: JsonReader): Column | SQL =>
-	column.columnType === "PgJsonb" || column.columnType === "PgJson"
+export const readOf = (column: Column, read: JsonReader): Column | SQL => {
+	if (column.columnType === "MySqlJson")
+		return sql`cast(${column} as char)`.mapWith(read);
+	return column.columnType === "PgJsonb" || column.columnType === "PgJson"
 		? sql`${column}::text`.mapWith(read)
 		: column;
+};

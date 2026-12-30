@@ -115,11 +115,7 @@ for (const [on, open] of Object.entries(stores)) {
 				name,
 				indexes,
 			});
-			for (const statement of createStatementsOf(
-				[table],
-				"postgres" as never,
-				true,
-			))
+			for (const statement of createStatementsOf([table], "postgres" as never))
 				await store.run(statement);
 			await store.run(
 				`INSERT INTO "${name}" ("id", "createdAt", "team", "name", "rank") SELECT '01900000-0000-7000-8000-' || lpad(i::text, 12, '0'), '2026-01-01T00:00:00.000Z', CASE WHEN i % 3 = 0 THEN 'a' ELSE 'b' END, CASE WHEN i % 7 = 0 THEN NULL ELSE (ARRAY['a', 'B', 'é', 'Z'])[1 + i % 4] || (i % 25) END, CASE WHEN i % 7 = 0 THEN NULL ELSE i % 100 END FROM generate_series(1, 3000) AS i`,
@@ -262,11 +258,7 @@ for (const [on, open] of Object.entries(stores)) {
 				dialect: "postgres",
 				name: "numbered",
 			});
-			for (const statement of createStatementsOf(
-				[table],
-				"postgres" as never,
-				true,
-			))
+			for (const statement of createStatementsOf([table], "postgres" as never))
 				await store.run(statement);
 			await store.run(
 				`INSERT INTO "numbered" ("createdAt", "team") SELECT '2026-01-01T00:00:00.000Z', 'a' FROM generate_series(1, 3000)`,

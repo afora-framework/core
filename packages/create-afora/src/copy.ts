@@ -101,14 +101,25 @@ export async function templateFiles(dir: string): Promise<TemplateFile[]> {
  * directory that is not empty), so a target that changed after the check
  * gets nothing. A failure removes the new directory and everything in it,
  * and is thrown; `target` is left as it was. `name` replaces the `name` of
- * package.json. Gives the paths written, relative to `target`.
+ * package.json. The files of `overlay` are added to those of `from`, or
+ * replace them. Gives the paths written, relative to `target`.
  */
 export async function copyTemplate(
 	from: string,
 	target: string,
-	options: { readonly name: string; readonly exists: boolean },
+	options: {
+		readonly name: string;
+		readonly exists: boolean;
+		readonly overlay?: string;
+	},
 ): Promise<string[]> {
-	const files = await templateFiles(from);
+	const merged = new Map<string, TemplateFile & { readonly dir: string }>();
+	for (const dir of [from, options.overlay]) {
+		if (dir === undefined) continue;
+		for (const file of await templateFiles(dir))
+			merged.set(file.to, { ...file, dir });
+	}
+	const files = [...merged.values()].sort((a, b) => (a.to < b.to ? -1 : 1));
 	const staging = await mkdtemp(
 		join(dirname(target), `.${basename(target)}-create-afora-`),
 	);
@@ -125,7 +136,7 @@ export async function copyTemplate(
 				await mkdir(join(staging, dir));
 				made.add(dir);
 			}
-			let content: string | Buffer = await readFile(join(from, file.from));
+			let content: string | Buffer = await readFile(join(file.dir, file.from));
 			if (file.to === "package.json") {
 				const manifest = JSON.parse(content.toString("utf8"));
 				manifest.name = options.name;

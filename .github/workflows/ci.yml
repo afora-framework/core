@@ -257,6 +257,29 @@ jobs:
           --health-interval 2s
           --health-timeout 5s
           --health-retries 15
+      # The MySQL dialect of packages/drizzle, on both servers it is for. The
+      # health checks go over TCP, which the server of the first start of an
+      # image does not listen on.
+      mysql:
+        image: mysql:8.4@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea
+        env:
+          MYSQL_ROOT_PASSWORD: afora
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -pafora"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 60
+      mariadb:
+        image: mariadb:11.8@sha256:2b25eed044d8a905fc485627cd479a424b44561ae5f5a39b63cc3e89edbb20d8
+        env:
+          MARIADB_ROOT_PASSWORD: afora
+        ports: ["3307:3306"]
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 60
       # redisHub between processes, and a connection that is cut (packages/ws)
       redis:
         image: redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
@@ -269,6 +292,8 @@ jobs:
     env:
       AFORA_REDIS_URL: redis://localhost:6379
       AFORA_POSTGRES_URL: postgres://postgres:afora@localhost:5432/postgres
+      AFORA_MYSQL_URL: mysql://root:afora@127.0.0.1:3306/afora
+      AFORA_MARIADB_URL: mysql://root:afora@127.0.0.1:3307/afora
       DYNAMODB_ENDPOINT: http://localhost:8000
       AWS_REGION: local
       AWS_ACCESS_KEY_ID: local

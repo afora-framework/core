@@ -5,6 +5,11 @@ export const scopeOfTable = new WeakMap<object, string>();
 interface TextOfTable {
 	/** The key of the column of the folded text of each key. */
 	readonly columns: ReadonlyMap<string, string>;
+	/**
+	 * The keys of the generated columns that mark the rows to fill, on a
+	 * database with no partial index: never read nor written.
+	 */
+	readonly pending: ReadonlySet<string>;
 	/** The names of the indexes over those columns. */
 	readonly indexes: ReadonlySet<string>;
 }
@@ -13,7 +18,7 @@ interface TextOfTable {
 export const textOfTable = new WeakMap<object, TextOfTable>();
 
 /** What a table derived with an index with `search` keeps of it. */
-interface SearchOfTable {
+export interface SearchOfTable {
 	/** The key of the column of the words of each key. */
 	readonly columns: ReadonlyMap<string, string>;
 	readonly language?: string;

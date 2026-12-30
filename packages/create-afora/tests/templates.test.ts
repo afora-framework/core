@@ -253,3 +253,99 @@ describe.each(TEMPLATE_NAMES)("the template %s", (template) => {
 		2 * MINUTE,
 	);
 });
+
+/** The servers the template with MySQL is run against, those CI sets. */
+const SERVERS = [
+	["MySQL", process.env.AFORA_MYSQL_URL],
+	["MariaDB", process.env.AFORA_MARIADB_URL],
+] as const;
+
+// GitHub sets GITHUB_JOB, so a variable lost cannot leave these out of the
+// required job.
+test("the required job runs the mysql project on both servers (#681)", () => {
+	if (process.env.GITHUB_JOB !== "packages") return;
+	for (const [, url] of SERVERS) expect(url).toBeTruthy();
+});
+
+/** Runs one statement on the server of `url`, with the mysql2 of the project. */
+const statement = (dir: string, url: string, sql: string) =>
+	expectOk(
+		sh(
+			[
+				process.execPath,
+				"-e",
+				'const { createConnection } = require("mysql2/promise"); const [url, sql] = process.argv.slice(1); const connection = await createConnection(url); await connection.query(sql); await connection.end();',
+				url,
+				sql,
+			],
+			dir,
+		),
+	);
+
+describe.skipIf(SERVERS.every(([, url]) => !url))(
+	"the template drizzle with MySQL",
+	() => {
+		let dir: string;
+		beforeAll(async () => {
+			dir = await projectOf(
+				"drizzle",
+				await tempDir("drizzle-mysql"),
+				tarballs,
+				"app",
+				["--database", "mysql"],
+			);
+		}, 5 * MINUTE);
+
+		test(
+			"check and generate give the committed files, and it type-checks (#681)",
+			async () => {
+				expect(expectOk(sh(["bun", "run", "check"], dir))).toContain(
+					"is valid.",
+				);
+				expect(expectOk(sh(["bun", "run", "generate"], dir))).toContain(
+					"Everything is up to date.",
+				);
+				expect(
+					expectOk(sh(["bunx", "drizzle-kit", "generate"], dir)),
+				).toContain("No schema changes");
+				expectOk(sh(["bun", "run", "typecheck"], dir));
+			},
+			2 * MINUTE,
+		);
+
+		for (const [server, url] of SERVERS) {
+			test.skipIf(!url)(
+				`the mysql project migrates, passes its tests and serves on ${server} (#681)`,
+				async () => {
+					const database = `afora_template_${process.pid}`;
+					const target = new URL(url as string);
+					target.pathname = "";
+					const root = target.href;
+					target.pathname = database;
+					const env = { DATABASE_URL: target.href };
+					statement(dir, root, `drop database if exists ${database}`);
+					statement(dir, root, `create database ${database}`);
+					try {
+						// Twice: a database that is up to date is left as it is.
+						for (let time = 0; time < 2; time++)
+							expectOk(sh(["bun", "run", "db:migrate"], dir, env));
+						for (let time = 0; time < 2; time++)
+							expect(expectOk(sh(["bun", "run", "test"], dir, env))).toContain(
+								" 0 fail",
+							);
+						expect(
+							await served([process.execPath, "src/server.ts"], dir, env),
+						).toEqual({
+							health: { status: 200, body: { status: "ok" } },
+							ready: { status: 200, body: { status: "ready", failed: [] } },
+							code: 0,
+						});
+					} finally {
+						statement(dir, root, `drop database if exists ${database}`);
+					}
+				},
+				3 * MINUTE,
+			);
+		}
+	},
+);
