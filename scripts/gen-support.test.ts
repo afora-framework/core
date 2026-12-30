@@ -131,6 +131,12 @@ describe("gen-support", () => {
 		});
 	});
 
+	it("the page says which kits have no row (#692)", () => {
+		expect(render({}, {}).block).toContain(
+			"No row yet for storage, mail, payments and hubs",
+		);
+	});
+
 	it("merges the runs of an adapter, and reads a junit report (#692)", () => {
 		const one = (state: string, assertions: number) =>
 			[{ path: "a", state, assertions }] as never;

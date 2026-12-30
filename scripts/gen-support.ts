@@ -347,6 +347,8 @@ export function render(
 	const block = [
 		START,
 		"",
+		"No row yet for storage, mail, payments and hubs: their contract kits are not recorded, so this page says nothing of what runs there.",
+		"",
 		"## By provider",
 		"",
 		table(["Capability", ...ADAPTERS.map(({ title }) => title)], providers),
