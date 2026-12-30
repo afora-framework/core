@@ -85,6 +85,7 @@ import {
 import { manyWrittenBy, OutsideBounds, PAST_LIMIT } from "./many";
 import { evolutionOf, missingColumnsOf, snakeCaseOf } from "./migrate";
 import {
+	altered,
 	assertFits,
 	assertMysqlDeclaration,
 	mysqlChecksOf,
@@ -1018,7 +1019,7 @@ function assertSortsWhole(
 			: language.length() <= SORTED_WHOLE;
 	if (whole === false)
 		badQuery(
-			`MariaDB sorts only the first 1024 bytes of a value: "${key}" may have more than ${SORTED_WHOLE} characters, so nothing is ordered or grouped by it. Give it a maxLength of ${SORTED_WHOLE} or less.`,
+			`MariaDB sorts only the first 1024 bytes of a value: "${key}" may have more than ${SORTED_WHOLE} characters, so nothing is ordered or grouped by it. In a table of drizzleTableOf, a maxLength of 255 or less makes a column that is sorted.`,
 		);
 }
 
@@ -1798,7 +1799,9 @@ function providerOver(
 			if (!column)
 				invalid(`"${key}" has no column in the table of "${context.name}".`);
 			// It is bound inside the sum, where no later check sees it.
-			if (mapping.dialect.bindable && !Number.isFinite(delta))
+			const rounded =
+				mapping.dialect.checksWrites && altered(column, delta) !== undefined;
+			if (rounded || (mapping.dialect.bindable && !Number.isFinite(delta)))
 				refuseValue(context, key, `What is added to "${key}" is not a number.`);
 			changes[mapping.property[key] as string] =
 				sql`coalesce(${column}, 0) + ${delta}`;
