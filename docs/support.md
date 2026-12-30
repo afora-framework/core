@@ -1,6 +1,6 @@
 # What runs where
 
-Which capability each repository provider has, and which feature was run on each runtime. The tables are generated from runs: the contract kits of `@afora/core/testing` over each provider, and the check each runtime has. No cell is written by hand.
+Which capability each repository provider has, which feature was run on each runtime, and what each service of storage, mail and payments did in its kit. The tables are generated from runs: the contract kits of `@afora/core/testing` over each provider, the check each runtime has, and the kits of the services. No cell is written by hand.
 
 | Cell | What it says |
 | --- | --- |
