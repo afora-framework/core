@@ -44,6 +44,11 @@ const INPUT =
 const BUG =
 	"A mistake in the calling code, not something a caller can cause: fix the call.";
 
+/** The status cell of an exception that answers more than one, by its `details`. */
+const STATUS_CELL: Record<string, string> = {
+	InvalidRepositoryQuery: "400 or 500",
+};
+
 /** How to handle each exported exception, by name. */
 const HANDLING: Record<string, string> = {
 	FlagUnavailable:
@@ -166,7 +171,7 @@ const HANDLING: Record<string, string> = {
 	InvalidRepositoryIncrement: INPUT,
 	InvalidRepositoryPatch: INPUT,
 	InvalidRepositoryQuery:
-		"Fix the query: only declared keys, a supported ordering and pagination. When the query comes from a caller, validate it first.",
+		"With `issues` (a value the store cannot hold), invalid input from the caller: an output answers 400. Without them it is a fault of the code and a 500: fix the query (only declared keys, a supported ordering and pagination), and validate one that comes from a caller.",
 	GuaranteeBroken:
 		"Raised in a test by a check of `guaranteesContract` or `runGuarantees`: the message says what the store has and what it should have. See [Guarantees by provider](../guarantees.md).",
 	InvalidSchemaMigration:
@@ -531,7 +536,7 @@ function render(): string {
 				inLayer.map((row) => [
 					`\`${row.name}\`${importOf(row)}`,
 					cell(row.when),
-					String(row.status),
+					STATUS_CELL[row.name] ?? String(row.status),
 					cell(row.handling),
 				]),
 			),

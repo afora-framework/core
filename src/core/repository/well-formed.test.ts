@@ -83,3 +83,38 @@ describe("a string that is not well formed (#893)", () => {
 		expect(await Notes.findMany({ where: { title: "😀" } })).toEqual([]);
 	});
 });
+
+describe("an id that is not a well formed string (#893)", () => {
+	const Notes = () =>
+		repositoryOf({
+			entity: Note,
+			provider: inMemoryProvider(),
+			deletion: "soft",
+			actions: ["findById", "patch", "increment", "delete", "restore"],
+		});
+	const calls = {
+		findById: () => Notes().findById(half),
+		patch: () => Notes().patch(half, { title: "ok" }),
+		increment: () => Notes().increment(half, { views: 1 }),
+		"increment with create": () =>
+			Notes().increment(
+				half,
+				{ views: 1 },
+				{ create: { title: "ok", tags: [] } },
+			),
+		delete: () => Notes().delete(half),
+		restore: () => Notes().restore(half),
+	};
+
+	for (const [name, call] of Object.entries(calls)) {
+		test(`is refused by ${name} (#893)`, async () => {
+			const error = await call().then(
+				() => undefined,
+				(thrown: unknown) => thrown,
+			);
+			expect(error).toBeInstanceOf(InvalidRepositoryQuery);
+			const { details } = error as { details: { issues?: unknown[] } };
+			expect(details.issues).toMatchObject([{ path: ["id"] }]);
+		});
+	}
+});

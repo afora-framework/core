@@ -20,6 +20,7 @@
 
 ### Repositories
 
+- **An id that is not a well-formed text is refused** by `patch`, `increment`, `delete` and `restore` before the provider is called, with `InvalidRepositoryQuery` and its `issues`, as `findById` does (#893).
 - **`report`, a standard use case,** experimental: what `aggregate` gives of the entities the caller may list, `{ items }`, with `where`, `filter` and `owner` as `list`. See [Report](docs/std-use-cases.md#report) (#663).
 - **An include takes `give`,** experimental: sums, counts and more of the children of each entity, in one query, also in a `find` step (#663).
 - **A `find` step whose include has `count` and another key type-checks with `bun check`:** a reference to it was refused (#663).
@@ -132,6 +133,10 @@ An application stops at start when it gives `smtpMail` an option it does not tak
 
 - [GOVERNANCE.md](GOVERNANCE.md) says who decides, who owns each front and how someone becomes an owner or a maintainer (#701).
 - A release reads the npm owners of every package: a prerelease warns, and a stable version is refused, until each one lists two publishers (#701).
+
+### Reference application
+
+- `examples/memberships` can be run as it would be in production, on a local Docker (#693): an image and a `compose.yaml` with Postgres, `GET /health` and `GET /ready`, a stop on SIGTERM that answers the open requests, a script that replaces the running version and notes the upgrade, and a status page made from its traces with no personal data. It is not deployed anywhere.
 
 ### Docs
 
