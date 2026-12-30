@@ -17,14 +17,18 @@ import { apply } from "./reconcile.ts";
  */
 export class RecordAnswer extends RecordAnswerBase {
 	override async execute() {
-		const { payments, notices, memberships, plans, inbox } = this.dependencies;
+		const { payments, notices, memberships, plans, inbox, logger } =
+			this.dependencies;
 		const { eventId, ...answer } = this.input;
 		if (eventId === undefined) {
 			await apply(this.dependencies, answer.membershipId, answer);
 			return {};
 		}
 		const { status, plan, currentPeriodEnd } = answer;
-		if (status === undefined) return {};
+		if (status === undefined) {
+			logger.warn("membership-event-subscription-unknown", { eventId });
+			return {};
+		}
 		// The lock makes two jobs of one event take turns, so only one records.
 		const membership = await memberships.findById(answer.membershipId, {
 			lock: true,
@@ -32,7 +36,13 @@ export class RecordAnswer extends RecordAnswerBase {
 		const event = await inbox.findById(eventId);
 		if (event?.handled) return {};
 		if (membership === undefined) {
-			if (event) await inbox.patch(eventId, { handled: true });
+			if (event) {
+				logger.warn("membership-event-dropped", {
+					eventId,
+					reason: "no-membership",
+				});
+				await inbox.patch(eventId, { handled: true });
+			}
 			return {};
 		}
 		if (

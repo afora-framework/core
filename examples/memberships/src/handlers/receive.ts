@@ -40,7 +40,7 @@ function idsOf(item: unknown) {
  */
 export class ReceiveWebhook extends ReceiveWebhookBase {
 	override async execute() {
-		const { inbox, deliveries, readEvent } = this.dependencies;
+		const { inbox, deliveries, readEvent, logger } = this.dependencies;
 		const events: unknown = this.input.events;
 		const items = Array.isArray(events) ? events : [];
 		if (items.length > MOST) {
@@ -75,6 +75,9 @@ export class ReceiveWebhook extends ReceiveWebhookBase {
 			await queueOnce(deliveries, readEvent, ids, eventId);
 			outcomes.push("queued");
 		}
+		// The gateway is answered 200 and does not send these again.
+		const skipped = outcomes.filter((each) => each === "skipped").length;
+		if (skipped > 0) logger.warn("webhook-items-skipped", { skipped });
 		return { outcomes };
 	}
 }
