@@ -14,6 +14,7 @@
 - `check` warns (`change_key_left_out`) about a key in `change` that its plugin does not open to change.
 - A resource with `access: { "flag" }` alone takes a formula of a package.
 - `check` warns (`unsupported_core_version`) when the installed `@afora/core` is on a line with an end date of fixes, with the exit code unchanged (#697).
+- `generate --out`, with or without `--check`, no longer fails with `formula_conflict` on a command with `resources` of formulas (#893).
 
 ## 27.2.0-beta.7 — 2026-12-28
 

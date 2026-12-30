@@ -38,6 +38,7 @@ import { printed } from "./formula-data";
 import { checkFormulaLock, lockedFormulas, lockFileOf } from "./formula-lock";
 import { removeCommand } from "./formula-remove";
 import { upgradeCommand } from "./formula-upgrade";
+import { keepExpansion } from "./formulas";
 import { generate, InvalidSpecError } from "./generate";
 import {
 	AGENT_FILES,
@@ -1288,8 +1289,11 @@ export async function main(
 				documents = read;
 				reportSkipped(spec, documents);
 			}
+			const target = out ? { ...spec, output: { dir: out } } : spec;
+			// The copy is as expanded as `spec`: it is not expanded a second time.
+			keepExpansion(spec, target);
 			const files = generate(
-				out ? { ...spec, output: { dir: out } } : spec,
+				target,
 				extended,
 				hasRemotes ? { ...options, remotes: documents } : options,
 			);
