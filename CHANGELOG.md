@@ -21,8 +21,8 @@
 ### What runs where
 
 - [`docs/support.md`](docs/support.md) says which capability each provider has and which feature ran on each runtime, generated from the contract kits and the check of each runtime (`bun run docs:support`) (#692).
-- `docs/support.md` has a table of storage: memory, local disk and S3 against MinIO (#692).
-- `storageContract` and `serviceContract` count, through the runner, each refusal and each independent value they check, so a case of refusals alone asserts (#692).
+- `docs/support.md` has a table of storage (memory, local disk, S3 against MinIO) and one of mail (memory, SMTP against Mailpit) (#692).
+- `storageContract`, `mailContract` and `serviceContract` count, through the runner, each refusal and each independent value they check, so a case of refusals alone asserts (#692).
 - `recordedRunner` in `@afora/core/testing`, experimental: it records how each case of a kit ended and how many assertions it made (#692).
 - Cases of `providerContract` that stopped at a capability after asserting are now cases of their own, so a provider may see more of them. What they assert is the same (#692).
 - `afora check --target <targets>` lists what `afora.json` declares that a provider or a runtime does not offer (`unsupported_on_target`), warns of what has no run, and reads the report a package publishes in `"afora": { "support": "./support.json" }` (#692).

@@ -681,6 +681,8 @@ jobs:
         run: |
           bash scripts/mailpit-ca.sh 1025 starttls MAIL_INTEGRATION_CA
           bash scripts/mailpit-ca.sh 1465 tls MAIL_INTEGRATION_TLS_CA
+      # the SMTP column of docs/support.md, against the same servers
+      - run: bun scripts/gen-support.ts --only mail-smtp
       - name: mailContract against smtpMail and Mailpit
         run: bun test --cwd packages/mail tests/smtp-integration.test.ts
 

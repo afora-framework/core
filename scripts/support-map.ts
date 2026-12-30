@@ -313,6 +313,9 @@ export interface Service {
 const storage = (id: string, title: string, cases: RegExp) =>
 	row(id, title, cases, "packages/storage/src/contract.ts");
 
+const mail = (id: string, title: string, cases: RegExp) =>
+	row(id, title, cases, "packages/mail/src/testing.ts");
+
 const noUrl: Reason = {
 	reason: "it gives no URL to upload to",
 	page: "packages/storage/README.md#what-it-has",
@@ -352,7 +355,30 @@ export const SERVICES: readonly Service[] = [
 			"storage-local": { upload: noUrl },
 		},
 	},
+	{
+		id: "mail",
+		title: "Mail",
+		rows: [
+			mail(
+				"delivered",
+				"What was delivered: no `Bcc`, ASCII, attachments",
+				/> (bcc is in no header|the message delivered|an attachment is delivered)/,
+			),
+			mail(
+				"refusals",
+				"Injections and invalid messages are refused",
+				/> (a line break|an address|a reserved header|more recipients)/,
+			),
+			mail("send", "`send` gives an id", /> (a valid message|two messages)/),
+			mail("service", "The rules of a service", /^mail contract > /),
+		],
+		columns: [
+			{ id: "mail-memory", title: "In memory" },
+			{ id: "mail-smtp", title: "SMTP (Mailpit)" },
+		],
+		notOffered: {},
+	},
 ];
 
 /** The kits of services that have no table yet. */
-export const NO_ROWS: readonly string[] = ["mail", "payments", "hubs"];
+export const NO_ROWS: readonly string[] = ["payments", "hubs"];

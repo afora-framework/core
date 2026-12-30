@@ -5,6 +5,7 @@ import { blueprintOf, type ServiceScope, useCaseOf } from "@afora/core";
 import { Mail, MailRejected, MailTransportFailed } from "@afora/mail";
 import { type SmtpMailOptions, smtpMail } from "@afora/mail/smtp";
 import { mailContract } from "@afora/mail/testing";
+import { recorded } from "../../../tests/support/record";
 
 /**
  * The kit against a real SMTP server (Mailpit, with AUTH), run only with
@@ -101,15 +102,12 @@ if (env.MAIL_INTEGRATION === "1") {
 		["implicit TLS", implicit, tlsApi],
 	] as const) {
 		describe(name, () => {
-			mailContract(
-				{ describe, it, expect },
-				{
-					name: `smtp against Mailpit, ${name}`,
-					use: "smtpMail",
-					create: smtpMail(options),
-					received: (_service, { id }) => receivedBy(server, id),
-				},
-			);
+			mailContract(recorded("mail-smtp", { describe, it, expect }), {
+				name: `smtp against Mailpit, ${name}`,
+				use: "smtpMail",
+				create: smtpMail(options),
+				received: (_service, { id }) => receivedBy(server, id),
+			});
 		});
 
 		test(`the certificate of the real server is refused without its ca, ${name} (#330)`, async () => {

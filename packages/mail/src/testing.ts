@@ -122,11 +122,16 @@ const nameOf = (error: unknown) =>
 	error instanceof Error ? `${error.name}: ${error.message}` : String(error);
 
 /** Awaits `run` and checks it throws `InvalidMail`. */
-async function refused(where: string, run: () => unknown): Promise<void> {
+async function refused(
+	expect: ContractRunner["expect"],
+	where: string,
+	run: () => unknown,
+): Promise<void> {
 	try {
 		await run();
 	} catch (error) {
-		if (error instanceof InvalidMail) return;
+		// Told to the runner, so that a case of refusals alone counts as one that asserted.
+		if (error instanceof InvalidMail) return void expect(true).toBe(true);
 		fail(where, `threw ${nameOf(error)}, not InvalidMail.`);
 	}
 	fail(
@@ -196,9 +201,9 @@ export function mailContract<Service extends MailService>(
 		},
 		{
 			name: "a line break or NUL in the subject throws InvalidMail (#330)",
-			async run(service) {
+			async run(service, expect) {
 				for (const brk of BREAKS) {
-					await refused(`subject with ${JSON.stringify(brk)}`, () =>
+					await refused(expect, `subject with ${JSON.stringify(brk)}`, () =>
 						service.send({
 							...base,
 							subject: `Hello${brk}Bcc: victim@example.com`,
@@ -209,76 +214,88 @@ export function mailContract<Service extends MailService>(
 		},
 		{
 			name: "a line break or NUL in an address throws InvalidMail (#330)",
-			async run(service) {
+			async run(service, expect) {
 				const bad = (brk: string) => `${to}${brk}Bcc: victim@example.com`;
 				for (const brk of BREAKS) {
 					for (const key of ["from", "to", "cc", "bcc", "replyTo"] as const) {
-						await refused(`${key} with ${JSON.stringify(brk)}`, () =>
+						await refused(expect, `${key} with ${JSON.stringify(brk)}`, () =>
 							service.send({ ...base, [key]: bad(brk) }),
 						);
 					}
-					await refused(`a display name with ${JSON.stringify(brk)}`, () =>
-						service.send({
-							...base,
-							to: { name: `Ana${brk}Bcc: victim@example.com`, address: to },
-						}),
+					await refused(
+						expect,
+						`a display name with ${JSON.stringify(brk)}`,
+						() =>
+							service.send({
+								...base,
+								to: { name: `Ana${brk}Bcc: victim@example.com`, address: to },
+							}),
 					);
 				}
 			},
 		},
 		{
 			name: "a line break or NUL in a header name or value throws InvalidMail (#330)",
-			async run(service) {
+			async run(service, expect) {
 				for (const brk of BREAKS) {
-					await refused(`a header value with ${JSON.stringify(brk)}`, () =>
-						service.send({
-							...base,
-							headers: { "X-Kit": `one${brk}Bcc: victim@example.com` },
-						}),
+					await refused(
+						expect,
+						`a header value with ${JSON.stringify(brk)}`,
+						() =>
+							service.send({
+								...base,
+								headers: { "X-Kit": `one${brk}Bcc: victim@example.com` },
+							}),
 					);
-					await refused(`a header name with ${JSON.stringify(brk)}`, () =>
-						service.send({
-							...base,
-							headers: { [`X-Kit${brk}Bcc`]: "victim@example.com" },
-						}),
+					await refused(
+						expect,
+						`a header name with ${JSON.stringify(brk)}`,
+						() =>
+							service.send({
+								...base,
+								headers: { [`X-Kit${brk}Bcc`]: "victim@example.com" },
+							}),
 					);
 				}
 			},
 		},
 		{
 			name: "a line break or NUL in an attachment name throws InvalidMail (#330)",
-			async run(service) {
+			async run(service, expect) {
 				for (const brk of BREAKS) {
-					await refused(`an attachment name with ${JSON.stringify(brk)}`, () =>
-						service.send({
-							...base,
-							attachments: [
-								{
-									filename: `a.txt${brk}Content-Type: text/html`,
-									content: "x",
-								},
-							],
-						}),
+					await refused(
+						expect,
+						`an attachment name with ${JSON.stringify(brk)}`,
+						() =>
+							service.send({
+								...base,
+								attachments: [
+									{
+										filename: `a.txt${brk}Content-Type: text/html`,
+										content: "x",
+									},
+								],
+							}),
 					);
 				}
 			},
 		},
 		{
 			name: "an address the email property rejects throws InvalidMail (#330)",
-			async run(service) {
+			async run(service, expect) {
 				for (const address of ["not-an-address", "ana@", "@example.com", ""]) {
-					await refused(`to: ${JSON.stringify(address)}`, () =>
+					await refused(expect, `to: ${JSON.stringify(address)}`, () =>
 						service.send({ ...base, to: address }),
 					);
 				}
-				await refused("from: not-an-address", () =>
+				await refused(expect, "from: not-an-address", () =>
 					service.send({ ...base, from: "not-an-address" }),
 				);
 			},
 		},
 		{
 			name: "a reserved header throws InvalidMail (#330)",
-			async run(service) {
+			async run(service, expect) {
 				for (const name of [
 					"From",
 					"bcc",
@@ -286,7 +303,7 @@ export function mailContract<Service extends MailService>(
 					"Content-Type",
 					"Message-ID",
 				]) {
-					await refused(`the header ${name}`, () =>
+					await refused(expect, `the header ${name}`, () =>
 						service.send({ ...base, headers: { [name]: "x" } }),
 					);
 				}
@@ -294,12 +311,12 @@ export function mailContract<Service extends MailService>(
 		},
 		{
 			name: "more recipients than the limit throws InvalidMail (#330)",
-			async run(service) {
+			async run(service, expect) {
 				const limit = settings.maxRecipients ?? 50;
 				const many = Array.from({ length: limit + 1 }, (_, index) =>
 					another(`r${index}`),
 				);
-				await refused(`${limit + 1} recipients`, () =>
+				await refused(expect, `${limit + 1} recipients`, () =>
 					service.send({ ...base, to, bcc: many.slice(1) }),
 				);
 			},

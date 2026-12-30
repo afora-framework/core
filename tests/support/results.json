@@ -1477,5 +1477,48 @@
 			"storage contract > shared > is described by the catalog as \"s3Storage\"": "holds",
 			"storage contract > shared > nothing leaks between two values": "holds"
 		}
+	},
+	"mail-memory": {
+		"source": "65c71e293a5922fb",
+		"cases": {
+			"mail contract > cases > a line break or NUL in a header name or value throws InvalidMail (#330)": "holds",
+			"mail contract > cases > a line break or NUL in an address throws InvalidMail (#330)": "holds",
+			"mail contract > cases > a line break or NUL in an attachment name throws InvalidMail (#330)": "holds",
+			"mail contract > cases > a line break or NUL in the subject throws InvalidMail (#330)": "holds",
+			"mail contract > cases > a reserved header throws InvalidMail (#330)": "holds",
+			"mail contract > cases > a valid message gives an id (#330)": "holds",
+			"mail contract > cases > an address the email property rejects throws InvalidMail (#330)": "holds",
+			"mail contract > cases > an attachment is delivered in base64 (#330)": "holds",
+			"mail contract > cases > bcc is in no header of the message delivered (#330)": "holds",
+			"mail contract > cases > more recipients than the limit throws InvalidMail (#330)": "holds",
+			"mail contract > cases > the message delivered is ASCII, with the subject encoded (#330)": "holds",
+			"mail contract > cases > two messages give two ids (#330)": "holds",
+			"mail contract > shared > an error it throws is an Exception of the layer \"service\"": "holds",
+			"mail contract > shared > create gives a value, sync or async": "holds",
+			"mail contract > shared > each call to create gives an independent value": "holds",
+			"mail contract > shared > nothing leaks between two values": "holds"
+		}
+	},
+	"mail-smtp": {
+		"source": "71ded4c57b00fc4e",
+		"cases": {
+			"mail contract > cases > a line break or NUL in a header name or value throws InvalidMail (#330)": "holds",
+			"mail contract > cases > a line break or NUL in an address throws InvalidMail (#330)": "holds",
+			"mail contract > cases > a line break or NUL in an attachment name throws InvalidMail (#330)": "holds",
+			"mail contract > cases > a line break or NUL in the subject throws InvalidMail (#330)": "holds",
+			"mail contract > cases > a reserved header throws InvalidMail (#330)": "holds",
+			"mail contract > cases > a valid message gives an id (#330)": "holds",
+			"mail contract > cases > an address the email property rejects throws InvalidMail (#330)": "holds",
+			"mail contract > cases > an attachment is delivered in base64 (#330)": "holds",
+			"mail contract > cases > bcc is in no header of the message delivered (#330)": "holds",
+			"mail contract > cases > more recipients than the limit throws InvalidMail (#330)": "holds",
+			"mail contract > cases > the message delivered is ASCII, with the subject encoded (#330)": "holds",
+			"mail contract > cases > two messages give two ids (#330)": "holds",
+			"mail contract > shared > an error it throws is an Exception of the layer \"service\"": "holds",
+			"mail contract > shared > create gives a value, sync or async": "holds",
+			"mail contract > shared > each call to create gives an independent value": "holds",
+			"mail contract > shared > is described by the catalog as \"smtpMail\"": "holds",
+			"mail contract > shared > nothing leaks between two values": "holds"
+		}
 	}
 }

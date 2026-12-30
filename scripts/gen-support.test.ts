@@ -13,6 +13,7 @@ import {
 	rowsOf,
 	runKits,
 	servicePaths,
+	unnamed,
 } from "./gen-support";
 import { PROVIDER_ROWS, SERVICES } from "./support-map";
 
@@ -154,7 +155,15 @@ describe("gen-support", () => {
 		expect(block).toContain(
 			"| [not run](../packages/storage/src/contract.ts) |",
 		);
-		expect(block).toContain("No row yet for mail, payments and hubs");
+		expect(block).toContain("No row yet for payments and hubs");
+	});
+
+	it("mail has a row for each case of its kit, under a describe of its own or not (#692)", () => {
+		const mail = SERVICES.find(({ id }) => id === "mail");
+		expect(rowsOf(servicePaths("mail"), mail?.rows ?? []).problems).toEqual([]);
+		expect(
+			unnamed("mail", "STARTTLS > service contract (mail: a) > cases > x"),
+		).toBe("mail contract > cases > x");
 	});
 
 	it("merges the runs of an adapter, and reads a junit report (#692)", () => {

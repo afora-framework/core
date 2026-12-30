@@ -83,11 +83,20 @@ const SERVICE_KITS: Readonly<Record<string, (runner: ContractRunner) => void>> =
 				name: "listed",
 				create: () => ({}) as never,
 			}),
+		// `received`, so the cases of what was delivered are listed too.
+		mail: (runner) =>
+			require("../packages/mail/src/testing").mailContract(runner, {
+				create: () => ({}) as never,
+				received: () => undefined,
+			}),
 	};
 
 /** The kit names its suite after the implementation: the rows do not. */
-const unnamed = (service: string, path: string) =>
-	path.replace(/^service contract(?: \(.*?\))? > /, `${service} contract > `);
+export const unnamed = (service: string, path: string) =>
+	path.replace(
+		/^(?:.*? > )?service contract(?: \(.*?\))? > /,
+		`${service} contract > `,
+	);
 
 /** The cases of the kit of a service. */
 export function servicePaths(service: string): string[] {
@@ -238,6 +247,8 @@ const SOURCES: Readonly<
 	"storage-memory": [["src/testing", "packages/storage/src"]],
 	"storage-local": [["src/testing", "packages/storage/src"]],
 	"storage-s3": [["src/testing", "packages/storage/src"]],
+	"mail-memory": [["src/testing", "packages/mail/src"]],
+	"mail-smtp": [["src/testing", "packages/mail/src"]],
 };
 
 /** The image of the server of each column, as the job that reruns it pins it. */
@@ -247,6 +258,7 @@ const SERVERS: Readonly<Record<string, readonly [string, RegExp]>> = {
 	mariadb: ["guarantees", /image: mariadb:\S+/g],
 	dynamodb: ["guarantees", /image: amazon\/dynamodb-local:\S+/g],
 	"storage-s3": ["ci", /MINIO_IMAGE: \S+/g],
+	"mail-smtp": ["ci", /image: axllent\/mailpit:\S+/g],
 };
 
 function sourceOf(column: string): string {
@@ -543,6 +555,11 @@ const KIT_RUNS = [
 		],
 		adapters: ["storage-memory", "storage-local", "storage-s3"],
 	},
+	{
+		cwd: "packages/mail",
+		files: ["tests/memory.test.ts", "tests/smtp-integration.test.ts"],
+		adapters: ["mail-memory", "mail-smtp"],
+	},
 ] as const;
 
 const NEEDS: Readonly<Record<string, string | undefined>> = {
@@ -555,10 +572,12 @@ const NEEDS: Readonly<Record<string, string | undefined>> = {
 	"storage-memory": undefined,
 	"storage-local": undefined,
 	"storage-s3": "STORAGE_INTEGRATION",
+	"mail-memory": undefined,
+	"mail-smtp": "MAIL_INTEGRATION",
 };
 
 /** Run by the job of their package, with its server: `--all` does not ask for them. */
-const ELSEWHERE: ReadonlySet<string> = new Set(["storage-s3"]);
+const ELSEWHERE: ReadonlySet<string> = new Set(["storage-s3", "mail-smtp"]);
 
 /** The adapters this run can try, and how each of their cases ended. */
 export async function runKits(

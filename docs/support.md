@@ -22,7 +22,7 @@ A package outside `@afora/core` publishes its own report: see [Writing a package
 
 <!-- support:start (bun run docs:support writes this block) -->
 
-No row yet for mail, payments and hubs: their contract kits are not recorded, so this page says nothing of what runs there.
+No row yet for payments and hubs: their contract kits are not recorded, so this page says nothing of what runs there.
 
 ## By provider
 
@@ -110,6 +110,15 @@ Why something is not offered:
 
 - In memory, An upload sent to its URL: it gives no URL to upload to.
 - Local disk, An upload sent to its URL: it gives no URL to upload to.
+
+### Mail
+
+| Capability | In memory | SMTP (Mailpit) |
+| --- | --- | --- |
+| What was delivered: no `Bcc`, ASCII, attachments | [holds](../packages/mail/src/testing.ts) | [holds](../packages/mail/src/testing.ts) |
+| Injections and invalid messages are refused | [holds](../packages/mail/src/testing.ts) | [holds](../packages/mail/src/testing.ts) |
+| `send` gives an id | [holds](../packages/mail/src/testing.ts) | [holds](../packages/mail/src/testing.ts) |
+| The rules of a service | [holds](../packages/mail/src/testing.ts) | [holds](../packages/mail/src/testing.ts) |
 
 <!-- support:end -->
 
