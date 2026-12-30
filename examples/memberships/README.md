@@ -105,6 +105,57 @@ No test waits on real time: the clock is `manualClock`, and queued work runs whe
 
 The Stripe adapter of `@afora/payments` is not used here. In the repository it is tested only over recorded fixtures, not against the service. The handler of the webhook reads the `{ events }` body of the memory gateway; another gateway is [`gateway.ts`](src/gateway.ts), the webhook `scheme` in `afora.json` and that handler.
 
+## In a container
+
+**Nothing is deployed.** Everything below runs on a local Docker; no cloud account or paid service is used.
+
+The packages are not published, so the image is built from a context that holds their tarballs. From the root, build the packages, then:
+
+```bash
+bun run build
+for p in drizzle hono ws mail payments; do bun run --cwd packages/$p build; done
+cd examples/memberships
+bun install
+bun scripts/context.ts .context           # the build context
+docker build -t afora-memberships:dev .context
+cp .env.example .env                      # fill in the secrets
+docker compose up -d                      # the application and its Postgres
+curl http://localhost:3000/ready
+```
+
+`GET /health` and `GET /ready` are at the root ([health and readiness](../../docs/recipes/container.md#health-and-readiness)). On SIGTERM the server takes no more requests, answers the open ones, stops the application and exits 0, within `SHUTDOWN_TIMEOUT_MS`. MySQL is not offered: the example runs on SQLite, Postgres or memory.
+
+### A new version
+
+```bash
+bun scripts/deploy.ts <version>
+```
+
+It runs `afora check`, builds the image, compares the lock of the schema with that of the version that runs, applies the migration, stops the old container, starts the new one and waits for `/ready`. A failure before the swap leaves the old version serving; if the new one is never ready, the old one is started again. There is a short gap while the containers are swapped.
+
+Only additions are applied: a new entity or a new optional key. A rename, a removal, a new required key or any other change is refused, because the version that ran before must still work on the new schema. No schema change is rolled back. Every run adds one note to `.deploy/upgrades.jsonl`: versions, paths of the spec that differ (no values), issue codes of `afora check` with counts, schema changes and the duration.
+
+### The status page
+
+With `STATUS_FILE` set (compose.yaml sets it), the application traces its requests and keeps one line per minute: for each method and route template, the number of requests, errors, unexpected errors and a latency histogram. It reads no address, header, body, id or message. Lines older than 90 days are dropped when the application starts.
+
+```bash
+docker compose cp app:/app/data/status.jsonl status.jsonl
+bun scripts/status-page.ts status.jsonl --upgrades .deploy/upgrades.jsonl --out status.html
+```
+
+The page has days up, p50, p95 and p99 by operation (the upper bound of the bucket), error rate, the running version, upgrades and the reports in [`incidents/`](incidents/TEMPLATE.md). A minute with no line counts as down. Uptime is as seen by the process: a network outage in front of it is not counted.
+
+### What is checked
+
+```bash
+bun scripts/image-test.ts                      # health, ready, SIGTERM, restart
+MEMBERSHIPS_DOCKER=1 bun test tests/deploy.test.ts
+bun scripts/e2e.ts                             # payments, rollback, mail over SMTP, the page
+```
+
+They need Docker and a Postgres the role of `E2E_POSTGRES_URL` may create databases in (by default `postgres://postgres:afora@127.0.0.1:15432/postgres`).
+
 ## Under load
 
 `bun run load` starts the application as `server.ts` serves it, in a process of its own, and drives it from another: 50 readers pay at once, then 8 callers with no wait between requests for 20 s (half read their membership, a fifth the plans, 15 % write a draft, a tenth is a webhook sent again, the rest reopens a socket) while an edition is sent every 10 s; then the gateway takes 2 s while 20 more subscribe; then it gets `SIGTERM` in the middle of an edition. It exits 1 and names each budget that is broken. From the root, `bun run load:memberships`.
@@ -157,9 +208,11 @@ The tests that run the application under load are skipped by `bun test`; `MEMBER
 - **`subscriptionId` sits in clear** in `GatewayEvent` and in the delivery rows of the jobs. No response holds it.
 - **The WebSocket takes the token only in the `Authorization` header** of the upgrade, which a browser cannot set. The socket is closed (code 4001) when the token expires.
 - **A request body has at most 1 MiB,** set in `server.ts`: the webhook has no limit of its own, so another host needs one.
-- **Sending over SMTP was not exercised.** The tests use the memory mailer.
+- **Sending over SMTP is exercised only against a local sink** ([`scripts/e2e.ts`](scripts/e2e.ts)), not a mail service. The other tests use the memory mailer.
 - **The re-sync path is not bounded:** an answer refused by the revision queues another reading, with no limit on how many.
 - **A mail may be sent twice,** if the process stops after sending; and a membership may change between the check and the send.
+- **The memory gateway is the only gateway here,** so a restart forgets its subscriptions; a real one is not part of the example.
+- **The status file is one file of one process.**
 - **One process.** The WebSocket hub and the memory gateway live in it: more needs `redisHub` of `@afora/ws` and a real gateway.
 - **One newsletter and one plan per membership.** There is no route to read editions, to reschedule one or to cancel a subscription. A title has at most 200 characters and no control character.
 

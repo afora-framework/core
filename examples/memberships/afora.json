@@ -11,6 +11,9 @@
 		}
 	},
 	"provider": "database",
+	"trace": {
+		"import": "../status.ts#tracer"
+	},
 	"delivery": {},
 	"services": {
 		"payments": {
@@ -251,6 +254,14 @@
 		}
 	},
 	"useCases": {
+		"Health": {
+			"generic": "health",
+			"description": "Whether the process serves."
+		},
+		"Ready": {
+			"generic": "ready",
+			"description": "Whether the database answers."
+		},
 		"Register": {
 			"generic": "register",
 			"repository": "Users",
@@ -1106,6 +1117,12 @@
 		}
 	},
 	"commands": {
+		"Probes": {
+			"useCases": {
+				"health": "Health",
+				"ready": "Ready"
+			}
+		},
 		"Accounts": {
 			"transaction": true,
 			"useCases": {
@@ -1225,6 +1242,17 @@
 							}
 						}
 					}
+				}
+			]
+		},
+		"ProbeApi": {
+			"commands": ["Probes"],
+			"access": {
+				"required": true
+			},
+			"pipe": [
+				{
+					"sink": "hono"
 				}
 			]
 		},

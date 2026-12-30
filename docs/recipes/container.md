@@ -15,6 +15,8 @@ docker run -p 3000:3000 app
 
 Commit the lockfile of the project: with a `bun.lock` the image installs exactly what it says.
 
+The [memberships example](../../examples/memberships/README.md#in-a-container) puts these together with a Postgres, a script that replaces the running version and a status page. It is tried on a local Docker only; nothing of it is deployed.
+
 ## Health and readiness
 
 | Operation     | Answers                                                                                        | Use it for                           |

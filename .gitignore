@@ -48,3 +48,8 @@ packages/mcp/llms.txt
 # planning notes (kept local), except the usage report of the stable exports
 docs/plans/*
 !docs/plans/stable-usage.md
+# the deploy of the reference application: its context, state and page
+examples/memberships/.context
+examples/memberships/.deploy
+examples/memberships/status.html
+examples/memberships/status.jsonl

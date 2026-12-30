@@ -11,6 +11,7 @@ import { RecordAnswer } from "../handlers/record";
 import { RequeueEvents } from "../handlers/requeue";
 import { hub } from "../realtime.ts";
 import { mail, payments } from "../services.ts";
+import { tracer } from "../status.ts";
 import { ActivateMembershipBase } from "./activate-membership.use-case";
 import { CloseLapsedBase } from "./close-lapsed.use-case";
 import {
@@ -20,6 +21,7 @@ import {
 	Gateway,
 	Lifecycle,
 	Mailing,
+	Probes,
 	Reading,
 	Sending,
 	Writing,
@@ -44,7 +46,7 @@ import {
 	TooManyEvents,
 	UserAlreadyExists,
 } from "./exceptions";
-import { Api, Live } from "./outputs";
+import { Api, Live, ProbeApi } from "./outputs";
 import {
 	EditionStatus,
 	EditionTitle,
@@ -75,9 +77,11 @@ import {
 	AddPlan,
 	DispatchEdition,
 	Draft,
+	Health,
 	ListPlans,
 	Login,
 	Mine,
+	Ready,
 	Register,
 	Schedule,
 	Subscribe,
@@ -87,6 +91,7 @@ export const App = applicationOf({
 	name: "memberships",
 	providers: Providers,
 	provider: Providers.database,
+	trace: tracer,
 	publishers: { realtime: hub },
 	delivery: { repository: Deliveries },
 	queues: { mail: { concurrency: 5 } },
@@ -166,10 +171,12 @@ export const App = applicationOf({
 		DeliverEdition: checkedUseCase(DeliverEdition, DeliverEditionBase),
 		DispatchEdition,
 		Draft,
+		Health,
 		ListPlans,
 		Login,
 		Mine,
 		ReadEvent,
+		Ready,
 		ReceiveWebhook: checkedUseCase(ReceiveWebhook, ReceiveWebhookBase),
 		ReconcileNotice: checkedUseCase(ReconcileNotice, ReconcileNoticeBase),
 		RecordAnswer: checkedUseCase(RecordAnswer, RecordAnswerBase),
@@ -187,9 +194,10 @@ export const App = applicationOf({
 		Gateway,
 		Lifecycle,
 		Mailing,
+		Probes,
 		Reading,
 		Sending,
 		Writing,
 	},
-	outputs: { Api, Live },
+	outputs: { Api, Live, ProbeApi },
 });

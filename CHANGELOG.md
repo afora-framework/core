@@ -86,6 +86,10 @@ An application stops at start when it gives `smtpMail` an option it does not tak
 - [GOVERNANCE.md](GOVERNANCE.md) says who decides, who owns each front and how someone becomes an owner or a maintainer (#701).
 - A release reads the npm owners of every package: a prerelease warns, and a stable version is refused, until each one lists two publishers (#701).
 
+### Reference application
+
+- `examples/memberships` can be run as it would be in production, on a local Docker (#693): an image and a `compose.yaml` with Postgres, `GET /health` and `GET /ready`, a stop on SIGTERM that answers the open requests, a script that replaces the running version and notes the upgrade, and a status page made from its traces with no personal data. It is not deployed anywhere.
+
 ### Docs
 
 - [`examples/memberships`](examples/memberships/README.md): a paid newsletter in one `afora.json`, with payments by webhook, jobs, schedules, subscriptions, the outbox and mail, eleven invariants in memory and on SQLite, and what it does not do (#344).
