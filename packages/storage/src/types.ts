@@ -102,10 +102,12 @@ export interface StorageService {
  * backend signs no upload. Experimental.
  */
 export interface StorageWithUploads extends StorageService {
+	/** As in `StorageService`, always there. Experimental. */
 	uploadUrl(
 		key: string,
 		options: UploadUrlOptions,
 	): Promise<SignedUpload | undefined>;
+	/** As in `StorageService`, always there. Experimental. */
 	stat(key: string): Promise<ObjectStat | undefined>;
 }
 

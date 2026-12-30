@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `afora_spec_write` answers one line in `hint` after it creates a spec with six or more use cases that declare a route: next time, `afora_from_contract` drafts it from the route table (#463).
+- `afora_project` shows the operations that ask for a second factor, the guarantees of a write count one that stops asking as lost, the schema of `afora.json` has `access.secondFactor`, and `afora_probe` calls such an operation with a caller that has it and one that does not (#668).
+- A write that leaves an `access.context` key no `owner`, scoped repository or command gives, in a standard use case an output serves, is refused, as `check` refuses it.
+
 ## 27.2.0-beta.7 — 2026-12-28
 
 - `afora_project` shows the notifications of a project with the names of their channels, and the schema of `afora.json` has `notifications`, `notificationChannels` and `recipients` (#372).

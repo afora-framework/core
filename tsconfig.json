@@ -31,6 +31,7 @@
 		"node_modules",
 		"dist",
 		"tests/types-compat",
+		"tests/ecosystem/fixture",
 		"examples/interop",
 		"examples/blog",
 		"examples/rental",
@@ -40,7 +41,9 @@
 		"examples/articles",
 		"examples/agent-built",
 		"examples/lambda-deploy",
+		"examples/memberships",
 		"bench",
+		"tests/stored",
 		"packages"
 	]
 }

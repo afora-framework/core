@@ -1,6 +1,10 @@
 {
 	"$schema": "https://unpkg.com/knip@6/schema.json",
-	"ignore": ["examples/**", "packages/create-afora/templates/**"],
+	"ignore": [
+		"examples/**",
+		"packages/create-afora/templates/**",
+		"tests/stored/**"
+	],
 	"ignoreBinaries": ["run.ts"],
 	"tags": ["-@internal"],
 	"workspaces": {
@@ -108,7 +112,7 @@
 			"ignoreDependencies": ["workerd"]
 		},
 		"packages/lambda": {
-			"entry": ["src/index.ts", "tests/**/*.test.ts"],
+			"entry": ["src/index.ts", "src/queue.ts", "tests/**/*.test.ts"],
 			"project": ["src/**/*.ts", "tests/**/*.ts"]
 		},
 		"packages/workers": {
@@ -168,6 +172,7 @@
 				"src/index.ts",
 				"src/testing.ts",
 				"src/std.ts",
+				"src/s3.ts",
 				"src/images.ts",
 				"src/images/sharp.ts",
 				"tests/sharp-node.entry.ts",

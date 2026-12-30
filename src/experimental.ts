@@ -258,11 +258,13 @@ export {
 	eventStreamComment,
 	eventStreamFrame,
 } from "./core/output/event-stream";
-// promote when: with `idempotencyKeysOf`, what a call with a key is refused with.
+// promote when: with `idempotencyKeysOf`, what a call with a key is refused with;
+// `SecondFactorRequired` with `access.secondFactor`.
 export {
 	IdempotencyKeyInUse,
 	IdempotencyKeyReused,
 	InvalidIdempotencyKey,
+	SecondFactorRequired,
 } from "./core/output/exceptions";
 // promote when: with `AuditEntry`, the `audit` of an application and how
 // `describe` gives it.
@@ -582,6 +584,12 @@ export type { UseCaseDeclared } from "./core/use-case/declared";
 // promote when: a second package declares its use cases with it, and what
 // `describe` gives has not changed for one minor release.
 export { declareAs } from "./core/use-case/declared";
+// promote when: a project has declared the methods of a service written by
+// hand, and `check` has used them for one minor release.
+export {
+	type DeclaredServiceMethods,
+	serviceWithMethodsOf,
+} from "./core/use-case/service";
 // promote when: an application has kept its log for one minor release without a
 // change to the stored shape.
 export {
@@ -640,11 +648,12 @@ export type {
 // promote when: with `export` and `import`, what their `storage` and their
 // report are.
 export type { TransferIssue, TransferStorage } from "./std/use-cases/transfer";
-// promote when: `search`, `export` and `import` went one minor release without
-// a change.
+// promote when: `search`, `export`, `import` and `report` went one minor release
+// without a change.
 export type {
 	StdExportOptions,
 	StdImportOptions,
+	StdReportOptions,
 	StdSearchOptions,
 } from "./std/use-cases/types";
 // promote when: an application has sent webhooks through the outbox for one

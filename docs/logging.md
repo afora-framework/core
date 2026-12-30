@@ -119,7 +119,7 @@ The [deliveries](deliveries.md) of an application write one line per attempt, wi
 
 | Event                     | Level | More fields                | When                                                                                       |
 | ------------------------- | ----- | -------------------------- | ------------------------------------------------------------------------------------------ |
-| `delivery-done`           | debug | `sentTo`                   | It was delivered; with `sentTo`, to the backend of its queue, which runs it later.         |
+| `delivery-done`           | debug | `sentTo`, `summary`        | It was delivered; with `sentTo`, to the backend of its queue, which runs it later. `summary` has the counts a [scheduled job](schedules.md#what-you-can-see) answered. |
 | `delivery-failed`         | warn  | `error`, `nextAt`          | It failed, and runs again at `nextAt`.                                                     |
 | `delivery-dead`           | error | `error`                    | It was given up on.                                                                        |
 | `delivery-lease-lost`     | warn  |                            | It took longer than its lease, and another worker had it meanwhile.                        |

@@ -1,5 +1,6 @@
 import type { RepositoryData } from "@afora/core/adapters";
 import { type Column, type SQL, sql } from "drizzle-orm";
+import type { SqlDialect } from "./dialect";
 import type { DrizzleTable } from "./provider";
 
 /** What a query reads by the values of one key: `ProviderQuery.group`, on any version of `@afora/core`. */
@@ -27,6 +28,7 @@ export const countOf = (row: RepositoryData): RepositoryData => ({
  * same rows, in the statement that reads them.
  */
 export function firstOfEach(
+	dialect: SqlDialect,
 	table: DrizzleTable,
 	id: Column,
 	column: Column,
@@ -35,5 +37,11 @@ export function firstOfEach(
 	orderBy: readonly SQL[],
 ): SQL {
 	const matching = where === undefined ? sql`` : sql` WHERE ${where}`;
-	return sql`${id} IN (SELECT "afora_id" FROM (SELECT ${id} AS "afora_id", ROW_NUMBER() OVER (PARTITION BY ${column} ORDER BY ${sql.join([...orderBy], sql`, `)}) AS "afora_position" FROM ${table}${matching}) AS "afora_ranked" WHERE "afora_position" <= ${limit})`;
+	const [own, position, ranked] = [
+		"afora_id",
+		"afora_position",
+		"afora_ranked",
+	].map((name) => sql.raw(dialect.quote(name)));
+	const of = dialect.grouping?.(column) ?? column;
+	return sql`${id} IN (SELECT ${own} FROM (SELECT ${id} AS ${own}, ROW_NUMBER() OVER (PARTITION BY ${of} ORDER BY ${sql.join([...orderBy], sql`, `)}) AS ${position} FROM ${table}${matching}) AS ${ranked} WHERE ${position} <= ${limit})`;
 }

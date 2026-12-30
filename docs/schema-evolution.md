@@ -183,7 +183,7 @@ The pieces above, in the order a change goes through them. The example renames `
 1. **Change the code.** Edit the blueprint and declare what the change needs: `renamedFrom: "fullName"` on `name`, a `fill` on `locale` (or an `upgrade` step and a higher `schemaVersion` when the change is not a key-by-key one). From this commit on, every read brings an old row up in memory, so the new code works before any row is rewritten.
 2. **Check it before merging.** `afora-codegen schema check src/app.ts#App` (with `bunx --bun`) fails CI when a change declares nothing, and prints the stub to add. Once the code declares what it needs, `afora-codegen schema lock src/app.ts#App` writes the new `afora.lock.json`; commit it with the change.
 3. **Look first.** Against the store of production, `app.migrate({ mode: "check", lock })` reads every row and reports how many would be upgraded, and in `invalid` the rows the new shape rejects (a tightened constraint, a duplicate under a new unique key), each with its issues. Fix those rows, or the declaration, before going on. In a SQL store the code reads the columns it declares, so while one is missing the check fails and names it: run this step once the columns are there, after step 4, or first on a copy of the database.
-4. **Change the store's structure, before or with the deploy.** For SQL, the columns must exist before the new code writes: run `app.migrate({ mode: "apply", lock })` with `drizzleProvider({ migrations: "apply" })`, which adds and renames them, as a step of the deploy that runs before the new code serves; or write the SQL with `migrations: { file }` and apply it with drizzle-kit in your usual migration step ([`@afora/drizzle`](../packages/drizzle/README.md#schema-evolution)). A document store (in memory, DynamoDB) needs nothing here.
+4. **Change the store's structure, before or with the deploy.** On [MySQL and MariaDB](../packages/drizzle/README.md#mysql-and-mariadb) `app.migrate` is not atomic: each statement commits, and a run that stops goes on in the next. For SQL, the columns must exist before the new code writes: run `app.migrate({ mode: "apply", lock })` with `drizzleProvider({ migrations: "apply" })`, which adds and renames them, as a step of the deploy that runs before the new code serves; or write the SQL with `migrations: { file }` and apply it with drizzle-kit in your usual migration step ([`@afora/drizzle`](../packages/drizzle/README.md#schema-evolution)). A document store (in memory, DynamoDB) needs nothing here.
 5. **Deploy.** With the lock of step 2, `await app.start({ lock })` refuses to start with `SchemaLockMismatch` when the code and the committed lock disagree on something a read cannot handle (an entity renamed without `previousNames`, a `schemaVersion` that went down).
 6. **Rewrite the rows.** `app.migrate({ mode: "apply", lock })`, from a one-off job or a deploy hook; with `migrations: "apply"`, the run of step 4 already did it. It is idempotent and resumable, so a run stopped halfway is run again. Until it runs, nothing breaks: reads keep bringing rows up. The application may serve meanwhile, except on a provider that cannot tell a row changed ([While the application writes](#while-the-application-writes)).
 7. **Remove what is gone, later.** The old keys (`fullName`) stay in the rows until a run with `destructive: true`, which you run once you no longer need the old values.
@@ -195,6 +195,24 @@ git show v1.4.0:afora.lock.json > production.lock.json
 ```
 
 With the new lock the plan is empty, and `@afora/drizzle` refuses a table that lacks a column.
+
+## While two versions of afora run
+
+A deploy that replaces instances one at a time runs two versions of afora on one database for a while. What is tested, on SQLite, Postgres and DynamoDB Local, is the published 27.1.0-rc.4 beside the current source, with the same application on both. Each reads and writes the accounts and entities of the other, a unique value is taken once, a stale versioned update conflicts, and a refresh token or a cursor given by one is taken by the other. That is what is held to from one minor to the next; betas are not run beside each other.
+
+Turn on what only the new version has (sessions, queues, idempotency keys) in a later deploy, once no instance of the old one is left.
+
+The changes an application ships in the same deploy follow their own rules:
+
+- **A key added in a SQL database** can roll: run `app.migrate` of the new version first, which adds the column (nullable, also for a required key with a `fill`), then replace the instances. The old version does not read the column, and its updates keep what it holds.
+- **A key added in DynamoDB cannot.** An item is read whole, and a version that does not declare the key refuses the row that holds it (`InvalidRepositoryData`). Deploy a version that declares the key, optional, and writes nothing to it; once every instance has it, deploy the one that writes it, and only then run `app.migrate` with a `fill`.
+- **A new value of an enum, or a type made wider, cannot,** on any store: the old version rejects a row that holds what its entity does not allow. Deploy the version that accepts it first, and the one that writes it after.
+- **A renamed column cannot.** The old version no longer finds it. Stop the old instances before `app.migrate`, or add the new key beside the old one and remove the old one in a later deploy.
+- **A `scope` added on DynamoDB cannot:** see [Tenants](../packages/dynamodb/README.md#tenants).
+
+**Going back** follows the same rules, the other way around: once a row holds a key or a value the earlier version does not declare, that version refuses it (on DynamoDB for a key, on every store for a value). Roll back to a version that declares it, or repair the rows first.
+
+A row, a token or a cursor written by an earlier version of the same major is read by a later one: rows recorded by 27.0.0 and 27.1.0-rc.4 are part of the test suite of afora.
 
 ## Providers
 

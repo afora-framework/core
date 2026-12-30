@@ -28,7 +28,7 @@ function exportsWithComments(): { line: string; comment: string[] }[] {
 describe("@afora/core/experimental", () => {
 	test("every export has a promote when: comment right above it (#305)", () => {
 		const exports = exportsWithComments();
-		expect(exports.length).toBe(117);
+		expect(exports.length).toBe(118);
 		const missing = exports
 			.filter(
 				({ comment }) =>
@@ -118,6 +118,7 @@ describe("@afora/core/experimental", () => {
 			"InvalidWebhookEndpoint",
 			"InvalidWebhookPublisher",
 			"OpaqueFormulaKey",
+			"SecondFactorRequired",
 			"StdFormulas",
 			"TRANSFER_TAKES",
 			"TeamInviteNotSent",
@@ -188,6 +189,7 @@ describe("@afora/core/experimental", () => {
 			"ruleSetOf",
 			"scheduleProblemOf",
 			"sensitivePathOf",
+			"serviceWithMethodsOf",
 			"sitemap",
 			"sliceOf",
 			"sliceValue",

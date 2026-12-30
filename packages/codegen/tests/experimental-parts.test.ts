@@ -145,22 +145,26 @@ describe("check", () => {
 	test("a service of an experimental entry is listed (#695)", () => {
 		const options: CodegenOptions = {
 			services: [
-				{ name: "smtpMail", module: "@afora/mail/smtp", export: "smtpMail" },
+				{
+					name: "stripe",
+					module: "@afora/payments/std",
+					export: "stripePayments",
+				},
 				{ name: "mine", module: "@acme/mail", export: "mine" },
 			],
 		};
 		const spec = {
 			...PLAIN,
-			services: { mail: { use: "smtpMail" }, other: { use: "mine" } },
+			services: { payments: { use: "stripe" }, other: { use: "mine" } },
 		};
 		const [warning, ...rest] = experimentalPartsOf(spec, {}, options);
 		expect(rest).toEqual([]);
-		expect(warning?.path).toEqual(["services", "mail"]);
+		expect(warning?.path).toEqual(["services", "payments"]);
 		expect(warning?.message).toContain(
-			'"@afora/mail/smtp" is experimental: it may change in any release (#671).',
+			'"@afora/payments/std" is experimental: it may change in any release (#671).',
 		);
 		expect(
-			ids({ ...spec, experimental: ["@afora/mail/smtp"] }, options),
+			ids({ ...spec, experimental: ["@afora/payments/std"] }, options),
 		).toEqual([]);
 		// a package that is not installed is unknown, so nothing is said of it
 		expect(ids(spec)).toEqual([]);
@@ -217,6 +221,7 @@ describe("check", () => {
 			{ useCases: { A: { generic: "login", options: { attempts: {} } } } },
 		],
 		["account", { useCases: { A: { access: { verified: true } } } }],
+		["account", { useCases: { A: { access: { secondFactor: true } } } }],
 		["transfer", { useCases: { A: { generic: "exportRun" } } }],
 		[
 			"feeds",
@@ -282,6 +287,7 @@ describe("check", () => {
 				},
 			},
 		],
+		["steps", { services: { a: { import: "./s#a", methods: {} } } }],
 		["on-restore", { entities: { A: { events: { onRestore: "Back" } } } }],
 		["messages", { outputs: { A: { pipe: [{ sink: "messages" }] } } }],
 		["account", { entities: { A: { plugins: ["verifiable"] } } }],
@@ -315,6 +321,46 @@ describe("check", () => {
 				},
 			}),
 		).toEqual([]);
+	});
+});
+
+describe("uploadUrl and stat of s3Storage", () => {
+	const spec = (method: string, use = "s3Storage") => ({
+		version: 1,
+		services: { storage: { use } },
+		useCases: {
+			A: { implementation: { steps: [{ service: `storage.${method}` }] } },
+		},
+		experimental: ["steps"],
+	});
+
+	test.each(["uploadUrl", "stat"])(
+		"a step that calls %s is told, though steps are acknowledged (#485)",
+		(method) => {
+			expect(ids(spec(method))).toEqual(["storage-uploads"]);
+		},
+	);
+
+	test("a dependency under another name, and a service of an extended spec, are told (#485)", () => {
+		const renamed = {
+			version: 1,
+			useCases: {
+				A: {
+					dependencies: { files: "storage" },
+					implementation: { steps: [{ service: "files.stat" }] },
+				},
+			},
+			experimental: ["steps"],
+		};
+		const lib = { version: 1, services: { storage: { use: "s3Storage" } } };
+		expect(ids(renamed, {}, { lib: { spec: lib } })).toEqual([
+			"storage-uploads",
+		]);
+	});
+
+	test("the stable methods and another service are not (#485)", () => {
+		expect(ids(spec("url"))).toEqual([]);
+		expect(ids(spec("stat", "geocoder"))).toEqual([]);
 	});
 });
 

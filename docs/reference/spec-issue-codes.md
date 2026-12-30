@@ -39,7 +39,8 @@ There is no fix when no repository is involved, or when the new name is already 
 | `invalid_spec`        | The spec (or the document of a remote) is not a JSON object.                                                                                                       |
 | `outside_project`     | A path of the spec (an `import`, an `extends` entry or `output.dir`) is absolute, goes through `..` or a symbolic link out of the project, or points into `node_modules` or `.git`. |
 | `unresolved_extends`  | A spec named in `extends` was not loaded; give a relative path to its `afora.json` or a package that ships one.                                                   |
-| `unsupported_version` | `version` is not `1`.                                                                                                                                              |
+| `unsupported_core_version` | A warning of `check`, at the root: the installed `@afora/core` is on a line with an [end date](../../VERSIONING.md#supported-versions). |
+| `unsupported_version` | `version` is not `1`. |
 
 ## Formulas
 
@@ -357,6 +358,7 @@ A warning has the same shape as an issue and never makes a spec invalid: `valid`
 | `unknown_handled_exception` | A name in the `on` of the `catch` of a `try` is not an exception of the spec, of the core or of a package of afora, so the entry may be for nothing. Right when code throws it: declare it in `exceptions`. |
 | `login_without_refresh_token` | A standard `login` has a `token` without `refresh`, while a `refresh` of the same entity exists: that login answers no refresh token, so there is nothing to exchange. Give both the same `token`, with `"refresh": { "expiresIn": 604800 }`. |
 | `previous_name_in_use` | An entity has a name another one lists in `previousNames`, and both have a repository on the same provider: `app.migrate` refuses to apply, since it would move the rows of one to the other. In a rename, remove the old entity, migrate, then remove the name; if they are two entities, remove the name. |
+| `change_key_left_out` | A key in the `change` of an entity or a record is of a plugin that does not open it to change, so the generated code leaves it out. |
 | `auth_check_without_find_by_id` | The `auth.check` or `auth.apiKey` of a sink names a repository whose `actions` lack `findById`, or its `auth.team` one that lacks `findMany`, written, or derived in a spec this one extends, or one the spec does not declare, so the output fails when it is built (`InvalidOutputStage`). Right only when the hooks of the sink give the repository. |
 | `team_without_authentication` | The `auth.team` of a sink reads the role of who calls, and there is no `auth.jwt` to say who that is. Right only when the hooks of the sink give an authenticator. |
 | `team_invite_without_limits` | A `teamInvite` has no `limits`, so it sends an email for each call, to any address its caller names ([Teams](../teams.md#inviting)). |

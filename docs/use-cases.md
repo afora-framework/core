@@ -526,6 +526,23 @@ Cached.describe().services;
 
 The options are what the spec gives, exactly: `describe()` reports them and extraction writes them back, so a builder applies its defaults inside `create` and passes `options` as it got them (a key whose value is `undefined` is dropped, as `JSON.stringify` drops it). They are also public, readable in `describe()` and in the extracted `afora.json`: a password, a token or an API key does not go in them, but in an environment that `create` reads with `scope.environment(Env)`.
 
+A factory written by hand says which methods its value has, and how many arguments each takes, with `serviceWithMethodsOf` of `@afora/core/experimental` (experimental). It makes the same value, and `describe()` reports `{ from, methods }`, which an `afora.json` writes beside `import` (see [Calling a service from a step](afora-json.md#calling-a-service-from-a-step)). A method the value lacks does not type, nor does a property that is not a function, nor, on a union of types, a method that not every member has. An optional method can be listed, and so can one that only some of the object literals a factory returns have, since TypeScript infers it as optional. A value typed `any` or `unknown` accepts any name. A factory of `serviceFactoryOf` wrapped in it is described this way too, not as one of the catalog, and extraction writes it as an `import`.
+
+<!-- docs:code continue -->
+```ts
+import { serviceWithMethodsOf } from "@afora/core/experimental";
+
+const search = serviceWithMethodsOf(
+	() => ({
+		index: (title: string) => title,
+		remove: (_id: string, _hard?: boolean) => {},
+	}),
+	{ index: 1, remove: [1, 2] },
+);
+```
+
+`serviceWithMethodsOf` throws `InvalidUseCaseDeclaration` when the factory is not a function or `methods` is not an object of such counts by method name.
+
 `serviceFactoryOf` throws `InvalidUseCaseDeclaration` when `name` is not an identifier, `options` is not a JSON object or `create` is not a function. To check an implementation against what its kind of service must do, run `serviceContract` of `@afora/core/testing` (see [Testing](testing.md#services)). [`@afora/mail`](mail.md) is one such package: a contract, a service in memory, a kit and `smtpMail` in the catalog.
 
 ### Another application as a service
@@ -756,7 +773,7 @@ The check alone does not stop two concurrent calls from reading the same count; 
 
 #### Children with a find
 
-Experimental. `include` loads the children of each entity a `find` gives, or their number, with one query for each include:
+Experimental. `include` loads the children of each entity a `find` gives, their number, or values added up over them, with one query for each include:
 
 <!-- docs:code skip: two steps of a steps array, shown alone -->
 ```ts
@@ -774,7 +791,7 @@ Experimental. `include` loads the children of each entity a `find` gives, or the
 
 - Each key is a repository in `dependencies` whose `parents` name the repository read, so `describe()` and the graph show what the use case reads. An include that is not one, or a relation no `parents` declares, is an `InvalidUseCaseStep` (`invalid_include`) when the use case is declared.
 - `as` is `{ entity, languages, versions }`, or a list of those for a read that gives a list (in `items` for `findPage` and `findCursor`). With `strictSteps`, TypeScript knows both.
-- The options are `where`, `orderBy`, `limit` (per entity), `count` and `by`, whose values take references. What each does, and what the provider needs, is in [Include](repositories.md#include).
+- The options are `where`, `orderBy`, `limit` (per entity), `count`, `by` and `give`. Their values take references, except those of `give`, which is written out. What each does, and what the provider needs, is in [Include](repositories.md#include).
 - A repository is included once in a step: for its children and their number, use two steps.
 
 #### Full-text search in a step

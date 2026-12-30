@@ -7,6 +7,7 @@ import type {
 } from "@afora/core/adapters";
 import { offsetTextOf } from "@afora/core/adapters";
 import { type Column, type SQL, sql } from "drizzle-orm";
+import type { AddUp, SqlDialect } from "./dialect";
 import type { DrizzleTable } from "./provider";
 
 /*
@@ -18,7 +19,7 @@ import type { DrizzleTable } from "./provider";
 /** What the statement reads of the table. */
 export interface AggregateSource {
 	readonly table: DrizzleTable;
-	readonly postgres: boolean;
+	readonly dialect: SqlDialect;
 	/** The column of a key. */
 	readonly columnOf: (key: string) => Column;
 	/** Whether a key holds texts, which are told apart byte by byte. */
@@ -35,61 +36,25 @@ export interface AggregateStatement {
 	rowOf(row: Readonly<Record<string, unknown>>): ProviderAggregate;
 }
 
-const isPgText = (column: Column): boolean =>
-	/^Pg(Text|Varchar|Char)/.test(column.columnType);
-
 /** The value of a key, or a part of the amount it holds, as it is compared and counted. */
 function heldIn(
 	source: AggregateSource,
 	{ key, part }: Pick<ProviderMeasure, "key" | "part">,
 ): SQL {
 	const column = source.columnOf(key);
-	const { postgres } = source;
+	const { dialect } = source;
 	if (part !== undefined) {
 		if (column.dataType !== "json")
 			source.refuse(
 				`The column of "${key}" is not a JSON one, which an amount with its currency is kept in.`,
 			);
-		if (!postgres)
-			return sql`json_extract(${column}, ${sql.raw(`'$.${part}'`)})`;
-		// Some drivers keep a JSON string that holds the JSON (see `jsonReaderOf`).
-		const json = sql`CAST(${column} AS jsonb)`;
-		const value = sql`(CASE jsonb_typeof(${json}) WHEN 'string' THEN CAST(${json} #>> '{}' AS jsonb) ELSE ${json} END ->> ${sql.raw(`'${part}'`)})`;
-		return part === "amount"
-			? sql`CAST(${value} AS numeric)`
-			: sql`${value} COLLATE "C"`;
+		return dialect.amountPart(column, part);
 	}
 	if (column.dataType === "json")
 		source.refuse(
 			`The column of "${key}" holds JSON, which is neither grouped nor added up.`,
 		);
-	if (!postgres)
-		return column.dataType === "string"
-			? sql`${column} COLLATE BINARY`
-			: sql`${column}`;
-	if (isPgText(column)) return sql`${column} COLLATE "C"`;
-	// A uuid or a citext is compared as its text.
-	return source.isText(key)
-		? sql`CAST(${column} AS text) COLLATE "C"`
-		: sql`${column}`;
-}
-
-/** The second (since 1970) of the date, or date and time, of a key. */
-function secondOf(source: AggregateSource, { key, offsets }: ProviderGroup) {
-	const column = source.columnOf(key);
-	if (source.postgres) {
-		if (offsets === undefined)
-			return sql`CAST(extract(epoch FROM CAST(CAST(${column} AS date) AS timestamp)) AS bigint)`;
-		const time = isPgText(column)
-			? sql`CAST(${column} AS timestamptz)`
-			: sql`${column}`;
-		return sql`CAST(floor(extract(epoch FROM ${time})) AS bigint)`;
-	}
-	if (column.dataType !== "date")
-		return sql`CAST(strftime('%s', ${column}) AS integer)`;
-	return (column as { readonly mode?: string }).mode === "timestamp_ms"
-		? sql`(${column} - ((${column} % 1000) + 1000) % 1000) / 1000`
-		: sql`${column}`;
+	return dialect.grouped(column, source.isText(key));
 }
 
 /** The offset at the second `at`, found by halves: a zone has some hundreds of them. */
@@ -103,49 +68,19 @@ function offsetIn(at: string, offsets: readonly ZoneOffset[]): string {
 
 /** The period that holds the second `at` of its zone, as `periodOf` writes it. */
 function periodIn(
-	postgres: boolean,
+	dialect: SqlDialect,
 	{ every, offsets = [] }: ProviderGroup,
 	at: string,
 	offset: string,
 ): SQL {
-	const local = `(${at} + ${offset})`;
-	const format = (pg: string, lite: string, moved = "") =>
-		postgres
-			? `to_char(${moved || `to_timestamp(${local}) AT TIME ZONE 'UTC'`}, '${pg}')`
-			: `strftime('${lite}', ${local}, 'unixepoch'${moved})`;
-	switch (every) {
-		case "hour": {
-			const texts = [...new Set(offsets.map(({ seconds }) => seconds))]
-				.map((seconds) => `WHEN ${seconds} THEN '${offsetTextOf(seconds)}'`)
-				.join(" ");
-			return sql.raw(
-				`${format('YYYY-MM-DD"T"HH24:00:00', "%Y-%m-%dT%H:00:00")} || CASE ${offset} ${texts} END`,
-			);
-		}
-		case "week":
-			return sql.raw(
-				format(
-					"YYYY-MM-DD",
-					"%Y-%m-%d",
-					postgres
-						? `date_trunc('week', to_timestamp(${local}) AT TIME ZONE 'UTC')`
-						: ", 'weekday 0', '-6 days'",
-				),
-			);
-		case "month":
-			return sql.raw(format("YYYY-MM", "%Y-%m"));
-		case "year":
-			return sql.raw(format("YYYY", "%Y"));
-		default:
-			return sql.raw(format("YYYY-MM-DD", "%Y-%m-%d"));
-	}
+	const period = dialect.period(every, `(${at} + ${offset})`);
+	if (every !== "hour") return sql.raw(period);
+	const texts = [...new Set(offsets.map(({ seconds }) => seconds))]
+		.map((seconds) => `WHEN ${seconds} THEN '${offsetTextOf(seconds)}'`)
+		.join(" ");
+	const zone = `CASE ${offset} ${texts} END`;
+	return sql.raw(dialect.joined?.(period, zone) ?? `${period} || ${zone}`);
 }
-
-/** The first and the second half of a sum of integers, that no number of rows overflows. */
-const HALF = 4_294_967_296n;
-
-/** The exact sum of `list`, numbers or the text of decimals, as the text of a decimal. */
-type AddUp = (list: readonly (number | string)[]) => string;
 
 /**
  * The statement of `aggregation` over the rows that match `where`. `addUp`
@@ -157,7 +92,7 @@ export function aggregateStatementOf(
 	where: SQL | undefined,
 	addUp: AddUp,
 ): AggregateStatement {
-	const { postgres } = source;
+	const { dialect } = source;
 	const inner: SQL[] = [];
 	const middle: string[] = [];
 	const fields: Record<string, SQL> = {};
@@ -176,11 +111,14 @@ export function aggregateStatementOf(
 					: field;
 			continue;
 		}
-		read(name, secondOf(source, group));
+		read(
+			name,
+			dialect.secondOf(source.columnOf(group.key), group.offsets === undefined),
+		);
 		const offset = group.offsets === undefined ? "0" : `o${at}`;
 		if (group.offsets !== undefined)
 			middle.push(`${offsetIn(name, group.offsets)} AS ${offset}`);
-		fields[name] = periodIn(postgres, group, name, offset);
+		fields[name] = periodIn(dialect, group, name, offset);
 	}
 	fields.total = sql`count(*)`;
 	const readers = give.map((measure, at) => {
@@ -209,58 +147,21 @@ export function aggregateStatementOf(
 			default:
 				break;
 		}
-		if (postgres) {
-			if (measure.integer) {
-				field(name, `CAST(sum(CAST(${value} AS numeric)) AS text)`);
-				return plain;
-			}
-			// By its text, a float is the decimal it is written as. Past 2^53 Postgres
-			// may write one more digit than JavaScript does: those are read, and added here.
-			const large = `abs(${value}) >= 9007199254740992`;
-			field(
-				name,
-				`CAST(sum(CASE WHEN ${large} THEN 0 ELSE CAST(CAST(${value} AS text) AS numeric) END) AS text)`,
-			);
-			field(
-				`${name}l`,
-				`string_agg(CASE WHEN ${large} THEN CAST(${value} AS text) END, ',')`,
-			);
-			return (row: Readonly<Record<string, unknown>>) => {
-				const [sum, others] = [row[name], row[`${name}l`]];
-				return typeof sum === "string" && typeof others === "string"
-					? addUp([sum, ...others.split(",").map(Number)])
-					: sum;
-			};
-		}
-		if (measure.integer) {
-			field(`${name}h`, `CAST(sum(${value} >> 32) AS text)`);
-			field(`${name}l`, `CAST(sum(${value} & 4294967295) AS text)`);
-			return (row: Readonly<Record<string, unknown>>) => {
-				const [high, low] = [row[`${name}h`], row[`${name}l`]] as string[];
-				return high === null || high === undefined
-					? null
-					: String(BigInt(high) * HALF + BigInt(low as string));
-			};
-		}
-		field(
-			name,
-			`group_concat(CASE WHEN ${value} IS NOT NULL THEN printf('%!.17g', ${value}) END)`,
-		);
-		return (row: Readonly<Record<string, unknown>>) =>
-			typeof row[name] === "string"
-				? addUp((row[name] as string).split(",").map(Number))
-				: null;
+		const sum = dialect.sumOf(name, value, measure, addUp, source.refuse);
+		for (const [key, text] of Object.entries(sum.fields)) field(key, text);
+		return sum.read;
 	});
+	const quoted = (name: string) => sql.raw(dialect.quote(name));
 	const matching = where === undefined ? sql`` : sql` WHERE ${where}`;
 	// A select of nothing is no statement.
 	const columns = inner.length === 0 ? sql`1 AS n` : sql.join(inner, sql`, `);
-	const rows = sql`(SELECT ${columns} FROM ${source.table}${matching}) AS "afora_rows"`;
+	const rows = sql`(SELECT ${columns} FROM ${source.table}${matching}) AS ${quoted("afora_rows")}`;
 	return {
 		fields,
 		from:
 			middle.length === 0
 				? rows
-				: sql`(SELECT "afora_rows".*, ${sql.raw(middle.join(", "))} FROM ${rows}) AS "afora_zoned"`,
+				: sql`(SELECT ${quoted("afora_rows")}.*, ${sql.raw(middle.join(", "))} FROM ${rows}) AS ${quoted("afora_zoned")}`,
 		groupBy: by.map((_, at) => sql.raw(String(at + 1))),
 		rowOf: (row) => ({
 			count: Number(row.total),

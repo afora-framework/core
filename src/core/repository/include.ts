@@ -4,6 +4,7 @@ import { Exception } from "../exception/exception";
 import { Kind } from "../symbols/kind";
 import { type ExecutionScope, ScopeKey } from "../use-case/scope";
 import { isComputedValue, isLiteralEscape } from "../use-case/steps/references";
+import { type ReadAggregate, readAggregate } from "./aggregate";
 import { takesOr } from "./conditions";
 import {
 	InvalidRepositoryDeclaration,
@@ -56,7 +57,7 @@ export interface IncludeReads {
 /** The key of the parent in what a read with `include` gives. */
 export const INCLUDED_ENTITY = "entity";
 
-const OPTIONS = ["where", "orderBy", "limit", "count", "by"];
+const OPTIONS = ["where", "orderBy", "limit", "count", "by", "give"];
 
 /** The repositories a use case gives `execute`, each with the view of the call it reads through. */
 const views = new WeakMap<object, object>();
@@ -147,6 +148,22 @@ export function includeRefusal(
 	}
 	const held = parentKeyOf(parent, child, options.by);
 	if ("reason" in held) return held.reason;
+	if (options.give !== undefined) {
+		if (
+			options.count !== undefined ||
+			options.orderBy !== undefined ||
+			options.limit !== undefined
+		) {
+			return "give takes neither count, orderBy nor limit.";
+		}
+		// Data in a step too: no name of it is a reference.
+		try {
+			readAggregate(child, { give: options.give });
+		} catch (error) {
+			if (!(error instanceof InvalidRepositoryQuery)) throw error;
+			return (error.details as { readonly reason: string }).reason;
+		}
+	}
 	const { where, orderBy, limit } = options;
 	if (isPlain(where) && Object.hasOwn(where, held.key)) {
 		return `where cannot hold "${held.key}", which is the parent.`;
@@ -182,14 +199,16 @@ export function includeRefusal(
 }
 
 /**
- * Whether `repository` is known not to read by group: its provider exists
- * and lacks `capabilities.groups`. One made when an application starts is
+ * Whether `repository` is known not to read an include: its provider exists
+ * and lacks the capability it needs, `capabilities.groups`, or
+ * `capabilities.aggregates` with `aggregates`. One made when an application starts is
  * not known yet, nor, unless `bound`, the default one, which an application
  * may replace.
  */
 export function cannotInclude(
 	{ provider, explicitProvider }: RepositoryState,
 	bound = false,
+	aggregates = false,
 ): boolean {
 	if (!(explicitProvider || bound)) return false;
 	if ((provider as { readonly [Kind]?: unknown })[Kind] === "provider-slot") {
@@ -199,12 +218,30 @@ export function cannotInclude(
 	if ("capabilities" in provider && provider.capabilities === undefined) {
 		return false;
 	}
-	return provider.capabilities?.groups !== true;
+	return !canRead(provider, aggregates);
 }
 
+/** Whether `provider` reads the children of many parents, or adds them up. */
+const canRead = (
+	provider: IRepositoryProvider,
+	aggregates: boolean,
+): boolean =>
+	aggregates
+		? provider.capabilities?.aggregates === true &&
+			typeof provider.aggregate === "function"
+		: provider.capabilities?.groups === true;
+
 /** Why an include of `name` is refused for its provider. */
-export const lacksGroups = (name: string): string =>
+const lacksGroups = (name: string): string =>
 	`The provider of ${name} cannot read the children of many parents in one query (capabilities.groups).`;
+
+/** Why an include of `name` with `give` is refused for its provider. */
+const lacksAggregates = (name: string): string =>
+	`The provider of ${name} cannot add up its rows (capabilities.aggregates).`;
+
+/** Why an include of `name` is refused for its provider: that of one with `give` when `aggregates`. */
+export const lacksCapability = (name: string, aggregates: boolean): string =>
+	aggregates ? lacksAggregates(name) : lacksGroups(name);
 
 /** An include checked, ready to be read for any number of parents. */
 interface Include {
@@ -216,6 +253,8 @@ interface Include {
 	readonly where: Readonly<Record<string, unknown>> | undefined;
 	readonly orderBy: readonly RepositoryOrder[] | undefined;
 	readonly limit: number | undefined;
+	/** The values to add up, by parent, in place of the children. */
+	readonly give: ReadAggregate | undefined;
 }
 
 /** The include `name` of a read of `self`, checked before anything is read. */
@@ -261,13 +300,15 @@ function includeOf(
 	assertUnbound(childState);
 	const refused = includeRefusal(state, childState, options);
 	if (refused !== undefined) fail(refused);
-	if (child.provider.capabilities?.groups !== true) {
+	const { by, count, where, orderBy, limit, give } = options;
+	const aggregates = give !== undefined;
+	if (!canRead(child.provider, aggregates)) {
+		const reason = `include "${name}": ${lacksCapability(childState.name, aggregates)}`;
 		throw new InvalidRepositoryDeclaration({
 			source: state.name,
-			details: { reason: `include "${name}": ${lacksGroups(childState.name)}` },
+			details: { reason },
 		});
 	}
-	const { by, count, where, orderBy, limit } = options;
 	const { key } = parentKeyOf(state, childState, by) as { key: string };
 	return {
 		name,
@@ -277,12 +318,13 @@ function includeOf(
 		where: where as Include["where"],
 		orderBy: orderBy as Include["orderBy"],
 		limit: limit as number | undefined,
+		give: aggregates ? readAggregate(childState, { give }) : undefined,
 	};
 }
 
 /** The children of `ids` an include asks for, or their number, by the id of the parent. */
 async function readInclude(
-	{ child, key, count, where, orderBy, limit }: Include,
+	{ child, key, count, where, orderBy, limit, give }: Include,
 	ids: readonly IdValue[],
 	reads: IncludeReads,
 ): Promise<ReadonlyMap<unknown, unknown>> {
@@ -306,6 +348,19 @@ async function readInclude(
 		...rest,
 		...(ids.length === 1 && index !== undefined ? { index } : {}),
 	};
+	if (give !== undefined) {
+		const rows = await (
+			provider.aggregate as NonNullable<IRepositoryProvider["aggregate"]>
+		).call(provider, context, query, {
+			by: [{ key }],
+			give: give.asked.give,
+			// One for each parent.
+			limit: ids.length + 1,
+		});
+		// Each parent reads its own row, so that two currencies under two parents do not mix.
+		for (const row of rows) found.set(row.by[0], give.rowsOf([row])[0]);
+		return found;
+	}
 	if (count) {
 		if (ids.length === 1) {
 			return found.set(first, await provider.count(context, query));
@@ -335,6 +390,10 @@ async function readInclude(
 	return found;
 }
 
+/** What a parent with no child is given: of `give`, counts of 0 and no other value. */
+const noneOf = ({ count, give }: Include): unknown =>
+	give === undefined ? (count ? 0 : []) : give.rowsOf([])[0];
+
 /** What `read` gave with the includes of each entity in it, one query for each include. */
 async function withIncludes(
 	found: unknown,
@@ -359,7 +418,7 @@ async function withIncludes(
 			[INCLUDED_ENTITY, entity],
 			...includes.map((include) => [
 				include.name,
-				loaded.get(include)?.get(entity.id) ?? (include.count ? 0 : []),
+				loaded.get(include)?.get(entity.id) ?? noneOf(include),
 			]),
 		]),
 	);

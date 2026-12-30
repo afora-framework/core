@@ -475,6 +475,7 @@ const KEYED_OPTIONS: Readonly<Record<string, readonly string[]>> = {
 	teamCreate: ["omit", "values", "computed"],
 	register: ["omit", "values", "computed"],
 	list: ["where"],
+	report: ["where"],
 };
 
 /**

@@ -17,7 +17,7 @@ import {
 	type MailService,
 	MailTransportFailed,
 } from "@afora/mail";
-import { type SmtpMailOptions, smtpMail } from "@afora/mail/smtp";
+import { type SmtpMailOptions, services, smtpMail } from "@afora/mail/smtp";
 import { mailContract } from "@afora/mail/testing";
 import {
 	type SmtpServer,
@@ -314,6 +314,29 @@ describe("refusals of the server", () => {
 		}
 	});
 
+	test("a connection lost after the message was taken is MailTransportFailed, and sending again delivers a second one (#671)", async () => {
+		const server = await serverOf({ dropFirstReply: true });
+		const mail = await serviceOf(server);
+		await expect(mail.send(message)).rejects.toBeInstanceOf(
+			MailTransportFailed,
+		);
+		expect(server.received).toHaveLength(1);
+		const { id } = await mail.send(message);
+		expect(server.received).toHaveLength(2);
+		const [first, second] = server.received.map(
+			(each) => /^Message-ID: <([^>]+)>/m.exec(each.data)?.[1],
+		);
+		expect(second).toBe(id);
+		expect(first).not.toBe(second);
+	});
+
+	test("an accepted message is not held by a QUIT with no answer (#671)", async () => {
+		const server = await serverOf({ silentQuit: true });
+		const mail = await serviceOf(server, { timeout: 60_000 });
+		await mail.send(message);
+		expect(server.received).toHaveLength(1);
+	}, 5000);
+
 	test("a port with nothing listening throws MailTransportFailed (#330)", async () => {
 		const server = await serverOf();
 		const port = server.port;
@@ -324,6 +347,57 @@ describe("refusals of the server", () => {
 		await expect(mail.send(message)).rejects.toBeInstanceOf(
 			MailTransportFailed,
 		);
+	});
+});
+
+describe("options refused when the service is made", () => {
+	const host = "smtp.example.com";
+	const refusalOf = (options: object): { details: { reason: string } } => {
+		try {
+			smtpMail({ host, ...options } as never);
+		} catch (error) {
+			expect(error).toBeInstanceOf(InvalidMailOptions);
+			return error as never;
+		}
+		throw new Error(`accepted: ${JSON.stringify(options)}`);
+	};
+
+	test("a timeout a timer cannot hold is refused, in the catalog too (#671)", () => {
+		refusalOf({ timeout: 2_147_483_648 });
+		refusalOf({ timeout: 1e10 });
+		expect(() => smtpMail({ host, timeout: 2_147_483_647 })).not.toThrow();
+		expect(services[0].options.properties.timeout.maximum).toBe(2_147_483_647);
+	});
+
+	test("an unknown option is refused with its name (#671)", () => {
+		for (const [options, name] of [
+			[{ secured: true }, "secured"],
+			[{ timeOut: 1 }, "timeOut"],
+			[{ tls: { rejectUnauthorized: false } }, "tls.rejectUnauthorized"],
+			[{ auth: { ...auth, method: "PLAIN" } }, "auth.method"],
+		] as const) {
+			expect(refusalOf(options).details.reason).toContain(`"${name}"`);
+		}
+	});
+
+	test("tls that is not an object is refused with the error of the package (#671)", () => {
+		for (const tls of [null, "ca", []]) {
+			expect(refusalOf({ tls }).details.reason).toContain("tls");
+		}
+	});
+
+	test("an invalid from is refused (#671)", () => {
+		for (const from of [
+			"not-an-address",
+			"a@example.com\r\nBcc: b@example.com",
+			{},
+			null,
+		]) {
+			expect(refusalOf({ from }).details.reason).toContain("from");
+		}
+		expect(() =>
+			smtpMail({ host, from: { name: "Shop", address: "a@example.com" } }),
+		).not.toThrow();
 	});
 });
 

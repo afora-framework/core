@@ -5,6 +5,7 @@
  */
 
 import { genericUseCase } from "./catalog";
+import { changeKeysLeftOut } from "./change-key-warnings";
 import { ENSURE_KINDS } from "./ensure-kinds";
 import { previousNamesInUse } from "./entity-schema";
 import { comparedReadOf } from "./expression";
@@ -427,6 +428,7 @@ export function warningsOf(
 		if (isObject(input)) {
 			const scope = scopeOf(input, extended, []);
 			warnings.push(
+				...changeKeysLeftOut(scope),
 				...previousNamesInUse(input, scope),
 				...loginsWithoutRefresh(scope),
 				...unreadableTokenChecks(scope),

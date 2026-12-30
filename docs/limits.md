@@ -4,6 +4,7 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 
 ## Entities and records
 
+- **`clear: "empty"` of the standard `update` does not reach a localized key,** nor one that holds a list or an object: `null` clears those. The OpenAPI document describes the input as the value or `null`, not the empty text it also takes. It clears no blank text, and has no `trim`. See [the standard use cases](std-use-cases.md).
 - **A record is not spreadable.** `{ ...user }` is `{}` and `Object.keys(user)` is `[]`. Use `toJSON()` or read the keys. See [Records](records.md).
 - **A record plugin's class cannot use private (`#`) members.** Its constructor does not run for the record either. See [Records](records.md#plugins).
 
@@ -19,7 +20,7 @@ See [Localized fields](localized.md).
 - **A query reads one language by a path only in `where`, `orderBy` and `indexes`,** with no fallback. The `where` and `orderBy` of a standard use case and of a step, `findManyBy<Key>`, the keys of `aggregate` and full-text search take keys. See [Localized fields](localized.md).
 - **`startsWith` and `contains` on a path take `exact: true`.** See [Localized fields](localized.md#query).
 - **`app.migrate` adds no index on a language to a table that exists,** as it adds no other index there. See [Localized fields](localized.md#query).
-- **MySQL is not one of the dialects of `@afora/drizzle`,** so there is no localized query there. See [Localized fields](localized.md#query).
+- **On MySQL and MariaDB a language of a localized field has no index,** and on MariaDB an order or a group by it needs a `maxLength` of 255 at most. See [MySQL and MariaDB](../packages/drizzle/README.md#mysql-and-mariadb).
 
 ## Queries and repositories
 
@@ -40,7 +41,8 @@ See [Localized fields](localized.md).
 - **`aggregate` reads rows as they are stored,** so a row not yet brought to the current shape has no value for a renamed or filled key. Run `app.migrate` before you rely on the numbers. See [Aggregate](repositories.md#aggregate).
 - **`min`, `max` and plain groups compare a date-time as its stored text,** so two spellings of one instant are two values. Store date-times in UTC, as afora does. See [Aggregate](repositories.md#aggregate).
 - **`maxGroups` limits the answer, not what is read.** Narrow the `where` for that. See [Aggregate](repositories.md#aggregate).
-- **No standard use case or view gives an aggregate yet.** Declare a use case of your own with a step. See [Aggregates in a step](use-cases.md#aggregates-in-a-step).
+- **A group has no minimum size.** A group of one row gives the values of that row, and comparing two reports of different filters can give one too. Whoever publishes a report to callers who may not read the rows chooses `by`, `give`, `where`, `filter` and `access` with that in mind: afora does not anonymize. See [Report](std-use-cases.md#report).
+- **`give` of an include has no `by` and no nesting,** and one parent with two currencies fails the whole read. A view over it is written over a blueprint, so `describe` does not say its fields are aggregates. `resourceOf` does not serve `report`. See [Include](repositories.md#include).
 - **The length of an `in` and of an `or` is not limited by afora,** and a database refuses a statement with too many values or branches, as a 500. When the list comes from the caller, give its input a `max`, and give a `limit` that comes from the caller a `min` of 1. See [Repositories](repositories.md).
 - **A write over many rows needs a `limit`, 10,000 at most,** and past it nothing is written: it is not a page. See [Writes over many rows](repositories.md#writes-over-many-rows).
 - **A write over many rows makes no event and runs no `onDestroy`,** so an entity that has them is refused; write `onDestroy` as a method, since one given as a class field is not seen. Read with `findMany` and write each in a transaction. See [Writes over many rows](repositories.md#writes-over-many-rows).
@@ -56,9 +58,28 @@ See [Localized fields](localized.md).
 - **An `increment` whose response was lost can be applied twice** when the SDK sends it again. Where that matters, store a row with an id of its own and count the rows. See [Capabilities](../packages/dynamodb/README.md#capabilities).
 - **Sizes are DynamoDB's:** 400 KB for an item, 99 unique values for an entity, 1024 bytes for a sort key, five indexes by default. See [Limits](../packages/dynamodb/README.md#limits).
 
+## Two versions at once
+
+- **One minor beside the next, no further.** See [While two versions of afora run](schema-evolution.md#while-two-versions-of-afora-run). The betas of a minor are not run beside each other.
+- **A new key on DynamoDB is not rolling,** nor is a new enum value, a wider type, a `scope` added there or a renamed column: see [what can roll](schema-evolution.md#while-two-versions-of-afora-run).
+- **Some of what afora stores is not read back from an earlier version by any test:** the rows of `@afora/store`, `content` and `notifications`, `@afora/payments` and the threads of `@afora/ai`, the vector tables and rag index files, the files of exports and imports, the names on disk of `@afora/storage`, preview tokens, the OAuth flow token, webhook requests in transit, the trace of a `TracedDelivery`, sealed push, and SQS, Redis and cache messages. Feature flag buckets and limit keys are held to a snapshot of what they are computed from, with no recorded row. See [Releases](../CONTRIBUTING.md#releases).
+
 ## `@afora/drizzle`
 
-- **MySQL is not supported** ([#681](https://github.com/afora-framework/core/issues/681)). Use Postgres or SQLite. See [the package](../packages/drizzle/README.md).
+- **MySQL and MariaDB are experimental,** from 8.0.21 and 11.4.5, over a `mysql2` pool only: no single connection, PlanetScale or TiDB. See [MySQL and MariaDB](../packages/drizzle/README.md#mysql-and-mariadb).
+- **No full-text search and no index on a localized language** on MySQL and MariaDB. See [MySQL and MariaDB](../packages/drizzle/README.md#mysql-and-mariadb).
+- **A text in an index or a unique key takes 768 characters at most,** 255 without a `maxLength`, and the keys of one index share 3072 bytes. A row takes 65,535 bytes. See [MySQL and MariaDB](../packages/drizzle/README.md#mysql-and-mariadb).
+- **On MariaDB, no order, group or cursor over a text that may have more than 255 characters,** since it sorts only the first 1024 bytes. See [MySQL and MariaDB](../packages/drizzle/README.md#mysql-and-mariadb).
+- **On MySQL a sorted read over very large JSON can fail** (error 1038) when no index serves the order. Declare the index. See [MySQL and MariaDB](../packages/drizzle/README.md#mysql-and-mariadb).
+- **A sum of numbers that are not integers takes values from 1e-13 to under 1e34** in size, and zero, on MySQL and MariaDB. See [MySQL and MariaDB](../packages/drizzle/README.md#mysql-and-mariadb).
+- **`app.migrate` is not atomic on MySQL and MariaDB,** which commit each statement of DDL by itself. It goes on where it stopped, under a lock another process waits for up to 3600 seconds. See [MySQL and MariaDB](../packages/drizzle/README.md#mysql-and-mariadb).
+- **A lock or a claim is `for update` on MySQL and MariaDB,** so an insert that refers to the row by a foreign key waits. See [MySQL and MariaDB](../packages/drizzle/README.md#mysql-and-mariadb).
+- **`increment` with `create` inside the caller's own `tx` can end in `RepositoryDeadlock`** under contention on MySQL and MariaDB. Run it again, or call it outside one. See [MySQL and MariaDB](../packages/drizzle/README.md#mysql-and-mariadb).
+- **A migration of drizzle-kit that renames a key with a copy of its text fails half way on MySQL,** which does not rename a column a generated one reads. Edit it first, or use `app.migrate`. See [MySQL and MariaDB](../packages/drizzle/README.md#mysql-and-mariadb).
+- **On MySQL and MariaDB a date and time is `datetime(3)` or finer:** `timestamp` and coarser columns are refused. See [MySQL and MariaDB](../packages/drizzle/README.md#mysql-and-mariadb).
+- **The MySQL dialect weighs on every user of `@afora/drizzle`,** since `drizzleProvider` is made synchronously and loads it: minified, the package goes from about 152 to 190 KB, and with its dependencies from 322 to 418 KB, also for SQLite and Postgres. See [MySQL and MariaDB](../packages/drizzle/README.md#mysql-and-mariadb).
+- **On MySQL and MariaDB, a text column written by hand with a collation that is not binary uses its index for `=` and `in` alone.** It is compared byte for byte all the same, so a range, an order or a group over it reads without an index; declare it `utf8mb4_0900_bin`. See [MySQL and MariaDB](../packages/drizzle/README.md#mysql-and-mariadb).
+- **The session of a MySQL or MariaDB pool is checked once,** on one connection: set `sql_mode`, `utf8mb4` and `autocommit` for all of them. See [MySQL and MariaDB](../packages/drizzle/README.md#mysql-and-mariadb).
 - **`app.migrate` does not add the column of a record plugin,** nor `version` or `expiresAt` of an entity that starts to use them: the schema lock has the keys of the blueprint alone. Add the column with a migration of your own, and fill it, before the version that needs it runs. See [The first run of a project](../packages/drizzle/README.md#the-first-run-of-a-project).
 - **`createTables` leaves a table that exists as it is,** and does not create on it an index added later. Use drizzle-kit or a migration of your own. See [The first run of a project](../packages/drizzle/README.md#the-first-run-of-a-project).
 - **A cursor far into a long list reads the rows before it** on Postgres and leaves them out, though it sorts nothing. Give the query a range of the key it is ordered by. See [what an index serves](../packages/drizzle/README.md#an-index-with-an-orderby-on-postgres).
@@ -89,6 +110,7 @@ See [Localized fields](localized.md).
 
 ## Commands, events and delivery
 
+- **The answer of a job is not kept.** A scheduled run logs only the finite numbers at the top of it, and none when its queue has a backend. See [Schedules](schedules.md#what-you-can-see).
 - **`transaction` applies to a whole command,** reads included, and every repository it reaches must share one provider. Put the use cases that write to several aggregates in a command of their own. See [Commands](commands.md).
 - **On Postgres a transaction runs at read committed,** so two calls can read the same count. Lock the row the limit belongs to, or use a unique key. See [Commands](commands.md).
 - **By default an event is handled after the commit, so a process that stops in between loses it.** Where an event must not be lost, use [`outboxEvents`](recipes/outbox.md) (experimental).
@@ -121,7 +143,7 @@ See [Localized fields](localized.md).
 - **afora keeps no token of an identity provider,** so it calls none of its APIs for the person, and a sign-out there does not end the session here. An ID token has to be signed with RS256 or ES256. See [An identity provider](auth.md#an-identity-provider).
 - **The TOTP secret is encrypted only when you ask for it,** with `encrypted: ["secret", "pending"]` in the entity of the factors. See [A second factor](auth.md#a-second-factor).
 - **The signing secret of a stored webhook endpoint is not encrypted.** `WebhookEndpoint` is an entity of afora and takes no `encrypted` yet. Protect that table and its backups as you do other secrets. See [Outgoing webhooks](recipes/outgoing-webhooks.md).
-- **No `access` asks for a second factor, and there are no passkeys.** The second factor is asked at sign-in. See [A second factor](auth.md#a-second-factor).
+- **`access.secondFactor` says how the session was signed in, and there are no passkeys.** A session keeps the mark after the factor is turned off or replaced, until it ends; without `sessions` or `token.versionFrom`, nothing ends it before it expires. Jobs, schedules and dependencies check no `access`. See [Asking for it on an operation](auth.md#asking-for-it-on-an-operation).
 - **`mcpTools` has no `auth.check`, `auth.team` or idempotency key.** Check the token and give the `tenants` in an `authenticator`. See [Checking the token on each request](auth.md#checking-the-token-on-each-request) and [Teams](teams.md).
 
 ## Answers in parts
@@ -152,6 +174,8 @@ See [Localized fields](localized.md).
 - **The docs indexes of older versions stay** in `.afora/rag` until you delete them. See [Search by meaning](../packages/mcp/README.md#search-by-meaning).
 - **The hits of the project name the file, not the line,** and a section of the docs longer than the model reads is matched by meaning from its start only. See [Search by meaning](../packages/mcp/README.md#search-by-meaning).
 
+
+- **`check` knows the methods of a service only when they are listed,** in `methods` beside `import` or in the catalog entry of `use`. Without them, for a [remote](afora-json.md#deployed-applications-as-services) or for a `use` inherited through `extends`, the compiler alone checks a `service` step, and the types of its arguments are its work in every case. See [Calling a service from a step](afora-json.md#calling-a-service-from-a-step).
 
 ## Sitemap and feed
 
@@ -284,12 +308,28 @@ Of [`@afora/payments/plans`](plans-and-seats.md):
 - **A start of `workerOf` that never ends is not replaced.** Its isolate answers 500 until it is evicted, so give the calls of a provider their own timeout. See [When the start fails](recipes/cloudflare-workers.md#when-the-start-fails).
 - **On Workers an environment and a provider are made once per isolate,** from the variables of then. String variables and secrets, and JSON variables as their JSON text, reach `process.env`; other bindings do not. Import a binding that is an object from `cloudflare:workers`. A connection that holds a socket cannot be shared between requests. See [Bindings a provider needs](recipes/cloudflare-workers.md#bindings-a-provider-needs).
 - **`login` keeps one dummy hash per hasher, shared by requests.** On Workers, a hasher whose `hash` waits on I/O of a request that is cancelled can leave it pending, so give a hasher that does no I/O. See [Passwords](recipes/cloudflare-workers.md#passwords).
+- **The load run of the memberships example measures one process,** with its gateway, hub and mailer in memory and its database on the same machine. No number of it has been recorded on an idle machine, and its cost limit was set on a developer's machine. MySQL and more than one process are not run. See [Under load](../examples/memberships/README.md#under-load).
+
+## The agent-built evaluation
+
+- **Briefs 6 to 8, the variant without formulas and the second provider have not been run with a model,** so no rate or cost of them is known. The adapter of OpenRouter was tested with a fake `fetch`, never against the service. The concurrent checks are sent to one process. See [Not yet run](../examples/agent-built/README.md#not-yet-run).
+
+## The ecosystem check
+
+- **Only Bun, only GitHub.** A [listed package](../CONTRIBUTING.md#listing-a-package-in-the-ecosystem-check) is in a GitHub repository and is installed and tested with Bun; a lockfile of another package manager is not read.
+- **No network in the test.** A package whose tests need a server or the internet cannot be listed. The install has network, and may run code of the package even with scripts disabled; it happens in a container with no secret. See [listing a package](../CONTRIBUTING.md#listing-a-package-in-the-ecosystem-check).
+- **Two versions per run.** The control and the ref's core: the weekly run uses `dev`, a release pull request its head. Peer ranges are not judged: the built packages are forced over them ([peer ranges](../VERSIONING.md#channels)).
+- **Only the packages built from this repository are replaced.** A listed package that needs another `@afora/*` package is reported as one that [cannot be tested here](../CONTRIBUTING.md#listing-a-package-in-the-ecosystem-check) and blocks nothing.
+- **Flakiness is retried once**, not detected: a test that fails twice by chance reads as a failure ([outcomes](../CONTRIBUTING.md#listing-a-package-in-the-ecosystem-check)).
+- **`examples/agent-built` is not listed.** Its `package.json` declares no `@afora/*` package, and its `tsconfig.json` and tests point at the sources of this repository, so a pinned `ref` of it would test the sources of that `ref`, not the next core. It [cannot be listed](../CONTRIBUTING.md#listing-a-package-in-the-ecosystem-check) as it is.
+- **The weekly run starts from `main`.** Until the check is there, only a pull request runs it ([releases](../CONTRIBUTING.md#releases)).
 
 ## Stability
 
 An experimental part may change in any release, outside [the compatibility policy](../VERSIONING.md#what-is-not-the-contract). Pin the version if you depend on one. [API tiers](api-tiers.md) lists the tier of every export.
 
+- **A quiet `check` does not mean a supported version.** It asks no registry and knows only the end dates its `@afora/codegen` was published with, so an installation is usually never told that its line ended later. It warns on a patch published after that, or when the `check` that runs is newer than the project's core allows (`npx`, a global install). See [The warning of `check`](../VERSIONING.md#the-warning-of-check).
 - **`check` sees only the experimental parts a spec names.** A TypeScript export of an experimental entry used by hand is not told, nor is an application with no `afora.json`, outgoing webhooks, a repository action such as `aggregate` or `patchMany` that no step runs, or what code of your own does. A package that is not installed (or `--no-discover`) has no catalog, so its entries are not known. See [Experimental parts](afora-json.md#experimental-parts).
 - **A level is of a package entry, not of each export.** `@afora/storage` and its `./testing` are stable entries with experimental exports, which their pages say. See [Maturity](../VERSIONING.md#maturity).
 - **Experimental in the core:** [feature flags](flags.md), [formulas](formulas.md), [teams](teams.md), [full-text search](repositories.md#full-text-search), [`aggregate`](repositories.md#aggregate), [writes over many rows](repositories.md#writes-over-many-rows), jobs, schedules, deliveries, subscriptions and idempotency ([#670](https://github.com/afora-framework/core/issues/670), [tiers](api-tiers.md)), outgoing webhooks, the newer [accounts features](auth.md) (password reset, verified email, the sessions of a caller, the second factor, API keys, sign-in with an identity provider), [encrypted keys](entities.md#encrypted-keys), the [audit log](audit.md), [export and import](std-use-cases.md#files-export-and-import), [queues with a backend](jobs.md#a-queue-outside-the-database), [messages from another system](queue-messages.md), [presentation](presentation.md), `limits` and `attempts`, views and `include`, and the newer [forms of steps](use-cases.md).
-- **Experimental in the packages:** the Stripe, API Pix and SMTP adapters ([#671](https://github.com/afora-framework/core/issues/671), [payments](payments.md), [mail](mail.md)), `@afora/sqs` ([jobs](jobs.md#a-queue-outside-the-database)), the storage backends ([#485](https://github.com/afora-framework/core/issues/485), [storage](storage.md)), `uploadUrl` and `stat` of a storage, [`@afora/payments/plans`](plans-and-seats.md), [`@afora/store`](store.md), the `redisHub`, `sse`, live queries and rooms of [`@afora/ws`](real-time.md), the whole of [`@afora/cache`](cache.md), of [`@afora/notifications`](notifications.md#limits), of [`@afora/ai`](ai.md) and of [`@afora/rag`](rag.md), [`@afora/lambda`](recipes/lambda.md), [`@afora/workers`](recipes/cloudflare-workers.md) and [code mode](building-with-an-agent.md) of the MCP server.
+- **Experimental in the packages:** the Stripe and API Pix adapters, neither run against its service ([#671](https://github.com/afora-framework/core/issues/671), [payments](payments.md)), `@afora/sqs` ([jobs](jobs.md#a-queue-outside-the-database)), the local disk storage backend ([storage](storage.md)), `uploadUrl` and `stat` of a storage, [`@afora/payments/plans`](plans-and-seats.md), [`@afora/store`](store.md), the `redisHub`, `sse`, live queries and rooms of [`@afora/ws`](real-time.md), the whole of [`@afora/cache`](cache.md), of [`@afora/notifications`](notifications.md#limits), of [`@afora/ai`](ai.md) and of [`@afora/rag`](rag.md), [`@afora/lambda`](recipes/lambda.md), [`@afora/workers`](recipes/cloudflare-workers.md) and [code mode](building-with-an-agent.md) of the MCP server.

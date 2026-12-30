@@ -271,8 +271,17 @@ const ACCESS_KEYS = [
 	"context",
 	"tenant",
 	"verified",
+	"secondFactor",
 	"flag",
 ];
+
+/**
+ * Whether the entry `key: value` of the `access` of a resource is of one
+ * access for all of it, not the access of an operation: an operation may be
+ * named "flag", and the flag of one access is text.
+ */
+export const isAccessEntry = ([key, value]: [string, unknown]): boolean =>
+	ACCESS_KEYS.includes(key) && (key !== "flag" || typeof value === "string");
 
 /**
  * Checks the `access` of a use case as `useCaseOf` will: its shape, the
@@ -290,7 +299,7 @@ export function checkAccess(
 	if (!isObject(access)) {
 		bad(
 			path,
-			'"access" is { "public": true } or { "scopes"?, "owner"?, "context"?, "tenant"?, "verified"? }, with "flag"? in either.',
+			'"access" is { "public": true } or { "scopes"?, "owner"?, "context"?, "tenant"?, "verified"?, "secondFactor"? }, with "flag"? in either.',
 		);
 		return;
 	}
@@ -318,7 +327,13 @@ export function checkAccess(
 		}
 		return;
 	}
-	const { scopes, owner, context, tenant, verified } = access;
+	const { scopes, owner, context, tenant, verified, secondFactor } = access;
+	if (secondFactor !== undefined && secondFactor !== true) {
+		bad(
+			[...path, "secondFactor"],
+			'"secondFactor" must be true: the caller signed in with a second factor. Leave it out otherwise.',
+		);
+	}
 	if (verified !== undefined && verified !== true) {
 		bad(
 			[...path, "verified"],

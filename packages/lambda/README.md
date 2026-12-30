@@ -15,7 +15,7 @@ bun add @afora/core @afora/hono @afora/lambda hono typebox
 
 `@afora/core` and `typebox` are peer dependencies. The package imports no runtime module (no `node:*`, no `Buffer`).
 
-Experimental: it becomes stable once CI checks the handler against events recorded from each of the four sources and the recipe has been deployed by a maintainer. The events are recorded: `tests/fixtures/real` holds 20 of them from a real deploy of [`examples/lambda-deploy`](../../examples/lambda-deploy/README.md), five per source (a note, a body that is not JSON, two cookies, a multipart upload, a query with encoded values and a forged `X-Forwarded-Host`), made anonymous by `scripts/anonymize-events.ts` and replayed by `bun test`. An ALB without multi-value headers was not recorded; synthetic fixtures cover it.
+Experimental: see [what it takes to be stable](#what-it-takes-to-be-stable).
 
 ## Example
 
@@ -35,7 +35,16 @@ export const handler = lambdaHandler(App.outputs.Http.build(), { start: App });
 
 ## Queues
 
-`lambdaQueueHandler(App)` takes a batch of Amazon SQS, runs the jobs or the [messages of another system](../../docs/queue-messages.md) in it, and answers with those that failed, so that only they are delivered again. The event source mapping needs `ReportBatchItemFailures`. See [Messages of a queue](../../docs/recipes/lambda.md#messages-of-a-queue).
+`lambdaQueueHandler(App)`, of `@afora/lambda/queue`, takes a batch of Amazon SQS, runs the jobs or the [messages of another system](../../docs/queue-messages.md) in it, and answers with those that failed, so that only they are delivered again. The event source mapping needs `ReportBatchItemFailures`. See [Messages of a queue](../../docs/recipes/lambda.md#messages-of-a-queue).
+
+<!-- docs:code skip: the handler of an application with a queue on SQS, shown alone -->
+```ts
+import { lambdaQueueHandler } from "@afora/lambda/queue";
+
+export const handler = lambdaQueueHandler(App);
+```
+
+Migration from a 27.2 beta: import `lambdaQueueHandler`, `LambdaQueueHandler`, `QueueApp`, `SqsEvent` and `SqsBatchResponse` from `@afora/lambda/queue` in place of `@afora/lambda`.
 
 ## What it does
 
@@ -48,3 +57,19 @@ export const handler = lambdaHandler(App.outputs.Http.build(), { start: App });
 - **Answers.** Text types (`text/*`, JSON, XML, JavaScript, forms, YAML, in UTF-8) and bodies without a type as text when they are valid UTF-8, everything else and any body with a `content-encoding` as base64 with `isBase64Encoded`; a binary body is never decoded as UTF-8. `Set-Cookie` values stay separate: `cookies` for payload 2.0, `multiValueHeaders` for REST and for an ALB with multi-value headers. An ALB target group without them holds one value per header: one cookie is sent as a header, and a response with several is answered with a 500 problem that names the setting to turn on (`lambda.multi_value_headers.enabled`), rather than sending one cookie and dropping the others in silence.
 
 The size of a response is not checked: an ALB refuses a response JSON over 1 MB (6 MiB for the other sources, base64 included). Streaming responses and the WebSocket API of API Gateway are not covered. An operation with `parts` is answered with its final value, also to a request that accepts `text/event-stream`: the parts are not sent. A stream of events, such as that of `sse`, is a 501 `StreamNotSupported`.
+
+## What it takes to be stable
+
+Both entries are experimental. Each is judged by the [bar of the levels](../../VERSIONING.md#maturity); `lambdaHandler` also keeps the condition it had before that bar, and the queue entry has two of its own.
+
+| Condition                                                                                         | `@afora/lambda` (HTTP)                                       | `@afora/lambda/queue`                                                                 |
+| ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
+| Kit, or its tests, in a required CI job, against real server software: a recording does not count | **Not met.** CI replays recorded events                      | **Not met**                                                                           |
+| Published in an earlier release, with no breaking change since                                    | Met: on npm since 27.1.0-beta.3                              | **Not met:** this entry was never published                                           |
+| A test reads what an earlier release stored, or it stores nothing                                 | Met: it stores nothing                                       | Met: it stores nothing                                                                |
+| A page with its limits                                                                            | Met: [Not covered](../../docs/recipes/lambda.md#not-covered) | Met: [Not covered](../../docs/recipes/lambda.md#not-covered)                          |
+| A person in CODEOWNERS                                                                            | Met                                                          | Met                                                                                   |
+| Events in CI                                                                                      | Met: 20 events recorded from a real deploy, five per source  | **Not met:** none recorded from a real SQS mapping                                    |
+| The recipe deployed by a maintainer                                                               | **Not confirmed:** see below                                 | **Not met** for its [queue section](../../docs/recipes/lambda.md#messages-of-a-queue) |
+
+The events in `tests/fixtures/real` came with [pull request #420](https://github.com/afora-framework/core/pull/420), from a real deploy of [`examples/lambda-deploy`](../../examples/lambda-deploy/README.md) with the handler of 27.1.0-beta.4: a note, a body that is not JSON, two cookies, a multipart upload, a query with encoded values and a forged `X-Forwarded-Host`, made anonymous by `scripts/anonymize-events.ts` and replayed by `bun test`. The handler has changed since, and it is not confirmed that this deploy was the maintainer's deploy of the recipe. An ALB without multi-value headers was not recorded; synthetic fixtures cover it.

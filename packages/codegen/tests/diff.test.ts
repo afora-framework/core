@@ -147,6 +147,16 @@ describe("diffApi", () => {
 		).toBe(true);
 	});
 
+	test("the option clear of update says nothing of who may do what (#357)", () => {
+		const found = diff(
+			before,
+			spec({
+				Get: get({ options: { owner: { context: "userId" }, clear: "empty" } }),
+			}),
+		);
+		expect(found.changes.map((change) => change.effect)).toEqual(["neutral"]);
+	});
+
 	test("a stronger or a plain change passes the weaker gate (#273)", () => {
 		const after = spec({
 			Get: get({
@@ -450,10 +460,20 @@ describe("afora-codegen diff", () => {
 			rmSync(directory, { recursive: true, force: true });
 		}
 	};
-	const open = spec({
-		Get: get({ access: { public: true }, options: {}, limits: undefined }),
-	});
-	const closed = spec({ Get: get({ options: {} }) });
+	// With no option "owner", the command declares the keys "access" fills.
+	const served = {
+		commands: {
+			PostCommands: {
+				useCases: { get: "Get" },
+				context: { fields: { userId: "string", teamId: "string" } },
+			},
+		},
+	};
+	const open = spec(
+		{ Get: get({ access: { public: true }, options: {}, limits: undefined }) },
+		served,
+	);
+	const closed = spec({ Get: get({ options: {} }) }, served);
 
 	test("exits 2 when a spec it extends is not valid, at any depth (#687)", async () => {
 		const directory = mkdtempSync(join(tmpdir(), "afora-p-diff-"));

@@ -652,7 +652,7 @@ function compareLimits(
 // ------------------------------------------------- generic options and steps
 
 /** Options of a standard use case that say nothing about who may do what. */
-const PLAIN_OPTIONS = ["errors", "throws"];
+const PLAIN_OPTIONS = ["errors", "throws", "clear"];
 /** What `list` gives at most when the option `maxLimit` is not set. */
 const MAX_LIMIT = 100;
 /** Those `describe()` repeats from the use case, compared there. */
@@ -1046,7 +1046,7 @@ function runBy(model: Model, run: unknown): string {
 }
 
 /** Standard use cases that write nothing, so raise no event. */
-const READING = ["get", "list", "search", "count", "exists"];
+const READING = ["get", "list", "report", "search", "count", "exists"];
 const WRITING_STEPS =
 	/"(create|update|delete|restore|increment|patch|invoke|run|service)":/;
 

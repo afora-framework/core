@@ -164,7 +164,7 @@ describe("catalog", () => {
 		expect(
 			drizzleCatalogOf({ dialect: ["sqlite", "postgres"] })[0].tables.dialect,
 		).toEqual(["sqlite", "postgres"]);
-		expect(() => drizzleCatalogOf({ dialect: "mysql" as never })).toThrow();
+		expect(() => drizzleCatalogOf({ dialect: "mariadb" as never })).toThrow();
 		expect(() => drizzleCatalogOf({ dialect: [] })).toThrow();
 	});
 });
@@ -1788,7 +1788,7 @@ describe("sequences on SQLite", () => {
 	});
 
 	it("drizzleSequencesTable refuses another dialect (#353)", () => {
-		expect(() => drizzleSequencesTable("mysql" as never)).toThrow();
+		expect(() => drizzleSequencesTable("mariadb" as never)).toThrow();
 	});
 });
 

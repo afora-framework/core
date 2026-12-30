@@ -335,6 +335,7 @@ function accessText(access: Json | undefined): string {
 	if (isObject(access.owner))
 		parts.push(`owner: ${String(access.owner.input)}`);
 	if (access.verified === true) parts.push("verified email");
+	if (access.secondFactor === true) parts.push("second factor");
 	return [...parts, ...flag].join("; ");
 }
 

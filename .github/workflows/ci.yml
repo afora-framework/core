@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "release/**"]
   pull_request:
   workflow_call:
 
@@ -22,6 +22,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The parent too: what a pull request changes is told from it.
+          fetch-depth: 2
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.4
@@ -29,6 +31,27 @@ jobs:
       - run: bun run lint
       - run: bun run knip
       - run: bun run typecheck
+      - run: bun check -p tests/stored/tsconfig.json
+      # What a published version wrote is recorded once: a fixture already
+      # there is never changed, turned into a link, moved or removed. In a pull
+      # request the parent of the merge commit is its base as merged, so a
+      # fixture the base gained later is no removal; a push is compared with
+      # what the branch had before it.
+      - name: No recorded fixture changes
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          base=HEAD^1
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ -n "${BEFORE//0/}" ]; then
+            git fetch --no-tags --depth=1 origin "$BEFORE"
+            base="$BEFORE"
+          fi
+          changed=$(git diff --name-status --diff-filter=MDRT "$base" HEAD -- tests/stored/fixtures)
+          if [ -n "$changed" ]; then
+            echo "Recorded fixtures changed (tests/stored/fixtures):"
+            echo "$changed"
+            exit 1
+          fi
       - run: bun run --cwd packages/codegen typecheck
       - run: bun run --cwd packages/mcp typecheck
       - run: bun run --cwd packages/hono typecheck
@@ -92,6 +115,8 @@ jobs:
       # the channels of release.yml (scripts/release-channel.ts)
       - run: bun run test:release
       - run: bun run test:packages
+      # the check of ecosystem.yml: the list, the runner and the workflows
+      - run: bun run test:ecosystem
       # every example with a package.json is a row of examples/README.md
       - run: bun run test:examples-index
       # test:interop also runs vitest and jest (examples/interop/*.vitest.ts, *.jest.ts) on Node
@@ -103,6 +128,7 @@ jobs:
       - run: bun run test:rental
       - run: bun run test:team
       - run: bun run test:store-example
+      - run: bun run test:memberships
       - run: bun run test:chat-example
       - run: bun run test:articles
       - run: bun run test:agent-built
@@ -117,8 +143,11 @@ jobs:
       - run: bun run docs:guarantees:check
       # the badges, the Level column and the codegen data are what packages/maturity.json gives
       - run: bun run docs:maturity:check
+      # the table of supported versions is what the dated releases of CHANGELOG.md give
+      - run: bun run docs:versions:check
       # bench/RESULTS.md, the chart and the block of the README are what bench/results/latest.json gives
       - run: bun run bench:check
+      - run: bun test ./bench/render-load.test.ts
 
   bench:
     name: Validation speed against Zod 4
@@ -136,6 +165,59 @@ jobs:
         working-directory: bench
       # fails when blueprint.safeParse is over the limit of a case against Zod 4 safeParse (bench/guard.limits.ts)
       - run: bun run bench:guard
+
+  # examples/memberships under load (#694): what is right first (nothing lost,
+  # nothing twice), then counts and wide times; no budget is a speed of the
+  # runner alone, and the cost is a ratio of two processes of this job.
+  load:
+    name: Load on the reference application
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+        env:
+          POSTGRES_PASSWORD: afora
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      MEMBERSHIPS_PG_URL: postgres://postgres:afora@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      - run: bun install --frozen-lockfile
+        working-directory: examples/memberships
+      - run: bun test ./scripts/load-workflow.test.ts
+      # the tests that need Postgres are skipped everywhere else
+      # MEMBERSHIPS_LOAD runs the tests that the unit tests skip; `bash` for the
+      # exit code to pass through `tee`
+      - run: bun test --timeout 60000 postgres.test.ts load/ 2>&1 | tee load-tests.log
+        shell: bash
+        env:
+          MEMBERSHIPS_LOAD: "1"
+        working-directory: examples/memberships
+      # they ran: some passed and none was skipped
+      - run: grep -Eq '^ *[1-9][0-9]* pass' load-tests.log && ! grep -Eq '^ *[1-9][0-9]* skip' load-tests.log
+        working-directory: examples/memberships
+      - run: bun run load -- --database sqlite --json load-sqlite.json
+        working-directory: examples/memberships
+      - run: bun run load -- --database postgres --json load-postgres.json
+        if: success() || failure()
+        working-directory: examples/memberships
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: success() || failure()
+        with:
+          name: load
+          path: examples/memberships/load-*.json
 
   api-surface:
     name: Public API surface
@@ -173,6 +255,29 @@ jobs:
           --health-interval 2s
           --health-timeout 5s
           --health-retries 15
+      # The MySQL dialect of packages/drizzle, on both servers it is for. The
+      # health checks go over TCP, which the server of the first start of an
+      # image does not listen on.
+      mysql:
+        image: mysql:8.4@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea
+        env:
+          MYSQL_ROOT_PASSWORD: afora
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -pafora"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 60
+      mariadb:
+        image: mariadb:11.8@sha256:2b25eed044d8a905fc485627cd479a424b44561ae5f5a39b63cc3e89edbb20d8
+        env:
+          MARIADB_ROOT_PASSWORD: afora
+        ports: ["3307:3306"]
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 60
       # redisHub between processes, and a connection that is cut (packages/ws)
       redis:
         image: redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
@@ -185,6 +290,8 @@ jobs:
     env:
       AFORA_REDIS_URL: redis://localhost:6379
       AFORA_POSTGRES_URL: postgres://postgres:afora@localhost:5432/postgres
+      AFORA_MYSQL_URL: mysql://root:afora@127.0.0.1:3306/afora
+      AFORA_MARIADB_URL: mysql://root:afora@127.0.0.1:3307/afora
       DYNAMODB_ENDPOINT: http://localhost:8000
       AWS_REGION: local
       AWS_ACCESS_KEY_ID: local
@@ -218,6 +325,8 @@ jobs:
       - run: bun run test:ws
       - run: bun run test:drizzle
       - run: bun run test:dynamodb
+      # What earlier versions stored is read, and 27.1 works beside this one.
+      - run: bun run test:stored
       - run: bun run test:otel
       - run: bun run test:mvc
       - run: bun run test:cli
@@ -316,6 +425,36 @@ jobs:
       - run: bun run test:types
         if: matrix.node == 24
 
+  clean-clone:
+    # From a clone to green tests with the command of README.md and
+    # CONTRIBUTING.md, with no cache: the duration of its `bun run setup` step
+    # is the time a first contribution takes. The last two steps are what the
+    # tests of a package need.
+    name: Setup on a clean clone
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+          no-cache: true
+      - run: bun run setup
+      - run: bun run build:packages
+      - run: bun test --cwd packages/storage tests/key.test.ts
+
+  ecosystem:
+    # The packages of ecosystem.json against the core of a release pull request
+    # (VERSIONING.md). Not run when release.yml calls this workflow.
+    if: github.event_name == 'pull_request' && (github.base_ref == 'main' || startsWith(github.base_ref, 'release/'))
+    permissions:
+      contents: read
+    uses: $/.github/workflows/ecosystem.yml
+    with:
+      ref: ${{ github.event.pull_request.head.sha }}
+
   embed-model:
     # embedderContract against localEmbedder with its real model, about 135 MB
     # kept in the cache of Actions under its revision. Every other job runs
@@ -361,47 +500,25 @@ jobs:
         working-directory: packages/embed-local
         run: AFORA_EMBED_MODEL_DIR="$HOME/.cache/afora/models" bun test tests/model.test.ts
 
-  integration:
-    # Informative: outside the required checks of dev, main and release/**, and
-    # not run when release.yml calls this workflow, so it never holds a release.
-    # It runs the contract kits of the adapters against real servers in
-    # containers; an adapter is promoted from experimental to stable when its
-    # kit passes here. smtpMail of @afora/mail runs against Mailpit, with
-    # STARTTLS required and AUTH; s3Storage of @afora/storage runs against
-    # MinIO; sqsQueue of @afora/sqs runs against ElasticMQ. Each kit has its
-    # own step, and one failing does not skip the other.
-    name: Integration (adapters against real servers)
+  storage-s3:
+    # The kit of s3Storage (@afora/storage/s3, stable) against a real
+    # S3-compatible server. A required check: the rulesets name it, so it is
+    # never renamed, and it has no continue-on-error. Not run when release.yml
+    # calls this workflow: the pull request into the branch already passed it,
+    # and an image that cannot be pulled must not hold a publish.
+    # If the image leaves the registry this job blocks merges until the digest
+    # is changed: there is no fallback that skips the kit.
+    # The same test file runs uploadUrl and stat, which are experimental, so
+    # their cases block a merge too.
+    name: Storage (s3Storage against MinIO)
     if: github.workflow == 'CI'
     runs-on: ubuntu-latest
-    continue-on-error: true
-    timeout-minutes: 20
+    timeout-minutes: 15
     # The MinIO image is a community build: the job gets only read access to
     # the repository, no secret, and that container no network out (below).
     permissions:
       contents: read
-    services:
-      mailpit:
-        image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
-        ports: ["1025:1025", "8025:8025"]
-        env:
-          # A certificate for localhost, made by Mailpit when it starts.
-          MP_SMTP_TLS_CERT: sans:localhost
-          MP_SMTP_TLS_KEY: sans:localhost
-          MP_SMTP_REQUIRE_STARTTLS: "true"
-          # A test account of this job only: the container is gone when it ends.
-          MP_SMTP_AUTH: "afora:integration-only"
-      elasticmq:
-        image: softwaremill/elasticmq-native@sha256:e4580ab9ad1bd5cd37b4ba04911bc5ccc8cd2d9ab4de56ece65acee71c24e05c
-        ports: ["9324:9324"]
     env:
-      MAIL_INTEGRATION: "1"
-      MAIL_INTEGRATION_HOST: localhost
-      MAIL_INTEGRATION_PORT: "1025"
-      MAIL_INTEGRATION_API: http://localhost:8025
-      MAIL_INTEGRATION_USER: afora
-      MAIL_INTEGRATION_PASS: integration-only
-      SQS_INTEGRATION: "1"
-      SQS_ENDPOINT: http://localhost:9324
       STORAGE_INTEGRATION: "1"
       STORAGE_S3_BUCKET: afora-kit
       STORAGE_S3_REGION: us-east-1
@@ -416,20 +533,6 @@ jobs:
         with:
           bun-version: 1.4.4
       - run: bun install --frozen-lockfile
-      # The certificate changes each time Mailpit starts: read it from the server
-      # over STARTTLS and give it to the kit as the one CA to trust. The kit also
-      # checks that the same server is refused without it.
-      - name: Trust the certificate of Mailpit
-        run: |
-          for attempt in $(seq 1 30); do
-            if openssl s_client -starttls smtp -connect localhost:1025 -servername localhost </dev/null 2>/dev/null \
-              | openssl x509 > "$RUNNER_TEMP/mailpit.pem" 2>/dev/null; then
-              break
-            fi
-            sleep 1
-          done
-          openssl x509 -in "$RUNNER_TEMP/mailpit.pem" -noout -subject
-          echo "MAIL_INTEGRATION_CA=$RUNNER_TEMP/mailpit.pem" >> "$GITHUB_ENV"
       # MinIO needs `server /data` as its command, which `services:` cannot
       # pass, so it runs here. The official images are no longer published;
       # this is the community build of MinIO RELEASE.2026-08-04, by digest.
@@ -437,9 +540,11 @@ jobs:
       # network: the runner reaches it by its address, it reaches nothing
       # beyond the runner.
       - name: Start MinIO
-        if: ${{ !cancelled() }}
         run: |
-          docker pull "$MINIO_IMAGE"
+          for attempt in 1 2 3; do
+            docker pull "$MINIO_IMAGE" && break
+            sleep 10
+          done
           docker network create --internal minio
           docker run -d --name minio --network minio \
             -e MINIO_ROOT_USER="$AWS_ACCESS_KEY_ID" \
@@ -453,12 +558,100 @@ jobs:
           done
           docker logs minio
           exit 1
-      - name: mailContract against smtpMail and Mailpit
-        if: ${{ !cancelled() }}
-        run: bun test --cwd packages/mail tests/smtp-integration.test.ts
       - name: storageContract against s3Storage and MinIO
-        if: ${{ !cancelled() }}
         run: bun test --cwd packages/storage tests/s3-integration.test.ts
+
+  mail-smtp:
+    # The kit of smtpMail (@afora/mail/smtp, stable) against a real SMTP
+    # server, Mailpit with AUTH: one that requires STARTTLS and one with
+    # implicit TLS. A required check: the rulesets name it, so it is never
+    # renamed, and it has no continue-on-error. Not run when release.yml calls
+    # this workflow: the pull request into the branch already passed it, and an
+    # image that cannot be pulled must not hold a publish.
+    # If the image leaves the registry this job blocks merges until the digest
+    # is changed: there is no fallback that skips the kit.
+    name: Mail (smtpMail against Mailpit)
+    if: github.workflow == 'CI'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    services:
+      mailpit:
+        image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+        ports: ["1025:1025", "8025:8025"]
+        env:
+          # A certificate for localhost, made by Mailpit when it starts.
+          MP_SMTP_TLS_CERT: sans:localhost
+          MP_SMTP_TLS_KEY: sans:localhost
+          MP_SMTP_REQUIRE_STARTTLS: "true"
+          # A test account of this job only: the container is gone when it ends.
+          MP_SMTP_AUTH: "afora:integration-only"
+          # The refused recipient of a case is one outside this pattern.
+          MP_SMTP_ALLOWED_RECIPIENTS: "@example\\.com$"
+      mailpit-tls:
+        image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+        ports: ["1465:1025", "8026:8025"]
+        env:
+          MP_SMTP_TLS_CERT: sans:localhost
+          MP_SMTP_TLS_KEY: sans:localhost
+          MP_SMTP_REQUIRE_TLS: "true"
+          MP_SMTP_AUTH: "afora:integration-only"
+          MP_SMTP_ALLOWED_RECIPIENTS: "@example\\.com$"
+    env:
+      MAIL_INTEGRATION: "1"
+      MAIL_INTEGRATION_HOST: localhost
+      MAIL_INTEGRATION_PORT: "1025"
+      MAIL_INTEGRATION_API: http://localhost:8025
+      MAIL_INTEGRATION_TLS_PORT: "1465"
+      MAIL_INTEGRATION_TLS_API: http://localhost:8026
+      MAIL_INTEGRATION_USER: afora
+      MAIL_INTEGRATION_PASS: integration-only
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      # The kit also checks that each server is refused without its certificate.
+      - name: Trust the certificates of Mailpit
+        run: |
+          bash scripts/mailpit-ca.sh 1025 starttls MAIL_INTEGRATION_CA
+          bash scripts/mailpit-ca.sh 1465 tls MAIL_INTEGRATION_TLS_CA
+      - name: mailContract against smtpMail and Mailpit
+        run: bun test --cwd packages/mail tests/smtp-integration.test.ts
+
+  integration:
+    # Informative: outside the required checks of dev, main and release/**, and
+    # not run when release.yml calls this workflow, so it never holds a release.
+    # It runs the contract kits of the adapters against real servers in
+    # containers; an adapter is promoted from experimental to stable when its
+    # kit passes in a job that is required. sqsQueue of @afora/sqs runs against
+    # ElasticMQ. s3Storage and smtpMail are stable and have jobs of their own,
+    # `storage-s3` and `mail-smtp`.
+    name: Integration (adapters against real servers)
+    if: github.workflow == 'CI'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    services:
+      elasticmq:
+        image: softwaremill/elasticmq-native@sha256:e4580ab9ad1bd5cd37b4ba04911bc5ccc8cd2d9ab4de56ece65acee71c24e05c
+        ports: ["9324:9324"]
+    env:
+      SQS_INTEGRATION: "1"
+      SQS_ENDPOINT: http://localhost:9324
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
       - name: queueContract against sqsQueue and ElasticMQ
-        if: ${{ !cancelled() }}
         run: bun test --cwd packages/sqs tests/sqs-integration.test.ts

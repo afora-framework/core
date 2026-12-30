@@ -51,6 +51,8 @@ an authenticated caller (`{}` asks for nothing more), and may add:
   tenant is refused. Needs `scopes`;
 - `verified`: the caller proved to have the email of their account, else a
   403 `EmailNotVerified`. Experimental.
+- `secondFactor`: the caller signed in with a second factor, else a 403
+  `SecondFactorRequired`. An API key has none. Experimental.
 
 ### AnyApplication
 
@@ -1731,7 +1733,9 @@ output answers it as invalid input.
 
 *const* · tier: stable · `import { InvalidRepositoryQuery } from "@afora/core"`
 
-A query contains unsupported keys, ordering or pagination.
+A query contains unsupported keys, ordering or pagination. One with
+`issues` names the values of a write that the store cannot hold, so an
+output answers it as invalid input.
 
 ### InvalidSchemaMigration
 
@@ -2708,7 +2712,7 @@ The `findManyBy<Key>` of `Actions`, one for each key that is not unique
 
 An include of a read: the children of each entity it gives, held by
 `repository`, whose `parents` name the repository read. With `count`, their
-number.
+number; with `give`, values added up over them.
 
 ### RepositoryIncludes
 
@@ -3405,7 +3409,7 @@ The plugins of `StdUseCases`, by name.
 The standard use cases, by name, for the `useCases` of `commandOf` to
 pick from, as `(ctx) => ({ create: ctx.create(Posts) })`: `create`, `get`,
 `list`, `update`, `delete` and `restore` for any entity; `search` for one
-whose repository has an index with `search`; `export` and `import` for a
+whose repository has an index with `search`; `report` for what one with `aggregate` adds up; `export` and `import` for a
 listing as a CSV or JSON Lines file, with `exportRun`, `importRun` and
 `transferStatus` for the large ones that a job runs; `publish`,
 `unpublish`, `archive`, `unarchive`, `tag` and `untag` for the entities
@@ -3463,7 +3467,7 @@ A core exception or one registered in the application, by name.
 *interface* · tier: stable · `import type { StepInclude } from "@afora/core"`
 
 An include of a `find` step: the children of each entity it gives, or, with
-`count`, their number.
+`count`, their number, or with `give`, values added up over them.
 
 ### StepReadAction
 
@@ -4144,7 +4148,7 @@ None of the variables that hold a webhook secret is set (500: configuration).
 
 *type* · tier: stable · `import type { WithIncludes } from "@afora/core"`
 
-An entity read with `Includes`: `{ entity, <include>: children or their number }`.
+An entity read with `Includes`: `{ entity, <include>: children, their number or what `give` asks of them }`.
 
 ### applicationOf
 
@@ -6863,7 +6867,7 @@ What a number of a sequence is counted by, as `sequenceCounterOf` gives it.
 How `describe` gives a service: the application that declared it and,
 for a factory made by `serviceFactoryOf`, `kind: "catalog"` with the name
 a catalog knows it by (`use`) and its JSON options. A factory written by
-hand has no `kind`.
+hand has no `kind`, and has `methods` when `serviceWithMethodsOf` made it.
 
 ### ServiceFactorySettings
 
@@ -7466,7 +7470,7 @@ name; 400 for invalid input or context (and any exception whose
 `InvalidCommandEnvironment`, a 500); 404 for a missing entity or operation; 409 for
 a unique violation, a concurrency conflict, an entity that already exists
 a delete its children restrict or an idempotency key in use; 401 for
-`UseCaseInvalidCredentials` and `Unauthenticated`; 403 for `Forbidden` and `EmailNotVerified`; 429 for `UseCaseLimitReached` and the
+`UseCaseInvalidCredentials` and `Unauthenticated`; 403 for `Forbidden`, `EmailNotVerified` and `SecondFactorRequired`; 429 for `UseCaseLimitReached` and the
 `ModelLimitReached` of `@afora/ai`; 502 for `IdentityProviderFailed`; 503 for `FlagUnavailable`; 422 for `IdempotencyKeyReused` and a class in `operation.errors`; 499 for `CallAborted`; 500 for the
 rest, errors that are not exceptions included. Exceptions match by name,
 or by class for `operation.errors`.
@@ -7508,7 +7512,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 371 exports.
+Tier: experimental (may change in any release). 375 exports.
 
 ### AbstractProperty
 
@@ -7739,6 +7743,16 @@ The type of {@link CurrentDelivery}.
 *interface* · tier: experimental · `import type { CurrentDeliveryInfo } from "@afora/core/experimental"`
 
 The delivery a use case runs for: the same `id` on every attempt.
+
+### DeclaredServiceMethods
+
+*type* · tier: experimental · `import type { DeclaredServiceMethods } from "@afora/core/experimental"`
+
+The methods of a service and how many arguments each takes: a count, or
+`[fewest, most]`. Only the functions the value has, and of a union those
+every member has; an optional one counts, and so does one that only some
+object literals of an inferred return have, which TypeScript makes
+optional. A value that is `any` or `unknown` accepts any name.
 
 ### Delivery
 
@@ -9079,6 +9093,15 @@ words: Postgres finds a word by its stem, and leaves out those too common to
 tell texts apart. SQLite and the memory compare the words as they are
 written, whatever it says.
 
+### SecondFactorRequired
+
+*const* · tier: experimental · `import { SecondFactorRequired } from "@afora/core/experimental"`
+
+The caller did not sign in with a second factor: an `access` with
+`secondFactor`. A 403.
+Here, and not with those of the use case, since no step runs it: the bundle
+of `@afora/core/steps` does not carry it.
+
 ### SiteDocument
 
 *interface* · tier: experimental · `import type { SiteDocument } from "@afora/core/experimental"`
@@ -9187,6 +9210,12 @@ environment variable. With OpenID Connect its addresses and its keys come
 from the configuration of the `issuer`; without it (GitHub) they are
 given, and the id of the account is the `subject` of its user info.
 Experimental.
+
+### StdReportOptions
+
+*interface* · tier: experimental · `import type { StdReportOptions } from "@afora/core/experimental"`
+
+The options of `report`.
 
 ### StdSearchOptions
 
@@ -10194,6 +10223,31 @@ The path of the first sensitive key of `blueprint`, at any depth of
 blueprints, lists, variants and records; `undefined` when it has none.
 Sensitive is what a record or a response of it would mask, and what the
 input of a standard use case takes as a secret. With `only`, looks below those keys of `blueprint` alone.
+
+### serviceWithMethodsOf
+
+*function* · tier: experimental · `import { serviceWithMethodsOf } from "@afora/core/experimental"`
+
+A service factory written by hand that says which methods its value has
+and how many arguments each takes. It makes the same value as `factory`,
+and `describe()` gives the service as `{ from, methods }`, so it can be
+written in an `afora.json` (`{ "import": ..., "methods": {...} }`), where
+`check` verifies each `service` step against them. A factory of
+{@link serviceFactoryOf} is described this way too, not as one of the
+catalog.
+
+**Throws** {
+
+**Example**
+
+```ts
+import { serviceWithMethodsOf } from "@afora/core/experimental";
+
+const search = serviceWithMethodsOf(
+	() => ({ index: (title: string) => title }),
+	{ index: 1 },
+);
+```
 
 ### sitemap
 

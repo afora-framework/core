@@ -1,0 +1,37 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`the DDL-relevant types of a MySQL table a table with every kind of column (#681) 1`] = `
+{
+  "columns": {
+    "at": "datetime(3)",
+    "author": "varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin",
+    "body": "longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin",
+    "code": "longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin",
+    "createdAt": "datetime(3)",
+    "day": "varchar(10) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin",
+    "deletedAt": "datetime(3)",
+    "draft": "boolean",
+    "huge": "longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin",
+    "id": "varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin",
+    "number": "bigint",
+    "rating": "double",
+    "slug": "varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin",
+    "summary": "longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin",
+    "tags": "json",
+    "tenant": "varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin",
+    "title": "varchar(80) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin",
+    "updatedAt": "datetime(3)",
+    "views": "bigint",
+  },
+  "indexes": {
+    "post_recent": [
+      "tenant",
+      "at",
+    ],
+    "post_tenant_slug_unique": [
+      "tenant",
+      "slug",
+    ],
+  },
+}
+`;

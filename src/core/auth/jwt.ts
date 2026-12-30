@@ -28,6 +28,8 @@ const DEFAULT_EXPIRES_IN = 900;
  * with the one stored.
  */
 export const VERSION_CLAIM = "ver";
+/** The claim of a token of a sign-in with a second factor. */
+const SECOND_FACTOR_CLAIM = "afora_sf";
 /** The claims of a token that are not claims of the caller. */
 export const REGISTERED: ReadonlySet<string> = new Set([
 	"sub",
@@ -38,6 +40,7 @@ export const REGISTERED: ReadonlySet<string> = new Set([
 	"iss",
 	"aud",
 	"use",
+	SECOND_FACTOR_CLAIM,
 ]);
 
 /** Whether `key` is a claim of the caller: not registered, and not `__proto__`, which would set the prototype of the claims. */
@@ -256,6 +259,9 @@ export function jwtOf(options: JwtOptions): Jwt {
 				...(options.issuer === undefined ? {} : { iss: options.issuer }),
 				...(options.audience === undefined ? {} : { aud: options.audience }),
 				...(token.use === undefined ? {} : { use: token.use }),
+				...(subject.secondFactor === true
+					? { [SECOND_FACTOR_CLAIM]: true }
+					: {}),
 			};
 			const signing = `${header}.${base64url(encoder.encode(JSON.stringify(payload)))}`;
 			const signature = await crypto.subtle.sign(
@@ -309,6 +315,9 @@ export function jwtOf(options: JwtOptions): Jwt {
 					scopes:
 						typeof scope === "string" && scope !== "" ? scope.split(" ") : [],
 					...(Object.keys(claims).length > 0 ? { claims } : {}),
+					...(payload[SECOND_FACTOR_CLAIM] === true
+						? { secondFactor: true }
+						: {}),
 				} satisfies Principal,
 				exp * 1000,
 			);

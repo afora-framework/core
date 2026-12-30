@@ -230,6 +230,11 @@
 					"type": "concept"
 				},
 				{ "title": "Access", "path": "docs/auth.md", "type": "concept" },
+				{
+					"title": "Security",
+					"path": "docs/security.md",
+					"type": "concept"
+				},
 				{ "title": "Teams", "path": "docs/teams.md", "type": "concept" },
 				{
 					"title": "Applications",
@@ -588,6 +593,13 @@
 				{
 					"title": "Contributing",
 					"path": "CONTRIBUTING.md",
+					"type": "project"
+				},
+				{ "title": "Governance", "path": "GOVERNANCE.md", "type": "project" },
+				{ "title": "Scope", "path": "docs/scope.md", "type": "project" },
+				{
+					"title": "Built with afora",
+					"path": "docs/built-with.md",
 					"type": "project"
 				},
 				{ "title": "Brand", "path": "docs/brand.md", "type": "project" },

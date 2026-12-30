@@ -25,6 +25,10 @@ Every export of `@afora/core` belongs to one tier. The tier says where it is imp
 
 The tiers are of the exports of `@afora/core`. The level of each package and entry of the repository, and the conditions to move up, are in [Maturity](../VERSIONING.md#maturity).
 
+## Mail over SMTP
+
+Since 27.2.0-beta.8 (#671), `@afora/mail/smtp` is **stable**: `smtpMail`, its options and its catalog entry. See [Mail](mail.md#limits).
+
 ## Deciding a tier
 
 A new export is stable when the docs show it to someone writing an application, adapters when only a package that plugs into the core (a sink, a provider, a generator) needs it, experimental when its shape is still moving, and internal otherwise. When in doubt, it is stable: moving a name out of stable is breaking, moving one in is not.
@@ -888,6 +892,10 @@ Since 27.2.0-beta.7 (#675), the `parts` of a use case and of a contract, `onPart
 ## Images
 
 Since 27.2.0-beta.7 (#678), the whole of `@afora/storage/images` and `@afora/storage/images/sharp`, and `memoryImageProcessor` and `imageProcessorContract` of `@afora/storage/testing`, are **experimental**. See [Images](images.md).
+
+## Storage backends
+
+Since 27.2.0-beta.8 (#485), `@afora/storage/s3` is **stable**, and `@afora/storage/std` exports the same objects. `uploadUrl` and `stat` of a storage, with `SignedUpload`, `UploadUrlOptions`, `ObjectStat` and `StorageWithUploads`, stay **experimental**, and so does `localStorage` with its catalog builder. See [File storage](storage.md#limits).
 
 ## `@afora/core/experimental`
 

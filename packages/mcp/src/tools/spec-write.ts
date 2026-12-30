@@ -1,4 +1,5 @@
-import { wholeWriteHint } from "../hints";
+import { existsSync } from "node:fs";
+import { newSpecHint, wholeWriteHint } from "../hints";
 import { readSpec, targetSpec } from "../spec-file";
 import {
 	checkGenerate,
@@ -34,6 +35,7 @@ export const aforaSpecWriteTool: ToolDefinition = {
 		const spec = asSpec(args.spec);
 		// A file that cannot be read is replaced, with nothing to compare.
 		const before = await readSpec(project, file).catch(() => undefined);
+		const existed = existsSync(file.absolute);
 		const saved = await saveIfValid(
 			project,
 			file,
@@ -41,8 +43,10 @@ export const aforaSpecWriteTool: ToolDefinition = {
 			{ action: "replaced" },
 			{ before },
 		);
+		// afora_from_contract drafts the root spec, so another file is not pointed at it.
 		const hint = saved.written
-			? wholeWriteHint(before, spec, file.isRoot ? undefined : file.path)
+			? (wholeWriteHint(before, spec, file.isRoot ? undefined : file.path) ??
+				(file.isRoot ? newSpecHint(existed, before, spec) : undefined))
 			: undefined;
 		return withGeneration(
 			project,

@@ -1,3 +1,4 @@
+import { fieldOf } from "../../core/blueprint/callable";
 import { clearableOf } from "../../core/blueprint/clearable";
 import { listOf } from "../../core/blueprint/list";
 import { localizedInfoOf } from "../../core/blueprint/localized-info";
@@ -14,6 +15,8 @@ import {
 	generatesIds,
 	isVersionedEntityClass,
 } from "../../core/entity/abstract-entity";
+import { isProperty } from "../../core/property/is-property";
+import { derivePropertyOf } from "../../core/property/refine";
 import type { AnyPropertyConstructor } from "../../core/property/types/property-collection.type";
 import { derivedFrom, derivedSourcesOf } from "../../core/record/derived-keys";
 import { isScalarProperty } from "../../core/record/json-blueprint";
@@ -21,6 +24,7 @@ import { ownInputOf, withSecretKeys } from "../../core/record/mask";
 import { hasPlugin } from "../../core/record/plugin";
 import type { Condition } from "../../core/repository/conditions";
 import { ShowsCurrent } from "../../core/repository/current";
+import { RepositoryUniqueViolation } from "../../core/repository/exceptions";
 import { planQuery } from "../../core/repository/plan";
 import { entityClassesOf } from "../../core/repository/references";
 import { inspectRepository } from "../../core/repository/state";
@@ -213,6 +217,16 @@ export function createCompilation(
 	const steps: Step[] = [];
 	const inputKeys: string[] = [];
 	const used = new Set<AnyExceptionClass>([...errors, ...hooks.throws]);
+	// The exception of a repeated unique key, when the options name one.
+	const conflict =
+		verb === "Create"
+			? errorOf(target, options, "conflict", RepositoryUniqueViolation)
+			: RepositoryUniqueViolation;
+	const caught =
+		conflict === RepositoryUniqueViolation
+			? {}
+			: { catch: { RepositoryUniqueViolation: conflict } };
+	if (conflict !== RepositoryUniqueViolation) used.add(conflict);
 	const take = (key: string, field: BlueprintField): void => {
 		if (Object.hasOwn(input, key)) {
 			target.unavailable(`two keys of the entity take the input "${key}"`);
@@ -395,7 +409,7 @@ export function createCompilation(
 					}
 				: { build: target.entity, values, as: "built" },
 			...checkHeld,
-			{ create: "repository", value: "$built", as: "item" },
+			{ create: "repository", value: "$built", as: "item", ...caught },
 			...made.after,
 			...hooks.after("$item"),
 			{ return: { [asOf(target, options)]: "$item", ...made.returned } },
@@ -525,16 +539,16 @@ function indexOf(
 }
 
 /**
- * What a listing matches, by the options `owner`, `where`, `filter`,
- * `search` and `orderBy`, checked: that of `list` and of `export`, so that an
- * export gives no row its listing would not.
+ * The keys of the option `where`, each one the input matches by equality,
+ * checked: that of the listings and of `report`. `check` refuses what only
+ * its caller does.
  */
-export function listingOf(
+export function matchedKeys(
 	target: UseCaseTargetInfo,
 	options: Options,
-	verb: string,
+	owner: Owner | undefined,
+	check?: (plan: UseCaseFieldPlan) => void,
 ) {
-	const owner = ownerOf(target, options);
 	const filters = keysOf(target, options, "where");
 	const filtered = new Set<string>();
 	for (const plan of filters) {
@@ -566,12 +580,29 @@ export function listingOf(
 				`where "${plan.key}" is the key of the scope of the repository, which every read already matches`,
 			);
 		}
+		check?.(plan);
+	}
+	return { filters, filtered };
+}
+
+/**
+ * What a listing matches, by the options `owner`, `where`, `filter`,
+ * `search` and `orderBy`, checked: that of `list` and of `export`, so that an
+ * export gives no row its listing would not.
+ */
+export function listingOf(
+	target: UseCaseTargetInfo,
+	options: Options,
+	verb: string,
+) {
+	const owner = ownerOf(target, options);
+	const { filters, filtered } = matchedKeys(target, options, owner, (plan) => {
 		if (plan.key === "limit" || plan.key === "offset") {
 			target.unavailable(
 				`where "${plan.key}" would take the input of the page`,
 			);
 		}
-	}
+	});
 	const meta = metaOf(target, options, verb);
 	const optional = listFiltersOf(
 		target,
@@ -763,10 +794,35 @@ const clearing =
 	(value: unknown): unknown =>
 		value === null ? value : convert(value);
 
+/**
+ * The field of a key `clear: "empty"` clears: it reads `""` as `null`,
+ * whatever the rules of the field.
+ */
+function blankAsNull(field: BlueprintField): BlueprintField {
+	if (!isProperty(field)) return field;
+	const optional = fieldOf(optionalOf(field)) as typeof field;
+	const Blank = derivePropertyOf(optional, optional.type);
+	Object.defineProperty(Blank, "safeParse", {
+		value: (value: unknown) =>
+			value === "" ? { value: null } : optional.safeParse(value),
+		configurable: true,
+		writable: true,
+	});
+	const narrowing = optional as unknown as {
+		with(options: never): BlueprintField;
+	};
+	Object.defineProperty(Blank, "with", {
+		value: (options: never) => blankAsNull(narrowing.with(options)),
+		configurable: true,
+		writable: true,
+	});
+	return Blank;
+}
+
 /** Changes the keys the input gives, of those the entity lets change. */
 export const update = useCasePluginOf<"update", UpdateMaker>("update", {
 	description:
-		"Changes the change keys the input gives, leaving the others as they are, and stores the entity.",
+		"Changes the change keys the input gives, leaving the others, and stores the entity.",
 	requires: { actions: ["findById", "update"] },
 	compile: (target, options) => {
 		checkOptions(target, options, [
@@ -774,8 +830,13 @@ export const update = useCasePluginOf<"update", UpdateMaker>("update", {
 			"owner",
 			"omit",
 			"relations",
+			"clear",
 			...HOOKS,
 		]);
+		const { clear = "null" } = options;
+		if (clear !== "null" && clear !== "empty") {
+			target.unavailable('clear must be "null" or "empty"');
+		}
 		const omitted = keysOf(target, options, "omit");
 		const owner = ownerOf(target, options);
 		const hooks = hooksOf(target, options);
@@ -810,6 +871,14 @@ export const update = useCasePluginOf<"update", UpdateMaker>("update", {
 		if (owner && plans.some((plan) => plan.key === owner.plan.key)) {
 			target.unavailable(
 				`"${owner.plan.key}" holds the owner, so with owner it cannot be a change key: the caller could give the entity away`,
+			);
+		}
+		if (
+			clear === "empty" &&
+			!plans.some((plan) => plan.optional && isProperty(plan.input.field))
+		) {
+			target.unavailable(
+				'clear "empty" needs an optional change key that holds a single value',
 			);
 		}
 		const meta = metaOf(target, options, "Update");
@@ -869,7 +938,9 @@ export const update = useCasePluginOf<"update", UpdateMaker>("update", {
 							: plan.input.field;
 						return [
 							plan.input.key,
-							plan.optional ? clearableOf(field) : optionalOf(field),
+							plan.optional
+								? clearableOf(clear === "empty" ? blankAsNull(field) : field)
+								: optionalOf(field),
 						];
 					}),
 				),

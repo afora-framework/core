@@ -311,3 +311,117 @@ export function catalogServiceOf(
 		? catalogServices.get(factory)
 		: undefined;
 }
+
+/** How many arguments a method takes: a count, or `[fewest, most]`. */
+type ArgumentCount = number | readonly [fewest: number, most: number];
+
+/**
+ * The methods of a service and how many arguments each takes: a count, or
+ * `[fewest, most]`. Only the functions the value has, and of a union those
+ * every member has; an optional one counts, and so does one that only some
+ * object literals of an inferred return have, which TypeScript makes
+ * optional. A value that is `any` or `unknown` accepts any name.
+ *
+ * @experimental
+ */
+export type DeclaredServiceMethods<Value = unknown> = unknown extends Value
+	? Readonly<Record<string, ArgumentCount>>
+	: // With no key at all, `{}` would accept every name.
+		[keyof NonNullable<Value> & string] extends [never]
+		? Readonly<Record<string, never>>
+		: {
+				readonly [Method in keyof NonNullable<Value> & string]?: NonNullable<
+					NonNullable<Value>[Method]
+				> extends (...args: never[]) => unknown
+					? ArgumentCount
+					: never;
+			};
+
+/** What `describe()` keeps of a factory made by {@link serviceWithMethodsOf}. */
+const declaredServices = new WeakMap<object, DeclaredServiceMethods>();
+
+/** A name a `service` step can give a method: nothing every object has. */
+const isMethodName = (name: string): boolean =>
+	/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && !(name in Object.prototype);
+
+const isCount = (count: unknown): boolean =>
+	Number.isSafeInteger(count) && (count as number) >= 0;
+
+const isMethodCount = (count: unknown): boolean =>
+	isCount(count) ||
+	(Array.isArray(count) &&
+		count.length === 2 &&
+		count.every(isCount) &&
+		count[0] <= count[1]);
+
+/**
+ * A service factory written by hand that says which methods its value has
+ * and how many arguments each takes. It makes the same value as `factory`,
+ * and `describe()` gives the service as `{ from, methods }`, so it can be
+ * written in an `afora.json` (`{ "import": ..., "methods": {...} }`), where
+ * `check` verifies each `service` step against them. A factory of
+ * {@link serviceFactoryOf} is described this way too, not as one of the
+ * catalog.
+ *
+ * @throws {@link InvalidUseCaseDeclaration} when `factory` is not a function,
+ * or `methods` is not an object of counts by method name.
+ *
+ * @experimental
+ *
+ * @example
+ * ```ts
+ * import { serviceWithMethodsOf } from "@afora/core/experimental";
+ *
+ * const search = serviceWithMethodsOf(
+ * 	() => ({ index: (title: string) => title }),
+ * 	{ index: 1 },
+ * );
+ * ```
+ */
+export function serviceWithMethodsOf<Value>(
+	factory: ServiceFactory<Value>,
+	methods: DeclaredServiceMethods<Awaited<Value>>,
+): ServiceFactory<Value> {
+	const fail = (reason: string): never => {
+		throw new InvalidUseCaseDeclaration({
+			source: "serviceWithMethodsOf",
+			details: { reason },
+		});
+	};
+	if (typeof factory !== "function") {
+		fail("Expected the factory to be a function that makes the value.");
+	}
+	const kept = frozenJson(
+		withoutUndefined(methods),
+		"Service methods",
+		fail,
+	) as unknown;
+	if (
+		typeof kept !== "object" ||
+		kept === null ||
+		Array.isArray(kept) ||
+		!Object.entries(kept).every(
+			([name, count]) => isMethodName(name) && isMethodCount(count),
+		)
+	) {
+		fail(
+			"Expected methods to give, by method name, a count of arguments or [fewest, most].",
+		);
+	}
+	// A function of its own, so that one factory can make two services.
+	const declared: ServiceFactory<Value> = (scope) => factory(scope);
+	declaredServices.set(declared, kept as DeclaredServiceMethods);
+	return declared;
+}
+
+/**
+ * The methods of a factory made by {@link serviceWithMethodsOf}; `undefined`
+ * for any other. @internal
+ */
+export function declaredMethodsOf(
+	factory: unknown,
+): DeclaredServiceMethods | undefined {
+	return typeof factory === "function"
+		? declaredServices.get(factory)
+		: undefined;
+}

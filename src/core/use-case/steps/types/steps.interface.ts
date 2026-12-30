@@ -7,6 +7,7 @@ import type {
 	AnyRecordClass,
 	BlueprintField,
 } from "../../../blueprint/types/blueprint.interface";
+import type { AggregateValue } from "../../../repository/types/aggregate.interface";
 import type { AnyRepository } from "../../../repository/types/repository.interface";
 import type { AnyView } from "../../../view/types/view.interface";
 import type { AnyService, ServiceDeclaration } from "../../service";
@@ -108,7 +109,7 @@ type StepServiceTarget<Dependencies> = {
 
 /**
  * An include of a `find` step: the children of each entity it gives, or, with
- * `count`, their number.
+ * `count`, their number, or with `give`, values added up over them.
  *
  * @experimental
  */
@@ -119,6 +120,8 @@ export interface StepInclude {
 	/** At most this many children of each entity. */
 	readonly limit?: StepValue;
 	readonly count?: true;
+	/** What to give of the children in place of them, as `give` of `aggregate`: data, never a reference. */
+	readonly give?: Readonly<Record<string, AggregateValue>>;
 	/** The key of the children that holds the id, when their `parents` name the repository read by more than one. */
 	readonly by?: string;
 }

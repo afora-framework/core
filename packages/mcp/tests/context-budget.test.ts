@@ -106,7 +106,11 @@ const BUDGET = {
 		// and `feed` (#679), and with `notifications`, `notificationChannels` and
 		// `recipients` (#372).
 		// Raised from 28_122 with `experimental` (#695) and `events.onRestore` (#913).
-		"afora://spec/schema": 28_242,
+		// Raised from 28_242 with `access.secondFactor` (#668).
+		// Raised with the standard use case `report` and `give` on an include (#663).
+		// Raised from 28_304 with `methods` of a service (#356).
+		// Raised from 28_416 with the standard use case `report` and `give` on an include (#663).
+		"afora://spec/schema": 28_507,
 		// Raised from 6_100 with the kind `holds` (#363).
 		// Raised from 6_110 with the kind `sequence` (#353).
 		// Raised from 6_180 with the plugin and the three use cases of the email link (#560).
@@ -130,7 +134,8 @@ const BUDGET = {
 		// Raised from 10_677 with the core exception `CallAborted` (#675).
 		// Raised from 10_684 with the option `omit` of the standard update (#676).
 		// Raised with the sinks `sitemap` and `feed` (#679).
-		"afora://catalog": 10_709,
+		// Raised with the standard use case `report` and `give` on an include (#663).
+		"afora://catalog": 10_796,
 		// Raised from 1_650 on purpose: one sentence tells an agent on a project
 		// written in code (`--app`) to write TypeScript and not an afora.json,
 		// which beta 6 had left out and beta 5 said. The guide is the same for
@@ -204,7 +209,8 @@ const BUDGET = {
 	// Raised from 15_910 with `omit` of the standard update (#676).
 	// Raised by the 212 tokens of afora_search (#399).
 	// Raised with the sinks `sitemap` and `feed` (#679).
-	firstCall: 16_147,
+	// Raised with the standard use case `report` and `give` on an include (#663).
+	firstCall: 16_233,
 	/** The tools, the instructions and the guide: the catalog read by section. */
 	// Raised from 4_420 with the guide, for the same sentence.
 	// Raised from 4_450 with afora_docs (#465).
@@ -400,7 +406,8 @@ const SAMPLE_BUDGET = {
 		// Raised with the five use cases of files: export, import and their jobs (#665).
 		// Raised from 1_679 and 11_560 with `omit` of the update (#676).
 		// Raised with the sinks `sitemap` and `feed` (#679).
-		afora_catalog: 1_684,
+		// Raised with the standard use case `report` and `give` on an include (#663).
+		afora_catalog: 1_700,
 		// Raised from 6_600 with the kind `sequence` (#353).
 		// Raised from 6_670 with the email link (#560).
 		// Raised from 7_130 with the action `patch` (#608).
@@ -422,7 +429,8 @@ const SAMPLE_BUDGET = {
 		// Raised with the five use cases of files: export, import and their jobs (#665).
 		// Raised from 11_553 with the core exception `CallAborted` (#675).
 		// Raised with the sinks `sitemap` and `feed` (#679).
-		'afora_catalog {"section":"all"}': 11_585,
+		// Raised with the standard use case `report` and `give` on an include (#663).
+		'afora_catalog {"section":"all"}': 11_672,
 		'afora_catalog {"section":"index"}': 270,
 		'afora_catalog {"section":"providers"}': 65,
 		'afora_catalog {"section":"services"}': 390,
@@ -447,7 +455,9 @@ const SAMPLE_BUDGET = {
 		// together.
 		// Raised from 2_680 with `flags` and `access.flag` (#373).
 		// Raised from 2_720 with `route.cache` (#657).
-		'afora_schema {"kind":"useCase"}': 2_730,
+		// Raised from 2_730 with `access.secondFactor` (#668).
+		// Raised with the standard use case `report` and `give` on an include (#663).
+		'afora_schema {"kind":"useCase"}': 2_761,
 		'afora_docs {"search":"owner"}': 685,
 	} as Record<string, number>,
 	/** The lean call, then what afora_catalog answers with no arguments. */

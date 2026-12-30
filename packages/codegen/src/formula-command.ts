@@ -24,6 +24,7 @@ import { type GeneratedFile, generate } from "./generate";
 import { JsonRefusal, withJsonValue } from "./json-edit";
 import { loadSpec } from "./load";
 import { lineDiff, remotesOf } from "./remotes";
+import { isAccessEntry } from "./route";
 import { isObject } from "./spec/field";
 import type {
 	CodegenOptions,
@@ -96,11 +97,7 @@ function withEdits(spec: Json, edits: readonly SpecEdit[]): Json {
 const isOneAccess = (access: unknown): boolean =>
 	isObject(access) &&
 	Object.keys(access).length > 0 &&
-	Object.keys(access).every((key) =>
-		["public", "scopes", "owner", "context", "tenant", "verified"].includes(
-			key,
-		),
-	);
+	Object.entries(access).every(isAccessEntry);
 
 /** What to set in `spec`, as written, for `request`; a text says why it cannot be. */
 function formulaEdits(

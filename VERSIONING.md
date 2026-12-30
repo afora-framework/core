@@ -97,6 +97,38 @@ It is removed only in a major, and no sooner than the next year's major.
 
 A mark does not change the level, and nothing is removed without a [deprecation](#deprecation). The bar judges moves: what was stable before it carries no record of it.
 
+## Supported versions
+
+This is sized to a project of few maintainers: no response time is promised here.
+
+- **The current stable minor gets bug fixes,** those for security and data loss included. A minor stops getting fixes when the next minor's `.0` is released.
+- **After a new major,** the last minor of the one before (the last 27.x, after 28.0.0) gets fixes for security and data loss only, for 3 more months.
+- **Prereleases get none,** except an open release candidate, which gets [blocking](#what-blocks-a-release) fixes.
+
+To stay on a supported line, install the newer version. Within a major nothing in the contract breaks; a new major has `### Migration` blocks in the [CHANGELOG](CHANGELOG.md). A security advisory names the lines that got the fix.
+
+The end dates below are those of the CHANGELOG headings, which are written when a release is prepared and can be earlier than its publication.
+
+<!-- versions:start -->
+
+| Line | Latest version | Fixes until |
+| ---- | -------------- | ----------- |
+| 27.0 | 27.0.0 | — |
+| 0.0 | 0.0.13 | 2026-12-01 |
+
+Written from the CHANGELOG when a release is prepared; npm has the versions published since. `—`: no end date is set.
+
+<!-- versions:end -->
+
+### The warning of `check`
+
+`afora check` warns (`unsupported_core_version`) when the installed `@afora/core` is on a line with an end date. It asks no registry: it knows the dates its own `@afora/codegen` was published with. A codegen of your project's own dependencies requires a core of at least its own minor, so most installations are never warned, even long after their line ended. The warning appears:
+
+- on a patch of a line published after the release that ended it, such as a 27.x patch after 28.0.0;
+- when the `check` that runs is newer than the project's core allows, such as one started with `npx` or installed globally.
+
+So do not read a quiet `check` as a supported version: the table above, in this file on GitHub, is what says it.
+
 ## Supported ranges
 
 - TypeScript >= 5.5. It is tested on 5.5, on the latest 5.x and on 7 with `bun run test:types`, in `bundler` and `nodenext` resolution.
@@ -121,6 +153,7 @@ A provider, an HTTP sink, a stage, a plugin or a service published as `afora-<ki
 5. **How a package checks itself.** It runs the contract kit of its kind in its own tests (`providerContract`, `httpProviderContract`, `propertyContract`, `useCasePluginContract`, `serviceContract`, `formulaContract`), against the lowest core it accepts and against `@afora/core@next`, which publishes the pushes to `dev` that change `src/`, `packages/*/src/` or `package.json`. Two things can fail there. A case of a kit that passed before and fails now, with no new case in the kit, is a regression of the core: report it before the next release. A case added to a kit in a minor (listed in the CHANGELOG) that a package fails is for the package to fix; that is the point of running the kit in CI.
 6. **Deprecation reaches packages too.** A deprecated export warns once per process, the CHANGELOG lists it under "Deprecated", and it is removed only in the next year's major, so a package has a full cycle to move.
 7. **The `"afora"` field.** The shape of the field in `package.json` is part of the contract of `@afora/codegen` (see [What is the contract](#what-is-the-contract)). A package only adds entries to it.
+8. **The ecosystem check.** A package may ask to be listed in `ecosystem.json`: its tests then run against the core that is coming, every week against `dev` and on each release pull request. It needs a public repository on GitHub, a license, and a test command that runs without secrets and without network ([how to add one](CONTRIBUTING.md#listing-a-package-in-the-ecosystem-check)). A regression, a package that passes with the published core and fails with the new one, turns the check of the release pull request red and, in the weekly run, opens an issue here. It blocks the release only once the maintainers require `ecosystem / Ecosystem` on the branch. It is then settled before the release: the core is fixed or, when what the package relied on is [not the contract](#what-is-not-the-contract), the package is told what changed and moves its pinned `ref` or leaves the list. A package whose tests already fail with the published core is reported and blocks nothing.
 
 A provider written against this policy has a `package.json` such as this one (a test parses it and checks the peers, the range and the keywords):
 
@@ -194,6 +227,10 @@ After:
 // the same code for this release
 ```
 
+### Contributors
+
+Who wrote the changes of this release, by their GitHub handle.
+
 ### Adopt
 
 **Short title of the feature.** What an application probably wrote by hand before it:
@@ -223,7 +260,7 @@ Each version is published under the npm dist-tag of its channel. Every channel i
 | RC          | `27.1.0-rc.2`      | `rc`           | `main` or `release/27.1` | The release as it will ship: only fixes land between two candidates.                        |
 | Beta        | `27.1.0-beta.1`    | `beta`         | `main`              | The features of the next minor or major, to try out. It may still break from one beta to the next. |
 | Next        | `27.1.0-alpha.<n>` | `next`         | every push to `dev` | What is on `dev` right now, published on its own. It may break at any time.                        |
-| Maintenance | `27.0.4`           | `release-27.0` | `release/27.0`      | Patches of an older line, published while `dev` moves on. Only fixes.                            |
+| Maintenance | `27.0.4`           | `release-27.0` | `release/27.0`      | Patches of a line, published while `dev` moves on, while it [gets fixes](#supported-versions). Only fixes.                            |
 
 ```bash
 npm install @afora/core          # stable (latest)
@@ -279,7 +316,7 @@ While the rc of `27.0.0` stays open, the work on `27.1` does not wait. The line 
 
 ## Releasing
 
-Releases are automatic. All the `@afora/*` packages share one version. [CONTRIBUTING.md](CONTRIBUTING.md#releases) has the steps.
+Releases are automatic. All the `@afora/*` packages share one version. [CONTRIBUTING.md](CONTRIBUTING.md#releases) has the steps. Where `release.yml` runs `scripts/publishers.ts`, a stable version is published only when each package on npm lists every name of [`scripts/publishers.ts`](scripts/publishers.ts), two people at least ([why](GOVERNANCE.md#continuity)).
 
 `gh workflow run prepare-release.yml -f channel=rc` (or `beta`, `stable`, `patch`) prepares a release up to the pull request that publishes it: see [Prepare a release in one command](CONTRIBUTING.md#prepare-a-release-in-one-command).
 

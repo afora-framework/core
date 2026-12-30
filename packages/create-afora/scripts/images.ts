@@ -7,6 +7,9 @@
  *
  *   bun scripts/images.ts [template[:bun|node]...]
  *
+ * `drizzle-mysql` is the template drizzle with `--database mysql`, asked with
+ * its database away: the servers are those of tests/templates.test.ts.
+ *
  * It removes the containers, the network and the images it made.
  */
 import { cp, readFile, rm, writeFile } from "node:fs/promises";
@@ -49,7 +52,14 @@ async function contextOf(
 	template: string,
 	tarballs: Record<string, string>,
 ): Promise<string> {
-	const dir = await projectOf(template, await tempDir(template), tarballs);
+	const [name, database] = template.split("-") as [string, string?];
+	const dir = await projectOf(
+		name,
+		await tempDir(template),
+		tarballs,
+		"app",
+		database ? ["--database", database] : [],
+	);
 	const path = join(dir, "package.json");
 	let manifest = await readFile(path, "utf8");
 	for (const tarball of Object.values(tarballs)) {
@@ -148,7 +158,7 @@ const tarballs = packWorkspace(await tempDir("packs"));
 const images: string[] = [];
 must("network", "create", PREFIX);
 try {
-	for (const template of TEMPLATE_NAMES) {
+	for (const template of [...TEMPLATE_NAMES, "drizzle-mysql"]) {
 		const files = [
 			["bun", "Dockerfile"],
 			["node", "Dockerfile.node"],
@@ -162,7 +172,13 @@ try {
 			console.log(`building ${template} on ${runtime}`);
 			images.push(image);
 			must("build", "--load", "-t", image, "-f", join(dir, file), dir);
-			if (template !== "dynamodb") {
+			if (template === "drizzle-mysql") {
+				await check(
+					image,
+					[`DATABASE_URL=mysql://root:away@${PREFIX}-db:3306/app`],
+					away,
+				);
+			} else if (template !== "dynamodb") {
 				await check(image, [], ready);
 			} else {
 				const database = `${PREFIX}-db`;

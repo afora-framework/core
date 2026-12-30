@@ -314,6 +314,64 @@ describe("prompts and modes", () => {
 		expect(written.err).toBe("");
 	});
 
+	test("asks for the database of the template drizzle, and takes sqlite without asking (#681)", async () => {
+		const cwd = await temp();
+		const rich = { tty: "rich", env: { TERM: "xterm-256color" } } as const;
+		// The select asks: with no key to read, it is cancelled or waits, so the
+		// ways that do not ask are what is run here.
+		expect(
+			await run(
+				["a", "--yes", "--template", "drizzle", "--no-motion"],
+				ioOf(cwd, rich).io,
+			),
+		).toBe(0);
+		expect(
+			await run(["b", "--template", "drizzle", "--plain"], ioOf(cwd).io),
+		).toBe(0);
+		for (const name of ["a", "b"])
+			expect(
+				readFileSync(join(cwd, name, "drizzle.config.ts"), "utf8"),
+			).toContain('dialect: "sqlite"');
+		expect(USAGE).toContain("--database sqlite|mysql");
+	});
+
+	test("--database mysql writes the overlay over the template (#681)", async () => {
+		const cwd = await temp();
+		const { io, written } = ioOf(cwd);
+
+		expect(
+			await run(["app", "--template", "drizzle", "--database", "mysql"], io),
+		).toBe(0);
+		const read = (file: string) => readFileSync(join(cwd, "app", file), "utf8");
+		expect(read("drizzle.config.ts")).toContain('dialect: "mysql"');
+		expect(read("src/domain/schema.ts")).toContain('dialect: "mysql"');
+		expect(read("drizzle/0000_init.sql")).toContain("`");
+		const manifest = JSON.parse(read("package.json"));
+		expect(manifest.name).toBe("app");
+		expect(manifest.dependencies.mysql2).toBeDefined();
+		// What the database does not change is that of the template.
+		expect(read("src/server.ts")).toBe(
+			readFileSync(join(TEMPLATES_DIR, "drizzle/src/server.ts"), "utf8"),
+		);
+		expect(written.out).toContain("bun run db:migrate");
+	});
+
+	test.each([
+		[["--template", "memory", "--database", "mysql"]],
+		[["--yes", "--database", "mysql"]],
+		[["--template", "drizzle", "--database", "oracle"]],
+	])(
+		"--database %j is refused without drizzle or when unknown, and writes nothing (#681)",
+		async (flags) => {
+			const cwd = await temp();
+			const { io, written } = ioOf(cwd);
+
+			expect(await run(["app", ...flags], io)).toBe(2);
+			expect(written.err).toContain("--database");
+			expect(readdirSync(cwd)).toEqual([]);
+		},
+	);
+
 	test("plain output: the files written and the next steps, in English, with no escape codes", async () => {
 		const cwd = await temp();
 		const { io, written } = ioOf(cwd, {
@@ -553,7 +611,7 @@ describe("the templates", () => {
 		},
 	);
 
-	test.each(TEMPLATE_NAMES)(
+	test.each([...TEMPLATE_NAMES, "drizzle-mysql"])(
 		"the @afora/* versions of %s are those of the release (#320)",
 		(template) => {
 			const own = JSON.parse(

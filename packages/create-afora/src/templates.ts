@@ -8,6 +8,19 @@ export interface Template {
 	readonly hint: { readonly en: string; readonly pt: string };
 	/** The commands to run after `cd` and the install, before the tests. */
 	readonly before?: (pm: PackageManager) => readonly string[];
+	/**
+	 * The databases it may be made for, the first its own: any other is the
+	 * directory `templates/<name>-<database>`, copied over it.
+	 */
+	readonly databases?: readonly Database[];
+}
+
+/** A database of a template that has a choice. */
+interface Database {
+	readonly name: string;
+	readonly hint: { readonly en: string; readonly pt: string };
+	/** The commands to run after `cd` and the install, before the tests. */
+	readonly before?: (pm: PackageManager) => readonly string[];
 }
 
 /** The templates, in the order of the select; the first is the default of `--yes`. */
@@ -25,6 +38,27 @@ export const TEMPLATES: readonly Template[] = [
 			en: "SQLite through @afora/drizzle, with migrations by drizzle-kit",
 			pt: "SQLite com @afora/drizzle, migrações pelo drizzle-kit",
 		},
+		databases: [
+			{
+				name: "sqlite",
+				hint: {
+					en: "a file, nothing else runs",
+					pt: "um arquivo, nada mais precisa rodar",
+				},
+			},
+			{
+				name: "mysql",
+				hint: {
+					en: "MySQL or MariaDB (experimental)",
+					pt: "MySQL ou MariaDB (experimental)",
+				},
+				before: (pm) => [
+					"docker run -d -p 3306:3306 -e MYSQL_ROOT_PASSWORD=afora -e MYSQL_DATABASE=app mysql:8.4",
+					'echo "DATABASE_URL=mysql://root:afora@127.0.0.1:3306/app" > .env',
+					`${pm} run db:migrate`,
+				],
+			},
+		],
 	},
 	{
 		name: "dynamodb",
@@ -38,6 +72,11 @@ export const TEMPLATES: readonly Template[] = [
 		],
 	},
 ];
+
+/** The names of the databases `--database` takes. */
+export const DATABASE_NAMES: readonly string[] = TEMPLATES.flatMap(
+	(t) => t.databases?.map((database) => database.name) ?? [],
+);
 
 /** The template `--yes` takes. */
 export const DEFAULT_TEMPLATE = "memory";

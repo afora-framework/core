@@ -48,11 +48,7 @@ describe.skipIf(url === undefined)("localized queries on a server", () => {
 			{ max: 1, connection: { search_path: schema } } as never,
 		);
 		await client.unsafe(`CREATE SCHEMA ${schema}`);
-		for (const statement of createStatementsOf(
-			[table],
-			new PgDialect(),
-			true,
-		)) {
+		for (const statement of createStatementsOf([table], new PgDialect())) {
 			await client.unsafe(statement);
 		}
 	});

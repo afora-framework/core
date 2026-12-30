@@ -17,6 +17,14 @@ test("the live test refuses a live key (#316)", () => {
 	expect(key.startsWith("sk_live_") || key.startsWith("rk_live_")).toBe(false);
 });
 
+// The live job runs only when the secret is set: a key the kit would skip
+// fails it there.
+test("the live job runs the kit (#671)", () => {
+	if (process.env.GITHUB_JOB === "live-stripe") {
+		expect(key.startsWith("sk_test_")).toBe(true);
+	}
+});
+
 if (key.startsWith("sk_test_")) {
 	paymentGatewayContract(
 		{ describe, it, expect },

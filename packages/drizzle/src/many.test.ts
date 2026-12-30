@@ -135,7 +135,6 @@ for (const [label, open] of Object.entries(stores)) {
 			for (const statement of createStatementsOf(
 				[table],
 				(store.db as unknown as { dialect: DdlDialect }).dialect,
-				store.dialect === "postgres",
 			))
 				await store.run(statement);
 			const provider = drizzleProvider({

@@ -9,10 +9,35 @@ afora uses [Bun](https://bun.sh) for everything (install, tests, type check, bui
 ```bash
 git clone https://github.com/afora-framework/core.git
 cd core
-bun install        # also installs the Husky hooks
-bun test           # unit tests
-bun check          # type check
+bun run setup
 ```
+
+`setup` installs the dependencies, with the Husky hooks, and runs the unit tests of `src/`. It needs Bun and no service or account. CI runs the same command on a clean clone, with no cache (the job `Setup on a clean clone`), where it takes about 2 minutes (1m46 on GitHub's `ubuntu-latest` runner). `bun check` runs the type check.
+
+The tests of a package under `packages/` import the built packages, so build them first:
+
+```bash
+bun run build:packages
+bun test --cwd packages/storage tests/key.test.ts   # one file of one package
+```
+
+## A first contribution
+
+Issues labelled [`good first issue`](https://github.com/afora-framework/core/labels/good%20first%20issue) name the file to start from, the test to write first and the command that checks it. Not every front has one open at a time. Work of these kinds is also a place to start:
+
+- **A recipe** with tested code: a page of [docs/recipes/](docs/recipes), and its example under `examples/interop/`.
+- **A case in a contract kit**, the tests every implementation of a kind passes (`src/testing/*-contract.ts`, and the kits of the packages).
+- **A provider capability**: something a provider could do and its kit does not yet ask.
+- **A formula**, or a provider, sink, service or property in a package of its own ([Writing a package](docs/writing-a-package.md)). This starts one with a passing contract test:
+
+  ```bash
+  bun run build:packages
+  bun packages/cli/dist/bin.js new package <name> --kind provider   # or sink, service, property, formula
+  ```
+
+- **A translation**: the words of the `afora` command line are in `packages/cli/src/i18n.ts`, in English and Portuguese. Open an issue before adding a language, since every new command then has to keep it.
+
+A pull request from outside the maintainers, not a draft and not a bot's, gets a first answer from a maintainer within **7 calendar days**. It is a promise of an answer, not of a merge.
 
 The library ships to Bun **and** Node >= 22 and must load in browsers and Workers, so source under `src/` does not import `node:crypto`, `Buffer` or Bun-only APIs at module load (runtime-specific code lives in `src/std/runtime.ts`). Tests may use Bun APIs freely.
 
@@ -27,7 +52,7 @@ The library ships to Bun **and** Node >= 22 and must load in browsers and Worker
 
 ## Making a change
 
-1. Open an issue first for anything larger than a fix, so the design can be discussed.
+1. Open an issue first for anything larger than a fix, so the design can be discussed. Read [Scope](docs/scope.md) first: it says what belongs in afora, and the questions an addition answers.
 2. Branch from `dev` and open the pull request against `dev`.
 3. Keep behavior and docs together: a change in behavior updates the matching `docs/*.md`, and a public change gets an entry under `## Unreleased` in [CHANGELOG.md](CHANGELOG.md).
 4. Fill in the [pull request template](.github/PULL_REQUEST_TEMPLATE.md).
@@ -72,7 +97,7 @@ bun run smoke           # the build, run on plain Node
 
 ## Reviewing a change
 
-Every pull request into `dev` or `main` is reviewed by a maintainer other than its author before it is merged. (While the project has only one maintainer, the author merges after the checks pass.)
+A pull request from someone who is not a maintainer is reviewed by a maintainer before it is merged. A maintainer's own pull request is merged by its author after the checks pass. Once the second maintainer is confirmed and set up ([Continuity](GOVERNANCE.md#continuity)), one that changes `.github/` or how releases are made is reviewed by the other maintainer first; until then the lead's own changes do not wait for a review.
 
 The reviewer checks that:
 
@@ -82,11 +107,48 @@ The reviewer checks that:
 - A breaking change is marked **Breaking.** and has a Migration block (before and after), as [VERSIONING.md](VERSIONING.md) asks.
 - The bench guard passes, or a raised limit has its reason next to it.
 
-On the pull request, choose "Review changes". Choose "Approve" when the checks above hold, or "Request changes" with what has to change; the author pushes the fix and asks for another look. After the approval, the author merges.
+On the pull request, choose "Review changes". Choose "Approve" when the checks above hold, or "Request changes" with what has to change; the author pushes the fix and asks for another look. After the approval, a maintainer merges.
+
+## Becoming an owner
+
+A front of the work, and later the role of maintainer, can be taken by a contributor who has worked in it. [GOVERNANCE.md](GOVERNANCE.md#becoming-an-owner-or-a-maintainer) has the roles, the open fronts and the path.
+
+## Listing a package in the ecosystem check
+
+A package outside this repository is added to `ecosystem.json` by a pull request. `bun run test:ecosystem` checks the shape of the entry; the reviewer checks by hand that
+
+- the repository is public and licensed, and its tests run without secrets;
+- `ref` is on a branch or a tag of that repository: GitHub also serves the commits of its forks under its address.
+
+```json
+{
+	"name": "afora-provider-audit",
+	"repository": "https://github.com/owner/repository",
+	"ref": "0123456789abcdef0123456789abcdef01234567",
+	"test": "bun test"
+}
+```
+
+`ref` is a full commit, preferred since a tag can be moved, or `refs/tags/<tag>`. Optional: `directory` when the package is a folder of the repository, `uses` for `@afora/*` packages it needs and does not declare, and `control`, the published version to compare with (npm `latest` when absent).
+
+The check installs the package with Bun, once with the control version and once with the packages built here, and runs `test` in a container without network. A failing test is run once more.
+
+| Outcome | What happened | What it does |
+| ------- | ------------- | ------------ |
+| `pass` | Both runs passed | Nothing |
+| `regression` | The control passed and the new core failed, to install or to test | Turns the check red, which blocks a release pull request once the maintainers require `ecosystem / Ecosystem`; the weekly run opens an issue |
+| `control-failed` | The pinned `ref` could not be fetched, or it fails with the published core | A warning; blocks nothing |
+| `untestable` | It passes with the published core and needs an `@afora/*` package that is not built from this repository: it cannot be tested here | A warning, named in the report; blocks nothing |
+
+A listed project can turn the check red: a pinned `ref` does not pin what its install fetches, and its test can tell the two cores apart. Any maintainer of this repository may remove an entry, without waiting for the project's answer, when its failure is not shown to be the core's; a release may go on once the entry is removed from the branch being released.
+
+A job with no result (cancelled or timed out) fails the check, as does a problem of the runner itself (Docker, the image, npm).
+
+The runner is `scripts/ecosystem.ts`. `bun scripts/ecosystem.ts selftest` (needs Docker) tries it on `tests/ecosystem/fixture`, and runs on GitHub with the check.
 
 ## Releases
 
-Versions follow [VERSIONING.md](VERSIONING.md). Any maintainer can make a release, not only the author of the changes. All the `@afora/*` packages share one version.
+Versions follow [VERSIONING.md](VERSIONING.md). A maintainer makes a release, not necessarily the author of the changes; the publish job waits for a reviewer of the `npm` environment ([Continuity](GOVERNANCE.md#continuity)). All the `@afora/*` packages share one version.
 
 ### Prepare a release in one command
 
@@ -112,6 +174,12 @@ The same command works locally, on a clean checkout of the base: `BRANCH=<base> 
 3. Turn on **Allow auto-merge** (Settings → General → Pull Requests).
 4. In the rulesets of `dev`, `main` and `release/*` (below), require the status checks of CI (`Lint, Knip and type check`, `Unit tests` and the others of `ci.yml`), so that auto-merge waits for them. Without required checks, auto-merge merges at once; with a required review, it waits for that review too.
 
+### Before each release
+
+[`scripts/publishers.ts`](scripts/publishers.ts) runs in the release and reads who owns each package on npm. What it cannot read is checked by hand, once the second maintainer is set up ([Continuity](GOVERNANCE.md#continuity)): that both maintainers are still in the GitHub organization, are reviewers of the `npm` environment and can publish a security advisory. A new name on npm goes into the list of the script, and gets each package with `npm owner add <user> <package>`.
+
+Read [Built with afora](docs/built-with.md) too: an entry confirmed more than 12 months ago (`bun run test:packages` warns) is confirmed again or moved to its archive, and one whose link no longer answers is removed.
+
 ### By hand
 
 The manual way still works:
@@ -121,13 +189,15 @@ The manual way still works:
 3. `.github/workflows/release.yml` runs on the push to `main`. It reads the version and fails when it is outside the scheme, when a package is at another version or has a peer range that does not accept it, or when a stable version is behind the `latest` on npm. If the version has no tag yet, it runs CI, publishes every package to npm under the dist-tag of its channel (`latest`, `rc` or `beta`, see [Channels](VERSIONING.md#channels)), then creates the `v<version>` tag and the GitHub release, marked as a prerelease for beta and rc. The benchmark job runs last, for stable and rc versions. A release that npm now serves as `latest` also sets `coreVersion` in afora CMS's `site-values` entry, which rebuilds getafora.com with the new version; it needs the repository secret `CMS_TOKEN` (an afora CMS API token with write access, limited to the `site-values` type, at most 365 days: renew it when the job fails with `401`) and the variable `CMS_API_URL` (the CMS's origin). Without them the job only warns.
 4. If a release fails halfway, run the workflow again from the Actions tab (`workflow_dispatch`, on the branch of the release). What is already on npm is skipped. With `dry-run` checked, the run only prints what it would publish.
 
+**After a release is published,** record what it stores, once, so that later versions are held to it: add `tests/stored/recorders/<version>/` from the recorder of the version before, with its pins, run it outside the repository as its header says, commit `tests/stored/fixtures/<version>/`, and add the version to `VERSIONS` in `tests/stored/app/repositories.ts`, which `read.test.ts` iterates (a folder that is not in it fails the test). A recorded fixture is never changed (CI refuses it). 27.1.0 stable is the next one to record.
+
 **The Next** needs no pull request: every push to `dev` that changes `src/`, `packages/*/src/` or `package.json` publishes `<base>-alpha.<run>` to the `next` dist-tag, after CI. The version is written in the run (`bun scripts/release-channel.ts set-version`) and never committed, and it gets no git tag and no GitHub release.
 
-**Maintenance branches.** To patch a stable line while `dev` moves on, open `release/<YY>.<minor>` from the tag of its first release, once: `git switch -c release/27.0 v27.0.0 && git push -u origin release/27.0`. A line can also get its branch before its first release, from the tag of its last candidate, so that the rc closes there while `dev` starts the next minor; [A release candidate on its own branch](VERSIONING.md#a-release-candidate-on-its-own-branch) has the steps. A fix goes in a pull request against that branch, with `bun run release:version 27.0.<patch>`; the merge publishes it to `latest` if it is the newest version, and to the `release-27.0` dist-tag otherwise (its GitHub release is then not marked as the latest). The branch publishes only stable and rc versions of its line: the patches and their candidates `27.0.<patch>-rc.<n>`, which go to `release-27.0` too, and `27.0.0` and its candidates when the rc closes there (to `latest` and `rc`) (`npm install @afora/core@release-27.0`). Backport every fix to `dev` in its own pull request (`git cherry-pick -x <commit>`), so the next minor has it too.
+**Maintenance branches.** To patch a stable line while `dev` moves on, open `release/<YY>.<minor>` from the tag of its first release, once: `git switch -c release/27.0 v27.0.0 && git push -u origin release/27.0`. A line can also get its branch before its first release, from the tag of its last candidate, so that the rc closes there while `dev` starts the next minor; [A release candidate on its own branch](VERSIONING.md#a-release-candidate-on-its-own-branch) has the steps. A fix goes in a pull request against that branch, with `bun run release:version 27.0.<patch>`; the merge publishes it to `latest` if it is the newest version, and to the `release-27.0` dist-tag otherwise (its GitHub release is then not marked as the latest). The branch publishes only stable and rc versions of its line: the patches and their candidates `27.0.<patch>-rc.<n>`, which go to `release-27.0` too, and `27.0.0` and its candidates when the rc closes there (to `latest` and `rc`) (`npm install @afora/core@release-27.0`). Backport every fix to `dev` in its own pull request (`git cherry-pick -x <commit>`), so the next minor has it too. When a later `.0` has ended the line (the next minor, or the next major), copy its `## <version> — <date>` heading to the end of the line's `CHANGELOG.md` before preparing a patch, so that the table and `afora check` of that patch have the end date ([Supported versions](VERSIONING.md#supported-versions)).
 
 **Moving a dist-tag by hand.** When a tag points to the wrong version, move it for each package, logged in to npm with 2FA: `npm dist-tag add @afora/<package>@<version> <tag>` (for instance after a release made before the channels, `npm dist-tag add @afora/core@27.0.0-rc.1 rc`), and `npm dist-tag ls @afora/core` to check.
 
-Publishing uses npm trusted publishing (OIDC), with no token, and runs in the GitHub environment `npm`. A push to `main`, `dev` or `release/*` can publish, so the owner of the repository protects all three with a branch ruleset (Settings → Rules → Rulesets): changes only through a pull request with an approving review, no force push, no deletion. A maintainer who releases needs access to that environment; the owner of the repository grants it in the repository settings, under Environments, where the deployment branches of `npm` are `main`, `dev` and `release/*`. Without access, or from another branch, the publish job waits for or fails on the environment.
+Publishing uses npm trusted publishing (OIDC), with no token, and runs in the GitHub environment `npm`. A push to `main`, `dev` or `release/*` can publish, so the owner of the repository protects all three with a branch ruleset (Settings → Rules → Rulesets): changes only through a pull request with the checks of CI, no force push, no deletion. The rulesets do not require an approval; who reviews what is in [Reviewing a change](#reviewing-a-change). A maintainer who releases needs access to that environment; the owner of the repository grants it in the repository settings, under Environments, where the deployment branches of `npm` are `main`, `dev` and `release/*`. Without access, or from another branch, the publish job waits for or fails on the environment.
 
 A new package under `packages/` is added to `DIRS` in `scripts/release-setup.sh`, and the script is run once by hand (`bash scripts/release-setup.sh`), since npm cannot create a package through OIDC.
 

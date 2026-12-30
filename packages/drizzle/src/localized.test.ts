@@ -35,11 +35,9 @@ const indexes = {
 describe("an index on one language of a localized field", () => {
 	it("is an expression index in the SQLite schema, which the query uses (#677)", () => {
 		const table = drizzleTableOf(Page, { dialect: "sqlite", indexes });
-		const created = createStatementsOf(
-			[table],
-			new SQLiteSyncDialect(),
-			false,
-		).filter((statement) => statement.startsWith("CREATE INDEX"));
+		const created = createStatementsOf([table], new SQLiteSyncDialect()).filter(
+			(statement) => statement.startsWith("CREATE INDEX"),
+		);
 		expect(created).toEqual([
 			`CREATE INDEX "page_by_title" ON "page" ("kind", json_extract("title", '$."pt"'));`,
 			`CREATE INDEX "page_by_brazil" ON "page" (json_extract("title", '$."pt-BR"'));`,
@@ -50,7 +48,7 @@ describe("an index on one language of a localized field", () => {
 	it("is an expression index in the Postgres schema (#677)", () => {
 		const table = drizzleTableOf(Page, { dialect: "postgres", indexes });
 		expect(pgConfigOf(table).indexes.length).toBe(3);
-		const created = createStatementsOf([table], new PgDialect(), true).filter(
+		const created = createStatementsOf([table], new PgDialect()).filter(
 			(statement) => statement.startsWith("CREATE INDEX"),
 		);
 		expect(created).toEqual([
@@ -66,7 +64,6 @@ describe("an index on one language of a localized field", () => {
 		for (const statement of createStatementsOf(
 			[table],
 			new SQLiteSyncDialect(),
-			false,
 		)) {
 			sqlite.run(statement);
 		}
@@ -162,7 +159,6 @@ describe("app.migrate and an index on one language", () => {
 		for (const statement of createStatementsOf(
 			[table],
 			new SQLiteSyncDialect(),
-			false,
 		).filter((each) => each.startsWith("CREATE INDEX"))) {
 			sqlite.run(statement);
 		}
@@ -181,7 +177,6 @@ describe("an encrypted localized field", () => {
 		for (const statement of createStatementsOf(
 			[table],
 			new SQLiteSyncDialect(),
-			false,
 		)) {
 			sqlite.run(statement);
 		}
