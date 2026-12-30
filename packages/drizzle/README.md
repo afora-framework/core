@@ -399,7 +399,7 @@ const provider = drizzleProvider({ db, tables: { User: users } });
 
 What this README says of Postgres holds on MySQL too, except where this section says otherwise.
 
-**What it takes.** MySQL 8.0.21 or MariaDB 11.4.5 at least, and a `mysql2` pool: a single connection, a `tx` given as `db`, PlanetScale, TiDB and the proxy driver are refused with `InvalidRepositoryDeclaration`. The session is checked at the first operation, once for each provider, on the connection it uses: `sql_mode` strict (`STRICT_TRANS_TABLES` or `STRICT_ALL_TABLES`) and without `NO_BACKSLASH_ESCAPES`, `character_set_client` `utf8mb4`, `autocommit` on. Set them for every connection of the pool. A column of an `id`, a unique key, the `scope` or the counters of a sequence must compare byte for byte (`utf8mb4_0900_bin`, a `_nopad_bin` collation or a binary type), or two values that differ would be one.
+**What it takes.** MySQL 8.0.21 or MariaDB 11.4.5 at least, and a `mysql2` pool: a single connection, a `tx` given as `db`, PlanetScale, TiDB and the proxy driver are refused with `InvalidRepositoryDeclaration`. The session is checked at the first operation, once for each provider, on the connection it uses: `sql_mode` strict (`STRICT_TRANS_TABLES` or `STRICT_ALL_TABLES`) and without `NO_BACKSLASH_ESCAPES` or `PAD_CHAR_TO_FULL_LENGTH`, `character_set_client` `utf8mb4`, `autocommit` on. Set them for every connection of the pool. A column of an `id`, a unique key, the `scope` or the counters of a sequence must compare byte for byte (`utf8mb4_0900_bin`, a `_nopad_bin` collation or a binary type), or two values that differ would be one.
 
 **Columns of `drizzleTableOf`.** Texts are `utf8mb4` with `utf8mb4_0900_bin`: case, accents and trailing spaces tell two values apart.
 
