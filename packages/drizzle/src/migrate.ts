@@ -1011,6 +1011,7 @@ async function apply(
 			if (current !== undefined) done.push(current);
 			current = statement;
 		});
+		if (current !== undefined) done.push(current);
 	} catch (error) {
 		throw driverFailure(error, source, "migrate", {
 			...(current === undefined ? {} : { statement: current }),
@@ -1620,9 +1621,9 @@ function migrateOf(
 		context: RepositoryContext,
 		plan: MigrationPlan,
 		related: readonly Related[] = [],
+		/** The statements of this call that ran, those before it tried again too. */
+		done: string[] = [],
 	): Promise<MigrationResult> => {
-		/** The statements of this call that ran. */
-		const done: string[] = [];
 		if (run.has(plan.entity)) {
 			run = new Set();
 			fresh = new Set();
@@ -1799,7 +1800,7 @@ function migrateOf(
 				// on with what is still lacking, unless the table has no more now.
 				if ((await read()).length <= existing.length) throw error;
 				if (applied) recorded.add(plan.entity);
-				return migrate(db, context, plan, related);
+				return migrate(db, context, plan, related, done);
 			}
 			return result(false);
 		}

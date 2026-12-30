@@ -382,6 +382,50 @@ for (const { name: server, url } of MYSQL_SERVERS) {
 			return all;
 		};
 
+		it("says what ran before it tried again (#681)", async () => {
+			await seededPeople(scratch.pool);
+			const first: string[] = [];
+			let again = false;
+			Object.assign(mysqlDialect, {
+				applyDdl: async (
+					db: unknown,
+					statements: readonly string[],
+					running: (statement: string | undefined) => void,
+				) => {
+					for (const statement of statements) {
+						running(statement);
+						if (again)
+							throw Object.assign(new Error("the run was cut"), {
+								code: "ER_CUT",
+							});
+						// Another process adds the column first, so this one is refused.
+						if (first.length > 0 && statement.includes("ADD COLUMN `code`")) {
+							again = true;
+							await ran(db, [statement], () => {});
+						}
+						await ran(db, [statement], () => {});
+						first.push(statement);
+					}
+					running(undefined);
+				},
+			});
+			let error: Any;
+			try {
+				// Nothing is dropped, so the table has more columns when it fails.
+				error = await failureOf(
+					people(scratch.pool, 2).migrate({
+						mode: "apply",
+						lock: lockOf({ Person: PersonV1 }),
+					}),
+				);
+			} finally {
+				uncut();
+			}
+			expect(again).toBe(true);
+			expect(error?.details?.code).toBe("ER_CUT");
+			expect(error.details.applied).toEqual(first);
+		});
+
 		it("goes on after stopping at each statement that creates (#681)", async () => {
 			await cutAtEachStep(
 				() => clear(scratch.pool),
