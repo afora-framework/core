@@ -730,7 +730,7 @@ for (const { name: server, url } of MYSQL_SERVERS) {
 			const [rows] = await scratch.pool.query(
 				"select subject, subject_folded, subject_folded_pending as pending from note order by id",
 			);
-			expect(rows).toEqual([
+			expect(rows as unknown).toEqual([
 				{ subject: "Ável", subject_folded: "avel", pending: null },
 				{ subject: "Bee", subject_folded: null, pending: 1 },
 			]);
