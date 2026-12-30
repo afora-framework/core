@@ -161,11 +161,7 @@ function providersSpec(
 /** The `delivery` as the spec says it: its repository is the one `delivery` generates. */
 function deliverySpec(
 	description: ApplicationDescription,
-	{
-		repository,
-		retention,
-		queues,
-	}: NonNullable<ApplicationDescription["delivery"]>,
+	{ repository, retention }: NonNullable<ApplicationDescription["delivery"]>,
 ): DeliverySpec {
 	const provider = description.repositories[repository]?.provider;
 	if (provider !== undefined && provider.kind !== "ref") {
@@ -178,7 +174,6 @@ function deliverySpec(
 			? {}
 			: { provider: (provider as ProviderReference).key }),
 		...(retention === undefined ? {} : { retention: { ...retention } }),
-		...(queues === undefined ? {} : { queues: { ...queues } }),
 	};
 }
 

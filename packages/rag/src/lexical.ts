@@ -1,3 +1,4 @@
+import { InvalidRetrieval } from "./exceptions";
 import { filterableOf, matchesFilter } from "./filter";
 import { tokenize } from "./tokens";
 import type { Chunk, Filter, Metadata } from "./types";
@@ -20,7 +21,8 @@ interface Posting {
 	frequency: number;
 }
 
-interface Ranker {
+/** A ranking of chunks by the words of a query, as `lexicalRanker` gives it. */
+export interface LexicalRanker {
 	rank(
 		query: string,
 		options: { limit: number; filter?: Filter },
@@ -35,7 +37,7 @@ interface Ranker {
  */
 export function lexicalIndexOf(
 	chunks: readonly Chunk[],
-): Ranker & { visited(): number } {
+): LexicalRanker & { visited(): number } {
 	const postings = new Map<string, Posting[]>();
 	let totalLength = 0;
 	let visited = 0;
@@ -74,6 +76,12 @@ export function lexicalIndexOf(
 	return {
 		visited: () => visited,
 		rank(query, { limit, filter }) {
+			if (!Number.isInteger(limit) || limit < 1) {
+				throw new InvalidRetrieval({
+					source: "lexicalRanker",
+					details: { reason: "limit must be a positive integer" },
+				});
+			}
 			const scores = new Map<Doc, number>();
 			for (const token of new Set(tokenize(query))) {
 				const list = postings.get(token);
@@ -103,7 +111,7 @@ export function lexicalIndexOf(
  * indexed once, the filter (over their metadata, `kind` and `name`) is applied
  * before the limit, and no model is used.
  */
-export function lexicalRanker(chunks: readonly Chunk[]): Ranker {
+export function lexicalRanker(chunks: readonly Chunk[]): LexicalRanker {
 	const { rank } = lexicalIndexOf(chunks);
 	return { rank };
 }

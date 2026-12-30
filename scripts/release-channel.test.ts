@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
 	copyFileSync,
+	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	readdirSync,
@@ -430,6 +431,51 @@ describe("packageIssues", () => {
 });
 
 describe("setVersion", () => {
+	test("raises the peer range on every other @afora package, one added later included", () => {
+		const root = mkdtempSync(join(tmpdir(), "release-channel-"));
+		const copy = (dir: string, json: object) => {
+			mkdirSync(join(root, dir), { recursive: true });
+			writeFileSync(
+				join(root, dir, "package.json"),
+				`${JSON.stringify(json, null, "\t")}\n`,
+			);
+		};
+		const manifest = (dir: string) =>
+			JSON.parse(
+				readFileSync(join(import.meta.dir, "..", dir, "package.json"), "utf8"),
+			);
+		const dirs = [
+			".",
+			...readdirSync(join(import.meta.dir, "../packages"), {
+				withFileTypes: true,
+			})
+				.filter((entry) => entry.isDirectory())
+				.map((entry) => `packages/${entry.name}`),
+		].filter((dir) =>
+			existsSync(join(import.meta.dir, "..", dir, "package.json")),
+		);
+		for (const dir of dirs) copy(dir, manifest(dir));
+		copy("packages/later", {
+			name: "@afora/later",
+			version: "27.2.0-beta.7",
+			peerDependencies: {
+				"@afora/store": ">=27.2.0-beta.7",
+				typebox: "^1",
+			},
+		});
+		setVersion("27.3.0-beta.1", root);
+		const ranges = [...dirs, "packages/later"].flatMap((dir) =>
+			Object.entries(
+				(JSON.parse(readFileSync(join(root, dir, "package.json"), "utf8"))
+					.peerDependencies ?? {}) as Record<string, string>,
+			).filter(([name]) => name.startsWith("@afora/")),
+		);
+		expect(ranges.map(([name]) => name)).toContain("@afora/payments");
+		expect(ranges.filter(([, range]) => range !== ">=27.3.0-beta.1")).toEqual(
+			[],
+		);
+	});
+
 	const fixture = () => {
 		const root = mkdtempSync(join(tmpdir(), "release-channel-"));
 		const write = (dir: string, json: object) => {

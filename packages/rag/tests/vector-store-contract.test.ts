@@ -69,6 +69,15 @@ const keeping = (part: "vector" | "metadata") =>
 		};
 	});
 
+/** A store still written to `ids(filter, { after, limit })`, in plain JavaScript. */
+const oldSignature = broken((store) => {
+	const ids = async (
+		filter: Filter = {},
+		{ after, limit = 1000 }: { after?: string; limit?: number } = {},
+	) => (await store.ids?.({ filter, after, limit })) ?? [];
+	return { ids: ids as unknown as NonNullable<VectorStore["ids"]> };
+});
+
 /** One wrong store or more for each case of the kit, by the name of the case. */
 const WRONG: Readonly<Record<string, Record<string, () => VectorStore>>> = {
 	"answers [] and has no identity while empty": {
@@ -186,20 +195,35 @@ const WRONG: Readonly<Record<string, Record<string, () => VectorStore>>> = {
 	},
 	"lists the ids that pass a filter, a page at a time, when it can": {
 		"ignores the filter": broken((store) => ({
-			ids: async (_filter, options) => (await store.ids?.({}, options)) ?? [],
+			ids: async (options) =>
+				(await store.ids?.({ ...options, filter: {} })) ?? [],
 		})),
 		"ignores after": broken((store) => ({
-			ids: async (filter, { limit }) =>
-				(await store.ids?.(filter, { limit })) ?? [],
+			ids: async ({ filter, limit }) =>
+				(await store.ids?.({ filter, limit })) ?? [],
 		})),
+		"reads the options as its filter": oldSignature,
+		"filters after the limit": broken((store) => {
+			const written = new Map<string, Metadata>();
+			return {
+				upsert: async (items) => {
+					await store.upsert(items);
+					for (const { id, metadata } of items) written.set(id, metadata);
+				},
+				ids: async ({ filter, after, limit }) =>
+					((await store.ids?.({ after, limit })) ?? []).filter((id) =>
+						passes(written.get(id) ?? {}, filter),
+					),
+			};
+		}),
 	},
 	"goes on listing after the ids it gave were removed, when it can": {
 		"takes after for a place in what is left": (() => {
 			return broken((store) => {
 				const given: string[] = [];
 				return {
-					ids: async (filter, { after, limit }) => {
-						const all = (await store.ids?.(filter, { limit: 1000 })) ?? [];
+					ids: async ({ filter, after, limit }) => {
+						const all = (await store.ids?.({ filter, limit: 1000 })) ?? [];
 						const at = after === undefined ? 0 : given.indexOf(after) + 1;
 						const page = all.slice(at, at + limit);
 						given.push(...page);
@@ -208,6 +232,22 @@ const WRONG: Readonly<Record<string, Record<string, () => VectorStore>>> = {
 				};
 			});
 		})(),
+	},
+	"gives fewer than the limit only when no more are left": {
+		"caps a page of ids": broken((store) => ({
+			ids: async (options) =>
+				(await store.ids?.({
+					...options,
+					limit: Math.min(options.limit, 100),
+				})) ?? [],
+		})),
+		"caps a search": broken((store) => ({
+			search: (vector, options) =>
+				store.search(vector, {
+					...options,
+					limit: Math.min(options.limit, 100),
+				}),
+		})),
 	},
 	"removes what it is told to": {
 		"forgets deletes": broken(() => ({ remove: async () => {} })),
@@ -273,7 +313,7 @@ describe("vectorStoreContract fails a store that (#397)", () => {
 			inMemoryVectorStore,
 		);
 		expect(Object.keys(WRONG)).toEqual(names);
-		expect(names).toHaveLength(19);
+		expect(names).toHaveLength(20);
 	});
 
 	for (const [name, stores] of Object.entries(WRONG)) {
@@ -283,4 +323,36 @@ describe("vectorStoreContract fails a store that (#397)", () => {
 			});
 		}
 	}
+});
+
+describe("VectorStore.ids (#404)", () => {
+	test("ids takes one object and filters by it (#404)", async () => {
+		const store = inMemoryVectorStore();
+		await store.claim({ embedder: "e", dimensions: 1 });
+		await store.upsert(
+			["a", "b", "c"].map((id) => ({
+				id,
+				vector: [1],
+				metadata: { odd: id !== "b" },
+			})),
+		);
+		expect(await store.ids?.({ limit: 10 })).toEqual(["a", "b", "c"]);
+		expect(await store.ids?.({ filter: {}, limit: 10 })).toEqual([
+			"a",
+			"b",
+			"c",
+		]);
+		expect(await store.ids?.({ filter: { odd: true }, limit: 1 })).toEqual([
+			"a",
+		]);
+		expect(
+			await store.ids?.({ filter: { odd: true }, after: "a", limit: 10 }),
+		).toEqual(["c"]);
+	});
+
+	test("a store of the old signature fails the kit (#404)", async () => {
+		expect(await failed(oldSignature)).toContain(
+			"lists the ids that pass a filter, a page at a time, when it can",
+		);
+	});
 });

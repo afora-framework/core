@@ -109,11 +109,6 @@ describe("the backend of a queue in a spec", () => {
 			`unknown_key@${at}.secret`,
 		]);
 		expect(issuesOf(withBackend("pigeon"))).toEqual([`invalid_queue@${at}`]);
-		expect(
-			issuesOf(
-				specOf({ delivery: { queues: { other: { backend: BACKEND } } } }),
-			),
-		).toEqual(["unknown_key@delivery.queues.other.backend"]);
 	});
 
 	test("maxAttempts, lease and backoff are refused in its jobs (#488)", () => {
@@ -161,13 +156,10 @@ describe("the backend of a queue in a spec", () => {
 		).toEqual([]);
 	});
 
-	test("it holds no event, and delivery.queues does not tune it (#488)", () => {
+	test("it holds no event (#488)", () => {
 		expect(
 			issuesOf(specOf({ queues: { mails: {}, events: { backend: BACKEND } } })),
 		).toEqual(["queue_backend_limit@queues.events"]);
-		expect(
-			issuesOf(specOf({ delivery: { queues: { mails: { concurrency: 2 } } } })),
-		).toEqual(["queue_backend_limit@delivery.queues.mails"]);
 	});
 
 	test("is generated as a call of its function, and a spec without one as before (#488)", () => {

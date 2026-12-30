@@ -83,7 +83,7 @@ import {
 	languageFieldOf,
 } from "./localized";
 import { manyWrittenBy, OutsideBounds, PAST_LIMIT } from "./many";
-import { evolutionOf, snakeCaseOf } from "./migrate";
+import { evolutionOf, missingColumnsOf, snakeCaseOf } from "./migrate";
 import {
 	assertFits,
 	assertMysqlDeclaration,
@@ -590,9 +590,10 @@ function mappingOfTable(
 }
 
 function columnOf(mapping: Mapping, key: string): Column {
-	const column = mapping.columns[key];
-	if (!column) badQuery(`"${key}" is not a column of the table.`);
-	return column;
+	const column = Object.hasOwn(mapping.columns, key)
+		? mapping.columns[key]
+		: undefined;
+	return column ?? badQuery(`"${key}" is not a column of the table.`);
 }
 
 /** The language of a localized field `key` reads, if it reads one. */
@@ -605,7 +606,9 @@ const languageOf = (
 
 /** What a read of the column of `key` selects. */
 const selected = (mapping: Mapping, key: string): Column | SQL =>
-	mapping.selection[key] ?? columnOf(mapping, key);
+	(Object.hasOwn(mapping.selection, key)
+		? mapping.selection[key]
+		: undefined) ?? columnOf(mapping, key);
 
 const isMissing = (value: unknown): value is null | undefined =>
 	value === undefined || value === null;
@@ -2817,6 +2820,11 @@ export function drizzleProvider(
 			dialectOfDb(exec).run(exec, query),
 		);
 	};
+	// What `app.migrate` asks in `check`, by a symbol the core knows.
+	Object.assign(provider, {
+		[Symbol.for("afora.missingColumns")]: (context: RepositoryContext) =>
+			missingColumnsOf(settings, db, context),
+	});
 	if (migrations === undefined)
 		return Object.assign(provider, { ping }) as DrizzleProvider;
 	return Object.assign(provider, {

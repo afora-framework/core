@@ -71,6 +71,23 @@ class PersonV1 extends entityOf(
 	},
 ) {}
 
+/** `name` under another name, and `nick` with no text kept any more. */
+class PersonV2 extends entityOf(
+	blueprintOf((ctx) => ({
+		tenant: ctx.string,
+		title: ctx.string.with({ renamedFrom: "name" } as never),
+		alias: ctx.optional.string.with({ renamedFrom: "nick" } as never),
+		points: ctx.optional.integer,
+		secret: ctx.optional.string,
+	})),
+	{
+		name: "Person",
+		sensitive: ["secret"],
+		change: ["title"],
+		expires: { after: { days: 400 } },
+	},
+) {}
+
 const text = ["name", "nick"] as const;
 const indexes = {
 	byName: { where: [], startsWith: "name" },
@@ -565,6 +582,51 @@ for (const [name, open] of Object.entries(stores)) {
 			expect(await keptIn(store)).toEqual(
 				people.map((_, at) => [`Ñ ${at}`, `n ${at}`, null, null]),
 			);
+		});
+
+		it("a renamed key takes its folded text along, or leaves none (#660)", async () => {
+			const store = await open();
+			const old = appOf(providerOn(store, tableOf(store.dialect)));
+			await old.migrate({ mode: "apply" });
+			await old.repositories.People.create({
+				tenant: "t",
+				name: "É",
+				nick: "Zé",
+			});
+			const lock = schemaLockOf(old.describe());
+			const next = PersonV2 as unknown as typeof Person;
+			const table = drizzleTableOf(next, {
+				dialect: store.dialect,
+				text: ["title"],
+				indexes: { byName: { where: [], startsWith: "title" } },
+			} as never);
+			const app = appOf(
+				providerOn(store, table),
+				{
+					text: ["title"],
+					indexes: { byName: { where: [], startsWith: "title" } },
+				},
+				next,
+			);
+			await app.migrate({ mode: "apply", lock });
+			const columns = await store.all(
+				store.dialect === "sqlite"
+					? "SELECT name FROM pragma_table_info('person')"
+					: "SELECT column_name AS name FROM information_schema.columns WHERE table_name = 'person' AND table_schema = current_schema()",
+			);
+			const names = columns.map((row) => String(row.name));
+			expect(names.filter((column) => column.endsWith("_folded"))).toEqual([
+				"title_folded",
+			]);
+			expect(
+				await store.all("SELECT title, title_folded, alias FROM person"),
+			).toEqual([{ title: "É", title_folded: "e", alias: "Zé" }]);
+			const made = await store.all(
+				store.dialect === "sqlite"
+					? "SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE '%_pending'"
+					: "SELECT indexname AS name FROM pg_indexes WHERE indexname LIKE '%_pending' AND schemaname = current_schema()",
+			);
+			expect(made.map((row) => row.name)).toEqual(["person_title_folded_pending"]);
 		});
 
 		it("a plan the journal has still brings the column and its indexes (#660)", async () => {

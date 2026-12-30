@@ -169,17 +169,17 @@ describe.each(databases)("the tools of a chat in $name", ({ make }) => {
 
 	test("one the caller may call runs, and only its name is told and stored (#676)", async () => {
 		const chat = await started(
-			[calls("orders_add", { total: 4321 }), { text: "Done." }],
+			[calls("orders_add", { total: 987654321 }), { text: "Done." }],
 			undefined,
 			["orders:write"],
 		);
 		const { read } = await chat.send("Add an order");
 		expect(await chat.orders()).toBe(1);
 		expect(read).toContain('{"tool":"orders_add"}');
-		expect(read).not.toContain("4321");
+		expect(read).not.toContain("987654321");
 		const [, answer] = await chat.stored();
 		expect(answer.tools).toEqual(["orders_add"]);
-		expect(JSON.stringify(answer)).not.toContain("4321");
+		expect(JSON.stringify(answer)).not.toContain("987654321");
 	});
 
 	test("the tools of each call are those of its own caller (#676)", async () => {

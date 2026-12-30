@@ -417,6 +417,10 @@ function issuesOf(
 		!(
 			OF_A_ROW.has(error.layer) ||
 			error.name === "RepositoryUniqueViolation" ||
+			// A text no database stores as it is: it names its key.
+			(error.name === "InvalidRepositoryQuery" &&
+				(error.details as { readonly issues?: unknown } | undefined)?.issues !==
+					undefined) ||
 			error.name === "RepositoryEntityNotFound"
 		)
 	) {

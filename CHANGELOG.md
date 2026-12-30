@@ -7,10 +7,16 @@
 - **A `restore` of a row the entity rejects, or that misses a relation, writes nothing:** it throws `InvalidRepositoryData` as before, and the row stays deleted. It was written alive first (#913).
 - **`EntityLifecycleCycle` has one more member, `"onRestore"`:** a `switch` or a `Record` over it has one more case (#913).
 - **The formula `retrievable` of `@afora/rag` is 1.1.0** and raises `retrievableRestored`. A command whose `publishEvents` has no `events` filter publishes it, and a live route of the entity follows its topic. In `afora.json`, `afora check` reports the new version and `afora upgrade-formula retrievable` records it (#913).
+- **`applicationOf` refuses a filter of a `presentation` that no repository of its entity can serve** (each with `scans: "reject"`), with `InvalidApplicationDeclaration` and the message `validateSpec` already gave. It was accepted in code (#893).
+- **On `inMemoryProvider`, a call that waits for the transaction it was made from is refused** with `InvalidRepositoryDeclaration` once that transaction has done nothing for 5 seconds, as on SQLite, awaited or not: a write made that way and not awaited, which ran after a transaction that stayed idle that long, is now not made. It never ended when awaited (#893).
+- **A text with half a surrogate pair is refused** when a repository writes it (`InvalidRepositoryQuery`; `InvalidRepositoryPatch` and `InvalidRepositoryIncrement` for `patch` and `increment`) and in a `where`: SQL stored another character in its place. An output answers 400, `import` tells it as an issue of its row, and a chat answer cut on one is kept with U+FFFD (#893).
+- **Breaking. `delivery.queues` is removed:** the top level `queues` is the one place where a queue is declared (experimental). An application that gives it is refused on load, and an `afora.json` that has it is invalid (`unknown_key`). `app.describe().delivery.queues` is gone (read `describe().queues`), and so is `DeliverySpec.queues` of `@afora/codegen` (use `Spec.queues`). `DeliveryQueueSettings` is no longer exported: `QueueSettings` takes its place (#670).
+- **Breaking. `TracedDelivery` and `tracedDeliveriesOf` are removed:** `Delivery` has the optional key `trace` (experimental), so **a delivery table on SQL needs the column before the new version runs** (#670).
 - **The standard `create` and `teamCreate` obey `errors.conflict`:** a repeated unique key throws that exception, where it was accepted and `RepositoryUniqueViolation` was thrown. The report of `import` is unchanged.
 - **`afora check` refuses, in a standard use case an output serves, an `access.context` key that no `owner` or scoped repository gives,** in a command with no `context`. The application refused it when the output was made. A write of the MCP server that would leave such a spec, such as removing an `owner` and keeping its `access.context`, is refused too.
 - **`afora check` warns (`change_key_left_out`)** about a key in `change` that its plugin does not open to change. It is left out of the generated code, as before.
 - **`lambdaQueueHandler` is in `@afora/lambda/queue`,** with `LambdaQueueHandler`, `QueueApp`, `SqsEvent` and `SqsBatchResponse`, and `@afora/lambda` no longer exports them. It was in the 27.2 betas only, and stays experimental. Migration: change the import to `@afora/lambda/queue`. See [what it takes to be stable](packages/lambda/README.md#what-it-takes-to-be-stable) (#680).
+- **Breaking.** `VectorStore.ids` of `@afora/rag`, experimental, takes one object, `{ filter?, after?, limit }`. A store of your own with the old signature no longer type-checks and fails `vectorStoreContract`. Change it as said in Retrieval below (#404).
 
 ### What runs where
 
@@ -25,6 +31,9 @@
 - **An include takes `give`,** experimental: sums, counts and more of the children of each entity, in one query, also in a `find` step (#663).
 - **A `find` step whose include has `count` and another key type-checks with `bun check`:** a reference to it was refused (#663).
 - **`onRestore`, a new lifecycle option of an entity,** experimental: queued when the `restore` of a repository has written the row, not `onUpdate`. It is in `describe()`, in the events a formula gives, in subscriptions and in `afora.json` (#913).
+- **`app.start` names the missing variables also when the error of an environment wraps `InvalidEnvironment`** (#893).
+- **`@afora/drizzle` refuses a key named as a member of every object, such as `constructor`,** as a column the table does not have (#893).
+- **A renamed key takes its folded text with it on SQLite and Postgres,** or the column is dropped when the new key declares none. `app.migrate` left the old column, with its text, in the table (#893).
 
 ### Use cases
 
@@ -52,6 +61,19 @@
 - **`s3Storage` is stable,** in a new entry of `@afora/storage`, `@afora/storage/s3`, with `s3StorageService` and `S3Credentials`. `@afora/storage/std` exports the same objects, and an `afora.json` generates the same code. `uploadUrl` and `stat` stay experimental. Its kit runs against MinIO in a CI job of its own. See [File storage](docs/storage.md#limits) (#485).
 - **An empty `AWS_SESSION_TOKEN` is no token,** and the default endpoint of a `cn-` region is under `.amazonaws.com.cn` (#485).
 - **`check` tells a step that calls `uploadUrl` or `stat` of an `s3Storage`,** as the experimental part `storage-uploads` (#485).
+### Retrieval
+
+- **`vectorStoreContract` has one more case:** `search` and `ids` give a whole page of 1,000, and fewer only when no more items pass. A store that caps a page lower passed before and fails now (#404).
+- **`lexicalRanker(...).rank` refuses a `limit` that is not a positive integer,** with `InvalidRetrieval` (#404).
+- **`LexicalRanker`, the type of what `lexicalRanker` returns,** is exported from `@afora/rag/experimental` (#404).
+- **The ports of retrieval stay experimental,** and `packages/maturity.json` says what each entry of `@afora/rag` still waits for. What `retrievable` writes to a vector store is in [Retrieval over entities](docs/rag.md#retrieval-over-entities), unchanged since 27.2.0-beta.7: no index is built again (#404).
+
+#### Migration
+
+`VectorStore.ids(filter, { after, limit })` → `ids({ filter, after, limit })`. `filter` is left out to list every id.
+
+A store written for 27.2.0-beta.7 may fail only on the last page of `rebuild`, or, in JavaScript with default arguments, answer no id and leave the chunks of rows that are gone, with no error. Run `vectorStoreContract` on a store of your own, and upgrade `@afora/vector-sqlite` together with `@afora/rag` (#404).
+
 ### Mail and payments
 
 - **`smtpMail` of `@afora/mail/smtp` is stable,** with no change to its exports or options. Its kit runs against Mailpit, with STARTTLS and with implicit TLS, in a required CI job. What it does not do, a send that may arrive twice among it, is in [Limits](docs/mail.md#limits) (#671).
@@ -127,6 +149,20 @@ An application stops at start when it gives `smtpMail` an option it does not tak
 - **One command from a clone to green tests,** `bun run setup`, which CI runs on a clean clone with no cache (#702).
 - **A pull request from outside the maintainers, not a draft and not a bot's, gets a first answer within 7 calendar days.** The kinds of work to start with are in [CONTRIBUTING.md](CONTRIBUTING.md#a-first-contribution), and the changelog template names contributors (#702).
 - **[Built with afora](docs/built-with.md),** a page of applications in production, listed with consent, and the issue form "Add an application". No application is listed yet (#700).
+
+### Deliveries and jobs
+
+- **The job and the stored event of an application generated from an `afora.json` with a `trace` link to their request,** since its `Delivery` has the key (#490).
+- **`app.migrate({ mode: "check" })` reports a missing `trace` column** in `notes`, instead of the error of the driver, and two `apply` at once on `@afora/drizzle` both go on when one added the column first (#670).
+- **The names, errors and stored forms of deliveries, queues, jobs, schedules, subscriptions and idempotency were reviewed** before they are promised: they stay experimental, and `packages/maturity.json` says what each still waits for (#670).
+
+### Migration
+
+- **`delivery.queues`:** move each entry to the top level `queues` (`concurrency` keeps its meaning), in code and in `afora.json`.
+- **`TracedDelivery` → `Delivery`, `tracedDeliveriesOf` → `deliveriesOf`.**
+- **Every SQL application with deliveries or jobs, traced or not, adds the nullable text column `trace` to its delivery table before the new version runs.** With `@afora/drizzle` **27.2.0-beta.8 or later** and `migrations`, `app.migrate({ mode: "apply" })` adds it, with or without a `lock`; an earlier `@afora/drizzle` takes this core and does not add it without one. A table written by hand, or migrated by drizzle-kit, gets it from your own migration (`ALTER TABLE delivery ADD COLUMN trace text`), and a table you declare in Drizzle declares it too.
+- **While both run,** in memory and on `@afora/dynamodb`, a process of beta 7 leaves a row stored with a `trace` where it is, and logs `delivery-unreadable`.
+- **To go back to beta 7:** SQL is fine, the column can stay. In memory and on `@afora/dynamodb`, drain the rows stored with a `trace` first: beta 7 does not run them, and an `enqueue` with the key of one throws.
 
 ## 27.2.0-beta.7 — 2026-12-28
 

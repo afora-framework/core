@@ -1,5 +1,6 @@
 import type { IdValue } from "../entity/types/id.interface";
 import { declaredRecordNameOf, recordNameOf } from "../record/name";
+import { type AsyncContextStorage, newAsyncStorage } from "../runtime-scope";
 import { aggregateRows } from "./aggregate";
 import type { QueryOperator } from "./conditions";
 import {
@@ -144,15 +145,66 @@ const copy = (data: RepositoryData): RepositoryData => structuredClone(data);
  */
 type Counters = Map<string | object, number>;
 
-/** A scope over `initial`: the provider, and how to end it. `outerEnded` is of the scope a transaction is nested in. */
+/** A running transaction of a scope. */
+interface Holder {
+	/** Resolves when it has ended. */
+	readonly done: Promise<void>;
+	/** How many operations were asked of it, and of those nested in it. */
+	asked: number;
+}
+
+/** How long a transaction does nothing before a call that it is waiting for is refused. */
+const IDLE_LIMIT_MS = 5_000;
+
+/**
+ * The transactions around the code running now; `null` on a runtime without
+ * `AsyncLocalStorage`, where such a call is not told apart and waits.
+ */
+let around: AsyncContextStorage<ReadonlySet<Holder>> | null | undefined;
+
+/**
+ * Waits for `holder` to end. A call made from inside it, which it may be
+ * awaiting and would then never end, is refused once it does nothing for
+ * `IDLE_LIMIT_MS`.
+ */
+async function settled(holder: Holder): Promise<void> {
+	if (!around?.getStore()?.has(holder)) return holder.done;
+	let done = false;
+	void holder.done.then(() => {
+		done = true;
+	});
+	while (!done) {
+		const { asked } = holder;
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		await Promise.race([
+			holder.done,
+			new Promise<void>((resolve) => {
+				timer = setTimeout(resolve, IDLE_LIMIT_MS);
+			}),
+		]);
+		clearTimeout(timer);
+		if (!done && holder.asked === asked) {
+			throw new InvalidRepositoryDeclaration({
+				source: "inMemory",
+				details: {
+					reason:
+						"A call waits for the transaction it was made from, which may be waiting for it: use the repositories of this.dependencies (the provider of the transaction), not those outside it.",
+				},
+			});
+		}
+	}
+}
+
+/** A scope over `initial`: the provider, and how to end it. `outerEnded` is of the scope a transaction is nested in, and `outerAsked` tells it of each operation. */
 function scopeOf(
 	initial: Store,
 	root: boolean,
 	counters: Counters,
 	outerEnded: () => boolean = () => false,
+	outerAsked: () => void = () => {},
 ) {
 	let store = initial;
-	let held: Promise<void> | undefined;
+	let held: Holder | undefined;
 	let closed = false;
 	const ended = () => closed || outerEnded();
 	const assertOpen = () => {
@@ -219,7 +271,8 @@ function scopeOf(
 
 	/** Runs `work` once no transaction of this scope is active, with no gap in between. */
 	const whenIdle = async <Result>(work: () => Result): Promise<Result> => {
-		while (held) await held;
+		outerAsked();
+		while (held) await settled(held);
 		assertOpen();
 		return work();
 	};
@@ -508,14 +561,27 @@ function scopeOf(
 			}),
 		async transaction(run) {
 			let release!: () => void;
+			let holder!: Holder;
 			const child = await whenIdle(() => {
-				held = new Promise<void>((resolve) => {
-					release = resolve;
+				holder = {
+					done: new Promise<void>((resolve) => {
+						release = resolve;
+					}),
+					asked: 0,
+				};
+				held = holder;
+				return scopeOf(snapshotOf(store), false, counters, ended, () => {
+					holder.asked++;
+					outerAsked();
 				});
-				return scopeOf(snapshotOf(store), false, counters, ended);
 			});
 			try {
-				const result = await run(child.provider);
+				if (around === undefined) around = newAsyncStorage();
+				const result = await (around
+					? around.run(new Set([...(around.getStore() ?? []), holder]), () =>
+							run(child.provider),
+						)
+					: run(child.provider));
 				// The transaction around it did not wait: it ended without this one.
 				assertOpen();
 				store = child.close();

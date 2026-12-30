@@ -46,7 +46,7 @@ afora generate --services @afora/vector-sqlite/std
 ## What it promises
 
 - **The search is exact.** The filter is applied inside it, and the cosine distance is computed for every row that passes, so it gives `limit` hits whenever that many rows pass. A filter means what it means in `inMemoryVectorStore`: equality on every key, and a list that contains the value.
-- **`ids(filter, { after, limit })`** gives the ids that pass a filter (`{}` for all) in the order of their ids, those after `after`, 1,000 at most: page through them by giving the last one back.
+- **`ids({ filter, after, limit })`** gives the ids that pass `filter` (every id without one) in the order of their ids, those after `after`, 1,000 at most: page through them by giving the last one back.
 - **Vectors are kept as 32-bit floats** at length 1, so a score may differ from that of the memory store past the seventh digit.
 - **Metadata is JSON.** A number that JSON does not keep (`NaN`, an infinity) is refused with `InvalidVectorStore`, and nothing of that `upsert` is written.
 - **Several processes of one machine may share the file** (journal in WAL mode, each write in one transaction, up to five seconds of waiting for another writer, after which `VectorStoreUnavailable` says the file is busy). Opening a file that is ready and searching it take no lock of writing. Keep it on a local disk: WAL does not work over a network file system.

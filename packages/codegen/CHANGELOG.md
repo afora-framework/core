@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Breaking.** `delivery.queues` is removed: declare the queue in `queues`. A spec that has it is invalid (`unknown_key`), an extended one included (#670).
+- The application a spec with a `trace` generates links its jobs and stored events to their request (#490), and `extract` no longer warns of `TracedDelivery` (#670).
 - `check --target <targets>`: `unsupported_on_target` for what a provider or a runtime does not offer, a warning `not_run_on_target` for what no run covers; without the flag `check` is as before (#692).
 - `report`, experimental, and `give` on the `include` of a `find` step: in the schema, validated, generated and extracted back; `diff` and subscriptions take `report` for a read (#663).
 - `services.<name>.methods` beside `import`, experimental: in the schema, validated (`invalid_service`, `unknown_method`, `invalid_args`, inherited services too), generated with `serviceWithMethodsOf` and extracted back. Needs the core of this version (#356).

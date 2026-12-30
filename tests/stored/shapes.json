@@ -559,6 +559,12 @@
 							"schema": {
 								"type": "string"
 							}
+						},
+						"trace": {
+							"optional": true,
+							"schema": {
+								"type": "string"
+							}
 						}
 					},
 					"previousNames": [],
@@ -841,7 +847,7 @@
 				"CREATE INDEX \"w_audit_by_row\" ON \"w_audit\" (\"entity\", \"entityId\", \"createdAt\")",
 				"CREATE INDEX \"w_deliveries_by_due\" ON \"w_deliveries\" (\"queue\", \"status\", \"dueAt\")",
 				"CREATE TABLE \"w_audit\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"createdAt\" text NOT NULL,\n\t\"updatedAt\" text,\n\t\"deletedAt\" text,\n\t\"entity\" text NOT NULL,\n\t\"entityId\" text NOT NULL,\n\t\"action\" text NOT NULL,\n\t\"operation\" text,\n\t\"useCase\" text,\n\t\"actor\" text NOT NULL,\n\t\"principal\" text,\n\t\"scopes\" text NOT NULL,\n\t\"name\" text,\n\t\"tenant\" text NOT NULL,\n\t\"changes\" text NOT NULL,\n\t\"previous\" text NOT NULL,\n\t\"keptUntil\" text\n)",
-				"CREATE TABLE \"w_deliveries\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"createdAt\" text NOT NULL,\n\t\"updatedAt\" text,\n\t\"deletedAt\" text,\n\t\"version\" integer NOT NULL,\n\t\"kind\" text NOT NULL,\n\t\"queue\" text NOT NULL,\n\t\"target\" text NOT NULL,\n\t\"status\" text NOT NULL,\n\t\"dueAt\" text NOT NULL,\n\t\"attempts\" integer NOT NULL,\n\t\"payload\" text NOT NULL,\n\t\"key\" text,\n\t\"next\" text,\n\t\"claimedBy\" text,\n\t\"lastError\" text\n)",
+				"CREATE TABLE \"w_deliveries\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"createdAt\" text NOT NULL,\n\t\"updatedAt\" text,\n\t\"deletedAt\" text,\n\t\"version\" integer NOT NULL,\n\t\"kind\" text NOT NULL,\n\t\"queue\" text NOT NULL,\n\t\"target\" text NOT NULL,\n\t\"status\" text NOT NULL,\n\t\"dueAt\" text NOT NULL,\n\t\"attempts\" integer NOT NULL,\n\t\"payload\" text NOT NULL,\n\t\"key\" text,\n\t\"next\" text,\n\t\"claimedBy\" text,\n\t\"lastError\" text,\n\t\"trace\" text\n)",
 				"CREATE TABLE \"w_devices\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"createdAt\" text NOT NULL,\n\t\"updatedAt\" text,\n\t\"deletedAt\" text,\n\t\"subject\" text NOT NULL,\n\t\"generation\" integer NOT NULL,\n\t\"label\" text,\n\t\"address\" text\n)",
 				"CREATE TABLE \"w_email_links\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"createdAt\" text NOT NULL,\n\t\"updatedAt\" text,\n\t\"deletedAt\" text,\n\t\"version\" integer NOT NULL,\n\t\"email\" text NOT NULL,\n\t\"digest\" text NOT NULL,\n\t\"browser\" text NOT NULL,\n\t\"requestedAt\" text NOT NULL,\n\t\"expiresAt\" text NOT NULL,\n\t\"uses\" integer NOT NULL\n)",
 				"CREATE TABLE \"w_endpoints\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"createdAt\" text NOT NULL,\n\t\"updatedAt\" text,\n\t\"deletedAt\" text,\n\t\"version\" integer NOT NULL,\n\t\"url\" text NOT NULL,\n\t\"topics\" text NOT NULL,\n\t\"active\" integer NOT NULL,\n\t\"secret\" text NOT NULL,\n\t\"failures\" integer NOT NULL\n)",
@@ -1050,6 +1056,7 @@
 					"queue": "string",
 					"status": "string",
 					"target": "string",
+					"trace": "null",
 					"updatedAt": {
 						"oneOf": ["<date>", "null"]
 					},
@@ -1834,6 +1841,12 @@
 							"schema": {
 								"type": "string"
 							}
+						},
+						"trace": {
+							"optional": true,
+							"schema": {
+								"type": "string"
+							}
 						}
 					},
 					"previousNames": [],
@@ -2116,7 +2129,7 @@
 				"CREATE INDEX w_audit_by_row ON public.w_audit USING btree (entity, \"entityId\", \"createdAt\" COLLATE \"C\" NULLS FIRST, id COLLATE \"C\")",
 				"CREATE INDEX w_deliveries_by_due ON public.w_deliveries USING btree (queue, status, \"dueAt\" COLLATE \"C\" NULLS FIRST, id COLLATE \"C\")",
 				"CREATE TABLE \"w_audit\" (\"id\" text NOT NULL, \"createdAt\" text NOT NULL, \"updatedAt\" text, \"deletedAt\" text, \"entity\" text NOT NULL, \"entityId\" text NOT NULL, \"action\" text NOT NULL, \"operation\" text, \"useCase\" text, \"actor\" text NOT NULL, \"principal\" text, \"scopes\" jsonb NOT NULL, \"name\" text, \"tenant\" text NOT NULL, \"changes\" jsonb NOT NULL, \"previous\" text NOT NULL, \"keptUntil\" text, CONSTRAINT \"w_audit_pkey\" PRIMARY KEY (id))",
-				"CREATE TABLE \"w_deliveries\" (\"id\" text NOT NULL, \"createdAt\" text NOT NULL, \"updatedAt\" text, \"deletedAt\" text, \"version\" bigint NOT NULL, \"kind\" text NOT NULL, \"queue\" text NOT NULL, \"target\" text NOT NULL, \"status\" text NOT NULL, \"dueAt\" text NOT NULL, \"attempts\" bigint NOT NULL, \"payload\" jsonb NOT NULL, \"key\" text, \"next\" text, \"claimedBy\" text, \"lastError\" text, CONSTRAINT \"w_deliveries_key_unique\" UNIQUE (key), CONSTRAINT \"w_deliveries_pkey\" PRIMARY KEY (id))",
+				"CREATE TABLE \"w_deliveries\" (\"id\" text NOT NULL, \"createdAt\" text NOT NULL, \"updatedAt\" text, \"deletedAt\" text, \"version\" bigint NOT NULL, \"kind\" text NOT NULL, \"queue\" text NOT NULL, \"target\" text NOT NULL, \"status\" text NOT NULL, \"dueAt\" text NOT NULL, \"attempts\" bigint NOT NULL, \"payload\" jsonb NOT NULL, \"key\" text, \"next\" text, \"claimedBy\" text, \"lastError\" text, \"trace\" text, CONSTRAINT \"w_deliveries_key_unique\" UNIQUE (key), CONSTRAINT \"w_deliveries_pkey\" PRIMARY KEY (id))",
 				"CREATE TABLE \"w_devices\" (\"id\" text NOT NULL, \"createdAt\" text NOT NULL, \"updatedAt\" text, \"deletedAt\" text, \"subject\" jsonb NOT NULL, \"generation\" bigint NOT NULL, \"label\" text, \"address\" text, CONSTRAINT \"w_devices_pkey\" PRIMARY KEY (id))",
 				"CREATE TABLE \"w_email_links\" (\"id\" text NOT NULL, \"createdAt\" text NOT NULL, \"updatedAt\" text, \"deletedAt\" text, \"version\" bigint NOT NULL, \"email\" text NOT NULL, \"digest\" text NOT NULL, \"browser\" text NOT NULL, \"requestedAt\" text NOT NULL, \"expiresAt\" text NOT NULL, \"uses\" bigint NOT NULL, CONSTRAINT \"w_email_links_digest_unique\" UNIQUE (digest), CONSTRAINT \"w_email_links_email_unique\" UNIQUE (email), CONSTRAINT \"w_email_links_pkey\" PRIMARY KEY (id))",
 				"CREATE TABLE \"w_endpoints\" (\"id\" text NOT NULL, \"createdAt\" text NOT NULL, \"updatedAt\" text, \"deletedAt\" text, \"version\" bigint NOT NULL, \"url\" text NOT NULL, \"topics\" jsonb NOT NULL, \"active\" boolean NOT NULL, \"secret\" text NOT NULL, \"failures\" bigint NOT NULL, CONSTRAINT \"w_endpoints_pkey\" PRIMARY KEY (id))",
@@ -2183,6 +2196,7 @@
 					"queue": "string",
 					"status": "string",
 					"target": "string",
+					"trace": "null",
 					"updatedAt": {
 						"oneOf": ["<date>", "null"]
 					},
@@ -2999,6 +3013,12 @@
 						},
 						"target": {
 							"optional": false,
+							"schema": {
+								"type": "string"
+							}
+						},
+						"trace": {
+							"optional": true,
 							"schema": {
 								"type": "string"
 							}

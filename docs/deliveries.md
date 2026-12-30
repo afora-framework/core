@@ -119,24 +119,40 @@ The events of one call go to a publisher in the order they were raised: the next
 
 When the store fails to let the next one go, or cannot read it, the one before it is marked all the same and is not published again. Later passes, in any process, try to let the next one go until they can; the one before it is not removed until then.
 
-Each queue runs up to 5 deliveries at once **in each process**: three processes run up to 15. `delivery: { repository, queues: { events: { concurrency: 2 } } }` sets another number for a queue. A queue whose places are all taken does not hold the others.
+Each queue runs up to 5 deliveries at once **in each process**: three processes run up to 15. `queues: { events: { concurrency: 2 } }` sets another number for a queue. A queue whose places are all taken does not hold the others.
 
-An application works the queues `default` and `events`, those its event policies and [subscriptions](subscriptions.md) name and those of its top-level [`queues`](jobs.md#queues). `delivery.queues` adds others and sets how many run at once:
+An application works the queues `default` and `events`, those its event policies and [subscriptions](subscriptions.md) name and those of its [`queues`](jobs.md#queues), the one place where a queue is declared:
 
 ```ts
-import type { DeliverySettings } from "@afora/core/experimental";
+import type { QueueSettings } from "@afora/core/experimental";
 
-export const queues: DeliverySettings["queues"] = {
+export const queues: Record<string, QueueSettings> = {
 	events: { concurrency: 10 },
 	mail: {}, // no policy names it any more, but it may still hold deliveries
 };
 ```
 
-Give it in `delivery: { repository, queues }`. **To rename a queue**, declare the old name there before the policy changes, and keep it until `Deliveries.count({ where: { queue: "mail", status: "pending" } })` and the same count of `"held"` are 0. Deliveries in a queue that no policy names and nothing declares are not run, and nothing warns about them.
+Give it in `applicationOf({ queues })`. **To rename a queue**, declare the old name there before the policy changes, and keep it until `Deliveries.count({ where: { queue: "mail", status: "pending" } })` and the same count of `"held"` are 0. Deliveries in a queue that no policy names and nothing declares are not run, and nothing warns about them.
 
 ## Keys and retention
 
 A delivery that is done is kept for `retention`, 7 days by default, one day at least and 100 years at most, then removed. A delivery stored with a `key` is stored once for as long as the row exists. A dead one exists until you `discard` it, so its key is held until then; that of a [tick](schedules.md#clocks) stays for the `retention` after it. The key of `info.deliveries.write` is global, one for the whole application: with [tenants](repositories.md#tenants), make the tenant a part of it (`` `${projectId}:${orderId}` ``).
+
+## What is stored
+
+Experimental. A delivery is a row, and it outlives the release that stored it. Its `payload` depends on its `kind`:
+
+| `kind`         | `payload`                                                                                     |
+| -------------- | --------------------------------------------------------------------------------------------- |
+| `job`          | the input of the job                                                                          |
+| `publish`      | `{ topic, event }`; for each place of a [webhook publisher](commands.md#webhooks), `endpoint` and `occurredAt` too |
+| `subscription` | `{ topic, event }`, the topic being `<Entity>.<event>`                                        |
+
+An event whose entity, or payload, is nested too deep for the store keeps it as text, in `entity` or `payload` beside `event`.
+
+The payload of a job is validated against the input of its use case when it runs, so **change that input as you would a stored entity:** add keys as optional, and do not rename or remove one, or change its type, while rows of the job are waiting.
+
+The keys `Delivery` and `IdempotencyKey` are the names of afora's entities: name an entity of your own otherwise.
 
 ## What you can see
 

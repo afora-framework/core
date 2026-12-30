@@ -62,8 +62,8 @@ function shop(
 		delivery: {
 			repository: Deliveries,
 			...(retention === undefined ? {} : { retention }),
-			...(queues === undefined ? {} : { queues: queues as never }),
 		},
+		...(queues === undefined ? {} : { queues: queues as never }),
 		...settings,
 	});
 	return { App, calls };
@@ -131,7 +131,7 @@ describe("app.deliveries", () => {
 		const renamed = shop({ provider }, "emails", undefined, { mail: {} });
 		expect((await renamed.App.deliveries.drain()).done).toBe(1);
 		expect(renamed.calls.map(({ item }) => item)).toEqual(["tea"]);
-		expect(renamed.App.describe().delivery?.queues).toEqual({ mail: {} });
+		expect(renamed.App.describe().queues).toEqual({ mail: { from: "shop" } });
 	});
 
 	test("runs as many of a queue at once as it declares (#484)", async () => {
@@ -166,7 +166,7 @@ describe("app.deliveries", () => {
 			{ mail: { limit: 2 } },
 		]) {
 			expect(() => shop({}, undefined, undefined, queues as object)).toThrow(
-				"delivery.queues",
+				/`queues|queues\./,
 			);
 		}
 	});

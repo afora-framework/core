@@ -12,14 +12,13 @@ import {
 	memoryTracer,
 	useCaseOf,
 } from "@afora/core";
+import { schemaLockOf } from "@afora/core/adapters";
 import {
 	Delivery,
 	DeliveryIndexes,
 	deliveriesOf,
 	deliveryContract,
 	jobOf,
-	TracedDelivery,
-	tracedDeliveriesOf,
 } from "@afora/core/experimental";
 import { manualClock } from "@afora/core/testing";
 import { MySqlDialect } from "drizzle-orm/mysql-core";
@@ -235,48 +234,88 @@ for (const { name: server, url } of MYSQL_SERVERS) {
 			expect(ran).toHaveLength(2);
 		});
 
-		for (const kept of [true, false]) {
-			it(`the trace of a delivery is ${kept ? "kept in its column" : "not asked of a table without the column"} (#681)`, async () => {
-				const entity = (kept
-					? TracedDelivery
-					: Delivery) as unknown as typeof Delivery;
-				const provider = await fresh(entity);
-				class Send extends useCaseOf({
-					name: "Send",
-					blueprint: Nothing,
-					response: Nothing,
-				}) {
-					override async execute() {
-						return {};
-					}
+		for (const locked of [true, false]) {
+			it(`a table without trace gets it from migrate ${locked ? "with" : "without"} a lock, and two at once go on (#670)`, async () => {
+				await fresh();
+				const name = `delivery_${round}`;
+				await scratch.pool.query(`ALTER TABLE ${name} DROP COLUMN trace`);
+				const appOf = () => {
+					const Deliveries = deliveriesOf();
+					return applicationOf({
+						name: "mail",
+						provider: drizzleProvider({
+							db: drizzle(scratch.pool),
+							tables: {
+								Delivery: drizzleTableOf(Delivery, {
+									dialect: "mysql",
+									name,
+									indexes: DeliveryIndexes,
+								}),
+							},
+							migrations: "apply",
+						}),
+						entities: { Delivery },
+						repositories: { Deliveries },
+						delivery: { repository: Deliveries },
+					} as Any) as Any;
+				};
+				let options = {};
+				if (locked) {
+					const lock = structuredClone(schemaLockOf(appOf().describe())) as Any;
+					delete lock.entities.Delivery.fields.trace;
+					options = { lock };
 				}
-				class Enqueue extends useCaseOf({
-					name: "Enqueue",
-					blueprint: Nothing,
-					response: Nothing,
-					steps: [{ enqueue: "send", input: {} }, { return: {} }],
-				}) {}
-				const trace = memoryTracer();
-				const Deliveries = kept ? tracedDeliveriesOf() : deliveriesOf();
-				const app = applicationOf({
-					name: "mail",
-					provider,
-					trace,
-					useCases: { Enqueue, Send },
-					jobs: { send: { run: Send } },
-					entities: { Delivery: entity },
-					repositories: { Deliveries },
-					delivery: { repository: Deliveries },
-				} as Any) as Any;
-				await new app.useCases.Enqueue({}).execute();
-				expect((await app.deliveries.drain()).done).toBe(1);
-				const run = trace.spans.find(
-					({ name }) => name === "delivery job send",
+				const report = await appOf().migrate({ ...options, mode: "check" });
+				expect(report.entities.Delivery.notes).toEqual([
+					expect.stringContaining('has no column "trace"'),
+				]);
+				await Promise.all(
+					[appOf(), appOf()].map((app) =>
+						app.migrate({ ...options, mode: "apply" }),
+					),
 				);
-				expect(trace.spans.find(({ id }) => id === run?.link)?.name).toBe(
-					kept ? "step send (enqueue)" : undefined,
+				const [columns] = await scratch.pool.query(
+					`SHOW COLUMNS FROM ${name} LIKE 'trace'`,
 				);
+				expect(columns).toHaveLength(1);
 			});
 		}
+
+		it("the trace of a delivery is kept in its column (#681)", async () => {
+			const provider = await fresh(Delivery);
+			class Send extends useCaseOf({
+				name: "Send",
+				blueprint: Nothing,
+				response: Nothing,
+			}) {
+				override async execute() {
+					return {};
+				}
+			}
+			class Enqueue extends useCaseOf({
+				name: "Enqueue",
+				blueprint: Nothing,
+				response: Nothing,
+				steps: [{ enqueue: "send", input: {} }, { return: {} }],
+			}) {}
+			const trace = memoryTracer();
+			const Deliveries = deliveriesOf();
+			const app = applicationOf({
+				name: "mail",
+				provider,
+				trace,
+				useCases: { Enqueue, Send },
+				jobs: { send: { run: Send } },
+				entities: { Delivery },
+				repositories: { Deliveries },
+				delivery: { repository: Deliveries },
+			} as Any) as Any;
+			await new app.useCases.Enqueue({}).execute();
+			expect((await app.deliveries.drain()).done).toBe(1);
+			const run = trace.spans.find(({ name }) => name === "delivery job send");
+			expect(trace.spans.find(({ id }) => id === run?.link)?.name).toBe(
+				"step send (enqueue)",
+			);
+		});
 	});
 }

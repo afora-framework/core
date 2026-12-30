@@ -63,7 +63,7 @@ class Award extends useCaseOf({
 }) {
 	override async execute({ input = this.input } = {}) {
 		return {
-			badge: new Badge({ label: input.label, pin: 987654 } as never),
+			badge: new Badge({ label: input.label, pin: 987654321 } as never),
 		};
 	}
 }
@@ -550,7 +550,7 @@ describe("codeModeTool", () => {
 			`,
 		});
 		const text = result.content[0]?.text ?? "";
-		expect(text).not.toContain("987654");
+		expect(text).not.toContain("987654321");
 		expect(parse(result)).toMatchObject({
 			label: "First",
 			pin: "********",
@@ -621,7 +621,7 @@ describe("codeModeTool", () => {
 			lines,
 			spans: tracer.spans.map(({ parent: _, ...span }) => span),
 		});
-		for (const value of ["987654", "secret-note", "Gold"]) {
+		for (const value of ["987654321", "secret-note", "Gold"]) {
 			expect(recorded).not.toContain(value);
 		}
 		// Without a request id, each execution gets its own.
