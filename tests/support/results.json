@@ -1360,6 +1360,12 @@
 			"webhooks": "holds",
 			"encryption": "holds",
 			"cli": "holds"
+		},
+		"on": {
+			"passwords": {
+				"node": "24.21",
+				"source": "c9c3c6eaebbfc0b7"
+			}
 		}
 	},
 	"bun": {

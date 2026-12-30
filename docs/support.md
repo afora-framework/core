@@ -9,6 +9,7 @@ Which capability each repository provider has, and which feature was run on each
 | fails | a case of it failed |
 | not run | no run says anything about it. It is not a pass, and not a refusal |
 | (stale) | the code changed after the run that gave the cell |
+| on Node 24.21 | the run was on that version: older ones cannot run it, and a regeneration there keeps the cell |
 
 A column says what ran where it ran: SQLite in memory, the servers of Postgres, MySQL and MariaDB in containers, DynamoDB Local rather than DynamoDB, workerd rather than the Cloudflare network, Lambda handlers over events rather than on Lambda, and for the browser a bundle that builds, not one that runs. A provider and a runtime are checked separately: a pair is not claimed.
 
@@ -83,7 +84,7 @@ Why something is not offered:
 | Feature | Bun | Node | Workers (workerd) | Lambda (on events, not on Lambda) | Browser (bundles, not run) |
 | --- | --- | --- | --- | --- | --- |
 | Properties, records and entities | [holds](../src/core/record/record.test.ts) | [holds](../scripts/smoke.mjs) | not run | not run | [holds](../tests/bundle-size/bundle-size.test.ts) |
-| Password hashing with argon2 | [holds](../src/std/runtime.test.ts) | [holds](../scripts/smoke.mjs) | not run | not run | not run |
+| Password hashing with argon2 | [holds](../src/std/runtime.test.ts) | [holds](../scripts/smoke.mjs) on Node 24.21 | not run | not run | not run |
 | Steps | [holds](../src/core/steps-engine/steps-engine.test.ts) | [holds](../scripts/smoke.mjs) | not run | not run | [holds](../tests/bundle-size/bundle-size.test.ts) |
 | The client entry, `@afora/core/client` | [holds](../src/core/client/client.test.ts) | [holds](../scripts/smoke.mjs) | not run | not run | [holds](../tests/bundle-size/bundle-size.test.ts) |
 | An application that answers requests | [holds](../packages/hono/tests/contract.test.ts) | [holds](../scripts/smoke.mjs) | [holds](../packages/workers/tests/workerd/worker.test.ts) | [holds](../packages/lambda/tests/handler.test.ts) | not run |

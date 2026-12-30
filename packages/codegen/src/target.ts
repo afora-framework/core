@@ -10,7 +10,7 @@ import { isInside } from "./boundary";
 import { deriveSpec } from "./derive";
 import { directDependencies, readJson } from "./discover";
 import { everyStepOf } from "./nested-steps";
-import { issue } from "./scope";
+import { issue, type Scope, scopeOf } from "./scope";
 import type {
 	CodegenOptions,
 	ResolvedSpec,
@@ -23,6 +23,7 @@ import {
 	SUPPORT_ROWS,
 	type SupportCell,
 } from "./support-data";
+import { uniqueKeysOf } from "./unique-keys";
 
 /** The targets of afora itself. */
 export const TARGETS: readonly string[] = [
@@ -215,29 +216,26 @@ function operatorsOf(value: unknown, found: Set<string>): void {
 	}
 }
 
-/** The unique fields of the entity of a repository. */
-function uniqueKeysOf(spec: Json, repository: string): Set<string> {
-	const held = (section: string, name: unknown): Json => {
-		const all = spec[section];
-		const one = isObject(all) && typeof name === "string" ? all[name] : {};
-		return isObject(one) ? one : {};
-	};
-	const entity = held("entities", held("repositories", repository).entity);
-	const fields = isObject(entity.fields) ? entity.fields : {};
-	return new Set(
-		Object.entries(fields).flatMap(([name, field]) =>
-			isObject(field) && field.unique !== undefined ? [name] : [],
-		),
-	);
+/** The unique keys of the entity of a repository, as generation reads them. */
+function uniqueKeys(scope: Scope, spec: Json, repository: string): Set<string> {
+	const all = spec.repositories;
+	const one = isObject(all) ? all[repository] : undefined;
+	const name = isObject(one) ? one.entity : undefined;
+	const entity = typeof name === "string" ? scope.decls.get(name) : undefined;
+	return entity ? uniqueKeysOf(entity, scope) : new Set();
 }
 
 /** Where a spec declares what each row is about: the first place of each. */
-function declaredOf(input: unknown): Map<string, Path> {
+function declaredOf(
+	input: unknown,
+	extended: Readonly<Record<string, ResolvedSpec>>,
+): Map<string, Path> {
 	const found = new Map<string, Path>();
 	const add = (row: string, path: Path) => {
 		if (!found.has(row)) found.set(row, path);
 	};
 	if (!isObject(input)) return found;
+	const scope = scopeOf(input, extended, []);
 	for (const [key, rows] of [
 		["delivery", ["delivery"]],
 		["jobs", ["delivery"]],
@@ -338,7 +336,7 @@ function declaredOf(input: unknown): Map<string, Path> {
 			}
 			const stored = step.patch ?? step.patchMany;
 			if (typeof stored === "string" && isObject(step.set)) {
-				const unique = uniqueKeysOf(input, stored);
+				const unique = uniqueKeys(scope, input, stored);
 				if (Object.keys(step.set).some((key) => unique.has(key))) {
 					add("patch-unique", [...at, "set"]);
 				}
@@ -378,6 +376,7 @@ export function targetsOf(
 	// The actions a repository does not list are those generation derives.
 	const declared = declaredOf(
 		deriveSpec(spec as Spec, from.extended, from.options).spec,
+		from.extended ?? {},
 	);
 	const runtimeOnly = new Set(
 		[

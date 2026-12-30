@@ -6,6 +6,7 @@ import {
 	cellOf,
 	comparable,
 	digestOf,
+	heldOn,
 	junitCases,
 	kitPaths,
 	mergedCases,
@@ -129,6 +130,18 @@ describe("gen-support", () => {
 		expect(comparable("bun", { passwords: "holds" })).toEqual({
 			passwords: "holds",
 		});
+	});
+
+	it("a result kept from a newer Node keeps the version and the code it ran on (#692)", () => {
+		const old = heldOn("node", { passwords: "holds" }, undefined, "a", "24.21");
+		const kept = heldOn("node", {}, old, "b", "22.23");
+		expect(kept.on).toEqual({ passwords: { node: "24.21", source: "a" } });
+		expect(render({ node: kept }, { node: "b" }).block).toContain(
+			"[holds](../scripts/smoke.mjs) on Node 24.21 (stale)",
+		);
+		expect(render({ node: old }, { node: "a" }).block).toContain(
+			"[holds](../scripts/smoke.mjs) on Node 24.21 |",
+		);
 	});
 
 	it("the page says which kits have no row (#692)", () => {

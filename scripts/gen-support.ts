@@ -57,8 +57,42 @@ export interface Kept {
 	/** Of the code that gave the result. */
 	readonly source: string;
 	readonly cases: Readonly<Record<string, CaseState>>;
+	/** For a row of {@link VERSIONED}: the Node and the code that ran it. */
+	readonly on?: Readonly<Record<string, { node: string; source: string }>>;
 }
 export type Results = Record<string, Kept>;
+
+/**
+ * What to keep of a run. A row this Node cannot run keeps what a newer one
+ * recorded, with the version and the code of that run.
+ */
+export function heldOn(
+	column: string,
+	cases: Kept["cases"],
+	previous: Kept | undefined,
+	source: string,
+	node: string,
+): Kept {
+	const kept = { ...cases };
+	const on: Record<string, { node: string; source: string }> = {};
+	for (const id of VERSIONED[column] ?? []) {
+		if (kept[id]) {
+			on[id] = { node, source };
+			continue;
+		}
+		const held = previous?.cases[id];
+		const ran = previous?.on?.[id];
+		if (held && ran) {
+			kept[id] = held;
+			on[id] = ran;
+		}
+	}
+	return {
+		source,
+		cases: kept,
+		...(Object.keys(on).length > 0 ? { on } : {}),
+	};
+}
 
 /** Every case the kits register, whatever a provider takes. */
 export function kitPaths(): string[] {
@@ -340,7 +374,11 @@ export function render(
 						? { state: "fails" }
 						: { state: "not run" };
 			tell(id, one.id, cell, file);
-			return file === "" ? "not run" : text(id, cell, file);
+			if (file === "") return "not run";
+			const ran = results[id]?.on?.[one.id];
+			if (!ran || cell.state === "not run") return text(id, cell, file);
+			const old = ran.source === sources[id] ? "" : " (stale)";
+			return `${text(id, cell, file).replace(" (stale)", "")} on Node ${ran.node}${old}`;
 		}),
 	]);
 
@@ -661,6 +699,13 @@ async function runRuntimes(folder: string): Promise<Ran> {
 	return { cases: found, problems };
 }
 
+/** The major and minor of the `node` that runs the smoke check. */
+const nodeVersion = () =>
+	Bun.spawnSync(["node", "--version"])
+		.stdout.toString()
+		.trim()
+		.replace(/^v(\d+\.\d+).*$/, "$1");
+
 async function main(argv: readonly string[]): Promise<number> {
 	const flags = new Set(argv);
 	const [check, all] = [flags.has("--check"), flags.has("--all")];
@@ -701,18 +746,18 @@ async function main(argv: readonly string[]): Promise<number> {
 				...kits.cases,
 				...runtimes.cases,
 			})) {
-				const kept: Record<string, CaseState> = { ...cases };
 				if (Object.keys(cases).length === 0) {
 					problems.push(`${column} was asked and no case of it ran.`);
 					continue;
 				}
 				problems.push(...failuresOf(column, cases));
-				// What this Node cannot run keeps what a newer one recorded.
-				for (const id of VERSIONED[column] ?? []) {
-					const held = results[column]?.cases[id];
-					if (held && !kept[id]) kept[id] = held;
-				}
-				next[column] = { source: sources[column] as string, cases: kept };
+				next[column] = heldOn(
+					column,
+					cases,
+					results[column],
+					sources[column] as string,
+					VERSIONED[column] ? nodeVersion() : "",
+				);
 			}
 		} finally {
 			rmSync(folder, { recursive: true, force: true });
