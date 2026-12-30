@@ -25,6 +25,8 @@ A paid newsletter in one [`afora.json`](afora.json): writers publish editions, r
 4. The record's event runs `activate` or `reconcile`, which apply it and mark the event handled, unless the membership changed since the gateway was asked (it is asked again) or the paid plan is not in the catalog.
 5. Every minute, `requeueEvents` queues step 2 again for each event that is still not handled after an hour.
 
+An `active` membership whose subscription the gateway reports as `past_due` or `incomplete` goes to `grace` for seven days: `incomplete` is how a [paused one is reported](../../docs/payments.md). Only an answer about the subscription the membership holds counts. `closeLapsed` ends it when the grace is over, and an `active` answer brings it back before that. A first subscription still `incomplete`, such as a checkout that was not finished, gives no grace and activates nothing.
+
 ## Run it
 
 From the root of a fresh clone:
@@ -83,7 +85,7 @@ The rest is wiring: [`database.ts`](src/database.ts) and [`schema.ts`](src/schem
 No test waits on real time: the clock is `manualClock`, and queued work runs when the test drains it.
 
 - `src/domain` equals what `afora.json` generates (no drift).
-- Eleven invariants ([`invariants.ts`](invariants.ts)), in memory and on SQLite:
+- Twelve invariants ([`invariants.ts`](invariants.ts)), in memory and on SQLite:
 
   | Invariant    | What it says                                                                        | Its careless variant                                                             |
   | ------------ | ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
@@ -98,6 +100,7 @@ No test waits on real time: the clock is `manualClock`, and queued work runs whe
   | `kept`       | A paid event is applied once, after any outage or dead job.                         | A schedule that queues no event again.                                           |
   | `found`      | A cancellation that no event told is found after the period.                        | A check that asks the gateway only about memberships in grace.                   |
   | `paying`     | An answer that says `active` never ends a membership.                               | A gateway adapter that calls a plan it does not know unpaid.                     |
+  | `unpaid`     | A subscription that is no longer paid ends after the grace.                         | A gateway adapter that calls a paused subscription paid.                         |
 
   [`variants.ts`](variants.ts) holds the careless variants, and a test asks each one to fail its invariant.
 - The webhook (bad signature, stale time, changed body, the same event twice), the states of a membership, the grace job, the schedule, the mail, the outbox, the recovery from outages, dead jobs and lost events, the store and the server, each in a `*.test.ts` of its own.
@@ -157,6 +160,7 @@ The lines to watch, those of a payment that did not activate its membership amon
 | `membership-plan-unknown` | The gateway says a plan is paid that the catalog does not have. It is asked again every hour. | Add the plan with `POST /api/plans`, with that `gatewayPlanId`. It is applied within the hour. |
 | `delivery-failed`, then `delivery-dead` | A job failed, was tried 10 times over about 85 minutes, and was given up on. The reading of an event is queued again an hour later. | Read its `error` and `target`, mend the cause, then `app.deliveries.retry(id)` with the `id` of the line. |
 | `membership-event-subscription-unknown`, `membership-subscription-unknown` | The gateway does not know the subscription, as the memory gateway after a restart. An event is asked about every hour, with no end. | Find the subscription at the gateway. If it is gone, refund there what was paid. |
+| `membership-other-subscription-ignored` | The gateway answered about a subscription other than the one the membership holds, as after a reader paid twice. It was not applied. | Look at both at the gateway; cancel and refund the extra one. |
 | `membership-event-dropped` | The event names no membership of this application (`reason`), and is marked handled: it is not asked about again. | Find the event by `eventId` at the gateway and its payer; send it again, or refund. |
 | `membership-answer-changed` | Two answers of the gateway disagreed about whose subscription it is. It is asked again in an hour. | Nothing, unless it repeats. |
 | `webhook-refused` | A webhook was refused, with its status: a signature that does not match, or a body it cannot read. | Check `PAYMENTS_WEBHOOK_SECRET`; the gateway sends it again. |

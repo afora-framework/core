@@ -127,7 +127,7 @@ An application stops at start when it gives `smtpMail` an option it does not tak
 
 ### Reference application
 
-- [`examples/memberships`](examples/memberships/README.md): a paid newsletter in one `afora.json`, with payments by webhook, jobs, schedules, subscriptions, the outbox and mail, eleven invariants in memory and on SQLite, and what it does not do (#344).
+- [`examples/memberships`](examples/memberships/README.md): a paid newsletter in one `afora.json`, with payments by webhook, jobs, schedules, subscriptions, the outbox and mail, twelve invariants in memory and on SQLite, and what it does not do (#344).
 - **The memberships example is run under load:** `bun run load` checks that nothing is lost or done twice and holds budgets for held connections, delivery delay, stop, memory and the cost against three routes written by hand. It runs short in the CI and 30 minutes a week. The example also runs on Postgres. See [Under load](examples/memberships/README.md#under-load) (#694).
 - **It runs in a container, on a local Docker:** an image and a `compose.yaml` with Postgres, `GET /health` and `GET /ready`, a stop on SIGTERM that answers the open requests, a script that replaces the running version and notes the upgrade, and a status page made from its traces with no personal data. It is not deployed anywhere (#693).
 
