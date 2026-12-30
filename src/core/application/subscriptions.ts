@@ -37,6 +37,7 @@ import { isMarked } from "../record/marks";
 import { sensitiveKeysOf } from "../record/mask";
 import { isRepository } from "../repository/repository";
 import { findState, type RepositoryState } from "../repository/state";
+import { isReport } from "../use-case/origin";
 import { CallerSpanKey, CurrentDeliveryKey } from "../use-case/scope";
 import { isStepOf } from "../use-case/steps/kind";
 import { everyStep } from "../use-case/steps/nested";
@@ -781,7 +782,11 @@ function entitiesRaisedBy(command: AnyCommand): ReadonlySet<object> {
 		seen.add(UseCase);
 		const steps = interpretedStepsOf(UseCase);
 		const every = everyStep(steps ?? []).map(([, step]) => step);
-		const reads = steps !== undefined && every.every(isOneOf(READING_STEPS));
+		// The `run` of a report is given no repository: its steps say what it does.
+		const allowed = isReport(UseCase)
+			? [...READING_STEPS, "run"]
+			: READING_STEPS;
+		const reads = steps !== undefined && every.every(isOneOf(allowed));
 		for (const step of every) {
 			if (Object.hasOwn(step, "build")) found.add(step.build as object);
 		}

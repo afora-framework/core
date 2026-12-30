@@ -647,6 +647,16 @@ function typeOfRead(
 				...Object.fromEntries(
 					Object.entries(step.include).map(([name, options]) => {
 						const child = entityOf(name, context);
+						if (isObject(options) && options.give !== undefined) {
+							// Without "by": a sum of no child may have no value.
+							const rows = typeOfAggregate(
+								{ give: options.give },
+								child,
+								context.scope,
+							);
+							const { list: _, ...row } = rows;
+							return [name, row];
+						}
 						return [
 							name,
 							isObject(options) && options.count === true

@@ -131,6 +131,12 @@ const posts = () =>
 		deletion: "soft",
 		provider: inMemoryProvider(),
 	}) as unknown as AnyRepository;
+const counted = () =>
+	repositoryOf({
+		entity: Post,
+		actions: ["aggregate"],
+		provider: inMemoryProvider(),
+	}) as unknown as AnyRepository;
 const filed = () =>
 	repositoryOf({
 		entity: Post,
@@ -308,6 +314,7 @@ const settings: Record<
 	get: { target: posts, options: [{}, { name: "ReadPost" }] },
 	list: { target: posts },
 	search: { target: searched, options: [{ excerpts: true }] },
+	report: { target: counted, options: [{ give: { posts: "count" } }] },
 	export: {
 		target: filed,
 		options: [{ columns: ["title"] }, { columns: ["title"], format: "jsonl" }],

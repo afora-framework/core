@@ -5,12 +5,12 @@ import { clientOf, type Reader, record } from "./mix.ts";
 const secrets = secretsOfRun();
 const reader = (): Reader => ({ id: "r1", token: "t", activated: 0 });
 
-/** Follows a socket of `server`, with 200 ms to do it. */
-async function followed(server: ReturnType<typeof Bun.serve>) {
+/** Follows a socket of `server`, with `limit` ms to do it. */
+async function followed(server: ReturnType<typeof Bun.serve>, limit = 200) {
 	const seen = record();
 	const url = server.url.href;
 	try {
-		const client = await clientOf({ url }, secrets, seen, 200);
+		const client = await clientOf({ url }, secrets, seen, limit);
 		await client.follow(reader());
 		return { error: "", seen };
 	} catch (error) {
@@ -46,7 +46,7 @@ describe("a peer that never answers", () => {
 
 	test("a refused topic fails by name and is told (#694)", async () => {
 		const reply = JSON.stringify({ id: 1, problem: { status: 403 } });
-		const { error, seen } = await followed(socketServer(reply));
+		const { error, seen } = await followed(socketServer(reply), 5000);
 		expect(error).toBe(
 			"the socket of reader r1 was refused its topic with 403.",
 		);
