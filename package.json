@@ -123,6 +123,7 @@
 		"test:store-example": "cd examples/store && bun install && bun test",
 		"test:chat-example": "cd examples/chat && bun install && bun test",
 		"test:memberships": "cd examples/memberships && bun install && bun check && bun test",
+		"load:memberships": "cd examples/memberships && bun install && bun run load",
 		"test:agent-built": "cd examples/agent-built && bun install && bun check && bun test",
 		"eval:agent-built": "cd examples/agent-built && bun install && bun run eval:all",
 		"setup": "bun install --frozen-lockfile && bun test",

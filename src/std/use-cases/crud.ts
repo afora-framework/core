@@ -24,6 +24,7 @@ import { ownInputOf, withSecretKeys } from "../../core/record/mask";
 import { hasPlugin } from "../../core/record/plugin";
 import type { Condition } from "../../core/repository/conditions";
 import { ShowsCurrent } from "../../core/repository/current";
+import { RepositoryUniqueViolation } from "../../core/repository/exceptions";
 import { planQuery } from "../../core/repository/plan";
 import { entityClassesOf } from "../../core/repository/references";
 import { inspectRepository } from "../../core/repository/state";
@@ -216,6 +217,16 @@ export function createCompilation(
 	const steps: Step[] = [];
 	const inputKeys: string[] = [];
 	const used = new Set<AnyExceptionClass>([...errors, ...hooks.throws]);
+	// The exception of a repeated unique key, when the options name one.
+	const conflict =
+		verb === "Create"
+			? errorOf(target, options, "conflict", RepositoryUniqueViolation)
+			: RepositoryUniqueViolation;
+	const caught =
+		conflict === RepositoryUniqueViolation
+			? {}
+			: { catch: { RepositoryUniqueViolation: conflict } };
+	if (conflict !== RepositoryUniqueViolation) used.add(conflict);
 	const take = (key: string, field: BlueprintField): void => {
 		if (Object.hasOwn(input, key)) {
 			target.unavailable(`two keys of the entity take the input "${key}"`);
@@ -398,7 +409,7 @@ export function createCompilation(
 					}
 				: { build: target.entity, values, as: "built" },
 			...checkHeld,
-			{ create: "repository", value: "$built", as: "item" },
+			{ create: "repository", value: "$built", as: "item", ...caught },
 			...made.after,
 			...hooks.after("$item"),
 			{ return: { [asOf(target, options)]: "$item", ...made.returned } },
@@ -528,16 +539,16 @@ function indexOf(
 }
 
 /**
- * What a listing matches, by the options `owner`, `where`, `filter`,
- * `search` and `orderBy`, checked: that of `list` and of `export`, so that an
- * export gives no row its listing would not.
+ * The keys of the option `where`, each one the input matches by equality,
+ * checked: that of the listings and of `report`. `check` refuses what only
+ * its caller does.
  */
-export function listingOf(
+export function matchedKeys(
 	target: UseCaseTargetInfo,
 	options: Options,
-	verb: string,
+	owner: Owner | undefined,
+	check?: (plan: UseCaseFieldPlan) => void,
 ) {
-	const owner = ownerOf(target, options);
 	const filters = keysOf(target, options, "where");
 	const filtered = new Set<string>();
 	for (const plan of filters) {
@@ -569,12 +580,29 @@ export function listingOf(
 				`where "${plan.key}" is the key of the scope of the repository, which every read already matches`,
 			);
 		}
+		check?.(plan);
+	}
+	return { filters, filtered };
+}
+
+/**
+ * What a listing matches, by the options `owner`, `where`, `filter`,
+ * `search` and `orderBy`, checked: that of `list` and of `export`, so that an
+ * export gives no row its listing would not.
+ */
+export function listingOf(
+	target: UseCaseTargetInfo,
+	options: Options,
+	verb: string,
+) {
+	const owner = ownerOf(target, options);
+	const { filters, filtered } = matchedKeys(target, options, owner, (plan) => {
 		if (plan.key === "limit" || plan.key === "offset") {
 			target.unavailable(
 				`where "${plan.key}" would take the input of the page`,
 			);
 		}
-	}
+	});
 	const meta = metaOf(target, options, verb);
 	const optional = listFiltersOf(
 		target,

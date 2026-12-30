@@ -139,6 +139,7 @@ When the entity has [formulas](formulas.md), the result also has their use cases
 | `get`                  | `findById`                                                     |                   | `{ id }`                                                                                    | `{ <as>: entity }`                |
 | `list`                 | `findPage`                                                     |                   | `{ limit?, offset? }`, `limit` from 0 to `maxLimit` (100), `offset` from 0                  | `{ items, total, limit, offset }` |
 | `search`               | `search`, and an index with `search`                           |                   | `{ q, limit?, offset? }`, as `list`                                                         | `{ items, total, limit, offset }` |
+| `report`               | `aggregate`                                                    |                   | the keys of `where` and `filter`, see [Report](#report)                                     | `{ items }`, a group each         |
 | `update`               | `findById`, `update`                                           |                   | `{ id }` and each change key that is not sensitive, optional; `null` clears an optional key | `{ <as>: entity }`                |
 | `delete`               | `findById`, `delete`                                           |                   | `{ id }`                                                                                    | `{ <as>: entity }`, deleted       |
 | `restore`              | `restore` (so `deletion: "soft"`); `exists` too with `owner`   |                   | `{ id }`                                                                                    | `{ <as>: entity }`, alive         |
@@ -290,7 +291,7 @@ A use case whose repository lacks an action, or whose entity lacks a record plug
 | `description`, `tags`, `deprecated`                             | all                                                                           | the metadata of the use case                                                                                                                                                                                  |
 | `limits: [{ max, per, window }]`                                | all                                                                           | experimental: a 429 past `max` calls in the `window`, see [Limiting calls](auth.md#limiting-calls)                                                                                                            |
 | `attempts: { max, window, by }`                                 | `login`, `emailLinkStart`, `passwordResetStart`, `emailVerifyStart`, `changeEmail`, `emailVerifyFinish` with `code`, `oauthLinkStart` (`{ max, window }`) | experimental: a 429 past `max` attempts in the `window`, by email, by a context key or both, see [Limiting attempts](auth.md#limiting-attempts)                                                               |
-| `errors: { notFound, conflict, invalid, owner }`                | all                                                                           | exception classes thrown in place of `UseCaseEntityNotFound` (404), `UseCaseEntityConflict` (409, `register`), `UseCaseInvalidCredentials` (401, `login`, `changePassword`); `owner` is `notFound` by default |
+| `errors: { notFound, conflict, invalid, owner }`                | all                                                                           | exception classes thrown in place of `UseCaseEntityNotFound` (404), `UseCaseEntityConflict` (409, `register`), `RepositoryUniqueViolation` (409, `create` and `teamCreate`; a row of `import` is told in its report, whatever `conflict` says), `UseCaseInvalidCredentials` (401, `login`, `changePassword`); `owner` is `notFound` by default |
 | `as`                                                            | all but `list`                                                                | the response key that holds the entity, typed: `{ as: "post" }` gives `{ post }`                                                                                                                              |
 | `owner: { key?, context }`                                      | all but `login`, `refresh`; `logout` with `token.versionFrom` and `key: "id"` | the caller owns the entity, see below; `key: "id"` for an entity that is the caller (not for `create`, `register`)                                                                                            |
 | `entity: Entity` | `auditOf` | experimental: the entity whose history it gives, see [Audit log](audit.md#reading-it) |
@@ -610,6 +611,56 @@ No index serves a search: it reads every entity that `where` and `owner` leave, 
 `ctx.search(Articles)` (experimental) needs a repository with the action `search` and an index with [`search`](repositories.md#full-text-search), which the formula [`searchable`](formulas.md#searchable) declares. It takes `{ q, limit?, offset? }`, `q` with at most 200 characters, and answers `{ items, total, limit, offset }`, the best answers first. Its options are `owner`, which keeps it to what the caller owns, `maxLimit` (100 by default), and `excerpts: true`, which adds `excerpts`. For another condition, write a use case that calls `search` of the repository.
 
 It is not the option [`search`](#search) of `list`, which finds a part of a word in rows it reads one by one, in the order you ask.
+
+## Report
+
+`ctx.report(Orders, options)` (experimental) gives what [`aggregate`](repositories.md#aggregate) gives of the entities the caller may list: `{ items }`, each a group with what it is grouped by and what `give` asks of it. The repository needs the action `aggregate`.
+
+```ts
+import { blueprintOf, commandOf, entityOf, repositoryOf } from "@afora/core";
+
+class Sale extends entityOf(
+	blueprintOf((ctx) => ({
+		shop: ctx.id,
+		status: ctx.enumOf(["open", "paid"]),
+		total: ctx.money({ currency: "BRL" }),
+		paidAt: ctx.dateTime,
+	})),
+) {}
+const Sales = repositoryOf({ entity: Sale, actions: ["create", "aggregate"] });
+
+commandOf({
+	name: "Sales",
+	useCases: (ctx) => ({
+		byMonth: ctx.report(Sales, {
+			access: { scopes: ["sales:read"] }, // without it or an `owner`, anyone reads any shop's revenue
+			where: ["shop"],
+			filter: ["status", { key: "paidAt", range: true }],
+			by: [{ key: "paidAt", every: "month" }],
+			give: { orders: "count", revenue: { sum: "total" } },
+			route: { method: "get", path: "/shops/{shop}/sales" },
+		}),
+	}),
+});
+// { items: [{ paidAt: "2027-01", orders: 12, revenue: 184000 }] }
+```
+
+| Option            | Does                                                                                    |
+| ----------------- | --------------------------------------------------------------------------------------- |
+| `give`            | what to give of each group, required, as in `aggregate`                                 |
+| `by`              | the groups, none by default: without it there is one item, also when nothing matches    |
+| `maxGroups`       | the most groups, 1,000 by default and 10,000 at most                                    |
+| `owner`           | only the entities of the caller, as for `list`                                          |
+| `where`, `filter` | the keys of the input that narrow what is counted, as for [`list`](#list-by-a-key)      |
+
+- `by`, `give` and `maxGroups` are fixed by the declaration: the input takes none of them.
+- The name is `Report<Entity>`, and there is no default route. `route`, `access` and the other meta options are those of `list`. It takes no `search`, `orderBy` nor `limit`, and `resourceOf` does not serve it.
+- Tenant, soft delete and expiry are those of the repository. The owner is matched last, so no filter replaces it.
+- A key that is sensitive or encrypted is refused in `by`, `give`, `where` and `filter` when the use case is declared (`UseCaseUnavailable`), with everything else `aggregate` refuses.
+- More groups than `maxGroups`, or two currencies in one sum, throw `InvalidRepositoryQuery`: nothing is cut. A `filter` of the caller can lead to it, and the answer is then an error of the server: bound it, with a required `where` key, a coarser period in `by`, and `{ currency: key }` in `by` for money in more than one currency.
+- No group has a minimum size. See [Known limits](limits.md#queries-and-repositories) before you publish one.
+
+In `afora.json` it is `"generic": "report"` with the same `options`.
 
 ## Files: export and import
 
