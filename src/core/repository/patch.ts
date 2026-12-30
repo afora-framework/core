@@ -20,6 +20,7 @@ import type {
 	RepositoryContext,
 	RepositoryData,
 } from "./types/repository.interface";
+import { holdsHalfPair } from "./values";
 
 /** The members of an entity class that run on a change, or decide what one is. */
 const OWN_CHANGES = ["onSet", "onSetAll", "set", "change"];
@@ -225,6 +226,14 @@ export function patchSetOf(
 		}
 		const result = parseField(field, value, [key], source, true);
 		if (result.issues) issues.push(...result.issues);
+		else if (holdsHalfPair(result.value)) {
+			issues.push({
+				code: "invalid_value",
+				path: [key],
+				message: "Expected a text without half a surrogate pair.",
+				source,
+			});
+		}
 		// A property may give no value for one it takes, such as a blank text.
 		else if (result.value === undefined) clear.push(key);
 		else set[key] = recordFieldDataOf(field, result.value, REFERENCES);

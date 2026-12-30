@@ -590,9 +590,10 @@ function mappingOfTable(
 }
 
 function columnOf(mapping: Mapping, key: string): Column {
-	const column = mapping.columns[key];
-	if (!column) badQuery(`"${key}" is not a column of the table.`);
-	return column;
+	const column = Object.hasOwn(mapping.columns, key)
+		? mapping.columns[key]
+		: undefined;
+	return column ?? badQuery(`"${key}" is not a column of the table.`);
 }
 
 /** The language of a localized field `key` reads, if it reads one. */
@@ -605,7 +606,9 @@ const languageOf = (
 
 /** What a read of the column of `key` selects. */
 const selected = (mapping: Mapping, key: string): Column | SQL =>
-	mapping.selection[key] ?? columnOf(mapping, key);
+	(Object.hasOwn(mapping.selection, key)
+		? mapping.selection[key]
+		: undefined) ?? columnOf(mapping, key);
 
 const isMissing = (value: unknown): value is null | undefined =>
 	value === undefined || value === null;

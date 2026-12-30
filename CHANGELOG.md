@@ -7,6 +7,9 @@
 - **A `restore` of a row the entity rejects, or that misses a relation, writes nothing:** it throws `InvalidRepositoryData` as before, and the row stays deleted. It was written alive first (#913).
 - **`EntityLifecycleCycle` has one more member, `"onRestore"`:** a `switch` or a `Record` over it has one more case (#913).
 - **The formula `retrievable` of `@afora/rag` is 1.1.0** and raises `retrievableRestored`. A command whose `publishEvents` has no `events` filter publishes it, and a live route of the entity follows its topic. In `afora.json`, `afora check` reports the new version and `afora upgrade-formula retrievable` records it (#913).
+- **`applicationOf` refuses a filter of a `presentation` that no repository of its entity can serve** (each with `scans: "reject"`), with `InvalidApplicationDeclaration` and the message `validateSpec` already gave. It was accepted in code (#893).
+- **On `inMemoryProvider`, a call that waits for the transaction it was made from is refused** with `InvalidRepositoryDeclaration` once that transaction has done nothing for 5 seconds, as on SQLite, awaited or not: a write made that way and not awaited, which ran after a transaction that stayed idle that long, is now not made. It never ended when awaited (#893).
+- **A text with half a surrogate pair is refused** when a repository writes it (`InvalidRepositoryQuery`; `InvalidRepositoryPatch` and `InvalidRepositoryIncrement` for `patch` and `increment`) and in a `where`: SQL stored another character in its place. An output answers 400, `import` tells it as an issue of its row, and a chat answer cut on one is kept with U+FFFD (#893).
 - **Breaking. `delivery.queues` is removed:** the top level `queues` is the one place where a queue is declared (experimental). An application that gives it is refused on load, and an `afora.json` that has it is invalid (`unknown_key`). `app.describe().delivery.queues` is gone (read `describe().queues`), and so is `DeliverySpec.queues` of `@afora/codegen` (use `Spec.queues`). `DeliveryQueueSettings` is no longer exported: `QueueSettings` takes its place (#670).
 - **Breaking. `TracedDelivery` and `tracedDeliveriesOf` are removed:** `Delivery` has the optional key `trace` (experimental), so **a delivery table on SQL needs the column before the new version runs** (#670).
 - **The standard `create` and `teamCreate` obey `errors.conflict`:** a repeated unique key throws that exception, where it was accepted and `RepositoryUniqueViolation` was thrown. The report of `import` is unchanged.
@@ -21,6 +24,9 @@
 - **An include takes `give`,** experimental: sums, counts and more of the children of each entity, in one query, also in a `find` step (#663).
 - **A `find` step whose include has `count` and another key type-checks with `bun check`:** a reference to it was refused (#663).
 - **`onRestore`, a new lifecycle option of an entity,** experimental: queued when the `restore` of a repository has written the row, not `onUpdate`. It is in `describe()`, in the events a formula gives, in subscriptions and in `afora.json` (#913).
+- **`app.start` names the missing variables also when the error of an environment wraps `InvalidEnvironment`** (#893).
+- **`@afora/drizzle` refuses a key named as a member of every object, such as `constructor`,** as a column the table does not have (#893).
+- **A renamed key takes its folded text with it on SQLite and Postgres,** or the column is dropped when the new key declares none. `app.migrate` left the old column, with its text, in the table (#893).
 
 ### Use cases
 

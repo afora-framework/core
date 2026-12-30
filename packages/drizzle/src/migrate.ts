@@ -166,9 +166,10 @@ interface MigrationInput {
 	readonly existing: readonly string[];
 	/** Their SQL types, by the name as compared, where a unique key depends on it. */
 	readonly types?: ReadonlyMap<string, string>;
-	/** The column and the index of the folded text the table declares for `key`. */
+	/** The column and the index of the text of `key` that is kept, as the table declares them. */
 	readonly copyOf?: (
 		key: string,
+		what?: (typeof KEPT)[number],
 	) => { readonly column: string; readonly index: string } | undefined;
 	readonly plan: MigrationPlan;
 	/** The key of the scope of the repository, whose column makes each unique key unique within a tenant. */
@@ -532,6 +533,54 @@ function migrationOf(input: MigrationInput): Migration {
 			}`,
 		);
 	};
+	/** Drops the indexes over `columns` that are not unique, and `named`: SQLite drops no column an index is on. */
+	const dropIndexes = (
+		columns: readonly string[],
+		named: readonly string[],
+	) => {
+		if (engine.dropsIndexesOfColumn) return;
+		const over = input.indexes.filter(
+			(index) =>
+				index.kind === "index" &&
+				!index.unique &&
+				index.columns.some((each) => each && columns.includes(each)),
+		);
+		for (const index of new Set([...named, ...over.map((each) => each.name)]))
+			statements.push(`DROP INDEX IF EXISTS ${quote(index)};`);
+	};
+	/**
+	 * The text kept of the column `source`, renamed with its key `from`: it takes
+	 * the name the table declares for `key`, or goes, so that no text is left
+	 * behind. Its index of the rows to fill, named by the key, is made again.
+	 */
+	const moveKept = (source: string, from: string, key: string) => {
+		for (const what of KEPT) {
+			const pending = pendingNameOf(input.table, from, what);
+			const copy = existing.get(fold(`${source}_${what}`));
+			if (
+				copy === undefined ||
+				inUse.has(fold(copy)) ||
+				!input.indexes.some((index) => fold(index.name) === fold(pending))
+			)
+				continue;
+			const next = input.copyOf?.(key, what)?.column;
+			if (next === undefined || existing.has(fold(next))) {
+				dropIndexes([copy], [pending]);
+				statements.push(`ALTER TABLE ${table} DROP COLUMN ${quote(copy)};`);
+				copies.columns.set(copy, undefined);
+			} else {
+				statements.push(
+					`DROP INDEX IF EXISTS ${quote(pending)};`,
+					`ALTER TABLE ${table} RENAME COLUMN ${quote(copy)} TO ${quote(next)};`,
+				);
+				existing.set(fold(next), next);
+				copies.columns.set(copy, next);
+			}
+			// Made again under the name of the new key.
+			copies.indexes.set(pending, undefined);
+			existing.delete(fold(copy));
+		}
+	};
 	/** The unique keys to add, after the changes that may add their columns. */
 	const added = new Set<string>();
 	const add = (key: string) => {
@@ -633,6 +682,7 @@ function migrationOf(input: MigrationInput): Migration {
 					existing.set(fold(to), to);
 					renamed.set(fold(to), source);
 					uniques.rename(source, to);
+					moveKept(source, from, key);
 					break;
 				}
 				const missing = formerNamesOf(from)
@@ -694,19 +744,10 @@ function migrationOf(input: MigrationInput): Migration {
 						for (const column of all) existing.delete(fold(column));
 						break;
 					}
-					if (!engine.dropsIndexesOfColumn) {
-						const over = input.indexes.filter(
-							(index) =>
-								index.kind === "index" &&
-								!index.unique &&
-								index.columns.some((each) => each && gone.includes(each)),
-						);
-						for (const index of new Set([
-							...kept.map(({ pending }) => pending),
-							...over.map((each) => each.name),
-						]))
-							statements.push(`DROP INDEX IF EXISTS ${quote(index)};`);
-					}
+					dropIndexes(
+						gone,
+						kept.map(({ pending }) => pending),
+					);
 					for (const column of gone) {
 						statements.push(
 							`ALTER TABLE ${table} DROP COLUMN ${quote(column)};`,
@@ -1651,15 +1692,17 @@ function migrateOf(
 		const schema = (context as { readonly schema?: unknown }).schema;
 		const dialect = db.dialect as DdlDialect;
 		const fields = lockedKeysOf(context.entity);
-		const copyOf = (key: string) => {
-			const folded = textOfTable.get(table)?.columns.get(key);
+		const copyOf = (key: string, what: (typeof KEPT)[number] = "folded") => {
+			const property = (what === "folded" ? textOfTable : searchOfTable)
+				.get(table)
+				?.columns.get(key);
 			const column =
-				folded === undefined ? undefined : columnsOf(table)[folded];
+				property === undefined ? undefined : columnsOf(table)[property];
 			return column === undefined
 				? undefined
 				: {
 						column: columnNameOf(column, dialect),
-						index: engine.madeName(pendingNameOf(name, key, "folded")),
+						index: engine.madeName(pendingNameOf(name, key, what)),
 					};
 		};
 		const against = (

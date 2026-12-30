@@ -314,13 +314,13 @@ export function encryptedRowCases(
 			expect((await store.rows())[0]?.doc).toMatch(SEALED);
 
 			// Without the new one, its value would move there in clear.
-			const pending = await v1.all.create({ doc: "two", sec: "s" });
+			const pending = await v1.all.create({ doc: "não é", sec: "s" });
 			expect(await told(v2.all.findById(pending.id))).toContain(
 				'"document" now, which is not in encrypted',
 			);
 			expect((await v2.migrate()).invalid).toHaveLength(1);
 			await v1.all.delete(pending.id);
-			expect(JSON.stringify(await store.rows())).not.toContain("two");
+			expect(JSON.stringify(await store.rows())).not.toContain("não é");
 
 			// Beside an encrypted one, and its encryption key gone.
 			const v3 = clientsOf(

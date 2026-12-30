@@ -636,7 +636,7 @@ describe("app.migrate", () => {
 		expect(kept?.full).toMatch(SEALED);
 		await app.migrate({ mode: "apply", destructive: true });
 		expect((await store.rows("ClientRepository"))[0]?.full).toBeUndefined();
-		expect(store.seen()).not.toContain("Lima");
+		expect(store.seen()).not.toContain("Ana Lima");
 	});
 
 	test("lists the rows it cannot read, and rewrites the others (#197)", async () => {

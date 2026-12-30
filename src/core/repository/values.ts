@@ -33,6 +33,21 @@ export function holdsNul(value: unknown): boolean {
 	);
 }
 
+/**
+ * Whether a text in `value`, at any depth, has half of a surrogate pair by
+ * itself, which SQL stores as another character.
+ */
+export function holdsHalfPair(value: unknown): boolean {
+	if (typeof value === "string") return !value.isWellFormed();
+	if (Array.isArray(value)) return value.some(holdsHalfPair);
+	return (
+		plain(value) &&
+		Object.entries(value).some(
+			([key, held]) => holdsHalfPair(key) || holdsHalfPair(held),
+		)
+	);
+}
+
 /** Structural JSON/data equality without depending on object key insertion order. */
 export function sameValue(a: unknown, b: unknown): boolean {
 	if (a === b) return true;
