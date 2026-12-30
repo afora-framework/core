@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `keyOf` gives `audio/mp4` keys the `.m4a` extension and `audio/flac` keys the `.flac` extension; both types were missing from `MEDIA_EXTENSIONS`, so their keys had no extension (#955).
+
 ## 27.1.0-rc.4 — 2026-12-26
 
 A candidate of 27.1.0, with no changes since 27.1.0-rc.3. See the [root CHANGELOG](../../CHANGELOG.md).
