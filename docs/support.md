@@ -22,6 +22,8 @@ A package outside `@afora/core` publishes its own report: see [Writing a package
 
 <!-- support:start (bun run docs:support writes this block) -->
 
+No row yet for storage, mail, payments and hubs: their contract kits are not recorded, so this page says nothing of what runs there.
+
 ## By provider
 
 | Capability | In memory | SQLite | Postgres | MySQL | DynamoDB |
