@@ -619,6 +619,8 @@ jobs:
           exit 1
       - name: storageContract against s3Storage and MinIO
         run: bun test --cwd packages/storage tests/s3-integration.test.ts
+      # the S3 column of docs/support.md, against the same server
+      - run: bun scripts/gen-support.ts --only storage-s3
 
   mail-smtp:
     # The kit of smtpMail (@afora/mail/smtp, stable) against a real SMTP

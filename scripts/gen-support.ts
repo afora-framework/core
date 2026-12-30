@@ -39,12 +39,14 @@ import {
 import {
 	ADAPTERS,
 	type Cases,
+	NO_ROWS,
 	NOT_OFFERED,
 	PROVIDER_ROWS,
 	type Reason,
 	type Row,
 	RUNTIME_ROWS,
 	RUNTIMES,
+	SERVICES,
 } from "./support-map";
 
 const root = join(import.meta.dir, "..");
@@ -71,6 +73,31 @@ export function kitPaths(): string[] {
 		kit(listing.runner as ContractRunner, () => ({}) as never);
 	}
 	return listing.report().cases.map(({ path }) => path);
+}
+
+const SERVICE_KITS: Readonly<Record<string, (runner: ContractRunner) => void>> =
+	{
+		// `require`, so the root type check does not follow the package.
+		storage: (runner) =>
+			require("../packages/storage/src/contract").storageContract(runner, {
+				name: "listed",
+				create: () => ({}) as never,
+			}),
+	};
+
+/** The kit names its suite after the implementation: the rows do not. */
+const unnamed = (service: string, path: string) =>
+	path.replace(/^service contract(?: \(.*?\))? > /, `${service} contract > `);
+
+/** The cases of the kit of a service. */
+export function servicePaths(service: string): string[] {
+	const listing = recordedRunner({
+		describe: (_, body) => body(),
+		it: () => {},
+		expect: () => ({ toBe: () => {}, toEqual: () => {} }),
+	});
+	SERVICE_KITS[service]?.(listing.runner as ContractRunner);
+	return listing.report().cases.map(({ path }) => unnamed(service, path));
 }
 
 /** The cases of each row; a case in no row and a row with no case are problems. */
@@ -208,14 +235,18 @@ const SOURCES: Readonly<
 	workers: [["src", "packages/workers/src"]],
 	lambda: [["src", "packages/lambda/src"]],
 	browser: [["src", "tests/bundle-size/bundle-size.test.ts"]],
+	"storage-memory": [["src/testing", "packages/storage/src"]],
+	"storage-local": [["src/testing", "packages/storage/src"]],
+	"storage-s3": [["src/testing", "packages/storage/src"]],
 };
 
 /** The image of the server of each column, as the job that reruns it pins it. */
-const SERVERS: Readonly<Record<string, string>> = {
-	postgres: "postgres",
-	mysql: "mysql",
-	mariadb: "mariadb",
-	dynamodb: "amazon/dynamodb-local",
+const SERVERS: Readonly<Record<string, readonly [string, RegExp]>> = {
+	postgres: ["guarantees", /image: postgres:\S+/g],
+	mysql: ["guarantees", /image: mysql:\S+/g],
+	mariadb: ["guarantees", /image: mariadb:\S+/g],
+	dynamodb: ["guarantees", /image: amazon\/dynamodb-local:\S+/g],
+	"storage-s3": ["ci", /MINIO_IMAGE: \S+/g],
 };
 
 function sourceOf(column: string): string {
@@ -227,13 +258,14 @@ function sourceOf(column: string): string {
 		const [name, range] = rangeOf(...dependency);
 		files.push([name, range]);
 	}
-	const image = SERVERS[column];
-	if (image) {
-		const workflow = readFileSync(
-			join(root, ".github/workflows/guarantees.yml"),
-			"utf8",
-		);
-		const used = workflow.match(new RegExp(`image: ${image}:\\S+`, "g")) ?? [];
+	const server = SERVERS[column];
+	if (server) {
+		const [workflow, image] = server;
+		const used =
+			readFileSync(
+				join(root, `.github/workflows/${workflow}.yml`),
+				"utf8",
+			).match(image) ?? [];
 		files.push(["server", [...new Set(used)].join("\n")]);
 	}
 	return digestOf(files);
@@ -344,10 +376,58 @@ export function render(
 		}),
 	]);
 
+	const serviceTables = () =>
+		SERVICES.flatMap((service) => {
+			const { byRow, problems: own } = rowsOf(
+				servicePaths(service.id),
+				service.rows,
+			);
+			problems.push(...own);
+			const rows = service.rows.map(({ id, title, file }) => [
+				title,
+				...service.columns.map((column) => {
+					const declared = service.notOffered[column.id]?.[id];
+					const paths = byRow.get(id) ?? [];
+					const cell = cellOf(paths, results[column.id]?.cases, declared);
+					if ("problem" in cell) {
+						problems.push(`${column.title}, ${id}: ${cell.problem}`);
+						return "";
+					}
+					if (cell.reason) {
+						reasons.set(`${column.id} ${id}`, {
+							...cell.reason,
+							adapter: column.title,
+						});
+					}
+					return text(column.id, cell, file);
+				}),
+			]);
+			const why = service.rows.flatMap(({ id, title }) =>
+				service.columns.flatMap((column) => {
+					const reason = reasons.get(`${column.id} ${id}`);
+					reasons.delete(`${column.id} ${id}`);
+					return reason
+						? [`- ${column.title}, ${title}: ${escaped(reason.reason)}.`]
+						: [];
+				}),
+			);
+			return [
+				"",
+				`### ${service.title}`,
+				"",
+				table(
+					["Capability", ...service.columns.map(({ title }) => title)],
+					rows,
+				),
+				...(why.length > 0 ? ["", ...why.sort()] : []),
+			];
+		});
+	const listed = new Intl.ListFormat("en-GB").format(NO_ROWS);
+
 	const block = [
 		START,
 		"",
-		"No row yet for storage, mail, payments and hubs: their contract kits are not recorded, so this page says nothing of what runs there.",
+		`No row yet for ${listed}: their contract kits are not recorded, so this page says nothing of what runs there.`,
 		"",
 		"## By provider",
 		"",
@@ -368,6 +448,9 @@ export function render(
 		"## By runtime",
 		"",
 		table(["Feature", ...RUNTIMES.map(({ title }) => title)], runtimes),
+		"",
+		"## By service",
+		...serviceTables(),
 		"",
 		END,
 	].join("\n");
@@ -451,6 +534,15 @@ const KIT_RUNS = [
 		],
 		adapters: ["dynamodb"],
 	},
+	{
+		cwd: "packages/storage",
+		files: [
+			"tests/memory.test.ts",
+			"tests/local.test.ts",
+			"tests/s3-integration.test.ts",
+		],
+		adapters: ["storage-memory", "storage-local", "storage-s3"],
+	},
 ] as const;
 
 const NEEDS: Readonly<Record<string, string | undefined>> = {
@@ -460,14 +552,22 @@ const NEEDS: Readonly<Record<string, string | undefined>> = {
 	mysql: "AFORA_MYSQL_URL",
 	mariadb: "AFORA_MARIADB_URL",
 	dynamodb: "DYNAMODB_ENDPOINT",
+	"storage-memory": undefined,
+	"storage-local": undefined,
+	"storage-s3": "STORAGE_INTEGRATION",
 };
+
+/** Run by the job of their package, with its server: `--all` does not ask for them. */
+const ELSEWHERE: ReadonlySet<string> = new Set(["storage-s3"]);
 
 /** The adapters this run can try, and how each of their cases ended. */
 export async function runKits(
 	folder: string,
 	run: typeof spawn = spawn,
+	only = "",
 ): Promise<Ran> {
 	const asked = Object.entries(NEEDS)
+		.filter(([id]) => id.startsWith(only))
 		.filter(([, variable]) => !variable || process.env[variable])
 		.map(([id]) => id);
 	const problems: string[] = [];
@@ -481,7 +581,7 @@ export async function runKits(
 				"--timeout",
 				"180000",
 				"-t",
-				"provider contract|delivery contract|idempotent operations",
+				"provider contract|delivery contract|idempotent operations|service contract",
 				...files,
 			],
 			join(root, cwd),
@@ -500,7 +600,14 @@ export async function runKits(
 			readFileSync(join(folder, file), "utf8"),
 		);
 		if (!adapter) continue;
-		runs.set(adapter, [...(runs.get(adapter) ?? []), cases]);
+		const service = SERVICES.find(({ id }) => adapter.startsWith(`${id}-`));
+		const named = service
+			? (cases as RecordedCase[]).map((one) => ({
+					...one,
+					path: unnamed(service.id, one.path),
+				}))
+			: cases;
+		runs.set(adapter, [...(runs.get(adapter) ?? []), named]);
 	}
 	const cases: Ran["cases"] = {};
 	for (const id of asked) {
@@ -661,6 +768,28 @@ async function runRuntimes(folder: string): Promise<Ran> {
 	return { cases: found, problems };
 }
 
+/** Runs the columns that start with `only` and compares their states. */
+async function checkOnly(only: string, results: Results): Promise<number> {
+	const folder = mkdtempSync(join(tmpdir(), "afora-support-"));
+	try {
+		const { cases, problems } = await runKits(folder, spawn, only);
+		if (!(only in cases))
+			problems.push(`${only} did not run: set its variables.`);
+		for (const [column, ran] of Object.entries(cases)) {
+			const sorted = (held: Kept["cases"]) =>
+				JSON.stringify(Object.entries(held).sort());
+			if (sorted(results[column]?.cases ?? {}) !== sorted(ran)) {
+				problems.push(`tests/support/results.json is not what ran: ${column}.`);
+			}
+		}
+		if (problems.length === 0) return 0;
+		console.error(problems.join("\n"));
+		return 1;
+	} finally {
+		rmSync(folder, { recursive: true, force: true });
+	}
+}
+
 async function main(argv: readonly string[]): Promise<number> {
 	const flags = new Set(argv);
 	const [check, all] = [flags.has("--check"), flags.has("--all")];
@@ -679,12 +808,16 @@ async function main(argv: readonly string[]): Promise<number> {
 		Object.keys(SOURCES).map((column) => [column, sourceOf(column)]),
 	);
 
+	// The job of a package checks its own columns, with its server.
+	const only = argv[argv.indexOf("--only") + 1];
+	if (argv.includes("--only")) return checkOnly(only ?? "", results);
+
 	// `--check` alone runs nothing: the job with servers reruns and compares.
 	const next: Results = { ...results };
 	if (!check || all) {
 		if (all) {
-			for (const variable of Object.values(NEEDS)) {
-				if (variable && !process.env[variable]) {
+			for (const [id, variable] of Object.entries(NEEDS)) {
+				if (variable && !process.env[variable] && !ELSEWHERE.has(id)) {
 					problems.push(`not every provider ran: set ${variable}.`);
 				}
 			}

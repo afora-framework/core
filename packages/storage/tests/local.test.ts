@@ -18,16 +18,17 @@ import {
 } from "@afora/storage";
 import { localStorage } from "@afora/storage/std";
 import { storageContract } from "@afora/storage/testing";
+import { recorded } from "../../../tests/support/record";
 
 const base = mkdtempSync(join(tmpdir(), "afora-storage-"));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
 let made = 0;
 const fresh = () => join(base, `root-${made++}`);
 
-storageContract(
-	{ describe, it, expect },
-	{ name: "localStorage", create: () => localStorage({ directory: fresh() }) },
-);
+storageContract(recorded("storage-local", { describe, it, expect }), {
+	name: "localStorage",
+	create: () => localStorage({ directory: fresh() }),
+});
 
 describe("localStorage", () => {
 	test("touches no disk until it is used, then makes the directory (#331)", async () => {

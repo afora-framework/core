@@ -298,3 +298,61 @@ export const RUNTIME_ROWS: readonly RuntimeRow[] = [
 		on: { bun: { file: "packages/cli/tests/cli.test.ts" }, node: "cli" },
 	},
 ];
+
+/** A service port: its own table, a column per implementation of this repository. */
+export interface Service {
+	readonly id: string;
+	readonly title: string;
+	readonly rows: readonly Row[];
+	readonly columns: readonly { readonly id: string; readonly title: string }[];
+	readonly notOffered: Readonly<
+		Record<string, Readonly<Record<string, Reason>>>
+	>;
+}
+
+const storage = (id: string, title: string, cases: RegExp) =>
+	row(id, title, cases, "packages/storage/src/contract.ts");
+
+const noUrl: Reason = {
+	reason: "it gives no URL to upload to",
+	page: "packages/storage/README.md#what-it-has",
+};
+
+export const SERVICES: readonly Service[] = [
+	{
+		id: "storage",
+		title: "Storage",
+		rows: [
+			storage(
+				"signed",
+				"`stat` and `uploadUrl`",
+				/> (stat gives|uploadUrl gives|every unsafe key .* by uploadUrl)/,
+			),
+			storage("upload", "An upload sent to its URL", /> an upload stores/),
+			storage("urls", "URLs of objects", /> url gives/),
+			storage(
+				"refusals",
+				"Unsafe keys and requests are refused",
+				/> (every unsafe key|a body that is not a Blob)/,
+			),
+			storage(
+				"objects",
+				"Put, get, exists and delete",
+				/> (put |every byte|an empty object|the content type|keys that differ|exists and delete|a missing key|a key of keyOf)/,
+			),
+			storage("service", "The rules of a service", /^storage contract > /),
+		],
+		columns: [
+			{ id: "storage-memory", title: "In memory" },
+			{ id: "storage-local", title: "Local disk" },
+			{ id: "storage-s3", title: "S3 (MinIO)" },
+		],
+		notOffered: {
+			"storage-memory": { upload: noUrl },
+			"storage-local": { upload: noUrl },
+		},
+	},
+];
+
+/** The kits of services that have no table yet. */
+export const NO_ROWS: readonly string[] = ["mail", "payments", "hubs"];

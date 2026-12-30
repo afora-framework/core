@@ -9,6 +9,7 @@ import { beforeAll, describe, expect, it, test } from "bun:test";
 import type { SignedUpload } from "@afora/storage";
 import { s3Storage, s3StorageService } from "@afora/storage/std";
 import { storageContract } from "@afora/storage/testing";
+import { recorded } from "../../../tests/support/record";
 import { amzDateOf, authorizationOf, sha256Hex } from "../src/std/sigv4";
 
 const enabled = process.env.STORAGE_INTEGRATION === "1";
@@ -58,41 +59,35 @@ if (enabled) {
 	});
 }
 
-storageContract(
-	{ describe: run, it, expect },
-	{
-		name: "s3Storage against a real S3-compatible server",
-		fetchUrls: true,
-		create: () =>
-			s3Storage({
-				bucket,
-				region,
-				endpoint,
-				forcePathStyle: true,
-				// CI reaches MinIO by its address on an internal Docker network, not loopback.
-				insecure: true,
-				credentials,
-			}),
-	},
-);
-
-storageContract(
-	{ describe: run, it, expect },
-	{
-		name: "s3StorageService, the catalog entry, credentials from S3Credentials",
-		use: "s3Storage",
-		fetchUrls: true,
-		// As an application does: the variables of the environment, from the process.
-		scope: { environment: (environment) => environment.load() as never },
-		create: s3StorageService({
+storageContract(recorded("storage-s3", { describe: run, it, expect }), {
+	name: "s3Storage against a real S3-compatible server",
+	fetchUrls: true,
+	create: () =>
+		s3Storage({
 			bucket,
 			region,
 			endpoint,
 			forcePathStyle: true,
+			// CI reaches MinIO by its address on an internal Docker network, not loopback.
 			insecure: true,
+			credentials,
 		}),
-	},
-);
+});
+
+storageContract(recorded("storage-s3", { describe: run, it, expect }), {
+	name: "s3StorageService, the catalog entry, credentials from S3Credentials",
+	use: "s3Storage",
+	fetchUrls: true,
+	// As an application does: the variables of the environment, from the process.
+	scope: { environment: (environment) => environment.load() as never },
+	create: s3StorageService({
+		bucket,
+		region,
+		endpoint,
+		forcePathStyle: true,
+		insecure: true,
+	}),
+});
 
 run("uploadUrl of s3Storage against a real S3-compatible server", () => {
 	const storage = s3Storage({

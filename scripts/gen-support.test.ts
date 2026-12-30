@@ -12,8 +12,9 @@ import {
 	render,
 	rowsOf,
 	runKits,
+	servicePaths,
 } from "./gen-support";
-import { PROVIDER_ROWS } from "./support-map";
+import { PROVIDER_ROWS, SERVICES } from "./support-map";
 
 const root = join(import.meta.dir, "..");
 const folder = mkdtempSync(join(tmpdir(), "afora-support-test-"));
@@ -132,9 +133,28 @@ describe("gen-support", () => {
 	});
 
 	it("the page says which kits have no row (#692)", () => {
-		expect(render({}, {}).block).toContain(
-			"No row yet for storage, mail, payments and hubs",
+		expect(render({}, {}).block).toContain("No row yet for");
+	});
+
+	it("storage has a row for each case of its kit, and a column per backend (#692)", () => {
+		const [storage] = SERVICES;
+		const paths = servicePaths("storage");
+		expect(rowsOf(paths, storage?.rows ?? []).problems).toEqual([]);
+		const cases = Object.fromEntries(paths.map((path) => [path, "holds"]));
+		const { block } = render(
+			{ "storage-memory": { source: "a", cases } } as never,
+			{
+				"storage-memory": "a",
+			},
 		);
+		expect(block).toContain("### Storage");
+		expect(block).toContain(
+			"| Capability | In memory | Local disk | S3 (MinIO) |",
+		);
+		expect(block).toContain(
+			"| [not run](../packages/storage/src/contract.ts) |",
+		);
+		expect(block).toContain("No row yet for mail, payments and hubs");
 	});
 
 	it("merges the runs of an adapter, and reads a junit report (#692)", () => {

@@ -1,6 +1,6 @@
 {
 	"memory": {
-		"source": "badb33d9d7434af4",
+		"source": "216be6b70a88ff1a",
 		"cases": {
 			"delivery contract > a delivery that fails twice and then succeeds has three attempts (#484)": "holds",
 			"delivery contract > a delivery the store refuses to claim does not hold the rest of its queue (#484)": "holds",
@@ -226,7 +226,7 @@
 		}
 	},
 	"sqlite": {
-		"source": "bce99e7c3ff650c7",
+		"source": "c4e4a6090816e395",
 		"cases": {
 			"delivery contract > a delivery that fails twice and then succeeds has three attempts (#484)": "holds",
 			"delivery contract > a delivery the store refuses to claim does not hold the rest of its queue (#484)": "holds",
@@ -452,7 +452,7 @@
 		}
 	},
 	"postgres": {
-		"source": "15904571ddb77642",
+		"source": "00c25ed9db92dda1",
 		"cases": {
 			"delivery contract > a delivery that fails twice and then succeeds has three attempts (#484)": "holds",
 			"delivery contract > a delivery the store refuses to claim does not hold the rest of its queue (#484)": "holds",
@@ -678,7 +678,7 @@
 		}
 	},
 	"mysql": {
-		"source": "a73fd301c2a979de",
+		"source": "a1da5d6380b74696",
 		"cases": {
 			"delivery contract > a delivery that fails twice and then succeeds has three attempts (#484)": "holds",
 			"delivery contract > a delivery the store refuses to claim does not hold the rest of its queue (#484)": "holds",
@@ -904,7 +904,7 @@
 		}
 	},
 	"mariadb": {
-		"source": "9c6a17ba6470b23f",
+		"source": "9192d5570f81b5ae",
 		"cases": {
 			"delivery contract > a delivery that fails twice and then succeeds has three attempts (#484)": "holds",
 			"delivery contract > a delivery the store refuses to claim does not hold the rest of its queue (#484)": "holds",
@@ -1130,7 +1130,7 @@
 		}
 	},
 	"dynamodb": {
-		"source": "5cbbb64f55a93ba3",
+		"source": "a285d3e331ac2f9a",
 		"cases": {
 			"delivery contract > a delivery that fails twice and then succeeds has three attempts (#484)": "holds",
 			"delivery contract > a delivery the store refuses to claim does not hold the rest of its queue (#484)": "holds",
@@ -1348,7 +1348,7 @@
 		}
 	},
 	"node": {
-		"source": "c9c3c6eaebbfc0b7",
+		"source": "2d468fce4e91784e",
 		"cases": {
 			"records": "holds",
 			"passwords": "holds",
@@ -1363,7 +1363,7 @@
 		}
 	},
 	"bun": {
-		"source": "2ae7daf6db5cfbd8",
+		"source": "a329e9c2a07f3f39",
 		"cases": {
 			"records": "holds",
 			"passwords": "holds",
@@ -1380,14 +1380,14 @@
 		}
 	},
 	"workers": {
-		"source": "4a30f742a59df209",
+		"source": "080796dbad66da1b",
 		"cases": {
 			"application": "holds",
 			"environment": "holds"
 		}
 	},
 	"lambda": {
-		"source": "58cfe2f2e8b46c27",
+		"source": "cde0336963c20252",
 		"cases": {
 			"application": "holds",
 			"queue": "holds",
@@ -1395,11 +1395,87 @@
 		}
 	},
 	"browser": {
-		"source": "dfc94292bd3ad1ef",
+		"source": "b40073c82f0f0245",
 		"cases": {
 			"records": "holds",
 			"steps": "holds",
 			"client": "holds"
+		}
+	},
+	"storage-memory": {
+		"source": "dbdf60cbe34a827d",
+		"cases": {
+			"storage contract > cases > a body that is not a Blob and a content type with CR or LF are refused with InvalidStorageRequest (#331)": "holds",
+			"storage contract > cases > a key of keyOf is stored, with the extension of the checked media type (#331)": "holds",
+			"storage contract > cases > a missing key gives undefined, and StorageObjectNotFound through getOrThrow (#331)": "holds",
+			"storage contract > cases > an empty object is stored and read back (#331)": "holds",
+			"storage contract > cases > an upload stores the size and type signed, once, and nothing else (#487)": "empty",
+			"storage contract > cases > every byte value comes back unchanged (#331)": "holds",
+			"storage contract > cases > every unsafe key is refused with InvalidStorageKey by put, get, delete, exists and url (#331)": "holds",
+			"storage contract > cases > every unsafe key is refused with InvalidStorageKey by uploadUrl and stat (#487)": "holds",
+			"storage contract > cases > exists and delete agree with get, and delete of a missing key does nothing (#331)": "holds",
+			"storage contract > cases > keys that differ only in case, or by `_`, are different objects (#331)": "holds",
+			"storage contract > cases > put gives the key, the size and the content type, and get gives the same bytes and type back (#331)": "holds",
+			"storage contract > cases > put replaces what was under the key (#331)": "holds",
+			"storage contract > cases > stat gives the size and the content type, and undefined for a missing key (#487)": "holds",
+			"storage contract > cases > the content type is the blob's when none is given, else application/octet-stream (#331)": "holds",
+			"storage contract > cases > uploadUrl gives undefined or a PUT to an absolute http(s) URL, and refuses a type, a size or an expiresIn it cannot sign (#487)": "holds",
+			"storage contract > cases > url gives undefined or an absolute http(s) URL, and refuses an expiresIn out of 1..604800 (#331)": "holds",
+			"storage contract > shared > an error it throws is an Exception of the layer \"service\"": "holds",
+			"storage contract > shared > create gives a value, sync or async": "holds",
+			"storage contract > shared > each call to create gives an independent value": "holds",
+			"storage contract > shared > nothing leaks between two values": "holds"
+		}
+	},
+	"storage-local": {
+		"source": "dbdf60cbe34a827d",
+		"cases": {
+			"storage contract > cases > a body that is not a Blob and a content type with CR or LF are refused with InvalidStorageRequest (#331)": "holds",
+			"storage contract > cases > a key of keyOf is stored, with the extension of the checked media type (#331)": "holds",
+			"storage contract > cases > a missing key gives undefined, and StorageObjectNotFound through getOrThrow (#331)": "holds",
+			"storage contract > cases > an empty object is stored and read back (#331)": "holds",
+			"storage contract > cases > an upload stores the size and type signed, once, and nothing else (#487)": "empty",
+			"storage contract > cases > every byte value comes back unchanged (#331)": "holds",
+			"storage contract > cases > every unsafe key is refused with InvalidStorageKey by put, get, delete, exists and url (#331)": "holds",
+			"storage contract > cases > every unsafe key is refused with InvalidStorageKey by uploadUrl and stat (#487)": "holds",
+			"storage contract > cases > exists and delete agree with get, and delete of a missing key does nothing (#331)": "holds",
+			"storage contract > cases > keys that differ only in case, or by `_`, are different objects (#331)": "holds",
+			"storage contract > cases > put gives the key, the size and the content type, and get gives the same bytes and type back (#331)": "holds",
+			"storage contract > cases > put replaces what was under the key (#331)": "holds",
+			"storage contract > cases > stat gives the size and the content type, and undefined for a missing key (#487)": "holds",
+			"storage contract > cases > the content type is the blob's when none is given, else application/octet-stream (#331)": "holds",
+			"storage contract > cases > uploadUrl gives undefined or a PUT to an absolute http(s) URL, and refuses a type, a size or an expiresIn it cannot sign (#487)": "holds",
+			"storage contract > cases > url gives undefined or an absolute http(s) URL, and refuses an expiresIn out of 1..604800 (#331)": "holds",
+			"storage contract > shared > an error it throws is an Exception of the layer \"service\"": "holds",
+			"storage contract > shared > create gives a value, sync or async": "holds",
+			"storage contract > shared > each call to create gives an independent value": "holds",
+			"storage contract > shared > nothing leaks between two values": "holds"
+		}
+	},
+	"storage-s3": {
+		"source": "681c21e078cff80c",
+		"cases": {
+			"storage contract > cases > a body that is not a Blob and a content type with CR or LF are refused with InvalidStorageRequest (#331)": "holds",
+			"storage contract > cases > a key of keyOf is stored, with the extension of the checked media type (#331)": "holds",
+			"storage contract > cases > a missing key gives undefined, and StorageObjectNotFound through getOrThrow (#331)": "holds",
+			"storage contract > cases > an empty object is stored and read back (#331)": "holds",
+			"storage contract > cases > an upload stores the size and type signed, once, and nothing else (#487)": "holds",
+			"storage contract > cases > every byte value comes back unchanged (#331)": "holds",
+			"storage contract > cases > every unsafe key is refused with InvalidStorageKey by put, get, delete, exists and url (#331)": "holds",
+			"storage contract > cases > every unsafe key is refused with InvalidStorageKey by uploadUrl and stat (#487)": "holds",
+			"storage contract > cases > exists and delete agree with get, and delete of a missing key does nothing (#331)": "holds",
+			"storage contract > cases > keys that differ only in case, or by `_`, are different objects (#331)": "holds",
+			"storage contract > cases > put gives the key, the size and the content type, and get gives the same bytes and type back (#331)": "holds",
+			"storage contract > cases > put replaces what was under the key (#331)": "holds",
+			"storage contract > cases > stat gives the size and the content type, and undefined for a missing key (#487)": "holds",
+			"storage contract > cases > the content type is the blob's when none is given, else application/octet-stream (#331)": "holds",
+			"storage contract > cases > uploadUrl gives undefined or a PUT to an absolute http(s) URL, and refuses a type, a size or an expiresIn it cannot sign (#487)": "holds",
+			"storage contract > cases > url gives undefined or an absolute http(s) URL, and refuses an expiresIn out of 1..604800 (#331)": "holds",
+			"storage contract > shared > an error it throws is an Exception of the layer \"service\"": "holds",
+			"storage contract > shared > create gives a value, sync or async": "holds",
+			"storage contract > shared > each call to create gives an independent value": "holds",
+			"storage contract > shared > is described by the catalog as \"s3Storage\"": "holds",
+			"storage contract > shared > nothing leaks between two values": "holds"
 		}
 	}
 }

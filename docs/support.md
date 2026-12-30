@@ -22,7 +22,7 @@ A package outside `@afora/core` publishes its own report: see [Writing a package
 
 <!-- support:start (bun run docs:support writes this block) -->
 
-No row yet for storage, mail, payments and hubs: their contract kits are not recorded, so this page says nothing of what runs there.
+No row yet for mail, payments and hubs: their contract kits are not recorded, so this page says nothing of what runs there.
 
 ## By provider
 
@@ -94,6 +94,22 @@ Why something is not offered:
 | Webhooks, received and sent | [holds](../src/std/webhooks/webhooks.test.ts) | [holds](../scripts/smoke.mjs) | not run | not run | not run |
 | Encrypted keys | [holds](../src/core/repository/encrypted.test.ts) | [holds](../scripts/smoke.mjs) | not run | not run | not run |
 | The `afora` command | [holds](../packages/cli/tests/cli.test.ts) | [holds](../scripts/smoke.mjs) | not run | not run | not run |
+
+## By service
+
+### Storage
+
+| Capability | In memory | Local disk | S3 (MinIO) |
+| --- | --- | --- | --- |
+| `stat` and `uploadUrl` | [holds](../packages/storage/src/contract.ts) | [holds](../packages/storage/src/contract.ts) | [holds](../packages/storage/src/contract.ts) |
+| An upload sent to its URL | [not offered](../packages/storage/README.md#what-it-has) | [not offered](../packages/storage/README.md#what-it-has) | [holds](../packages/storage/src/contract.ts) |
+| URLs of objects | [holds](../packages/storage/src/contract.ts) | [holds](../packages/storage/src/contract.ts) | [holds](../packages/storage/src/contract.ts) |
+| Unsafe keys and requests are refused | [holds](../packages/storage/src/contract.ts) | [holds](../packages/storage/src/contract.ts) | [holds](../packages/storage/src/contract.ts) |
+| Put, get, exists and delete | [holds](../packages/storage/src/contract.ts) | [holds](../packages/storage/src/contract.ts) | [holds](../packages/storage/src/contract.ts) |
+| The rules of a service | [holds](../packages/storage/src/contract.ts) | [holds](../packages/storage/src/contract.ts) | [holds](../packages/storage/src/contract.ts) |
+
+- In memory, An upload sent to its URL: it gives no URL to upload to.
+- Local disk, An upload sent to its URL: it gives no URL to upload to.
 
 <!-- support:end -->
 
