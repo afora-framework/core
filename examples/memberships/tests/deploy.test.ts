@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EXAMPLE } from "../scripts/context.ts";
 import { deploy } from "../scripts/deploy.ts";
-import { addressOf, answers, composeOf, sh } from "../scripts/docker.ts";
+import { addressOf, answers, composeOf, must, sh } from "../scripts/docker.ts";
 import { databaseFor, secretsOfRun } from "../scripts/local.ts";
 import { pageOf, upgradesOf } from "../scripts/status-page.ts";
 import {
@@ -198,7 +198,8 @@ describe.skipIf(!process.env.MEMBERSHIPS_DOCKER)("a deploy", () => {
 			expect(note.outcome).toBe("refused");
 			expect(running()).toBe("");
 		} finally {
-			sh([...composeOf(name), "start", "app"], { env: compose() });
+			// `compose start` would want the db service too, which is not used here.
+			must(["docker", "start", `${name}-app-1`]);
 		}
 		expect(
 			await answers(() => `${addressOf(name, compose())}/ready`, 120_000),

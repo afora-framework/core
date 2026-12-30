@@ -30,11 +30,14 @@ function expect(what: string, actual: unknown, expected: unknown) {
 	}
 }
 
-/** Waits for `done` to be true. */
+/**
+ * Waits for `done` to be true. The time is counted in tries and not on the
+ * clock: a machine that sleeps in the middle has not waited.
+ */
 async function until(what: string, done: () => Promise<boolean>, ms = 60_000) {
-	const end = Date.now() + ms;
+	let tries = ms / 250;
 	while (!(await done())) {
-		if (Date.now() > end) throw new Error(`Timed out waiting for ${what}.`);
+		if (tries-- <= 0) throw new Error(`Timed out waiting for ${what}.`);
 		await Bun.sleep(250);
 	}
 }
