@@ -67,7 +67,7 @@ describe("gen-support", () => {
 			return [await child.exited, await new Response(child.stderr).text()];
 		};
 		expect((await run(real))[0]).toBe(0);
-		const edited = real.replace("[not run](", "[holds](");
+		const edited = real.replace("[holds](", "[not run](");
 		expect(edited).not.toBe(real);
 		const [code, said] = await run(edited);
 		expect(code).toBe(1);
