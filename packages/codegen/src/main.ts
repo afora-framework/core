@@ -57,6 +57,7 @@ import type {
 	StageCatalogEntry,
 } from "./spec/types";
 import { specWarnings } from "./spec-warnings";
+import { suggestionOf } from "./suggest";
 import { validateSpec } from "./validate";
 import {
 	generateValidators,
@@ -671,8 +672,9 @@ async function init(args: string[]): Promise<number> {
 	const force = args.includes("--force");
 	const rest = args.filter((arg) => arg !== "--dry-run" && arg !== "--force");
 	if (!agent || !AGENTS.includes(agent) || rest.length > 0) {
+		const suggestion = agent ? suggestionOf(agent, AGENTS) : undefined;
 		warn(
-			`init needs --agent ${AGENTS.join("|")}${rest.length > 0 ? `, not ${rest.join(" ")}` : ""}.\n\n${usage()}`,
+			`init needs --agent ${AGENTS.join("|")}${rest.length > 0 ? `, not ${rest.join(" ")}` : ""}${suggestion ? `. Did you mean "${suggestion}"?` : "."}\n\n${usage()}`,
 		);
 		return 2;
 	}

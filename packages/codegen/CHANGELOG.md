@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `init --agent` with a mistyped client suggests the one that was probably meant.
+
 ## 27.1.0-rc.4 — 2026-12-26
 
 - **Change of behavior:** an `orderBy` of a standard `list`, of a `find` step or of its `find` options on a sensitive key is refused by `validateSpec`, as the core refuses it (SEC-124).
