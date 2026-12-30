@@ -410,6 +410,25 @@ describe("subscriptions in afora.json: validation", () => {
 		).toEqual(refused);
 	});
 
+	test("a report starts in a command without transaction over a subscribed entity (#663)", () => {
+		const of = (useCase: object) =>
+			codes(
+				edit((c) => {
+					c.repositories.Payments.actions.push("aggregate");
+					c.useCases.GetPayment = useCase;
+				}),
+			);
+		const report = {
+			generic: "report",
+			repository: "Payments",
+			options: { give: { payments: "count" } },
+		};
+		expect(of(report)).toEqual([]);
+		expect(of({ generic: "create", repository: "Payments" })).toEqual([
+			"subscription_requires_transaction@commands.Office",
+		]);
+	});
+
 	test("the command only subscriptions run is internal, and not served (#202)", () => {
 		const notesOf = (useCases: Record<string, string>) =>
 			deriveSpec(

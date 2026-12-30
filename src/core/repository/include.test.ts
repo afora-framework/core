@@ -2,13 +2,16 @@ import { describe, expect, test } from "bun:test";
 import {
 	applicationOf,
 	blueprintOf,
+	ExceptionLayers,
 	entityOf,
+	exceptionOf,
 	InvalidRepositoryDeclaration,
 	InvalidRepositoryQuery,
 	inMemoryProvider,
 	RepositoryOf,
 	repositoryOf,
 	useCaseOf,
+	viewOf,
 	wrapProvider,
 } from "../../index";
 
@@ -455,5 +458,331 @@ describe("include", () => {
 			// @ts-expect-error not a repository
 			Projects.findById("x", { include: { all: { repository: 1 } } }),
 		]);
+	});
+});
+
+class Basket extends entityOf(blueprintOf((ctx) => ({ name: ctx.string }))) {}
+class Line extends entityOf(
+	blueprintOf((ctx) => ({
+		basketId: ctx.string,
+		tenant: ctx.string,
+		price: ctx.money({ currency: ["BRL", "USD"] }),
+		units: ctx.integer,
+		note: ctx.optional.string,
+		cost: ctx.integer,
+		endsAt: ctx.optional.dateTime,
+	})),
+	{ name: "Line", sensitive: ["cost"], expires: { at: "endsAt" } },
+) {}
+
+const sums = {
+	total: { sum: "price" },
+	units: { sum: "units" },
+	n: "count",
+} as const;
+const brl = (amount: number) => ({ amount, currency: "BRL" as const });
+
+/** Three baskets with their lines, one of no line, over a provider that notes what it is asked. */
+function baskets(memory = inMemoryProvider(), adds = true) {
+	const calls: string[] = [];
+	const provider = wrapProvider(memory, {
+		around: ({ operation, context }, next) => {
+			calls.push(`${context.name}.${operation}`);
+			return next();
+		},
+	});
+	const Baskets = repositoryOf({
+		entity: Basket,
+		provider,
+		actions: ["create", "findById", "findMany"],
+		scans: "allow",
+	});
+	const parents = {
+		basketId: { repository: Baskets, onDelete: "cascade" },
+	} as const;
+	const settings = { entity: Line, provider, deletion: "soft" } as const;
+	const Lines = repositoryOf({
+		...settings,
+		parents,
+		actions: [
+			"create",
+			"delete",
+			"findMany",
+			...(adds ? (["aggregate"] as const) : []),
+		],
+		scope: { key: "tenant", context: "tenant" },
+	});
+	const Every = repositoryOf({ ...settings, actions: ["create", "delete"] });
+	const line = (
+		basketId: string,
+		price: number,
+		over: {
+			readonly tenant?: string;
+			readonly currency?: "BRL" | "USD";
+			readonly units?: number;
+			readonly endsAt?: string;
+		} = {},
+	) =>
+		Every.create({
+			basketId,
+			tenant: over.tenant ?? "a",
+			price: { amount: price, currency: over.currency ?? "BRL" },
+			units: over.units ?? 1,
+			cost: 7,
+			...(over.endsAt === undefined ? {} : { endsAt: over.endsAt }),
+		});
+	const seed = async () => {
+		const [one, two, none] = [
+			await Baskets.create({ name: "one" }),
+			await Baskets.create({ name: "two" }),
+			await Baskets.create({ name: "none" }),
+		];
+		await line(one.id, 100, { units: 2 });
+		await line(one.id, 50);
+		await line(two.id, 10);
+		calls.length = 0;
+		return { one, two, none };
+	};
+	return { provider, calls, Baskets, Lines, Every, line, seed };
+}
+
+/** What `Baskets` gives of each basket, by name, with `include` of its lines. */
+function readOf(
+	{ Baskets, Lines }: ReturnType<typeof baskets>,
+	include: object,
+) {
+	const items = itemsOf({ Baskets, Lines }, include);
+	return async (tenant = "a") =>
+		(await items(tenant)).map(({ entity, lines }) => [entity.name, lines]);
+}
+
+/** The same, as the read gives it. */
+function itemsOf<Lines = Record<string, unknown>>(
+	{ Baskets, Lines }: Pick<ReturnType<typeof baskets>, "Baskets" | "Lines">,
+	include: object,
+) {
+	class Read extends useCaseOf({
+		name: "Read",
+		blueprint: blueprintOf(() => ({})),
+		response: blueprintOf(() => ({})),
+		context: blueprintOf((ctx) => ({ tenant: ctx.string })),
+		dependencies: { baskets: Baskets, lines: Lines },
+	}) {
+		static found: unknown;
+		override async execute() {
+			Read.found = await this.dependencies.baskets.findMany(
+				{ orderBy: [{ key: "name" }] },
+				{
+					include: {
+						lines: { repository: this.dependencies.lines, ...include },
+					},
+				},
+			);
+			return {};
+		}
+	}
+	return async (tenant = "a") => {
+		await Read.run({}, { context: { tenant } });
+		return Read.found as { entity: Basket; lines: Lines }[];
+	};
+}
+
+describe("an include with give", () => {
+	test("an include gives sums by parent in one query (#663)", async () => {
+		const set = baskets();
+		await set.seed();
+		expect(await readOf(set, { give: sums })()).toEqual([
+			["none", { n: 0 }],
+			["one", { total: brl(150), units: 3, n: 2 }],
+			["two", { total: brl(10), units: 1, n: 1 }],
+		]);
+		expect(set.calls).toEqual([
+			"BasketRepository.findMany",
+			"LineRepository.aggregate",
+		]);
+		// One parent is asked the same way.
+		const { Baskets, provider } = baskets();
+		const basket = await Baskets.create({ name: "x" });
+		const Unscoped = repositoryOf({
+			entity: Line,
+			provider,
+			actions: ["aggregate"],
+			parents: { basketId: { repository: Baskets, onDelete: "cascade" } },
+		});
+		const found = await Baskets.findById(basket.id, {
+			include: { lines: { repository: Unscoped, give: sums } },
+		});
+		const n: number | undefined = found?.lines.n;
+		const total: number | undefined = found?.lines.total?.amount;
+		expect([n, total, found?.lines]).toEqual([0, undefined, { n: 0 }]);
+		const refused = () =>
+			Baskets.findById(basket.id, {
+				// @ts-expect-error: a key the lines do not have.
+				include: {
+					lines: { repository: Unscoped, give: { n: { sum: "nothing" } } },
+				},
+			});
+		await expect(refused()).rejects.toThrow(InvalidRepositoryQuery);
+	});
+
+	test("another tenant and deleted children never count (#663)", async () => {
+		const set = baskets();
+		const { one } = await set.seed();
+		// Under the same parent id: another tenant, a deleted line and an expired one.
+		await set.line(one.id, 9000, { tenant: "b" });
+		const gone = await set.line(one.id, 700);
+		await set.Every.delete(gone.id);
+		await set.line(one.id, 300, { endsAt: "2020-01-01T00:00:00Z" });
+		const read = readOf(set, { give: sums });
+		expect((await read())[1]).toEqual([
+			"one",
+			{ total: brl(150), units: 3, n: 2 },
+		]);
+		expect((await read("b"))[1]).toEqual([
+			"one",
+			{ total: brl(9000), units: 1, n: 1 },
+		]);
+	});
+
+	test("a sensitive key and two currencies are refused (#663)", async () => {
+		const set = baskets();
+		const { one } = await set.seed();
+		for (const [give, why] of [
+			[{ most: { max: "cost" } }, '"cost", which is sensitive'],
+			[{ n: { countDistinct: "cost" } }, '"cost", which is sensitive'],
+			[{ total: { sum: "cost" } }, '"cost", which is sensitive'],
+			[{}, '"give" must be'],
+			[{ n: { sum: "note" } }, "holds no number"],
+		] as const) {
+			await expect(readOf(set, { give })()).rejects.toThrow(why);
+		}
+		for (const over of [{ count: true }, { limit: 1 }, { orderBy: [] }]) {
+			await expect(readOf(set, { give: sums, ...over })()).rejects.toThrow(
+				"give takes neither count, orderBy nor limit",
+			);
+		}
+		expect(set.calls).toEqual([]);
+		await set.line(one.id, 1, { currency: "USD" });
+		await expect(readOf(set, { give: sums })()).rejects.toThrow(
+			InvalidRepositoryQuery,
+		);
+		// Its where can leave one currency.
+		const reais = readOf(set, {
+			where: { units: { gte: 2 } },
+			give: sums,
+		});
+		expect((await reais())[1]).toEqual([
+			"one",
+			{ total: brl(100), units: 2, n: 1 },
+		]);
+	});
+
+	test("two parents in different currencies are each given (#663)", async () => {
+		const set = baskets();
+		const { none } = await set.seed();
+		await set.line(none.id, 5, { currency: "USD" });
+		expect(
+			(await readOf(set, { give: { total: { sum: "price" } } })())[0],
+		).toEqual(["none", { total: { amount: 5, currency: "USD" } }]);
+	});
+
+	test("a provider without aggregates is refused (#663)", async () => {
+		const memory = inMemoryProvider();
+		const { aggregates: _aggregates, ...capabilities } = memory.capabilities;
+		// A repository that declares the action is refused before this.
+		const set = baskets({ ...memory, capabilities } as never, false);
+		await expect(readOf(set, { give: sums })()).rejects.toThrow(
+			"capabilities.aggregates",
+		);
+	});
+
+	test("a step gives it (#663)", async () => {
+		const set = baskets();
+		const { one } = await set.seed();
+		const Missing = exceptionOf({
+			layer: ExceptionLayers.UseCase,
+			name: "Missing",
+			message: "missing",
+		});
+		const Total = blueprintOf((ctx) => ({
+			n: ctx.integer,
+			total: ctx.optionalOf(
+				blueprintOf((money) => ({
+					amount: money.integer,
+					currency: money.string,
+				})),
+			),
+		}));
+		class Show extends useCaseOf({
+			name: "Show",
+			errors: [Missing],
+			blueprint: blueprintOf((ctx) => ({ id: ctx.string })),
+			context: blueprintOf((ctx) => ({ tenant: ctx.string })),
+			response: blueprintOf(() => ({ lines: Total })),
+			dependencies: { baskets: set.Baskets, lines: set.Lines },
+			strictSteps: true,
+			steps: [
+				{
+					find: "baskets.findById",
+					args: ["$input.id"],
+					include: {
+						lines: { give: { n: "count", total: { sum: "price" } } },
+					},
+					as: "basket",
+				},
+				{ ensure: "exists", value: "$basket", error: Missing },
+				{ return: { lines: "$basket.lines" } },
+			],
+		}) {}
+		const shown = await Show.run({ id: one.id }, { context: { tenant: "a" } });
+		expect(shown.lines).toEqual({ n: 2, total: brl(150) });
+
+		class Named extends useCaseOf({
+			name: "Named",
+			errors: [Missing],
+			blueprint: blueprintOf((ctx) => ({ id: ctx.string })),
+			context: blueprintOf((ctx) => ({ tenant: ctx.string })),
+			response: blueprintOf(() => ({
+				lines: blueprintOf((ctx) => ({ literal: ctx.integer })),
+			})),
+			dependencies: { baskets: set.Baskets, lines: set.Lines },
+			strictSteps: true,
+			steps: [
+				{
+					find: "baskets.findById",
+					args: ["$input.id"],
+					// Names of give are data, whatever they read like.
+					include: { lines: { give: { literal: "count" } } },
+					as: "basket",
+				},
+				{ ensure: "exists", value: "$basket", error: Missing },
+				{ return: { lines: "$basket.lines" } },
+			],
+		}) {}
+		const named = await Named.run({ id: one.id }, { context: { tenant: "a" } });
+		expect(named.lines).toEqual({ literal: 2 });
+	});
+
+	test("a view over a blueprint shows the aggregate of an include (#663)", async () => {
+		const View = viewOf(
+			blueprintOf((ctx) => ({
+				entity: Basket,
+				lines: blueprintOf((line) => ({
+					units: line.optional.integer,
+					n: line.integer,
+				})),
+			})),
+			{ name: "$.entity.name", units: "$.lines.units", n: "$.lines.n" },
+		);
+		const set = baskets();
+		await set.seed();
+		const found = await itemsOf<{ units?: number; n: number }>(set, {
+			give: { units: { sum: "units" }, n: "count" },
+		})();
+		expect(View.present(found)).toEqual([
+			{ name: "none", n: 0 },
+			{ name: "one", units: 3, n: 2 },
+			{ name: "two", units: 1, n: 1 },
+		] as never);
 	});
 });

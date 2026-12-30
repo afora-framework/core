@@ -76,6 +76,7 @@ const ACTIONS = [
 	"restore",
 	"increment",
 	"search",
+	"aggregate",
 ] as const;
 const INDEXES = { words: { where: [], search: ["note"] } } as const;
 
@@ -102,6 +103,7 @@ const OPTIONS: Record<string, Any> = {
 	delete: {},
 	restore: {},
 	search: {},
+	report: { where: ["note"], give: { n: "count" } },
 	publish: {},
 	unpublish: {},
 	archive: {},
@@ -494,6 +496,8 @@ const INVITED = ["id", "teamId", "role", "expiresAt"].map(
 );
 const OPEN: Record<string, readonly string[]> = {
 	list: PAGE,
+	// Its rows hold aggregates, and no sensitive key is grouped or aggregated.
+	report: ["items.n"],
 	search: PAGE,
 	sessionList: [
 		...["id", "createdAt", "lastUsedAt", "expiresAt", "current"].map(

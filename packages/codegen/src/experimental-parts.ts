@@ -295,6 +295,7 @@ export const PART_DETECTORS: Readonly<
 		}),
 		standard(["search"]),
 	),
+	report: standard(["report"]),
 	transfer: standard([
 		"export",
 		"exportRun",

@@ -592,7 +592,21 @@ type IncludesOf<Includes, Dependencies> = {
 			: never;
 	} & (Includes[Name] extends { readonly count: true }
 		? { readonly count: true }
-		: unknown);
+		: unknown) &
+		(Includes[Name] extends { readonly give: infer Give }
+			? { readonly give: Give }
+			: unknown);
+};
+
+/**
+ * `Includes` with only what changes what a read gives. Without it, Bun's
+ * checker does not read `count: true` in an include that holds another key.
+ */
+type ResultKeys<Includes> = {
+	readonly [Name in keyof Includes]: Pick<
+		Includes[Name],
+		Extract<keyof Includes[Name], "count" | "give">
+	>;
 };
 
 /** What a read that gives `Result` gives with `Includes`. */
@@ -642,7 +656,7 @@ type IncludeStep<Step, Includes, Method, Dependencies, Scope> =
 						? StepValueCheck<Checked[Key], unknown, Scope>
 						: Checked[Key];
 				},
-				IncludedIn<Result, IncludesOf<Includes, Dependencies>>,
+				IncludedIn<Result, IncludesOf<ResultKeys<Includes>, Dependencies>>,
 			]
 		: never;
 
