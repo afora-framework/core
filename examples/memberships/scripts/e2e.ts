@@ -69,7 +69,12 @@ const up = async () => {
 	expect("the start", await answers(() => `${url}/ready`, 120_000), true);
 };
 
-async function call(path: string, body?: unknown, token?: string) {
+/** `Answer` is what the route is expected to answer when it succeeds. */
+async function call<Answer = unknown>(
+	path: string,
+	body?: unknown,
+	token?: string,
+): Promise<Answer> {
 	const response = await fetch(`${url}/api${path}`, {
 		method: body === undefined ? "GET" : "POST",
 		headers: {
@@ -78,12 +83,11 @@ async function call(path: string, body?: unknown, token?: string) {
 		},
 		...(body !== undefined && { body: JSON.stringify(body) }),
 	});
-	// biome-ignore lint/suspicious/noExplicitAny: a JSON body
-	const answer = (await response.json()) as any;
+	const answer: unknown = await response.json();
 	if (!response.ok) {
 		throw new Error(`${path}: ${response.status} ${JSON.stringify(answer)}`);
 	}
-	return answer;
+	return answer as Answer;
 }
 
 interface Webhook {
@@ -119,17 +123,17 @@ async function signIn(name: string, roles: "writer" | "reader") {
 	} else {
 		await call("/register", account);
 	}
-	const { token } = await call("/login", {
+	const { token } = await call<{ token: string }>("/login", {
 		email: account.email,
 		password: account.password,
 	});
-	return { ...account, token: token as string };
+	return { ...account, token };
 }
 
 /** A new reader who opened a checkout and paid it: the webhook that says so. */
 async function paying(name: string, planId: string) {
 	const reader = await signIn(name, "reader");
-	const { redirectUrl } = await call(
+	const { redirectUrl } = await call<{ redirectUrl: string }>(
 		"/memberships/subscribe",
 		{ planId },
 		reader.token,
@@ -141,9 +145,14 @@ async function paying(name: string, planId: string) {
 	return { ...reader, webhook: (await response.json()) as Webhook };
 }
 
-const isActive = async (token: string) =>
-	(await call("/memberships/mine", undefined, token)).membership.status ===
-	"active";
+const isActive = async (token: string) => {
+	const { membership } = await call<{ membership: { status: string } }>(
+		"/memberships/mine",
+		undefined,
+		token,
+	);
+	return membership.status === "active";
+};
 
 /** The table of an entity, found by its name whatever its casing. */
 async function tableOf(name: string): Promise<string> {
@@ -246,7 +255,7 @@ try {
 	await up();
 
 	const writer = await signIn("writer", "writer");
-	const { plan } = await call(
+	const { plan } = await call<{ plan: { id: string } }>(
 		"/plans",
 		{ name: "Monthly", price: 1900, gatewayPlanId: "plan_monthly" },
 		writer.token,
@@ -288,7 +297,7 @@ try {
 
 	// An edition is sent while another reader pays.
 	const caio = await paying("caio", plan.id);
-	const { edition } = await call(
+	const { edition } = await call<{ edition: { id: string } }>(
 		"/editions",
 		{ title: "First", body: "Hello." },
 		writer.token,

@@ -232,6 +232,46 @@ describe("webhook", () => {
 		expect((await recordsOf(world, event.id))[0]?.status).toBe("active");
 	});
 
+	test("a paused subscription starts the grace, ends by it and comes back (#693)", async () => {
+		const world = await worldOf();
+		const { reader, subscription } = await world.member();
+		const notice = async (status: "active" | "incomplete") => {
+			await world.deliver(
+				world.gateway.raise("subscription.updated", subscription.id, {
+					status,
+				}),
+			);
+			await world.drain();
+			return world.membershipOf(reader.id);
+		};
+		const paused = await notice("incomplete");
+		const until = new Date(world.now() + 7 * 86_400_000).toISOString();
+		expect([paused.status, paused.graceUntil]).toEqual(["grace", until]);
+		world.advance(86_400_000);
+		// Said again, the grace keeps its end.
+		expect((await notice("incomplete")).graceUntil).toBe(until);
+		const resumed = await notice("active");
+		expect([resumed.status, resumed.graceUntil]).toEqual(["active", undefined]);
+		await notice("incomplete");
+		world.advance(7 * 86_400_000);
+		await world.app.commands.Lifecycle.run("closeLapsed", {});
+		await world.drain();
+		expect((await world.membershipOf(reader.id)).status).toBe("ended");
+	});
+
+	test("a first subscription still incomplete gets no grace nor membership (#693)", async () => {
+		const world = await worldOf();
+		const { reader, event, subscription } = await world.subscriber();
+		world.says(subscription.id, { status: "incomplete" });
+		await world.deliver(event);
+		await world.drain();
+		const membership = await world.membershipOf(reader.id);
+		expect([membership.status, membership.graceUntil]).toEqual([
+			"pending",
+			undefined,
+		]);
+	});
+
 	test("what records an answer has no route (#344)", async () => {
 		const world = await worldOf();
 		const bia = await world.reader("bia");
