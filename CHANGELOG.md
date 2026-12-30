@@ -7,12 +7,28 @@
 - **A `restore` of a row the entity rejects, or that misses a relation, writes nothing:** it throws `InvalidRepositoryData` as before, and the row stays deleted. It was written alive first (#913).
 - **`EntityLifecycleCycle` has one more member, `"onRestore"`:** a `switch` or a `Record` over it has one more case (#913).
 - **The formula `retrievable` of `@afora/rag` is 1.1.0** and raises `retrievableRestored`. A command whose `publishEvents` has no `events` filter publishes it, and a live route of the entity follows its topic. In `afora.json`, `afora check` reports the new version and `afora upgrade-formula retrievable` records it (#913).
+- **The standard `create` and `teamCreate` obey `errors.conflict`:** a repeated unique key throws that exception, where it was accepted and `RepositoryUniqueViolation` was thrown. The report of `import` is unchanged.
+- **`afora check` refuses, in a standard use case an output serves, an `access.context` key that no `owner` or scoped repository gives,** in a command with no `context`. The application refused it when the output was made. A write of the MCP server that would leave such a spec, such as removing an `owner` and keeping its `access.context`, is refused too.
+- **`afora check` warns (`change_key_left_out`)** about a key in `change` that its plugin does not open to change. It is left out of the generated code, as before.
 - **`lambdaQueueHandler` is in `@afora/lambda/queue`,** with `LambdaQueueHandler`, `QueueApp`, `SqsEvent` and `SqsBatchResponse`, and `@afora/lambda` no longer exports them. It was in the 27.2 betas only, and stays experimental. Migration: change the import to `@afora/lambda/queue`. See [what it takes to be stable](packages/lambda/README.md#what-it-takes-to-be-stable) (#680).
 - **Breaking.** `VectorStore.ids` of `@afora/rag`, experimental, takes one object, `{ filter?, after?, limit }`. A store of your own with the old signature no longer type-checks and fails `vectorStoreContract`. Change it as said in Retrieval below (#404).
 
 ### Repositories
 
+- **`report`, a standard use case,** experimental: what `aggregate` gives of the entities the caller may list, `{ items }`, with `where`, `filter` and `owner` as `list`. See [Report](docs/std-use-cases.md#report) (#663).
+- **An include takes `give`,** experimental: sums, counts and more of the children of each entity, in one query, also in a `find` step (#663).
+- **A `find` step whose include has `count` and another key type-checks with `bun check`:** a reference to it was refused (#663).
 - **`onRestore`, a new lifecycle option of an entity,** experimental: queued when the `restore` of a repository has written the row, not `onUpdate`. It is in `describe()`, in the events a formula gives, in subscriptions and in `afora.json` (#913).
+
+### Use cases
+
+- **A `return` step takes a `readonly` list,** such as `"$page.items"` of a `findPage`, where the response has a list. The generated code did not type-check.
+
+### `afora.json`
+
+- **A resource with `access: { "flag" }` alone takes a formula of a package,** which refused it with `InvalidFormula`.
+- **`formulaOf` refuses a use case named `flag` or `verified`,** keys of `access`: such a resource access was refused when declared.
+- **`afora add` takes `access: { "flag" }` alone as one access for all of a resource,** and does not add entries by operation beside it.
 
 ### Command line
 
@@ -100,6 +116,7 @@ An application stops at start when it gives `smtpMail` an option it does not tak
 ### Docs
 
 - [`examples/memberships`](examples/memberships/README.md): a paid newsletter in one `afora.json`, with payments by webhook, jobs, schedules, subscriptions, the outbox and mail, eleven invariants in memory and on SQLite, and what it does not do (#344).
+- **The memberships example is run under load:** `bun run load` checks that nothing is lost or done twice and holds budgets for held connections, delivery delay, stop, memory and the cost against three routes written by hand. It runs short in the CI and 30 minutes a week. The example also runs on Postgres. See [Under load](examples/memberships/README.md#under-load) (#694).
 
 ### `afora.json`
 

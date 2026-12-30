@@ -58,6 +58,7 @@ describe("SEC-69: a card changes no value the spec has", () => {
 		const both = pages();
 		both.entities.Page.fields.tenantId = "id";
 		both.useCases.ListPages.access.context.tenantId = "claims.tenantId";
+		both.commands.Blog.context = { fields: { orgId: "id", tenantId: "id" } };
 		for (const spec of [pages(), both]) {
 			expect(adapt("tenant-uniqueness", spec).asWritten).toContain(
 				'"Pages" already says its "scope.key"',

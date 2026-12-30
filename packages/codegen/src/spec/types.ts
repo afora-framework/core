@@ -723,6 +723,10 @@ export interface StepIncludeSpec {
 	readonly count?: true;
 	/** The key that holds the parent, when several do. */
 	readonly by?: string;
+	/** What to aggregate of them in place of the entities, as `aggregate` gives it. */
+	readonly give?: Readonly<
+		Record<string, "count" | Readonly<Record<string, string>>>
+	>;
 }
 
 /** One step of the DSL, as JSON: see `docs/plans/T15-design.md`. With `when`, it runs only if the expression is `true`. */
