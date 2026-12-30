@@ -18,7 +18,7 @@ afora states that a unique key holds, that a counter loses no call, that an even
 | [A call in one tenant neither reads nor changes the rows of another.](repositories.md#tenants) | holds | holds | holds | holds | holds |
 | [With `transaction: true`, the writes of a call are all kept or none is.](commands.md) | holds | holds | holds | holds | [not offered](../packages/dynamodb/README.md#capabilities) |
 | [A limit counted with `increment`, or read with `lock`, holds when many calls reach it at once.](use-cases.md#counters) | holds | holds | holds | holds | [known limit](repositories.md#lock-a-row) |
-| [What is taken from a stock with `incrementMany` never takes more than there is, and an order of two stopped halfway takes neither.](repositories.md#writes-over-many-rows) | holds | holds | holds | holds | [not offered](repositories.md#writes-over-many-rows) |
+| [A stock with a `min` never goes below it when many take from it with `incrementMany` at once, and an order of two in a command with `transaction: true`, stopped halfway, takes neither.](repositories.md#writes-over-many-rows) | holds | holds | holds | holds | [not offered](repositories.md#writes-over-many-rows) |
 | [The tenant of a call holds beside an `or`, a `not` and a range, whatever they say.](repositories.md#tenants) | holds | holds | holds | holds | holds |
 | [A walk by cursor gives each row that was there once, over an `or` too, while others are added.](repositories.md) | holds | holds | holds | holds | holds |
 | [A call to an `idempotent` operation repeated with its key changes the data once.](idempotency.md) | holds | holds | holds | holds | [known limit](idempotency.md#exactly-once-or-almost) |
@@ -62,7 +62,7 @@ afora states that a unique key holds, that a counter loses no call, that an even
 | `limits` | `locked` | With the row the limit belongs to read with `lock`, the store has exactly as many tickets as the limit. | counts and creates without holding the row | all but DynamoDB |
 | `limits` | `stopped-halfway` | A process that stops between the counter and the ticket does not spend a place. | adds to the counter without a transaction | all but DynamoDB |
 | `stock` | `last-unit` | Callers that buy at once, more than there are units, sell each unit once. | reads the stock, then writes one less | all but DynamoDB |
-| `stock` | `floor` | With a `where` that does not look at the stock, the `min` of the key refuses what would take more than there is. | reads the stock, then writes one less | all but DynamoDB |
+| `stock` | `floor` | With a `where` that does not look at the stock, the `min` of the key refuses what would take more than there is. | writes the same over a stock with no `min` | all but DynamoDB |
 | `stock` | `stopped-halfway` | An order of two stopped after the first takes neither, and succeeds when called again. One whose second is sold out takes neither. | takes the two without a transaction | all but DynamoDB |
 | `tenant-conditions` | `race` | While another tenant creates rows that match, each query gives the stored rows of its own that match, in a list, a page, a cursor, a count and `exists`. | takes the tenant from what the caller sent | all |
 | `cursors` | `race` | With many walks at once, each adding rows between its first pages, every row stored before them is given once to each. | pages by `offset` | all |
