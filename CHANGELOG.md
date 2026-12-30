@@ -5,29 +5,28 @@
 ### What behaves differently from beta 7
 
 - **A `restore` of a row the entity rejects, or that misses a relation, writes nothing:** it throws `InvalidRepositoryData` as before, and the row stays deleted. It was written alive first (#913).
-- **`EntityLifecycleCycle` has one more member, `"onRestore"`:** a `switch` or a `Record` over it has one more case (#913).
+- **`describe()` has one more key under the `events` of an entity, `onRestore`:** an addition to a descriptor, so a type that lists every such key has one more to list (#913).
 - **The formula `retrievable` of `@afora/rag` is 1.1.0** and raises `retrievableRestored`. A command whose `publishEvents` has no `events` filter publishes it, and a live route of the entity follows its topic. In `afora.json`, `afora check` reports the new version and `afora upgrade-formula retrievable` records it (#913).
 - **`applicationOf` refuses a filter of a `presentation` that no repository of its entity can serve** (each with `scans: "reject"`), with `InvalidApplicationDeclaration` and the message `validateSpec` already gave. It was accepted in code (#893).
-- **On `inMemoryProvider`, a call that waits for the transaction it was made from is refused** with `InvalidRepositoryDeclaration` once that transaction has done nothing for 5 seconds, as on SQLite, awaited or not: a write made that way and not awaited, which ran after a transaction that stayed idle that long, is now not made. It never ended when awaited (#893).
-- **A text with half a surrogate pair is refused** when a repository writes it (`InvalidRepositoryQuery`; `InvalidRepositoryPatch` and `InvalidRepositoryIncrement` for `patch` and `increment`) and in a `where`: SQL stored another character in its place. An output answers 400, `import` tells it as an issue of its row, and a chat answer cut on one is kept with U+FFFD (#893).
+- **On `inMemoryProvider`, a call that waits for the transaction it was made from is refused** with `InvalidRepositoryDeclaration` once that transaction has been idle for 5 seconds, as on SQLite. Awaited, such a call never ended before. Not awaited, a write that used to run after a transaction idle that long is now not made (#893).
+- **A text with half a surrogate pair is refused** when a repository writes it (`InvalidRepositoryQuery`; `InvalidRepositoryPatch` and `InvalidRepositoryIncrement` for `patch` and `increment`) and in a `where`: SQL stored another character in its place. An id of that kind, given to `patch`, `increment`, `delete` or `restore`, is refused with `InvalidRepositoryQuery` before the provider is called, as `findById` does. An output answers 400, `import` reports it as an issue of its row, and a chat answer cut on one is kept with U+FFFD (#893).
 - **Breaking. `delivery.queues` is removed:** the top level `queues` is the one place where a queue is declared (experimental). An application that gives it is refused on load, and an `afora.json` that has it is invalid (`unknown_key`). `app.describe().delivery.queues` is gone (read `describe().queues`), and so is `DeliverySpec.queues` of `@afora/codegen` (use `Spec.queues`). `DeliveryQueueSettings` is no longer exported: `QueueSettings` takes its place (#670).
 - **Breaking. `TracedDelivery` and `tracedDeliveriesOf` are removed:** `Delivery` has the optional key `trace` (experimental), so **a delivery table on SQL needs the column before the new version runs** (#670).
-- **The standard `create` and `teamCreate` obey `errors.conflict`:** a repeated unique key throws that exception, where it was accepted and `RepositoryUniqueViolation` was thrown. The report of `import` is unchanged.
-- **`afora check` refuses, in a standard use case an output serves, an `access.context` key that no `owner` or scoped repository gives,** in a command with no `context`. The application refused it when the output was made. A write of the MCP server that would leave such a spec, such as removing an `owner` and keeping its `access.context`, is refused too.
+- **The standard `create` and `teamCreate` obey `errors.conflict`,** a fix: the option was accepted and left aside. A repeated unique key now throws that exception, not `RepositoryUniqueViolation`. The report of `import` is unchanged. See Migration below.
+- **`afora check` refuses an `access.context` key that nothing gives:** in a standard use case an output serves, in a command with no `context`, with no `owner` or scoped repository that fills it. Before, the application refused it only when the output was made. The MCP server also refuses a write that would leave such a spec, such as removing an `owner` and keeping its `access.context`.
 - **`afora check` warns (`change_key_left_out`)** about a key in `change` that its plugin does not open to change. It is left out of the generated code, as before.
-- **`lambdaQueueHandler` is in `@afora/lambda/queue`,** with `LambdaQueueHandler`, `QueueApp`, `SqsEvent` and `SqsBatchResponse`, and `@afora/lambda` no longer exports them. It was in the 27.2 betas only, and stays experimental. Migration: change the import to `@afora/lambda/queue`. See [what it takes to be stable](packages/lambda/README.md#what-it-takes-to-be-stable) (#680).
+- **Breaking. `lambdaQueueHandler` moved to `@afora/lambda/queue`,** with `LambdaQueueHandler`, `QueueApp`, `SqsEvent` and `SqsBatchResponse`: `@afora/lambda` no longer exports them. They were in the 27.2 betas only, and stay experimental. See [what it takes to be stable](packages/lambda/README.md#what-it-takes-to-be-stable) (#680).
 - **Breaking.** `VectorStore.ids` of `@afora/rag`, experimental, takes one object, `{ filter?, after?, limit }`. A store of your own with the old signature no longer type-checks and fails `vectorStoreContract`. Change it as said in Retrieval below (#404).
 
 ### Repositories
 
-- **An id that is not a well-formed text is refused** by `patch`, `increment`, `delete` and `restore` before the provider is called, with `InvalidRepositoryQuery` and its `issues`, as `findById` does (#893).
 - **`report`, a standard use case,** experimental: what `aggregate` gives of the entities the caller may list, `{ items }`, with `where`, `filter` and `owner` as `list`. See [Report](docs/std-use-cases.md#report) (#663).
 - **An include takes `give`,** experimental: sums, counts and more of the children of each entity, in one query, also in a `find` step (#663).
 - **A `find` step whose include has `count` and another key type-checks with `bun check`:** a reference to it was refused (#663).
 - **`onRestore`, a new lifecycle option of an entity,** experimental: queued when the `restore` of a repository has written the row, not `onUpdate`. It is in `describe()`, in the events a formula gives, in subscriptions and in `afora.json` (#913).
 - **`app.start` names the missing variables also when the error of an environment wraps `InvalidEnvironment`** (#893).
 - **`@afora/drizzle` refuses a key named as a member of every object, such as `constructor`,** as a column the table does not have (#893).
-- **A renamed key takes its folded text with it on SQLite and Postgres,** or the column is dropped when the new key declares none. `app.migrate` left the old column, with its text, in the table (#893).
+- **A renamed key takes its folded text with it on SQLite and Postgres,** or the column is dropped when the new key declares none. Before, `app.migrate` left the old column, with its text, in the table (#893).
 
 ### Use cases
 
@@ -35,9 +34,11 @@
 
 ### `afora.json`
 
-- **A resource with `access: { "flag" }` alone takes a formula of a package,** which refused it with `InvalidFormula`.
-- **`formulaOf` refuses a use case named `flag` or `verified`,** keys of `access`: such a resource access was refused when declared.
-- **`afora add` takes `access: { "flag" }` alone as one access for all of a resource,** and does not add entries by operation beside it.
+- **A formula of a package takes a resource with `access: { "flag" }` alone;** it refused it with `InvalidFormula`.
+- **Breaking. `formulaOf` (experimental) refuses a use case named `flag` or `verified`,** with `InvalidFormula`. Both are keys of `access`, so the access of a resource could not name such a use case. See Migration below.
+- **`afora add` reads `access: { "flag" }` alone as one access for the whole resource,** and does not add entries by operation beside it.
+- **`clear: "empty"` on the standard `update`,** experimental: an empty text clears an optional key, besides `null`. In `afora.json` it is an option of the use case (#357).
+- **`check` knows the methods of a service the project declares,** experimental: `"methods": { "index": 1, "remove": [1, 2] }` beside `import`, so a `service` step naming another method, or with another number of `args`, is reported (`unknown_method`, `invalid_args`), in the specs that extend it too. In code, `serviceWithMethodsOf` of `@afora/core/experimental` declares them, and `describe()` gives them. A spec without `methods` generates the same code; earlier versions refuse one with them (#356).
 
 ### Command line
 
@@ -49,7 +50,7 @@
 
 ### Data and files
 
-- **`@afora/drizzle` runs on MySQL 8.0.21 and MariaDB 11.4.5,** experimental: `dialect: "mysql"`, over a `mysql2` pool, with no full-text search, and with `app.migrate` not atomic. Inside a transaction of the caller, `increment` with `create` can end in `RepositoryDeadlock` under contention. The dialect is in the one entry, as the provider is made synchronously: minified, the package goes from about 152 to 190 KB, and with its dependencies from 322 to 418 KB, for every dialect. See [MySQL and MariaDB](packages/drizzle/README.md#mysql-and-mariadb) (#681).
+- **`@afora/drizzle` runs on MySQL and MariaDB,** experimental, from MySQL 8.0.21 and MariaDB 11.4.5 (CI runs 8.4 and 11.8): `dialect: "mysql"`, over a `mysql2` pool, with no full-text search, and with `app.migrate` not atomic. Inside a transaction of the caller, `increment` with `create` can end in `RepositoryDeadlock` under contention. The dialect is in the one entry, as the provider is made synchronously: minified, the package goes from about 152 to 190 KB, and with its dependencies from 322 to 418 KB, for every dialect. See [MySQL and MariaDB](packages/drizzle/README.md#mysql-and-mariadb) (#681).
 - **On MySQL and MariaDB, a deadlock of writes of one key at once is tried again** where the write is one of its own, outside a transaction: an operation of the provider, and the insert of a delivery with a `key` (#681).
 - **`create-afora --template drizzle --database mysql`** makes the project on MySQL or MariaDB (#681).
 - **The details of `InvalidRepositoryQuery` take an optional `issues`,** which names the key of a text longer than its column (#681).
@@ -79,7 +80,7 @@ A store written for 27.2.0-beta.7 may fail only on the last page of `rebuild`, o
 - **`smtpMail` of `@afora/mail/smtp` is stable,** with no change to its exports or options. Its kit runs against Mailpit, with STARTTLS and with implicit TLS, in a required CI job. What it does not do, a send that may arrive twice among it, is in [Limits](docs/mail.md#limits) (#671).
 - **`smtpMail` refuses more when the service is made,** with `InvalidMailOptions`: an option it does not take (in `tls` and `auth` too), an invalid `from`, a `tls` that is not an object and a `timeout` above 2147483647, which the catalog schema bounds too. See Migration below (#671).
 - **`send` waits at most a second for the answer to `QUIT`,** after the message is accepted (#671).
-- **A weekly run of the adapters against real services** (`.github/workflows/adapters-live.yml`), which starts once it is on `main`. The Stripe and API Pix adapters stay experimental: they have not run against their services, and their jobs are skipped without the secrets (#671).
+- **The Stripe and API Pix adapters stay experimental:** they have not run against their services. A weekly workflow that will run them starts once it is on `main`, and skips them without the secrets (#671).
 
 #### Migration
 
@@ -87,7 +88,7 @@ An application stops at start when it gives `smtpMail` an option it does not tak
 
 ### The agent-built evaluation
 
-- **The evaluation has three more applications** (a store, workspaces with seats, a back office), runs models of OpenRouter too, can make an afora run without formulas, and starts no run without a budget. No model has been run on any of this yet. See [the agent-built example](examples/agent-built/README.md#not-yet-run) (#699).
+- **The evaluation has three more applications** (a store, workspaces with seats, a back office), runs models of OpenRouter too, can make an afora run without formulas, and starts no run without a budget. No model has been run on any of this yet, so there is no result to read. See [the agent-built example](examples/agent-built/README.md#not-yet-run) (#699).
 
 ### Stored data
 
@@ -110,21 +111,16 @@ An application stops at start when it gives `smtpMail` an option it does not tak
 
 ### Maturity
 
-- **Every package and entry has a level,** experimental, stable or proven, in `packages/maturity.json`, shown in each README and in the list of packages. [VERSIONING.md](VERSIONING.md#maturity) states the conditions to move up (#695). No level changed.
+- **Every package and entry has a level,** experimental, stable or proven, in `packages/maturity.json`, shown in each README and in the list of packages. [VERSIONING.md](VERSIONING.md#maturity) states the conditions to move up (#695). Adding the levels changed none; `s3Storage` and `smtpMail`, above, are then promoted to stable.
 - **`check` warns about the experimental parts a spec uses** (`experimental_part`), with the exit code unchanged. The new top-level `experimental` of an `afora.json` lists what the project accepts, and generates nothing (#695).
-
-### `afora.json`
-
-- **`clear: "empty"` on the standard `update`,** experimental: an empty text clears an optional key, besides `null`. In `afora.json` it is an option of the use case (#357).
 
 ### Cloudflare Workers
 
-- **`@afora/workers`, a new package, runs an application as a Cloudflare module worker,** experimental: `workerOf` starts it once per isolate and `workerBindingsOf` gives a service the `env` and `ctx` of its request. See [Running on Cloudflare Workers](docs/recipes/cloudflare-workers.md) (#337).
-- **A failed start is a 500 that names, at most, the variables that are missing or rejected,** and the next request tries again (#337).
+- **`@afora/workers`, a new package, runs an application as a Cloudflare module worker,** experimental: `workerOf` starts it once per isolate and `workerBindingsOf` gives a service the `env` and `ctx` of its request. A failed start is a 500 that names, at most, the variables that are missing or rejected, and the next request tries again. See [Running on Cloudflare Workers](docs/recipes/cloudflare-workers.md) (#337).
 
 ### Ecosystem check
 
-- The tests of the packages listed in `ecosystem.json` run against the next core, in containers with no secret and, for the test, no network: every week against `dev` and on a release pull request. A package that passes with the published core and fails with the new one turns the check red, which blocks a release once the maintainers require `ecosystem / Ecosystem`; the weekly run opens one issue with the commits since its last pass. See [how a package is added](CONTRIBUTING.md#listing-a-package-in-the-ecosystem-check) (#345).
+- **A package outside this repository can be listed in `ecosystem.json`,** and its tests then run against the next core, every week and on each release pull request. A failure that the published core does not have turns the check red; it blocks a release once the maintainers require `ecosystem / Ecosystem`. See [how a package is added](CONTRIBUTING.md#listing-a-package-in-the-ecosystem-check) (#345).
 
 ### Support
 
@@ -137,16 +133,9 @@ An application stops at start when it gives `smtpMail` an option it does not tak
 
 ### Reference application
 
-- `examples/memberships` can be run as it would be in production, on a local Docker (#693): an image and a `compose.yaml` with Postgres, `GET /health` and `GET /ready`, a stop on SIGTERM that answers the open requests, a script that replaces the running version and notes the upgrade, and a status page made from its traces with no personal data. It is not deployed anywhere.
-
-### Docs
-
 - [`examples/memberships`](examples/memberships/README.md): a paid newsletter in one `afora.json`, with payments by webhook, jobs, schedules, subscriptions, the outbox and mail, twelve invariants in memory and on SQLite, and what it does not do (#344).
 - **The memberships example is run under load:** `bun run load` checks that nothing is lost or done twice and holds budgets for held connections, delivery delay, stop, memory and the cost against three routes written by hand. It runs short in the CI and 30 minutes a week. The example also runs on Postgres. See [Under load](examples/memberships/README.md#under-load) (#694).
-
-### `afora.json`
-
-- **`check` knows the methods of a service the project declares,** experimental: `"methods": { "index": 1, "remove": [1, 2] }` beside `import`, so a `service` step naming another method, or with another number of `args`, is reported (`unknown_method`, `invalid_args`), in the specs that extend it too. In code, `serviceWithMethodsOf` of `@afora/core/experimental` declares them, and `describe()` gives them. A spec without `methods` generates the same code; earlier versions refuse one with them (#356).
+- **It runs in a container, on a local Docker:** an image and a `compose.yaml` with Postgres, `GET /health` and `GET /ready`, a stop on SIGTERM that answers the open requests, a script that replaces the running version and notes the upgrade, and a status page made from its traces with no personal data. It is not deployed anywhere (#693).
 
 ### Contributing
 
@@ -156,17 +145,98 @@ An application stops at start when it gives `smtpMail` an option it does not tak
 
 ### Deliveries and jobs
 
-- **The job and the stored event of an application generated from an `afora.json` with a `trace` link to their request,** since its `Delivery` has the key (#490).
+- **In an application generated from an `afora.json` with a `trace`, jobs and stored events are linked to their request,** since its `Delivery` has the key (#490).
 - **`app.migrate({ mode: "check" })` reports a missing `trace` column** in `notes`, instead of the error of the driver, and two `apply` at once on `@afora/drizzle` both go on when one added the column first (#670).
-- **The names, errors and stored forms of deliveries, queues, jobs, schedules, subscriptions and idempotency were reviewed** before they are promised: they stay experimental, and `packages/maturity.json` says what each still waits for (#670).
+- **Deliveries, queues, jobs, schedules, subscriptions and idempotency stay experimental;** `packages/maturity.json` says what each still waits for (#670).
 
 ### Migration
 
 - **`delivery.queues`:** move each entry to the top level `queues` (`concurrency` keeps its meaning), in code and in `afora.json`.
 - **`TracedDelivery` → `Delivery`, `tracedDeliveriesOf` → `deliveriesOf`.**
-- **Every SQL application with deliveries or jobs, traced or not, adds the nullable text column `trace` to its delivery table before the new version runs.** With `@afora/drizzle` **27.2.0-beta.8 or later** and `migrations`, `app.migrate({ mode: "apply" })` adds it, with or without a `lock`; an earlier `@afora/drizzle` takes this core and does not add it without one. A table written by hand, or migrated by drizzle-kit, gets it from your own migration (`ALTER TABLE delivery ADD COLUMN trace text`), and a table you declare in Drizzle declares it too.
-- **While both run,** in memory and on `@afora/dynamodb`, a process of beta 7 leaves a row stored with a `trace` where it is, and logs `delivery-unreadable`.
+- **`lambdaQueueHandler`, `LambdaQueueHandler`, `QueueApp`, `SqsEvent`, `SqsBatchResponse`:** import them from `@afora/lambda/queue`, not `@afora/lambda`.
+- **Every SQL application with deliveries or jobs, traced or not, adds the nullable text column `trace` to its delivery table before the new version runs.** With `@afora/drizzle` **27.2.0-beta.8 or later** and `migrations`, `app.migrate({ mode: "apply" })` adds it, with or without a `lock`; an earlier `@afora/drizzle` also works with this core, but does not add the column without a `lock`. A table written by hand, or migrated by drizzle-kit, gets it from your own migration (`ALTER TABLE delivery ADD COLUMN trace text`), and a table you declare in Drizzle declares it too.
+- **While both versions run,** in memory and on `@afora/dynamodb`, a process of beta 7 leaves a row stored with a `trace` where it is, and logs `delivery-unreadable`.
 - **To go back to beta 7:** SQL is fine, the column can stay. In memory and on `@afora/dynamodb`, drain the rows stored with a `trace` first: beta 7 does not run them, and an `enqueue` with the key of one throws.
+
+**A queue is declared in one place.** Before and after:
+
+```ts
+import { applicationOf } from "@afora/core";
+import { deliveriesOf } from "@afora/core/experimental";
+
+const Deliveries = deliveriesOf();
+
+// Before: delivery: { repository: Deliveries, queues: { emails: { concurrency: 2 } } }
+export const App = applicationOf({
+	name: "Shop",
+	commands: {},
+	repositories: { Deliveries },
+	delivery: { repository: Deliveries },
+	queues: { emails: { concurrency: 2 } },
+});
+```
+
+**The traced delivery is the delivery.**
+
+```ts
+// Before: import { TracedDelivery, tracedDeliveriesOf } from "@afora/core/experimental";
+import { Delivery, deliveriesOf } from "@afora/core/experimental";
+
+export const Deliveries = deliveriesOf();
+export const traceOf = (delivery: Delivery) => delivery.trace;
+```
+
+**The queue handler of Lambda has its own entry.**
+
+```ts
+// Before: import { lambdaHandler, lambdaQueueHandler } from "@afora/lambda";
+import { lambdaHandler } from "@afora/lambda";
+import { lambdaQueueHandler } from "@afora/lambda/queue";
+
+export const entries = { lambdaHandler, lambdaQueueHandler };
+```
+
+**A use case of a formula is not named as a key of `access`.** Rename it:
+
+```ts
+import { formulaOf } from "@afora/core/experimental";
+
+// Before: useCases: { flag: { plugin: "update" } }
+export const reportable = formulaOf("reportable", {
+	version: "1.0.0",
+	useCases: { report: { plugin: "update" } },
+});
+```
+
+**`errors.conflict` of `create`.** Code that caught `RepositoryUniqueViolation` around a `create` with the option catches the class it gave:
+
+```ts
+import { ExceptionLayers, exceptionOf } from "@afora/core";
+
+export const TagTaken = exceptionOf({
+	layer: ExceptionLayers.UseCase,
+	name: "TagTaken",
+	message: "The tag exists.",
+});
+
+// Before: error instanceof RepositoryUniqueViolation
+export const isTaken = (error: unknown) => error instanceof TagTaken;
+```
+
+**`onRestore` in `describe()`.** A type that lists every key of the events of an entity takes the new one:
+
+```ts
+type Cycle = "onCreate" | "onUpdate" | "onDelete" | "onRestore" | "emits";
+
+// Before: the same without "onRestore"
+export const labels: Record<Cycle, string> = {
+	onCreate: "created",
+	onUpdate: "updated",
+	onDelete: "deleted",
+	onRestore: "restored",
+	emits: "declared",
+};
+```
 
 ## 27.2.0-beta.7 — 2026-12-28
 

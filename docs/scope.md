@@ -4,7 +4,7 @@ What afora holds, what it leaves out, and what decides. Read it before proposing
 
 ## What afora is
 
-afora is a TypeScript library for domain-first backends. You declare what your values, records and entities are and what can be done with them, in code or in `afora.json`, and the runtime keeps them, however the application is served. What depends on where rows are stored is [stated by provider](guarantees.md).
+afora is a TypeScript library for domain-first backends. You declare what your values, records and entities are and what can be done with them, in code or in `afora.json`, and the runtime keeps what you declared, however the application is served. What depends on where rows are stored is [stated by provider](guarantees.md).
 
 ## The test for an addition
 
@@ -50,7 +50,7 @@ Allowed as a package, not inside the core:
 
 A package depends on the core, never the other way, and passes the kit of its contract where there is one. Anyone can publish one: see [Writing a package](writing-a-package.md).
 
-Another implementation of `afora.json`, in another language, is not turned away. This repository is TypeScript; a tool or implementation of your own reads `afora.json` and checks itself against the [conformance suite](conformance.md), and reading a spec without TypeScript ([#298](https://github.com/afora-framework/core/issues/298)) and a second implementation that passes the suite ([#375](https://github.com/afora-framework/core/issues/375)) are open issues. Until one exists, call the application over HTTP with a client generated from its OpenAPI document.
+Another implementation of `afora.json`, in another language, is not turned away. This repository is TypeScript. A tool or implementation of your own can read `afora.json` and check itself against the [conformance suite](conformance.md). Reading a spec without TypeScript ([#298](https://github.com/afora-framework/core/issues/298)) and a second implementation that passes the suite ([#375](https://github.com/afora-framework/core/issues/375)) are open issues. To use an application from another language today, call it over HTTP with a client generated from its OpenAPI document.
 
 ## How it changes
 

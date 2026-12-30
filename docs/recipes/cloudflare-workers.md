@@ -21,7 +21,7 @@ bun add @afora/core @afora/hono @afora/workers hono typebox
 }
 ```
 
-The worker needs both. From a `compatibility_date` of `2026-08-04` the platform turns `nodejs_compat` on by itself; the flag is here for an older date:
+The worker needs the two settings below. From a `compatibility_date` of `2026-08-04` the platform turns `nodejs_compat` on by itself; the flag is here for an older date:
 
 - **`nodejs_compat`** gives `AsyncLocalStorage`, which the services of a call follow across `await` ([Runtime](../runtime.md#per-application-and-per-call)).
 - **A `compatibility_date` of `2025-04-01` or later,** with that flag, makes the platform put the string variables and secrets of the worker in `process.env`, where [`environmentOf`](../environments.md) reads them. No `source` is needed. Without them, a required variable is missing and every request gets the 500 described [below](#when-the-start-fails); the log says which setting is missing.
@@ -164,6 +164,6 @@ Workers does not compile WebAssembly from bytes at run time, so a hasher built o
 
 `scheduled` and `queue` handlers, and so the jobs, schedules and deliveries of an application, which nothing here runs; Durable Objects, which [`@afora/ws`](../../packages/ws/README.md) has for WebSockets; a D1 provider.
 
-`@afora/workers` is experimental. Its tests run it in `workerd`, the runtime of Workers, in CI. It becomes stable once a maintainer has deployed this recipe.
+`@afora/workers` is experimental. Its tests run it in `workerd`, the runtime of Workers, in CI. To become stable it has to meet the [bar of the levels](../../VERSIONING.md#maturity), and a maintainer has to have deployed this recipe.
 
 More: [Runtime](../runtime.md#deploying), [Applications](../applications.md) (`start()`), [Services](../use-cases.md#services).

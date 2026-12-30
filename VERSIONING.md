@@ -8,7 +8,7 @@ Versions are `YY.minor.patch`, for example `27.1.3`, with an optional prerelease
 
 - **Major (`YY`)** is the year of the cycle: 27 is the 2027 cycle. It is raised at most once a year, and only a major may break the contract. Within one major, nothing in the contract breaks.
 - **Minor** adds features. **Patch** fixes bugs.
-- Before 27.0 (`0.0.x`), anything may break. Every breaking change is listed in `CHANGELOG.md` under the section of the next release (`## <version> — unreleased` until it is dated), marked **Breaking.**, and has a block in that release's `### Migration` section: what the code looked like before and what it looks like after, in `ts` blocks.
+- Before 27.0 (`0.0.x`), anything may break. Every breaking change is listed in `CHANGELOG.md` under the section of the next release (`## Unreleased` until it is dated), marked **Breaking.**, and has a block in that release's `### Migration` section: what the code looked like before and what it looks like after, in `ts` blocks.
 - From 27.0 on, a breaking change can only ship in the next year's major (28.0.0 for the 2028 cycle), and only after it was deprecated as described in [Deprecation](#deprecation). The same **Breaking.** and Migration rules apply to that major.
 - `@afora/core`, `@afora/codegen` and `@afora/mcp` follow the same rules, as do the other `@afora/*` packages. A change to the `afora.json` spec counts for `@afora/codegen`.
 
@@ -92,7 +92,7 @@ It is removed only in a major, and no sooner than the next year's major.
   3. *What it stores:* a test reads with this version what an earlier release wrote, or it stores no format of its own, said why.
   4. *Docs:* a page with its limits.
   5. *Owner:* a person in CODEOWNERS.
-- **To proven:** stable, and run by the reference application of the repository and by one application outside the project, listed in the page of [#700](https://github.com/afora-framework/core/issues/700) and confirmed by the maintainer.
+- **To proven:** stable, and run by the reference application of the repository and by one application outside the project, listed in [Built with afora](docs/built-with.md) and confirmed by the maintainer.
 - **Going down:** an entry that loses its owner or fails its bar is marked with a date.
 
 A mark does not change the level, and nothing is removed without a [deprecation](#deprecation). The bar judges moves: what was stable before it carries no record of it.
@@ -316,7 +316,7 @@ While the rc of `27.0.0` stays open, the work on `27.1` does not wait. The line 
 
 ## Releasing
 
-Releases are automatic. All the `@afora/*` packages share one version. [CONTRIBUTING.md](CONTRIBUTING.md#releases) has the steps. Where `release.yml` runs `scripts/publishers.ts`, a stable version is published only when each package on npm lists every name of [`scripts/publishers.ts`](scripts/publishers.ts), two people at least ([why](GOVERNANCE.md#continuity)).
+Releases are automatic. All the `@afora/*` packages share one version. [CONTRIBUTING.md](CONTRIBUTING.md#releases) has the steps. A stable version is published only when each package on npm lists every name of [`scripts/publishers.ts`](scripts/publishers.ts), which `release.yml` runs, two people at least ([why](GOVERNANCE.md#continuity)).
 
 `gh workflow run prepare-release.yml -f channel=rc` (or `beta`, `stable`, `patch`) prepares a release up to the pull request that publishes it: see [Prepare a release in one command](CONTRIBUTING.md#prepare-a-release-in-one-command).
 
