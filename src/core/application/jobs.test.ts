@@ -693,24 +693,64 @@ describe("declaring jobs", () => {
 		expect(() => shop({}, { job: { lease: { days: 36_500 } } })).not.toThrow();
 	});
 
-	test("`queues` and `delivery.queues` are one list, and may not disagree (#486)", async () => {
+	test("delivery.queues is refused and says where it goes (#670)", () => {
 		const { Deliveries } = shop();
-		const App = (top: object, inside: object) =>
+		const declaring = (name: string) =>
 			applicationOf({
-				name: "queues",
+				name,
 				provider: inMemoryProvider(),
 				entities: { Delivery },
 				repositories: { Deliveries },
-				delivery: { repository: Deliveries, queues: inside as never },
-				queues: top as never,
+				delivery: {
+					repository: Deliveries,
+					queues: { mail: { concurrency: 2 } },
+				} as never,
 			});
-		expect(() =>
-			App({ mail: { concurrency: 1 } }, { mail: { concurrency: 2 } }),
-		).toThrow(/"mail" is declared in `queues` and in `delivery.queues`/);
-		const both = App({ mail: { concurrency: 1 } }, { reports: {} });
+		// A parent is refused by its own name, before anything extends it.
+		for (const name of ["queues", "base"]) {
+			expect(() => declaring(name)).toThrow(
+				expect.objectContaining({
+					source: name,
+					details: {
+						reason:
+							"delivery.queues was removed: declare the queue in `queues`.",
+					},
+				}),
+			);
+		}
+	});
+
+	test("queues tunes a queue of the database (#670)", async () => {
+		const { Deliveries } = shop();
+		const App = applicationOf({
+			name: "queues",
+			provider: inMemoryProvider(),
+			entities: { Delivery },
+			repositories: { Deliveries },
+			delivery: { repository: Deliveries },
+			queues: { mail: { concurrency: 2 } },
+		});
 		await expect(
-			both.deliveries.drain({ queues: ["mail", "reports"] }),
+			App.deliveries.drain({ queues: ["mail"] }),
 		).resolves.toMatchObject({ done: 0 });
+		expect(App.describe().queues?.mail).toMatchObject({ concurrency: 2 });
+		expect(App.describe().delivery).not.toHaveProperty("queues");
+	});
+
+	test("an entity of its own named as one of afora is told to take another name (#670)", () => {
+		class Own extends entityOf(
+			blueprintOf((ctx) => ({ item: ctx.string })),
+			{
+				name: "Delivery",
+			},
+		) {}
+		expect(() =>
+			applicationOf({
+				name: "shop",
+				provider: inMemoryProvider(),
+				entities: { Delivery: Own, Sent: Delivery },
+			}),
+		).toThrow(/name an entity of your own otherwise/);
 	});
 
 	test("a dependency names a declared job that runs its use case (#486)", () => {
@@ -784,18 +824,19 @@ describe("the jobs of other applications", () => {
 				return {};
 			}
 		}
-		const storage = (name: string, own: object = {}) => {
+		const storage = (name: string) => {
 			const repository = deliveriesOf();
 			return {
 				name,
 				provider: inMemoryProvider(),
 				entities: { Delivery },
 				repositories: { [`${name}Deliveries`]: repository },
-				delivery: { repository, ...own },
+				delivery: { repository },
 			};
 		};
 		const Base = applicationOf({
-			...storage("Base", { queues: { emails: { concurrency: 1 } } }),
+			...storage("Base"),
+			queues: { emails: { concurrency: 1 } },
 			useCases: { Send },
 			jobs: { send: { run: Send, queue: "emails" } },
 		});

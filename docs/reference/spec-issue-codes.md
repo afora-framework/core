@@ -239,8 +239,8 @@ These are raised on the `implementation.steps` of a use case. The `path` ends at
 | `missing_principal` | The messages of a queue run an operation with an `access`, and the output has no `principal`, or one it lets in for no message: without the scopes, in no tenant either, without a claim it reads, or with no verified email where it asks for one. |
 | `missing_schedule_input` | The job of a schedule requires an input key that its `input` does not give. |
 | `policy_requires_transaction`         | A command uses `outboxEvents` without `"transaction": true`.                                                              |
-| `queue_backend_limit` | Something asks of a queue with a `backend` what it cannot do: a job sets its attempts, a step gives a `key` or a longer `delay`, an event would wait in it, or `delivery.queues` names it. |
-| `queue_conflict` | A queue is in `queues` and in `delivery.queues` with another `concurrency`, two of `queues` have the same `backend`, or an output of messages reads a queue that a job or another output uses. |
+| `queue_backend_limit` | Something asks of a queue with a `backend` what it cannot do: a job sets its attempts, a step gives a `key` or a longer `delay`, or an event would wait in it. |
+| `queue_conflict` | Two of `queues` have the same `backend`, or an output of messages reads a queue that a job or another output uses. |
 | `queue_without_backend` | An output reads the messages of a queue that waits in the database. |
 | `schedule_conflict` | Two schedules have one name, across the spec and those it extends. |
 | `sensitive_job_input` | A job runs a use case with a sensitive key in its input, which would be stored in clear. |

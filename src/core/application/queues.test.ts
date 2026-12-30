@@ -201,20 +201,8 @@ describe("the queues of an application", () => {
 		).toThrow("a queue with a backend holds jobs only");
 	});
 
-	test("a backend is one of queueBackendOf, and delivery.queues tunes none (#488)", () => {
+	test("a backend is one of queueBackendOf (#488)", () => {
 		expect(() => office({ send() {} } as never)).toThrow("queueBackendOf");
-		const Deliveries = deliveriesOf();
-		expect(() =>
-			office(memoryQueue(), {
-				settings: {
-					repositories: { Deliveries },
-					delivery: {
-						repository: Deliveries,
-						queues: { mails: {} },
-					},
-				},
-			}),
-		).toThrow("take it out of there");
 	});
 
 	test("describe() gives the backend by name, options and capabilities (#488)", () => {

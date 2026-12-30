@@ -7,6 +7,8 @@
 - **A `restore` of a row the entity rejects, or that misses a relation, writes nothing:** it throws `InvalidRepositoryData` as before, and the row stays deleted. It was written alive first (#913).
 - **`EntityLifecycleCycle` has one more member, `"onRestore"`:** a `switch` or a `Record` over it has one more case (#913).
 - **The formula `retrievable` of `@afora/rag` is 1.1.0** and raises `retrievableRestored`. A command whose `publishEvents` has no `events` filter publishes it, and a live route of the entity follows its topic. In `afora.json`, `afora check` reports the new version and `afora upgrade-formula retrievable` records it (#913).
+- **Breaking. `delivery.queues` is removed:** the top level `queues` is the one place where a queue is declared (experimental). An application that gives it is refused on load, and an `afora.json` that has it is invalid (`unknown_key`). `app.describe().delivery.queues` is gone (read `describe().queues`), and so is `DeliverySpec.queues` of `@afora/codegen` (use `Spec.queues`). `DeliveryQueueSettings` is no longer exported: `QueueSettings` takes its place (#670).
+- **Breaking. `TracedDelivery` and `tracedDeliveriesOf` are removed:** `Delivery` has the optional key `trace` (experimental), so **a delivery table on SQL needs the column before the new version runs** (#670).
 - **The standard `create` and `teamCreate` obey `errors.conflict`:** a repeated unique key throws that exception, where it was accepted and `RepositoryUniqueViolation` was thrown. The report of `import` is unchanged.
 - **`afora check` refuses, in a standard use case an output serves, an `access.context` key that no `owner` or scoped repository gives,** in a command with no `context`. The application refused it when the output was made. A write of the MCP server that would leave such a spec, such as removing an `owner` and keeping its `access.context`, is refused too.
 - **`afora check` warns (`change_key_left_out`)** about a key in `change` that its plugin does not open to change. It is left out of the generated code, as before.
@@ -139,6 +141,20 @@ An application stops at start when it gives `smtpMail` an option it does not tak
 - **One command from a clone to green tests,** `bun run setup`, which CI runs on a clean clone with no cache (#702).
 - **A pull request from outside the maintainers, not a draft and not a bot's, gets a first answer within 7 calendar days.** The kinds of work to start with are in [CONTRIBUTING.md](CONTRIBUTING.md#a-first-contribution), and the changelog template names contributors (#702).
 - **[Built with afora](docs/built-with.md),** a page of applications in production, listed with consent, and the issue form "Add an application". No application is listed yet (#700).
+
+### Deliveries and jobs
+
+- **The job and the stored event of an application generated from an `afora.json` with a `trace` link to their request,** since its `Delivery` has the key (#490).
+- **`app.migrate({ mode: "check" })` reports a missing `trace` column** in `notes`, instead of the error of the driver, and two `apply` at once on `@afora/drizzle` both go on when one added the column first (#670).
+- **The names, errors and stored forms of deliveries, queues, jobs, schedules, subscriptions and idempotency were reviewed** before they are promised: they stay experimental, and `packages/maturity.json` says what each still waits for (#670).
+
+### Migration
+
+- **`delivery.queues`:** move each entry to the top level `queues` (`concurrency` keeps its meaning), in code and in `afora.json`.
+- **`TracedDelivery` → `Delivery`, `tracedDeliveriesOf` → `deliveriesOf`.**
+- **Every SQL application with deliveries or jobs, traced or not, adds the nullable text column `trace` to its delivery table before the new version runs.** With `@afora/drizzle` **27.2.0-beta.8 or later** and `migrations`, `app.migrate({ mode: "apply" })` adds it, with or without a `lock`; an earlier `@afora/drizzle` takes this core and does not add it without one. A table written by hand, or migrated by drizzle-kit, gets it from your own migration (`ALTER TABLE delivery ADD COLUMN trace text`), and a table you declare in Drizzle declares it too.
+- **While both run,** in memory and on `@afora/dynamodb`, a process of beta 7 leaves a row stored with a `trace` where it is, and logs `delivery-unreadable`.
+- **To go back to beta 7:** SQL is fine, the column can stay. In memory and on `@afora/dynamodb`, drain the rows stored with a `trace` first: beta 7 does not run them, and an `enqueue` with the key of one throws.
 
 ## 27.2.0-beta.7 — 2026-12-28
 

@@ -763,16 +763,6 @@ const Delivery = Type.Object(
 	{
 		provider: Type.Optional(Type.String()),
 		retention: Type.Optional(Duration("1 day to 100 years; default 7.")),
-		queues: Type.Optional(
-			Type.Record(
-				Type.String({ pattern: "^.+$" }),
-				Type.Object(
-					{ concurrency: Type.Optional(Type.Integer({ minimum: 1 })) },
-					{ additionalProperties: false },
-				),
-				{ additionalProperties: false },
-			),
-		),
 	},
 	{
 		additionalProperties: false,

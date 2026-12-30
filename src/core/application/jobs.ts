@@ -149,7 +149,7 @@ function summaryOf(
 export interface ApplicationJobs {
 	readonly jobs: ReadonlyMap<string, Job>;
 	readonly queues: ReadonlyMap<string, Queue>;
-	/** The settings of every queue it declares, here or in `delivery`. */
+	/** The settings of every queue it declares, by name. */
 	readonly settings: Readonly<Record<string, QueueSettings>>;
 }
 
@@ -274,8 +274,6 @@ export function jobsOf(given: JobsSource): ApplicationJobs {
 
 	const jobs = new Map<string, Job>();
 	const queues = new Map<string, Queue>();
-	/** The queues inherited jobs wait in: another `delivery` may not declare them. */
-	const waited: Record<string, QueueSettings> = {};
 	const addJob = (job: Job) => {
 		const other = jobs.get(job.name);
 		if (other === job) return;
@@ -298,10 +296,6 @@ export function jobsOf(given: JobsSource): ApplicationJobs {
 		}
 		for (const job of inherited?.jobs.values() ?? []) {
 			addJob(job);
-			const queue = Object.hasOwn(inherited?.settings ?? {}, job.queue)
-				? inherited?.settings[job.queue]
-				: undefined;
-			if (queue !== undefined) waited[job.queue] = queue;
 		}
 	}
 
@@ -322,22 +316,11 @@ export function jobsOf(given: JobsSource): ApplicationJobs {
 				"`queues` hold deliveries: declare where they are stored with applicationOf({ delivery: { repository } }).",
 			);
 		}
-		// Of this application only: those of an inherited `delivery` are tuned here.
-		const beside = delivery?.from === source ? delivery.queues : undefined;
 		for (const [name, queue] of Object.entries(given.queues as object)) {
 			if (name === "") invalid("Expected `queues` to have no empty name.");
 			if (!isQueue(queue)) {
 				return invalid(
 					`Expected queues.${name} to be { concurrency?, backend? }: a whole number of at least 1, and a backend made by queueBackendOf.`,
-				);
-			}
-			const other =
-				beside !== undefined && Object.hasOwn(beside, name)
-					? beside[name]
-					: undefined;
-			if (other !== undefined && other.concurrency !== queue.concurrency) {
-				invalid(
-					`The queue "${name}" is declared in \`queues\` and in \`delivery.queues\` with another concurrency: keep one.`,
 				);
 			}
 			queues.set(name, {
@@ -346,26 +329,11 @@ export function jobsOf(given: JobsSource): ApplicationJobs {
 			});
 		}
 	}
-	const top = Object.fromEntries(
+	const settings: Readonly<Record<string, QueueSettings>> = Object.fromEntries(
 		[...queues].map(([name, { settings }]) => [name, settings]),
 	);
-	// What the application says itself wins over what it inherits.
-	const settings: Readonly<Record<string, QueueSettings>> =
-		delivery === undefined
-			? top
-			: delivery.from === source
-				? { ...waited, ...top, ...delivery.queues }
-				: { ...waited, ...delivery.queues, ...top };
 	const shared = sharedQueueOf(settings);
 	if (shared !== undefined) invalid(shared);
-	for (const name of Object.keys(delivery?.queues ?? {})) {
-		if (delivery?.from === source && backendOf(top, name) !== undefined) {
-			invalid(
-				`The queue "${name}" has a backend in \`queues\`, and \`delivery.queues\` tunes those of the database: take it out of there.`,
-			);
-		}
-	}
-
 	const declare = (name: string, value: unknown): Job => {
 		const at = `jobs.${name}`;
 		if (!JOB_NAME.test(name)) {

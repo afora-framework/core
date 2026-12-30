@@ -767,12 +767,14 @@ describe("outboxEvents: tenants and queues", () => {
 		const withQueues = (queues: unknown) =>
 			applicationOf({
 				...declared,
-				delivery: { repository: Deliveries, queues },
+				delivery: { repository: Deliveries },
+				queues,
 			} as never);
 		const queues = { events: { concurrency: 2 }, mail: {} };
 		const app = withQueues(queues);
-		expect(app.describe().delivery?.queues).toEqual(queues);
-		expect(app.extend().describe().delivery?.queues).toEqual(queues);
+		for (const described of [app, app.extend()]) {
+			expect(described.describe().queues).toMatchObject(queues);
+		}
 		for (const bad of [
 			[],
 			{ "": {} },
@@ -783,7 +785,7 @@ describe("outboxEvents: tenants and queues", () => {
 		]) {
 			const error = reasonOf(() => withQueues(bad));
 			expect(error).toBeInstanceOf(InvalidApplicationDeclaration);
-			expect(error.message).toContain("delivery.queues");
+			expect(error.message).toContain("queues");
 		}
 	});
 });

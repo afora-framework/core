@@ -22,7 +22,7 @@ export interface Entry {
 	readonly level: Level;
 	/** The issue of the next promotion. */
 	readonly next: number | null;
-	/** What is still to happen before the next promotion. */
+	/** What that promotion still waits for. Nothing is generated from it. */
 	readonly missing?: string;
 	/**
 	 * Levels of catalog names that differ from the one of the entry. One above

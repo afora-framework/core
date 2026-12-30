@@ -470,6 +470,20 @@ test("the bar of s3Storage does not move localStorage (#485)", () => {
 	);
 });
 
+test("every part of #670 says what is missing (#670)", () => {
+	const { parts } = readMaturity(root);
+	const waiting = Object.entries(parts).filter(([, part]) => part.next === 670);
+	expect(waiting.map(([name]) => name).sort()).toEqual([
+		"delivery",
+		"idempotency",
+		"jobs",
+		"queues",
+		"schedules",
+		"subscriptions",
+	]);
+	for (const [, part] of waiting) expect(part.missing).toContain("Missing:");
+});
+
 test("every rag entry says what is missing (#404)", () => {
 	const entries = readMaturity(root).packages["@afora/rag"]?.entries ?? {};
 	expect(Object.keys(entries)).toEqual([

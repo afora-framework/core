@@ -58,11 +58,20 @@ See [Localized fields](localized.md).
 - **An `increment` whose response was lost can be applied twice** when the SDK sends it again. Where that matters, store a row with an id of its own and count the rows. See [Capabilities](../packages/dynamodb/README.md#capabilities).
 - **Sizes are DynamoDB's:** 400 KB for an item, 99 unique values for an entity, 1024 bytes for a sort key, five indexes by default. See [Limits](../packages/dynamodb/README.md#limits).
 
+## Deliveries and jobs
+
+Experimental. See [Deliveries](deliveries.md).
+
+- **`Delivery` and `IdempotencyKey` are reserved names.** An entity of your own with one of them is refused beside afora's: name it otherwise. See [What is stored](deliveries.md#what-is-stored).
+- **A dead delivery is never removed by afora,** and its payload is stored in clear. `delivery.retention` is for delivered ones: `discard` the dead ones yourself. See [Keys and retention](deliveries.md#keys-and-retention).
+- **A row carries no schema version,** so a change to the input of a job is not upgraded on read. Add keys as optional, and rename or remove none while jobs wait. See [What is stored](deliveries.md#what-is-stored).
+- **`app.migrate` adds the column `trace` only through `@afora/drizzle` with `migrations`.** A table written by hand or by drizzle-kit needs your own migration before the new version runs. See [Across a queue](tracing.md#across-a-queue).
+
 ## Two versions at once
 
 - **One minor beside the next, no further.** See [While two versions of afora run](schema-evolution.md#while-two-versions-of-afora-run). The betas of a minor are not run beside each other.
 - **A new key on DynamoDB is not rolling,** nor is a new enum value, a wider type, a `scope` added there or a renamed column: see [what can roll](schema-evolution.md#while-two-versions-of-afora-run).
-- **Some of what afora stores is not read back from an earlier version by any test:** the rows of `@afora/store`, `content` and `notifications`, `@afora/payments` and the threads of `@afora/ai`, the vector tables and rag index files, the files of exports and imports, the names on disk of `@afora/storage`, preview tokens, the OAuth flow token, webhook requests in transit, the trace of a `TracedDelivery`, sealed push, and SQS, Redis and cache messages. Feature flag buckets and limit keys are held to a snapshot of what they are computed from, with no recorded row. See [Releases](../CONTRIBUTING.md#releases).
+- **Some of what afora stores is not read back from an earlier version by any test:** the rows of `@afora/store`, `content` and `notifications`, `@afora/payments` and the threads of `@afora/ai`, the vector tables and rag index files, the files of exports and imports, the names on disk of `@afora/storage`, preview tokens, the OAuth flow token, webhook requests in transit, the `trace` of a `Delivery`, sealed push, and SQS, Redis and cache messages. Feature flag buckets and limit keys are held to a snapshot of what they are computed from, with no recorded row. See [Releases](../CONTRIBUTING.md#releases).
 
 ## `@afora/drizzle`
 
