@@ -44,6 +44,7 @@
 
 ### `afora.json`
 
+- `generate --out`, with or without `--check`, no longer fails with `formula_conflict` on a command with `resources` of formulas (#893).
 - **A formula of a package takes a resource with `access: { "flag" }` alone;** it refused it with `InvalidFormula`.
 - **Breaking. `formulaOf` (experimental) refuses a use case named `flag` or `verified`,** with `InvalidFormula`. Both are keys of `access`, so the access of a resource could not name such a use case. See Migration below.
 - **`afora add` reads `access: { "flag" }` alone as one access for the whole resource,** and does not add entries by operation beside it.
