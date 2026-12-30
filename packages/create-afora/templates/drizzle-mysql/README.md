@@ -27,7 +27,14 @@ bun run start       # the API on http://localhost:3000
 2. `bun run generate`: writes `src/domain/`, `schema.ts` included.
 3. `bun run db:generate`: drizzle-kit writes a migration for the tables that changed; `bun run db:migrate` applies it. MySQL commits each statement of DDL by itself, so a migration that fails half way is not undone. Read the file before you apply it: one that renames a key searched by its text (`text`) has to be [edited first](https://github.com/afora-framework/core/tree/main/packages/drizzle#mysql-and-mariadb).
 
-`afora schema lock` and `afora schema check` import the application, which reads `DATABASE_URL`: set it (Bun reads `.env`). No server has to run.
+`afora schema lock` and `afora schema check` import the application, which reads `DATABASE_URL`. They do not read `.env`, so give the variable on the command line:
+
+```bash
+DATABASE_URL=mysql://root:afora@127.0.0.1:3306/app bunx --bun afora schema lock src/domain/index.ts#App
+DATABASE_URL=mysql://root:afora@127.0.0.1:3306/app bunx --bun afora schema check src/domain/index.ts#App
+```
+
+No server has to run.
 
 ## Scripts
 

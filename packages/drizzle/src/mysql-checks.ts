@@ -81,7 +81,7 @@ export function assertMysqlDeclaration(
 /** A column that would round or move a date and time, with the one to use. */
 function refuseDate(table: string, column: string, type: string): never {
 	invalid(
-		`The column "${column}" of the table "${table}" is ${type}, which does not keep a date and time as it is written, to the millisecond and in UTC: declare it datetime("${column}", { mode: "date", fsp: 3 }) and change it with "SET time_zone = '+00:00'; ALTER TABLE \`${table}\` MODIFY \`${column}\` datetime(3)" (add NOT NULL where the column has it).`,
+		`The column "${column}" of the table "${table}" is ${type}, which does not keep a date and time as it is written, to the millisecond and in UTC: declare it datetime("${column}", { mode: "date", fsp: 3 }) and change it with "SET time_zone = '+00:00'; ALTER TABLE \`${table}\` MODIFY \`${column}\` datetime(3)" (add NOT NULL where the column has it). MODIFY also drops the DEFAULT and ON UPDATE of the column: write again those it has.`,
 	);
 }
 
