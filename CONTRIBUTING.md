@@ -180,6 +180,37 @@ The same command works locally, on a clean checkout of the base: `BRANCH=<base> 
 
 Read [Built with afora](docs/built-with.md) too: an entry confirmed more than 12 months ago (`bun run test:packages` warns) is confirmed again or moved to its archive, and one whose link no longer answers is removed.
 
+### Record what runs where
+
+Before a release, record [`docs/support.md`](docs/support.md) again: the release pull request reruns it, and fails for a column older than the code. `--all` asks for the S3 and SMTP columns only when their variables are set. With Docker and Node 24.7 or later, and Postgres, MySQL, MariaDB and DynamoDB Local running:
+
+```bash
+docker run -d --name afora-minio -p 9000:9000 -e MINIO_ROOT_USER=afora-kit -e MINIO_ROOT_PASSWORD=afora-kit-secret \
+  pgsty/minio@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372 server /data
+
+mailpit=axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+settings="-e MP_SMTP_TLS_CERT=sans:localhost -e MP_SMTP_TLS_KEY=sans:localhost -e MP_SMTP_AUTH=afora:integration-only -e MP_SMTP_ALLOWED_RECIPIENTS=@example\\.com$"
+docker run -d --name afora-mailpit -p 1025:1025 -p 8025:8025 $(echo $settings) -e MP_SMTP_REQUIRE_STARTTLS=true $mailpit
+docker run -d --name afora-mailpit-tls -p 1465:1025 -p 8026:8025 $(echo $settings) -e MP_SMTP_REQUIRE_TLS=true $mailpit
+
+export RUNNER_TEMP="$(mktemp -d)" && export GITHUB_ENV="$RUNNER_TEMP/mail.env"
+bash scripts/mailpit-ca.sh 1025 starttls MAIL_INTEGRATION_CA
+bash scripts/mailpit-ca.sh 1465 tls MAIL_INTEGRATION_TLS_CA
+set -a && . "$GITHUB_ENV" && set +a
+
+AFORA_POSTGRES_URL=postgres://postgres:afora@localhost:5432/postgres \
+AFORA_MYSQL_URL=mysql://root:afora@127.0.0.1:3306/afora \
+AFORA_MARIADB_URL=mysql://root:afora@127.0.0.1:3307/afora \
+DYNAMODB_ENDPOINT=http://localhost:8000 \
+STORAGE_INTEGRATION=1 AWS_ACCESS_KEY_ID=afora-kit AWS_SECRET_ACCESS_KEY=afora-kit-secret \
+MAIL_INTEGRATION=1 MAIL_INTEGRATION_USER=afora MAIL_INTEGRATION_PASS=integration-only \
+bun run docs:support --all
+
+docker rm -f afora-minio afora-mailpit afora-mailpit-tls
+```
+
+Commit `tests/support/results.json`, `docs/support.md` and `packages/codegen/src/support-data.ts`.
+
 ### By hand
 
 The manual way still works:

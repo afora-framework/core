@@ -63,6 +63,7 @@ const nameOf = (error: unknown) =>
 
 /** Awaits `run` and checks it throws an instance of `type`. */
 async function throwsOf(
+	expect: ContractRunner["expect"],
 	where: string,
 	type: abstract new (...args: never[]) => unknown,
 	run: () => unknown,
@@ -70,7 +71,8 @@ async function throwsOf(
 	try {
 		await run();
 	} catch (error) {
-		if (error instanceof type) return;
+		// Told to the runner, so that a case of refusals alone counts as one that asserted.
+		if (error instanceof type) return void expect(true).toBe(true);
 		fail(where, `threw ${nameOf(error)}, not ${type.name}.`);
 	}
 	fail(where, `did not throw ${type.name}.`);
@@ -252,6 +254,7 @@ export function storageContract<Storage extends StorageService>(
 				const key = `${prefixOf()}/missing.txt`;
 				expect(await storage.get(key)).toBe(undefined);
 				await throwsOf(
+					expect,
 					"getOrThrow of a missing key",
 					StorageObjectNotFound,
 					() => getOrThrow(storage, key),
@@ -294,6 +297,7 @@ export function storageContract<Storage extends StorageService>(
 				}
 				for (const expiresIn of [0, -1, 1.5, 604_801, Number.NaN]) {
 					await throwsOf(
+						expect,
 						`url with expiresIn ${expiresIn}`,
 						InvalidStorageRequest,
 						() => storage.url(key, { expiresIn }),
@@ -304,12 +308,13 @@ export function storageContract<Storage extends StorageService>(
 		},
 		{
 			name: "a body that is not a Blob and a content type with CR or LF are refused with InvalidStorageRequest (#331)",
-			async run(storage) {
+			async run(storage, expect) {
 				const key = `${prefixOf()}/refused.txt`;
-				await throwsOf("put of a string", InvalidStorageRequest, () =>
+				await throwsOf(expect, "put of a string", InvalidStorageRequest, () =>
 					storage.put(key, "text" as unknown as Blob),
 				);
 				await throwsOf(
+					expect,
 					"put with a CRLF content type",
 					InvalidStorageRequest,
 					() =>
@@ -317,8 +322,11 @@ export function storageContract<Storage extends StorageService>(
 							contentType: "text/plain\r\nX-Injected: 1",
 						}),
 				);
-				await throwsOf("put with no media type", InvalidStorageRequest, () =>
-					storage.put(key, new Blob(["x"]), { contentType: "plain" }),
+				await throwsOf(
+					expect,
+					"put with no media type",
+					InvalidStorageRequest,
+					() => storage.put(key, new Blob(["x"]), { contentType: "plain" }),
 				);
 			},
 		},
@@ -360,8 +368,11 @@ export function storageContract<Storage extends StorageService>(
 					["expiresIn 0", { expiresIn: 0 }],
 					["an expiresIn over an hour", { expiresIn: 3601 }],
 				] as const) {
-					await throwsOf(`uploadUrl with ${what}`, InvalidStorageRequest, () =>
-						storage.uploadUrl(key, { ...wanted, ...refused }),
+					await throwsOf(
+						expect,
+						`uploadUrl with ${what}`,
+						InvalidStorageRequest,
+						() => storage.uploadUrl(key, { ...wanted, ...refused }),
 					);
 				}
 			},
@@ -405,13 +416,17 @@ export function storageContract<Storage extends StorageService>(
 		},
 		{
 			name: "every unsafe key is refused with InvalidStorageKey by uploadUrl and stat (#487)",
-			async run(storage) {
+			async run(storage, expect) {
 				if (!hasUploads(storage)) return;
 				for (const [key, what] of UNSAFE_KEYS) {
-					await throwsOf(`uploadUrl with ${what}`, InvalidStorageKey, () =>
-						storage.uploadUrl(key, { contentType: "text/plain", bytes: 1 }),
+					await throwsOf(
+						expect,
+						`uploadUrl with ${what}`,
+						InvalidStorageKey,
+						() =>
+							storage.uploadUrl(key, { contentType: "text/plain", bytes: 1 }),
 					);
-					await throwsOf(`stat with ${what}`, InvalidStorageKey, () =>
+					await throwsOf(expect, `stat with ${what}`, InvalidStorageKey, () =>
 						storage.stat(key),
 					);
 				}
@@ -419,21 +434,21 @@ export function storageContract<Storage extends StorageService>(
 		},
 		{
 			name: "every unsafe key is refused with InvalidStorageKey by put, get, delete, exists and url (#331)",
-			async run(storage) {
+			async run(storage, expect) {
 				for (const [key, what] of UNSAFE_KEYS) {
-					await throwsOf(`put with ${what}`, InvalidStorageKey, () =>
+					await throwsOf(expect, `put with ${what}`, InvalidStorageKey, () =>
 						storage.put(key, new Blob(["x"])),
 					);
-					await throwsOf(`get with ${what}`, InvalidStorageKey, () =>
+					await throwsOf(expect, `get with ${what}`, InvalidStorageKey, () =>
 						storage.get(key),
 					);
-					await throwsOf(`delete with ${what}`, InvalidStorageKey, () =>
+					await throwsOf(expect, `delete with ${what}`, InvalidStorageKey, () =>
 						storage.delete(key),
 					);
-					await throwsOf(`exists with ${what}`, InvalidStorageKey, () =>
+					await throwsOf(expect, `exists with ${what}`, InvalidStorageKey, () =>
 						storage.exists(key),
 					);
-					await throwsOf(`url with ${what}`, InvalidStorageKey, () =>
+					await throwsOf(expect, `url with ${what}`, InvalidStorageKey, () =>
 						storage.url(key),
 					);
 				}

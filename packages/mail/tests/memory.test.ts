@@ -1,18 +1,27 @@
 import { describe, expect, it, test } from "bun:test";
+import { recordedRunner } from "@afora/core/testing";
 import { InvalidMail } from "@afora/mail";
 import { mailContract, memoryMail } from "@afora/mail/testing";
+import { recorded } from "../../../tests/support/record";
 
-mailContract(
-	{ describe, it, expect },
-	{
-		name: "memory",
-		create: () => memoryMail(),
-		received: (service, { id }) =>
-			(service as ReturnType<typeof memoryMail>).outbox.find(
-				(each) => each.id === id,
-			)?.raw,
-	},
+const recording = recordedRunner(
+	recorded("mail-memory", { describe, it, expect }),
 );
+mailContract(recording.runner, {
+	name: "memory",
+	create: () => memoryMail(),
+	received: (service, { id }) =>
+		(service as ReturnType<typeof memoryMail>).outbox.find(
+			(each) => each.id === id,
+		)?.raw,
+});
+
+// Registered last, so it sees how every case above ended.
+test("on memory every case of the mail kit asserts (#692)", () => {
+	const { cases } = recording.report();
+	expect(cases.length).toBeGreaterThan(15);
+	expect(cases.filter(({ assertions }) => assertions === 0)).toEqual([]);
+});
 
 describe("memoryMail", () => {
 	test("keeps each message in the outbox, with the envelope and the raw message, and clear() empties it (#330)", async () => {

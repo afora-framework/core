@@ -1,11 +1,27 @@
 import { describe, expect, it, test } from "bun:test";
+import { recordedRunner } from "@afora/core/testing";
 import { InvalidStorageRequest } from "@afora/storage";
 import { memoryStorage, storageContract } from "@afora/storage/testing";
+import { recorded } from "../../../tests/support/record";
 
-storageContract(
-	{ describe, it, expect },
-	{ name: "memoryStorage", create: memoryStorage },
+const recording = recordedRunner(
+	recorded("storage-memory", { describe, it, expect }),
 );
+storageContract(recording.runner, {
+	name: "memoryStorage",
+	create: memoryStorage,
+});
+
+// Registered last, so it sees how every case above ended.
+test("on memory every case that runs asserts, but the upload it has no URL for (#692)", () => {
+	const { cases } = recording.report();
+	expect(cases.length).toBeGreaterThan(15);
+	expect(
+		cases
+			.filter(({ assertions }) => assertions === 0)
+			.map(({ path }) => path.split(" > ").at(-1)?.slice(0, 16)),
+	).toEqual(["an upload stores"]);
+});
 
 test("memoryStorage keeps a copy: changing what get gave changes nothing stored (#331)", async () => {
 	const storage = memoryStorage();

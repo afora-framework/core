@@ -619,6 +619,8 @@ jobs:
           exit 1
       - name: storageContract against s3Storage and MinIO
         run: bun test --cwd packages/storage tests/s3-integration.test.ts
+      # the S3 column of docs/support.md, against the same server
+      - run: bun scripts/gen-support.ts --only storage-s3
 
   mail-smtp:
     # The kit of smtpMail (@afora/mail/smtp, stable) against a real SMTP
@@ -681,6 +683,8 @@ jobs:
           bash scripts/mailpit-ca.sh 1465 tls MAIL_INTEGRATION_TLS_CA
       - name: mailContract against smtpMail and Mailpit
         run: bun test --cwd packages/mail tests/smtp-integration.test.ts
+      # the SMTP column of docs/support.md, against the same servers
+      - run: bun scripts/gen-support.ts --only mail-smtp
 
   integration:
     # Informative: outside the required checks of dev, main and release/**, and

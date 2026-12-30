@@ -329,6 +329,12 @@ export function serviceContract<
 						);
 					}
 				}
+				expect(
+					(typeof first === "object" && first !== null) ||
+						typeof first === "function"
+						? first === second
+						: false,
+				).toBe(false);
 			});
 
 			it("nothing leaks between two values", async () => {

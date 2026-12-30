@@ -1,6 +1,6 @@
 {
 	"memory": {
-		"source": "badb33d9d7434af4",
+		"source": "216be6b70a88ff1a",
 		"cases": {
 			"delivery contract > a delivery that fails twice and then succeeds has three attempts (#484)": "holds",
 			"delivery contract > a delivery the store refuses to claim does not hold the rest of its queue (#484)": "holds",
@@ -226,7 +226,7 @@
 		}
 	},
 	"sqlite": {
-		"source": "bce99e7c3ff650c7",
+		"source": "c4e4a6090816e395",
 		"cases": {
 			"delivery contract > a delivery that fails twice and then succeeds has three attempts (#484)": "holds",
 			"delivery contract > a delivery the store refuses to claim does not hold the rest of its queue (#484)": "holds",
@@ -452,7 +452,7 @@
 		}
 	},
 	"postgres": {
-		"source": "15904571ddb77642",
+		"source": "00c25ed9db92dda1",
 		"cases": {
 			"delivery contract > a delivery that fails twice and then succeeds has three attempts (#484)": "holds",
 			"delivery contract > a delivery the store refuses to claim does not hold the rest of its queue (#484)": "holds",
@@ -678,7 +678,7 @@
 		}
 	},
 	"mysql": {
-		"source": "a73fd301c2a979de",
+		"source": "a1da5d6380b74696",
 		"cases": {
 			"delivery contract > a delivery that fails twice and then succeeds has three attempts (#484)": "holds",
 			"delivery contract > a delivery the store refuses to claim does not hold the rest of its queue (#484)": "holds",
@@ -904,7 +904,7 @@
 		}
 	},
 	"mariadb": {
-		"source": "9c6a17ba6470b23f",
+		"source": "9192d5570f81b5ae",
 		"cases": {
 			"delivery contract > a delivery that fails twice and then succeeds has three attempts (#484)": "holds",
 			"delivery contract > a delivery the store refuses to claim does not hold the rest of its queue (#484)": "holds",
@@ -1130,7 +1130,7 @@
 		}
 	},
 	"dynamodb": {
-		"source": "5cbbb64f55a93ba3",
+		"source": "a285d3e331ac2f9a",
 		"cases": {
 			"delivery contract > a delivery that fails twice and then succeeds has three attempts (#484)": "holds",
 			"delivery contract > a delivery the store refuses to claim does not hold the rest of its queue (#484)": "holds",
@@ -1348,7 +1348,7 @@
 		}
 	},
 	"node": {
-		"source": "c9c3c6eaebbfc0b7",
+		"source": "2d468fce4e91784e",
 		"cases": {
 			"records": "holds",
 			"passwords": "holds",
@@ -1364,12 +1364,12 @@
 		"on": {
 			"passwords": {
 				"node": "24.21",
-				"source": "c9c3c6eaebbfc0b7"
+				"source": "2d468fce4e91784e"
 			}
 		}
 	},
 	"bun": {
-		"source": "2ae7daf6db5cfbd8",
+		"source": "a329e9c2a07f3f39",
 		"cases": {
 			"records": "holds",
 			"passwords": "holds",
@@ -1386,14 +1386,14 @@
 		}
 	},
 	"workers": {
-		"source": "4a30f742a59df209",
+		"source": "080796dbad66da1b",
 		"cases": {
 			"application": "holds",
 			"environment": "holds"
 		}
 	},
 	"lambda": {
-		"source": "58cfe2f2e8b46c27",
+		"source": "cde0336963c20252",
 		"cases": {
 			"application": "holds",
 			"queue": "holds",
@@ -1401,11 +1401,182 @@
 		}
 	},
 	"browser": {
-		"source": "dfc94292bd3ad1ef",
+		"source": "b40073c82f0f0245",
 		"cases": {
 			"records": "holds",
 			"steps": "holds",
 			"client": "holds"
+		}
+	},
+	"storage-memory": {
+		"source": "dbdf60cbe34a827d",
+		"cases": {
+			"storage contract > cases > a body that is not a Blob and a content type with CR or LF are refused with InvalidStorageRequest (#331)": "holds",
+			"storage contract > cases > a key of keyOf is stored, with the extension of the checked media type (#331)": "holds",
+			"storage contract > cases > a missing key gives undefined, and StorageObjectNotFound through getOrThrow (#331)": "holds",
+			"storage contract > cases > an empty object is stored and read back (#331)": "holds",
+			"storage contract > cases > an upload stores the size and type signed, once, and nothing else (#487)": "empty",
+			"storage contract > cases > every byte value comes back unchanged (#331)": "holds",
+			"storage contract > cases > every unsafe key is refused with InvalidStorageKey by put, get, delete, exists and url (#331)": "holds",
+			"storage contract > cases > every unsafe key is refused with InvalidStorageKey by uploadUrl and stat (#487)": "holds",
+			"storage contract > cases > exists and delete agree with get, and delete of a missing key does nothing (#331)": "holds",
+			"storage contract > cases > keys that differ only in case, or by `_`, are different objects (#331)": "holds",
+			"storage contract > cases > put gives the key, the size and the content type, and get gives the same bytes and type back (#331)": "holds",
+			"storage contract > cases > put replaces what was under the key (#331)": "holds",
+			"storage contract > cases > stat gives the size and the content type, and undefined for a missing key (#487)": "holds",
+			"storage contract > cases > the content type is the blob's when none is given, else application/octet-stream (#331)": "holds",
+			"storage contract > cases > uploadUrl gives undefined or a PUT to an absolute http(s) URL, and refuses a type, a size or an expiresIn it cannot sign (#487)": "holds",
+			"storage contract > cases > url gives undefined or an absolute http(s) URL, and refuses an expiresIn out of 1..604800 (#331)": "holds",
+			"storage contract > shared > an error it throws is an Exception of the layer \"service\"": "holds",
+			"storage contract > shared > create gives a value, sync or async": "holds",
+			"storage contract > shared > each call to create gives an independent value": "holds",
+			"storage contract > shared > nothing leaks between two values": "holds"
+		}
+	},
+	"storage-local": {
+		"source": "dbdf60cbe34a827d",
+		"cases": {
+			"storage contract > cases > a body that is not a Blob and a content type with CR or LF are refused with InvalidStorageRequest (#331)": "holds",
+			"storage contract > cases > a key of keyOf is stored, with the extension of the checked media type (#331)": "holds",
+			"storage contract > cases > a missing key gives undefined, and StorageObjectNotFound through getOrThrow (#331)": "holds",
+			"storage contract > cases > an empty object is stored and read back (#331)": "holds",
+			"storage contract > cases > an upload stores the size and type signed, once, and nothing else (#487)": "empty",
+			"storage contract > cases > every byte value comes back unchanged (#331)": "holds",
+			"storage contract > cases > every unsafe key is refused with InvalidStorageKey by put, get, delete, exists and url (#331)": "holds",
+			"storage contract > cases > every unsafe key is refused with InvalidStorageKey by uploadUrl and stat (#487)": "holds",
+			"storage contract > cases > exists and delete agree with get, and delete of a missing key does nothing (#331)": "holds",
+			"storage contract > cases > keys that differ only in case, or by `_`, are different objects (#331)": "holds",
+			"storage contract > cases > put gives the key, the size and the content type, and get gives the same bytes and type back (#331)": "holds",
+			"storage contract > cases > put replaces what was under the key (#331)": "holds",
+			"storage contract > cases > stat gives the size and the content type, and undefined for a missing key (#487)": "holds",
+			"storage contract > cases > the content type is the blob's when none is given, else application/octet-stream (#331)": "holds",
+			"storage contract > cases > uploadUrl gives undefined or a PUT to an absolute http(s) URL, and refuses a type, a size or an expiresIn it cannot sign (#487)": "holds",
+			"storage contract > cases > url gives undefined or an absolute http(s) URL, and refuses an expiresIn out of 1..604800 (#331)": "holds",
+			"storage contract > shared > an error it throws is an Exception of the layer \"service\"": "holds",
+			"storage contract > shared > create gives a value, sync or async": "holds",
+			"storage contract > shared > each call to create gives an independent value": "holds",
+			"storage contract > shared > nothing leaks between two values": "holds"
+		}
+	},
+	"storage-s3": {
+		"source": "681c21e078cff80c",
+		"cases": {
+			"storage contract > cases > a body that is not a Blob and a content type with CR or LF are refused with InvalidStorageRequest (#331)": "holds",
+			"storage contract > cases > a key of keyOf is stored, with the extension of the checked media type (#331)": "holds",
+			"storage contract > cases > a missing key gives undefined, and StorageObjectNotFound through getOrThrow (#331)": "holds",
+			"storage contract > cases > an empty object is stored and read back (#331)": "holds",
+			"storage contract > cases > an upload stores the size and type signed, once, and nothing else (#487)": "holds",
+			"storage contract > cases > every byte value comes back unchanged (#331)": "holds",
+			"storage contract > cases > every unsafe key is refused with InvalidStorageKey by put, get, delete, exists and url (#331)": "holds",
+			"storage contract > cases > every unsafe key is refused with InvalidStorageKey by uploadUrl and stat (#487)": "holds",
+			"storage contract > cases > exists and delete agree with get, and delete of a missing key does nothing (#331)": "holds",
+			"storage contract > cases > keys that differ only in case, or by `_`, are different objects (#331)": "holds",
+			"storage contract > cases > put gives the key, the size and the content type, and get gives the same bytes and type back (#331)": "holds",
+			"storage contract > cases > put replaces what was under the key (#331)": "holds",
+			"storage contract > cases > stat gives the size and the content type, and undefined for a missing key (#487)": "holds",
+			"storage contract > cases > the content type is the blob's when none is given, else application/octet-stream (#331)": "holds",
+			"storage contract > cases > uploadUrl gives undefined or a PUT to an absolute http(s) URL, and refuses a type, a size or an expiresIn it cannot sign (#487)": "holds",
+			"storage contract > cases > url gives undefined or an absolute http(s) URL, and refuses an expiresIn out of 1..604800 (#331)": "holds",
+			"storage contract > shared > an error it throws is an Exception of the layer \"service\"": "holds",
+			"storage contract > shared > create gives a value, sync or async": "holds",
+			"storage contract > shared > each call to create gives an independent value": "holds",
+			"storage contract > shared > is described by the catalog as \"s3Storage\"": "holds",
+			"storage contract > shared > nothing leaks between two values": "holds"
+		}
+	},
+	"mail-memory": {
+		"source": "65c71e293a5922fb",
+		"cases": {
+			"mail contract > cases > a line break or NUL in a header name or value throws InvalidMail (#330)": "holds",
+			"mail contract > cases > a line break or NUL in an address throws InvalidMail (#330)": "holds",
+			"mail contract > cases > a line break or NUL in an attachment name throws InvalidMail (#330)": "holds",
+			"mail contract > cases > a line break or NUL in the subject throws InvalidMail (#330)": "holds",
+			"mail contract > cases > a reserved header throws InvalidMail (#330)": "holds",
+			"mail contract > cases > a valid message gives an id (#330)": "holds",
+			"mail contract > cases > an address the email property rejects throws InvalidMail (#330)": "holds",
+			"mail contract > cases > an attachment is delivered in base64 (#330)": "holds",
+			"mail contract > cases > bcc is in no header of the message delivered (#330)": "holds",
+			"mail contract > cases > more recipients than the limit throws InvalidMail (#330)": "holds",
+			"mail contract > cases > the message delivered is ASCII, with the subject encoded (#330)": "holds",
+			"mail contract > cases > two messages give two ids (#330)": "holds",
+			"mail contract > shared > an error it throws is an Exception of the layer \"service\"": "holds",
+			"mail contract > shared > create gives a value, sync or async": "holds",
+			"mail contract > shared > each call to create gives an independent value": "holds",
+			"mail contract > shared > nothing leaks between two values": "holds"
+		}
+	},
+	"mail-smtp": {
+		"source": "71ded4c57b00fc4e",
+		"cases": {
+			"mail contract > cases > a line break or NUL in a header name or value throws InvalidMail (#330)": "holds",
+			"mail contract > cases > a line break or NUL in an address throws InvalidMail (#330)": "holds",
+			"mail contract > cases > a line break or NUL in an attachment name throws InvalidMail (#330)": "holds",
+			"mail contract > cases > a line break or NUL in the subject throws InvalidMail (#330)": "holds",
+			"mail contract > cases > a reserved header throws InvalidMail (#330)": "holds",
+			"mail contract > cases > a valid message gives an id (#330)": "holds",
+			"mail contract > cases > an address the email property rejects throws InvalidMail (#330)": "holds",
+			"mail contract > cases > an attachment is delivered in base64 (#330)": "holds",
+			"mail contract > cases > bcc is in no header of the message delivered (#330)": "holds",
+			"mail contract > cases > more recipients than the limit throws InvalidMail (#330)": "holds",
+			"mail contract > cases > the message delivered is ASCII, with the subject encoded (#330)": "holds",
+			"mail contract > cases > two messages give two ids (#330)": "holds",
+			"mail contract > shared > an error it throws is an Exception of the layer \"service\"": "holds",
+			"mail contract > shared > create gives a value, sync or async": "holds",
+			"mail contract > shared > each call to create gives an independent value": "holds",
+			"mail contract > shared > is described by the catalog as \"smtpMail\"": "holds",
+			"mail contract > shared > nothing leaks between two values": "holds"
+		}
+	},
+	"payments-memory": {
+		"source": "dde1fc8621d27b1b",
+		"cases": {
+			"payments contract > cases > Pix in a currency other than BRL is refused (#316)": "holds",
+			"payments contract > cases > a charge of a method it does not take throws PaymentMethodNotSupported (#316)": "holds",
+			"payments contract > cases > a completed subscriptionCheckout gives a subscription with its plan and reference (#557)": "holds",
+			"payments contract > cases > a customerPortal whose returnUrl is not an absolute https: URL is refused (#558)": "holds",
+			"payments contract > cases > a partial refund of a paid payment is kept (card) (#316)": "holds",
+			"payments contract > cases > a partial refund of a paid payment is kept (pix) (#316)": "holds",
+			"payments contract > cases > a refund above what was captured is refused (card) (#316)": "holds",
+			"payments contract > cases > a refund above what was captured is refused (pix) (#316)": "holds",
+			"payments contract > cases > a refund in another currency is refused (card) (#316)": "holds",
+			"payments contract > cases > a refund in another currency is refused (pix) (#316)": "holds",
+			"payments contract > cases > a subscriptionCheckout with a field that is not valid is refused (#557)": "holds",
+			"payments contract > cases > a webhook of subscription.payment_failed gives the subscription (#559)": "holds",
+			"payments contract > cases > a webhook of subscription.started gives the subscription (#559)": "holds",
+			"payments contract > cases > a webhook of subscription.updated gives the subscription (#559)": "holds",
+			"payments contract > cases > a webhook with a good signature gives its event, with the method (#316)": "holds",
+			"payments contract > cases > a whole refund makes the payment refunded, and a stale copy refunds nothing more (card) (#316)": "holds",
+			"payments contract > cases > a whole refund makes the payment refunded, and a stale copy refunds nothing more (pix) (#316)": "holds",
+			"payments contract > cases > an amount that is not a positive integer is refused (#316)": "holds",
+			"payments contract > cases > an authorized payment is captured once, and not above what was authorized (card) (#316)": "holds",
+			"payments contract > cases > an event delivered twice, and two delivered out of order, end in the right state through findSubscription (#559)": "holds",
+			"payments contract > cases > capture (pix) throws PaymentCapabilityMissing (#316)": "holds",
+			"payments contract > cases > changeSubscription moves the subscription to the plan, and keeps the rest (#658)": "holds",
+			"payments contract > cases > changeSubscription of an unknown subscription throws PaymentNotFound (#658)": "holds",
+			"payments contract > cases > charge (card) gives the payment and the instructions of card (#316)": "holds",
+			"payments contract > cases > charge (pix) gives the payment and the instructions of pix (#316)": "holds",
+			"payments contract > cases > customerPortal gives a link for a customer the gateway knows (#558)": "holds",
+			"payments contract > cases > customerPortal of an unknown customer throws PaymentCustomerNotFound (#558)": "holds",
+			"payments contract > cases > find (card) gives the payment charged (#316)": "holds",
+			"payments contract > cases > find (card) gives the payment of the id asked for, not another (#316)": "holds",
+			"payments contract > cases > find (pix) gives the payment charged (#316)": "holds",
+			"payments contract > cases > find (pix) gives the payment of the id asked for, not another (#316)": "holds",
+			"payments contract > cases > find of an unknown payment throws PaymentNotFound (#316)": "holds",
+			"payments contract > cases > findSubscription gives the subscription of the id asked for, and its cancellation (#559)": "holds",
+			"payments contract > cases > findSubscription of an unknown subscription throws PaymentNotFound (#559)": "holds",
+			"payments contract > cases > part of an authorized payment is captured (card) (#316)": "holds",
+			"payments contract > cases > subscribe, then cancel (#316)": "holds",
+			"payments contract > cases > subscriptionCheckout gives a page of its own, for a new customer and for a known one (#557)": "holds",
+			"payments contract > cases > two whole refunds at once refund the captured amount once (card) (#316)": "holds",
+			"payments contract > cases > two whole refunds at once refund the captured amount once (pix) (#316)": "holds",
+			"payments contract > shared > an error it throws is an Exception of the layer \"service\"": "holds",
+			"payments contract > shared > create gives a value, sync or async": "holds",
+			"payments contract > shared > each call to create gives an independent value": "holds",
+			"payments contract > shared > nothing leaks between two values": "holds",
+			"payments contract > webhook signatures > InvalidWebhookSignature is the exception of @afora/core (#316)": "holds",
+			"payments contract > webhook signatures > a bad signature throws InvalidWebhookSignature (#316)": "holds",
+			"payments contract > webhook signatures > a modified body throws InvalidWebhookSignature (#316)": "holds",
+			"payments contract > webhook signatures > a stale timestamp throws InvalidWebhookSignature (#316)": "holds"
 		}
 	}
 }

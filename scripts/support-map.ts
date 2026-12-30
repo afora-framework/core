@@ -298,3 +298,130 @@ export const RUNTIME_ROWS: readonly RuntimeRow[] = [
 		on: { bun: { file: "packages/cli/tests/cli.test.ts" }, node: "cli" },
 	},
 ];
+
+/** A service port: its own table, a column per implementation of this repository. */
+export interface Service {
+	readonly id: string;
+	readonly title: string;
+	readonly rows: readonly Row[];
+	readonly columns: readonly { readonly id: string; readonly title: string }[];
+	/** Said under the table. */
+	readonly note?: string;
+	readonly notOffered: Readonly<
+		Record<string, Readonly<Record<string, Reason>>>
+	>;
+}
+
+const storage = (id: string, title: string, cases: RegExp) =>
+	row(id, title, cases, "packages/storage/src/contract.ts");
+
+const mail = (id: string, title: string, cases: RegExp) =>
+	row(id, title, cases, "packages/mail/src/testing.ts");
+
+const payments = (id: string, title: string, cases: RegExp) =>
+	row(id, title, cases, "packages/payments/src/contract.ts");
+
+const noUrl: Reason = {
+	reason: "it gives no URL to upload to",
+	page: "packages/storage/README.md#what-it-has",
+};
+
+export const SERVICES: readonly Service[] = [
+	{
+		id: "storage",
+		title: "Storage",
+		rows: [
+			storage(
+				"signed",
+				"`stat` and `uploadUrl`",
+				/> (stat gives|uploadUrl gives|every unsafe key .* by uploadUrl)/,
+			),
+			storage("upload", "An upload sent to its URL", /> an upload stores/),
+			storage("urls", "URLs of objects", /> url gives/),
+			storage(
+				"refusals",
+				"Unsafe keys and requests are refused",
+				/> (every unsafe key|a body that is not a Blob)/,
+			),
+			storage(
+				"objects",
+				"Put, get, exists and delete",
+				/> (put |every byte|an empty object|the content type|keys that differ|exists and delete|a missing key|a key of keyOf)/,
+			),
+			storage("service", "The rules of a service", /^storage contract > /),
+		],
+		columns: [
+			{ id: "storage-memory", title: "In memory" },
+			{ id: "storage-local", title: "Local disk" },
+			{ id: "storage-s3", title: "S3 (MinIO)" },
+		],
+		notOffered: {
+			"storage-memory": { upload: noUrl },
+			"storage-local": { upload: noUrl },
+		},
+	},
+	{
+		id: "mail",
+		title: "Mail",
+		rows: [
+			mail(
+				"delivered",
+				"What was delivered: no `Bcc`, ASCII, attachments",
+				/> (bcc is in no header|the message delivered|an attachment is delivered)/,
+			),
+			mail(
+				"refusals",
+				"Injections and invalid messages are refused",
+				/> (a line break|an address|a reserved header|more recipients)/,
+			),
+			mail("send", "`send` gives an id", /> (a valid message|two messages)/),
+			mail("service", "The rules of a service", /^mail contract > /),
+		],
+		columns: [
+			{ id: "mail-memory", title: "In memory" },
+			{ id: "mail-smtp", title: "SMTP (Mailpit)" },
+		],
+		notOffered: {},
+	},
+	{
+		id: "payments",
+		title: "Payments",
+		rows: [
+			payments(
+				"webhooks",
+				"Webhooks and their signatures",
+				/> (webhook signatures|a webhook|an event delivered twice)/,
+			),
+			payments("portal", "Customer portal", /> (a )?customerPortal/),
+			payments(
+				"checkout",
+				"Subscription checkout",
+				/> (a |a completed )?subscriptionCheckout/,
+			),
+			payments(
+				"subscriptions",
+				"Subscriptions",
+				/> (subscribe|findSubscription|changeSubscription)/,
+			),
+			payments("refund", "Refunds", /refund/),
+			payments("capture", "Capture", /captur/),
+			payments(
+				"charge",
+				"Charge and find a payment",
+				/> (charge |find |a charge of a method|an amount|Pix in)/,
+			),
+			payments("service", "The rules of a service", /^payments contract > /),
+		],
+		columns: [
+			{ id: "payments-memory", title: "In memory" },
+			{ id: "payments-stripe", title: "Stripe (test mode)" },
+			{ id: "payments-api-pix", title: "API Pix (sandbox)" },
+		],
+		note: "Stripe in test mode and an API Pix sandbox need their credentials, which the run that records this page does not have. The kit also runs over both adapters on servers that imitate them, and those runs are not recorded here.",
+		notOffered: {},
+	},
+];
+
+/** The kits of services that have no table yet, said on the page. */
+export const NO_ROWS =
+	"No row yet for hubs: `hubContract` takes no `expect`, so a run could not tell a case that asserted from one that returned early.";

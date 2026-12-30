@@ -137,6 +137,7 @@ const nameOf = (error: unknown) =>
 
 /** Awaits `run` and checks it throws an instance of `type`. */
 async function throwsOf(
+	expect: ContractRunner["expect"],
 	where: string,
 	type: abstract new (...args: never[]) => unknown,
 	run: () => unknown,
@@ -144,7 +145,8 @@ async function throwsOf(
 	try {
 		await run();
 	} catch (error) {
-		if (error instanceof type) return;
+		// Told to the runner, so that a case of refusals alone counts as one that asserted.
+		if (error instanceof type) return void expect(true).toBe(true);
 		fail(where, `threw ${nameOf(error)}, not ${type.name}.`);
 	}
 	fail(where, `did not throw ${type.name}.`);
@@ -309,11 +311,12 @@ export function paymentGatewayContract<Gateway extends PaymentGateway>(
 			if (!gateway.has("refund", method)) {
 				cases.push({
 					name: `refund (${method}), which it does not declare, throws PaymentCapabilityMissing (#316)`,
-					async run(service) {
+					async run(service, expect) {
 						const charge = await service.charge(
 							intentOf("refund", method) as never,
 						);
 						await throwsOf(
+							expect,
 							`refund (${method}) without the capability`,
 							PaymentCapabilityMissing,
 							() => service.refund(settledCopy(charge)),
@@ -331,7 +334,7 @@ export function paymentGatewayContract<Gateway extends PaymentGateway>(
 							intentOf(where, method),
 							"paid",
 						);
-						await throwsOf(where, InvalidPaymentRequest, () =>
+						await throwsOf(expect, where, InvalidPaymentRequest, () =>
 							service.refund(paid, {
 								amount: { ...paid.captured, amount: paid.captured.amount + 1 },
 							}),
@@ -350,7 +353,7 @@ export function paymentGatewayContract<Gateway extends PaymentGateway>(
 							intentOf(where, method),
 							"paid",
 						);
-						await throwsOf(where, InvalidPaymentRequest, () =>
+						await throwsOf(expect, where, InvalidPaymentRequest, () =>
 							service.refund(paid, {
 								amount: {
 									amount: 1,
@@ -422,6 +425,7 @@ export function paymentGatewayContract<Gateway extends PaymentGateway>(
 						expect(after.status).toBe("refunded");
 						// The same object again: it is stale, and the payment holds nothing to refund.
 						await throwsOf(
+							expect,
 							`a second refund of a stale copy (${method})`,
 							InvalidPaymentRequest,
 							() => service.refund(paid),
@@ -436,11 +440,12 @@ export function paymentGatewayContract<Gateway extends PaymentGateway>(
 			if (!gateway.has("capture", method)) {
 				cases.push({
 					name: `capture (${method}) throws PaymentCapabilityMissing (#316)`,
-					async run(service) {
+					async run(service, expect) {
 						const charge = await service.charge(
 							intentOf("capture", method) as never,
 						);
 						await throwsOf(
+							expect,
 							`capture (${method}) without the capability`,
 							PaymentCapabilityMissing,
 							() => service.capture({ ...charge, status: "authorized" }),
@@ -487,6 +492,7 @@ export function paymentGatewayContract<Gateway extends PaymentGateway>(
 						const where = `capture (${method})`;
 						const authorized = await authorizedOf(service, where);
 						await throwsOf(
+							expect,
 							"a capture above what was authorized",
 							InvalidPaymentRequest,
 							() =>
@@ -505,6 +511,7 @@ export function paymentGatewayContract<Gateway extends PaymentGateway>(
 						expect(after.captured).toEqual(authorized.amount);
 						// The same object again: it is stale, the payment is no longer authorized.
 						await throwsOf(
+							expect,
 							"a second capture of a stale copy",
 							InvalidPaymentRequest,
 							() => service.capture(authorized),
@@ -515,29 +522,40 @@ export function paymentGatewayContract<Gateway extends PaymentGateway>(
 		}
 		cases.push({
 			name: "find of an unknown payment throws PaymentNotFound (#316)",
-			run: (service) =>
-				throwsOf("find of an unknown payment", PaymentNotFound, () =>
+			run: (service, expect) =>
+				throwsOf(expect, "find of an unknown payment", PaymentNotFound, () =>
 					service.find(unknownId),
 				),
 		});
 		cases.push({
 			name: "a charge of a method it does not take throws PaymentMethodNotSupported (#316)",
-			run: (service) =>
-				throwsOf("a method it does not take", PaymentMethodNotSupported, () =>
-					service.charge({ method: "kit-unknown", amount: BRL(100) } as never),
+			run: (service, expect) =>
+				throwsOf(
+					expect,
+					"a method it does not take",
+					PaymentMethodNotSupported,
+					() =>
+						service.charge({
+							method: "kit-unknown",
+							amount: BRL(100),
+						} as never),
 				),
 		});
 		cases.push({
 			name: "an amount that is not a positive integer is refused (#316)",
-			async run(service) {
+			async run(service, expect) {
 				const method = service.methods[0] as string;
 				const intent = intentOf("amount", method);
 				for (const amount of [0, -1, 1.5]) {
-					await throwsOf(`an amount of ${amount}`, InvalidPaymentRequest, () =>
-						service.charge({
-							...intent,
-							amount: { ...intent.amount, amount },
-						} as never),
+					await throwsOf(
+						expect,
+						`an amount of ${amount}`,
+						InvalidPaymentRequest,
+						() =>
+							service.charge({
+								...intent,
+								amount: { ...intent.amount, amount },
+							} as never),
 					);
 				}
 			},
@@ -545,8 +563,8 @@ export function paymentGatewayContract<Gateway extends PaymentGateway>(
 		if (gateway.supports("pix")) {
 			cases.push({
 				name: "Pix in a currency other than BRL is refused (#316)",
-				run: (service) =>
-					throwsOf("Pix in USD", InvalidPaymentRequest, () =>
+				run: (service, expect) =>
+					throwsOf(expect, "Pix in USD", InvalidPaymentRequest, () =>
 						service.charge({
 							...intentOf("pix", "pix"),
 							amount: { amount: 1990, currency: "USD" },
@@ -567,8 +585,9 @@ export function paymentGatewayContract<Gateway extends PaymentGateway>(
 			if (gateway.has(capability)) continue;
 			cases.push({
 				name: `${capability}, which it does not declare, throws PaymentCapabilityMissing (#${ISSUES[capability] ?? 316})`,
-				run: (service) =>
+				run: (service, expect) =>
 					throwsOf(
+						expect,
 						`${capability} without the capability`,
 						PaymentCapabilityMissing,
 						{
@@ -662,7 +681,7 @@ export function paymentGatewayContract<Gateway extends PaymentGateway>(
 			});
 			cases.push({
 				name: "a subscriptionCheckout with a field that is not valid is refused (#557)",
-				async run(service) {
+				async run(service, expect) {
 					for (const wrong of [
 						{ plan: "" },
 						{ reference: "" },
@@ -673,6 +692,7 @@ export function paymentGatewayContract<Gateway extends PaymentGateway>(
 						{ quantity: 1.5 },
 					]) {
 						await throwsOf(
+							expect,
 							`subscriptionCheckout with ${JSON.stringify(wrong)}`,
 							InvalidPaymentRequest,
 							() => service.subscriptionCheckout({ ...request, ...wrong }),
@@ -711,7 +731,7 @@ export function paymentGatewayContract<Gateway extends PaymentGateway>(
 			const returnUrl = "https://shop.example/account";
 			cases.push({
 				name: "customerPortal gives a link for a customer the gateway knows (#558)",
-				async run(service) {
+				async run(service, expect) {
 					const where = "customerPortal";
 					// A customer with a subscription is one the gateway knows.
 					if (service.has("subscribe") && !skipped.has("subscribe")) {
@@ -721,6 +741,7 @@ export function paymentGatewayContract<Gateway extends PaymentGateway>(
 					if (!/^https?:/.test(portal.redirectUrl)) {
 						fail(where, "the redirectUrl is not a page.");
 					}
+					expect(/^https?:/.test(portal.redirectUrl)).toBe(true);
 					if (
 						portal.expiresAt !== undefined &&
 						portal.expiresAt.getTime() <= Date.now()
@@ -731,8 +752,9 @@ export function paymentGatewayContract<Gateway extends PaymentGateway>(
 			});
 			cases.push({
 				name: "customerPortal of an unknown customer throws PaymentCustomerNotFound (#558)",
-				run: (service) =>
+				run: (service, expect) =>
 					throwsOf(
+						expect,
 						"customerPortal of an unknown customer",
 						PaymentCustomerNotFound,
 						() => service.customerPortal({ customer: unknownId, returnUrl }),
@@ -740,7 +762,7 @@ export function paymentGatewayContract<Gateway extends PaymentGateway>(
 			});
 			cases.push({
 				name: "a customerPortal whose returnUrl is not an absolute https: URL is refused (#558)",
-				async run(service) {
+				async run(service, expect) {
 					for (const wrong of [
 						"",
 						"/account",
@@ -749,6 +771,7 @@ export function paymentGatewayContract<Gateway extends PaymentGateway>(
 						"javascript:void(0)",
 					]) {
 						await throwsOf(
+							expect,
 							`customerPortal with the returnUrl "${wrong}"`,
 							InvalidPaymentRequest,
 							() => service.customerPortal({ customer, returnUrl: wrong }),
@@ -763,8 +786,9 @@ export function paymentGatewayContract<Gateway extends PaymentGateway>(
 		) {
 			cases.push({
 				name: "changeSubscription of an unknown subscription throws PaymentNotFound (#658)",
-				run: (service) =>
+				run: (service, expect) =>
 					throwsOf(
+						expect,
 						"changeSubscription of an unknown subscription",
 						PaymentNotFound,
 						() => service.changeSubscription(unknownId, "plan"),
@@ -795,8 +819,9 @@ export function paymentGatewayContract<Gateway extends PaymentGateway>(
 		if (gateway.has("findSubscription") && !skipped.has("findSubscription")) {
 			cases.push({
 				name: "findSubscription of an unknown subscription throws PaymentNotFound (#559)",
-				run: (service) =>
+				run: (service, expect) =>
 					throwsOf(
+						expect,
 						"findSubscription of an unknown subscription",
 						PaymentNotFound,
 						() => service.findSubscription(unknownId),
@@ -1025,7 +1050,7 @@ export function paymentGatewayContract<Gateway extends PaymentGateway>(
 			it("a bad signature throws InvalidWebhookSignature (#316)", async () => {
 				const where = "a bad signature";
 				const { gateway, request } = await signed(where, { valid: false });
-				await throwsOf(where, InvalidWebhookSignature, () =>
+				await throwsOf(expect, where, InvalidWebhookSignature, () =>
 					gateway.verifyWebhook(request),
 				);
 			});
@@ -1035,7 +1060,7 @@ export function paymentGatewayContract<Gateway extends PaymentGateway>(
 				const body = new Uint8Array(request.body.length + 1);
 				body.set(request.body);
 				body[request.body.length] = 0x20;
-				await throwsOf(where, InvalidWebhookSignature, () =>
+				await throwsOf(expect, where, InvalidWebhookSignature, () =>
 					gateway.verifyWebhook({ header: request.header, body }),
 				);
 			});
@@ -1045,7 +1070,7 @@ export function paymentGatewayContract<Gateway extends PaymentGateway>(
 					const { gateway, request } = await signed(where, {
 						timestamp: Math.floor(Date.now() / 1000) - 3600,
 					});
-					await throwsOf(where, InvalidWebhookSignature, () =>
+					await throwsOf(expect, where, InvalidWebhookSignature, () =>
 						gateway.verifyWebhook(request),
 					);
 				});

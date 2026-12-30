@@ -7,14 +7,17 @@ import {
 	comparable,
 	digestOf,
 	heldOn,
+	howToRecord,
 	junitCases,
 	kitPaths,
 	mergedCases,
 	render,
 	rowsOf,
 	runKits,
+	servicePaths,
+	unnamed,
 } from "./gen-support";
-import { PROVIDER_ROWS } from "./support-map";
+import { PROVIDER_ROWS, SERVICES } from "./support-map";
 
 const root = join(import.meta.dir, "..");
 const folder = mkdtempSync(join(tmpdir(), "afora-support-test-"));
@@ -145,8 +148,60 @@ describe("gen-support", () => {
 	});
 
 	it("the page says which kits have no row (#692)", () => {
-		expect(render({}, {}).block).toContain(
-			"No row yet for storage, mail, payments and hubs",
+		expect(render({}, {}).block).toContain("No row yet for");
+	});
+
+	it("storage has a row for each case of its kit, and a column per backend (#692)", () => {
+		const [storage] = SERVICES;
+		const paths = servicePaths("storage");
+		expect(rowsOf(paths, storage?.rows ?? []).problems).toEqual([]);
+		const cases = Object.fromEntries(paths.map((path) => [path, "holds"]));
+		const { block } = render(
+			{ "storage-memory": { source: "a", cases } } as never,
+			{
+				"storage-memory": "a",
+			},
+		);
+		expect(block).toContain("### Storage");
+		expect(block).toContain(
+			"| Capability | In memory | Local disk | S3 (MinIO) |",
+		);
+		expect(block).toContain(
+			"| [not run](../packages/storage/src/contract.ts) |",
+		);
+		expect(block).toContain("No row yet for hubs");
+	});
+
+	it("mail has a row for each case of its kit, under a describe of its own or not (#692)", () => {
+		const mail = SERVICES.find(({ id }) => id === "mail");
+		expect(rowsOf(servicePaths("mail"), mail?.rows ?? []).problems).toEqual([]);
+		expect(
+			unnamed("mail", "STARTTLS > service contract (mail: a) > cases > x"),
+		).toBe("mail contract > cases > x");
+	});
+
+	it("payments has a row for each case, webhook signatures included, and a gateway never run reads not run (#692)", () => {
+		const service = SERVICES.find(({ id }) => id === "payments");
+		const paths = servicePaths("payments");
+		expect(rowsOf(paths, service?.rows ?? []).problems).toEqual([]);
+		expect(paths.some((path) => path.includes("> webhook signatures >"))).toBe(
+			true,
+		);
+		const cases = Object.fromEntries(paths.map((path) => [path, "holds"]));
+		const { block } = render(
+			{ "payments-memory": { source: "a", cases } } as never,
+			{ "payments-memory": "a" },
+		);
+		expect(block).toContain(
+			"| Refunds | [holds](../packages/payments/src/contract.ts) | [not run](../packages/payments/src/contract.ts) |",
+		);
+	});
+
+	it("says what to set to record a column that --all does not ask for (#692)", () => {
+		expect(howToRecord("storage-s3")).toContain("STORAGE_INTEGRATION=1");
+		expect(howToRecord("mail-smtp")).toContain("MAIL_INTEGRATION=1");
+		expect(howToRecord("sqlite")).toStartWith(
+			"run `bun run docs:support --all`",
 		);
 	});
 
