@@ -39,7 +39,7 @@ An HTTP backend written by an agent (or in a hurry) tends to break the same few 
 
 | What usually breaks                            | What afora does                                                                                                         |
 | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| A password hash or token ends up in a response | A `sensitive` property is masked by `toJSON()` at any depth, so no serializer can leak it ([records](docs/records.md)). |
+| A password hash or token ends up in a response | A `sensitive` property is masked by `toJSON()` at any depth, so `JSON.stringify` writes the mask ([records](docs/records.md)). |
 | Extra fields in a request body are accepted    | Undeclared keys are rejected at any depth, and the API answers 400 ([Standard Schema](docs/standard-schema.md)).        |
 | A business error is returned as a 500          | Errors know their layer and become problem+json with the right status ([outputs](docs/outputs.md)).                     |
 | A duplicate email is written twice             | `unique` keys are enforced by the repository, and a violation is a 409 ([repositories](docs/repositories.md)).          |
@@ -62,7 +62,7 @@ An HTTP backend written by an agent (or in a hurry) tends to break the same few 
 - **The application is data:** an `afora.json` declares the entities, the use cases (as steps), the commands and the HTTP API ([guide](docs/afora-json.md)).
 - **An MCP server to write it:** [`@afora/mcp`](packages/mcp/README.md) lets an agent read the catalog, edit and validate the spec, generate the code and see its TypeScript diagnostics.
 - **Code you review:** [`@afora/codegen`](packages/codegen/README.md) turns the spec into the TypeScript you would write by hand, committed; `extractSpec(app)` gives the spec back from code written by hand.
-- **The runtime holds what the agent forgets:** the five rows above, with no code written for them. [`examples/blog`](examples/blog/README.md) is a whole API generated from one `afora.json`.
+- **The runtime holds what the agent forgets:** the first four rows above, with no code written for them; the fifth holds once the spec declares who has access. [`examples/blog`](examples/blog/README.md) is a whole API generated from one `afora.json`.
 
 ## Install
 
@@ -374,11 +374,11 @@ Written from the CHANGELOG when a release is prepared; npm has the versions publ
 | [`@afora/express`](packages/express/README.md)             | stable       | The same on Express 5.                                            |
 | [`@afora/elysia`](packages/elysia/README.md)               | stable       | The same on Elysia.                                               |
 | [`@afora/ws`](packages/ws/README.md)                       | stable       | Operations over WebSocket, and events, live queries and rooms.    |
-| [`@afora/drizzle`](packages/drizzle/README.md)             | stable       | Repositories on Drizzle ORM (SQLite and Postgres).                |
+| [`@afora/drizzle`](packages/drizzle/README.md)             | stable       | Repositories on Drizzle ORM (SQLite, Postgres; MySQL experimental). |
 | [`@afora/dynamodb`](packages/dynamodb/README.md)           | stable       | Repositories on one DynamoDB table.                               |
 | [`@afora/otel`](packages/otel/README.md)                   | stable       | OpenTelemetry spans per command, use case and repository call.    |
 | [`@afora/mvc`](packages/mvc/README.md)                     | stable       | Use-case contracts bound to views, with typed call states.        |
-| [`@afora/payments`](packages/payments/README.md)           | stable       | Payments over any gateway, card and Pix, with a test kit.         |
+| [`@afora/payments`](packages/payments/README.md)           | stable       | Card and Pix payments through a gateway contract, with a test kit. |
 | [`@afora/store`](packages/store/README.md)                 | experimental | Stock, carts and paid orders as formulas (experimental).          |
 | [`@afora/content`](packages/content/README.md)             | experimental | Revisions, publication at a time and page trees (experimental).   |
 | [`@afora/mail`](packages/mail/README.md)                   | stable       | Sends mail in memory or over SMTP, with a test kit.               |

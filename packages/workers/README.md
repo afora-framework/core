@@ -15,7 +15,7 @@ bun add @afora/core @afora/hono @afora/workers hono typebox
 
 `@afora/core` and `typebox` are peer dependencies. The package imports no runtime module (no `node:*`, no `Buffer`).
 
-Experimental: it becomes stable once a maintainer has deployed the recipe and a release had no breaking change.
+Experimental. To become stable it has to meet the [bar of the levels](../../VERSIONING.md#maturity), and a maintainer has to have deployed [the recipe](../../docs/recipes/cloudflare-workers.md).
 
 ## Example
 

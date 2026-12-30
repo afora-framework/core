@@ -1,6 +1,6 @@
 # Governance
 
-Who decides what in afora, and how that changes. afora has few maintainers, and this page is sized to that: it promises no response time.
+Who decides what in afora, and how that changes. afora has few maintainers, and this page is sized to that: it promises no response time. The one promise, a first answer on a pull request, is in [CONTRIBUTING.md](CONTRIBUTING.md#a-first-contribution).
 
 ## Roles
 
@@ -24,7 +24,7 @@ A front is a part of the work, marked on issues with a `front:` label.
 | `events` | `@Hoyasumii`, open for a second owner | Work outside the request: outbox, subscriptions, jobs and queues |
 | `files-cache` | `@Hoyasumii`, open for a second owner | `@afora/storage` and `@afora/cache` |
 | `tenants` | `@Hoyasumii`, open for a second owner | Tenants, and what products add on top of events |
-| `security` | `@Hoyasumii`, open for a second owner | Access, encryption, sign-in and the OWASP API Top 10 |
+| `security` | `@Hoyasumii`, open for a second owner | Access, encryption, sign-in and the OWASP API Security Top 10 |
 | `spec` | `@Hoyasumii`, open for a second owner | A spec that can be read and checked without TypeScript |
 | `adoption` | `@Hoyasumii`, open for a second owner | Ways into afora and places to run it |
 
