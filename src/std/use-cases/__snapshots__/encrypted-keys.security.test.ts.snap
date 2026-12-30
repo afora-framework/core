@@ -101,6 +101,14 @@ exports[`SEC-126: no standard use case reads the store by an encrypted key every
     ],
   },
   "register": {},
+  "report": {
+    "repository": [
+      {
+        "option": "owner.key",
+        "or": "ownerId",
+      },
+    ],
+  },
   "restore": {
     "repository": [
       {

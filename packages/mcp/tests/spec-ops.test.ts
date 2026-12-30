@@ -116,6 +116,16 @@ describe("afora_spec_upsert with ops", () => {
 	});
 });
 
+/**
+ * The example with the context of `BoxOffice` declared: an edit that takes an
+ * `owner` away leaves the key its `access.context` fills declared.
+ */
+const declared = async () => {
+	const spec = JSON.parse(await readFile(EXAMPLE, "utf8"));
+	spec.commands.BoxOffice.context = { fields: { organizerId: "id" } };
+	return spec;
+};
+
 describe("guarantees", () => {
 	const DROPS: [what: string, ops: unknown[], lost: string[]][] = [
 		[
@@ -160,7 +170,7 @@ describe("guarantees", () => {
 	];
 	for (const [what, ops, lost] of DROPS) {
 		test(`ops that drop ${what} are refused without accept (#468)`, async () => {
-			const { client, onDisk } = await project();
+			const { client, onDisk } = await project(await declared());
 			const before = onDisk();
 			const refused = await client.call("afora_spec_upsert", {
 				ops,
@@ -203,7 +213,7 @@ describe("guarantees", () => {
 	});
 
 	test("a write without ops reports the loss and goes through, as in 27.1 (#468)", async () => {
-		const { client, onDisk } = await project();
+		const { client, onDisk } = await project(await declared());
 		const { owner: _, ...options } = onDisk().useCases.GetEvent.options;
 		const declaration = { ...onDisk().useCases.GetEvent, options };
 		const { data } = await client.call("afora_spec_upsert", {

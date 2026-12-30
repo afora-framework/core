@@ -1,3 +1,4 @@
+import { checkAggregate } from "./aggregate";
 import { checkApiKey } from "./api-key";
 import { accountAttemptsProblem, attemptsProblem } from "./attempts";
 import { checkAuditUseCase } from "./audit";
@@ -797,6 +798,21 @@ function checkGenericUseCase(
 			),
 		);
 	}
+	if (info?.name === "report" && entity?.kind === "entity") {
+		// `by`, `give` and `maxGroups` are those of an `aggregate`, written out here.
+		const { by, give, maxGroups } = options ?? {};
+		checkAggregate(
+			{ by, give, maxGroups },
+			{
+				entity,
+				scope,
+				at: [...path, "options"],
+				fail: (code, message, at) => {
+					issues.push(issue(at, code, message));
+				},
+			},
+		);
+	}
 	if (options === undefined) return;
 	const known = info?.options ?? [];
 	const keys = entity?.kind === "entity" ? entityKeysOf(entity) : undefined;
@@ -1052,7 +1068,10 @@ function checkGenericUseCase(
 							key,
 							`"${name}" is sensitive, and the input cannot match it by equality.`,
 						);
-					} else if (name === "limit" || name === "offset") {
+					} else if (
+						info?.name !== "report" &&
+						(name === "limit" || name === "offset")
+					) {
 						invalid(
 							key,
 							`"${name}" would take the input of the page, "limit" and "offset".`,
@@ -1082,7 +1101,9 @@ function checkGenericUseCase(
 		}
 		if (
 			key === "filter" &&
-			(info?.name === "list" || info?.name === "export")
+			(info?.name === "list" ||
+				info?.name === "export" ||
+				info?.name === "report")
 		) {
 			checkListFilter(value, {
 				repository,

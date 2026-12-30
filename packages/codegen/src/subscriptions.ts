@@ -43,7 +43,7 @@ const READING_STEPS = [
 	"try",
 ];
 /** The standard use cases whose steps only read. */
-const READING_USE_CASES = ["get", "list"];
+const READING_USE_CASES = ["get", "list", "report"];
 /** The identity keys an entity may lack: only a change, or a delete, sets them. */
 const LATE_IDENTITY = ["updatedAt", "deletedAt"];
 /** The steps that cannot stop a use case by a rule of its own. */

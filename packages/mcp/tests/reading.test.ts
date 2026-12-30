@@ -166,7 +166,8 @@ describe("afora_schema answers an outline (#466)", () => {
 		expect(await tokensOf("afora_schema", { kind: "useCase" })).toBeLessThan(
 			// Raised with access.verified (#667), from 2_600 with `presentation` (#368),
 			// and from 2_700 with `flags` and `access.flag` (#373).
-			2_750,
+			// From 2_750 with `give` of an include, a key the outline has to name (#663).
+			2_761,
 		);
 		// Raised from 825 with `clearable` (#418), which every field holds.
 		// Raised from 840 with `derive` (#416), and from 880 with the `payload` of an event (#417).
@@ -332,7 +333,8 @@ describe("afora_catalog answers the names (#466)", () => {
 		// Raised with the sink of the messages of a queue (#489).
 		// Raised with the five use cases of files and their options (#665).
 		// Raised from 1_670 with the stages `sitemap` and `feed` (#679).
-		expect(await tokensOf("afora_catalog", {})).toBeLessThan(1_680);
+		// Raised from 1_680 with the use case `report` and its options (#663).
+		expect(await tokensOf("afora_catalog", {})).toBeLessThan(1_688);
 	});
 
 	test('section "all" gives what {} gave, and takes no name (#466)', async () => {

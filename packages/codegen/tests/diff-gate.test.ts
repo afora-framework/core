@@ -990,3 +990,44 @@ test.each([
 		"the shape of",
 	);
 });
+
+test.each([
+	["report", "neutral"],
+	["create", "weaker"],
+])(
+	"a new operation over a %s of a subscribed entity is %s (#663)",
+	(generic, effect) => {
+		const side = (added: boolean) => ({
+			value: {
+				name: "a",
+				repositories: { Notes: { entity: "Note" } },
+				useCases: {
+					Purge: { access: { scopes: ["a", "b"] } },
+					...(added
+						? {
+								Peek: {
+									generic: { name: generic },
+									repository: "Notes",
+									access: { scopes: ["a"] },
+								},
+							}
+						: {}),
+				},
+				subscriptions: { Told: { on: "Note.Noted", run: "Blog.purge" } },
+				commands: {
+					Blog: {
+						operations: {
+							purge: { ref: "Purge" },
+							...(added ? { peek: { ref: "Peek" } } : {}),
+						},
+					},
+				},
+				outputs: { Api: { commands: ["Blog"], pipe: [] } },
+			},
+		});
+		const found = diffApi(side(false), side(true)).changes.find(
+			(change) => change.name === "Blog.peek",
+		);
+		expect(found?.effect).toBe(effect as never);
+	},
+);

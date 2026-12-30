@@ -59,7 +59,9 @@ const ACCESS_KEYS = [
 	"owner",
 	"context",
 	"tenant",
+	"verified",
 	"secondFactor",
+	"flag",
 ];
 
 /** What `resourceOf` decides, which no formula adds to an operation. */
