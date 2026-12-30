@@ -60,12 +60,12 @@ The size of a response is not checked: an ALB refuses a response JSON over 1 MB 
 
 ## What it takes to be stable
 
-Both entries are experimental. Each is judged by the [bar of the levels](../../VERSIONING.md#maturity); `lambdaHandler` also keeps the condition it had before that bar, and the queue entry has two of its own.
+Both entries are experimental. Each is judged by the [bar of the levels](../../VERSIONING.md#maturity), the first five rows below, and by two more conditions: events recorded from a real source, and the recipe deployed by a maintainer.
 
 | Condition                                                                                         | `@afora/lambda` (HTTP)                                       | `@afora/lambda/queue`                                                                 |
 | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
 | Kit, or its tests, in a required CI job, against real server software: a recording does not count | **Not met.** CI replays recorded events                      | **Not met**                                                                           |
-| Published in an earlier release, with no breaking change since                                    | Met: on npm since 27.1.0-beta.3                              | **Not met:** this entry was never published                                           |
+| Published in an earlier release, with no breaking change since                                    | Met for `lambdaHandler`: on npm since 27.1.0-beta.3          | **Not met:** this entry was never published                                           |
 | A test reads what an earlier release stored, or it stores nothing                                 | Met: it stores nothing                                       | Met: it stores nothing                                                                |
 | A page with its limits                                                                            | Met: [Not covered](../../docs/recipes/lambda.md#not-covered) | Met: [Not covered](../../docs/recipes/lambda.md#not-covered)                          |
 | A person in CODEOWNERS                                                                            | Met                                                          | Met                                                                                   |
