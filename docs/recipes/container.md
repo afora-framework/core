@@ -8,7 +8,7 @@ Each template has a `Dockerfile` and a `.dockerignore`. The image is built in tw
 
 ```bash
 docker build -t app .
-docker run -p 3000:3000 app
+docker run -p 127.0.0.1:3000:3000 app
 ```
 
 `memory` and `dynamodb` also have a `Dockerfile.node`, which builds `src/server.node.ts` into one file and runs it on Node (`docker build -f Dockerfile.node -t app .`). `drizzle` runs on Bun only, since it opens its database with `bun:sqlite`; mount a volume at `/app/data`, where the file is, and run one instance for that volume: SQLite on a volume is not shared between instances.

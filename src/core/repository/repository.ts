@@ -1647,6 +1647,11 @@ function assertWellFormed(source: string, data: RepositoryData): void {
 	});
 }
 
+/** `assertWellFormed` for an id given by itself, before the provider gets it. */
+function assertWellFormedId(source: string, id: IdValue): void {
+	assertWellFormed(source, { id });
+}
+
 /** `dataOf` of `entity`; throws `TenantMismatch` when it is of another tenant than the call. */
 function ownDataOf(self: Internal, entity: unknown): RepositoryData {
 	const data = self.dataOf(entity);
@@ -1660,6 +1665,7 @@ const increment = writeAction(
 		const id = isIdValue(target)
 			? target
 			: storedIdOf(self, ownDataOf(self, target), "increment");
+		assertWellFormedId(context.name, id);
 		const checked = deltasOf(context, deltas);
 		if (options !== undefined && !isPlainObject(options)) {
 			invalid(context.name, "Expected the options of increment as an object.");
@@ -1741,6 +1747,7 @@ const patch = writeAction(
 		const id = isIdValue(target)
 			? target
 			: storedIdOf(self, ownDataOf(self, target), "patch");
+		assertWellFormedId(context.name, id);
 		const { set, clear } = patchSetOf(context, given, options);
 		const { where, absent } = patchConditionOf(context, options);
 		assertPatching(context.name, self.provider);
@@ -2038,6 +2045,7 @@ const remove = writeAction(async (self, target: unknown, options: unknown) => {
 	const { version } = (options ?? {}) as { readonly version?: number };
 	let entity = target;
 	if (isIdValue(target)) {
+		assertWellFormedId(context.name, target);
 		const data = await rowToWrite(self, target);
 		if (data === undefined) {
 			throw new RepositoryEntityNotFound({
@@ -2101,6 +2109,7 @@ const restore = writeAction(async (self, target: unknown, options: unknown) => {
 	const id = isIdValue(target)
 		? target
 		: storedIdOf(self, self.dataOf(target), "restore");
+	assertWellFormedId(context.name, id);
 	const data = await rowToWrite(self, id, { withDeleted: true });
 	if (data === undefined) {
 		throw new RepositoryEntityNotFound({

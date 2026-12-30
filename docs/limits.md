@@ -185,7 +185,7 @@ Experimental. See [Deliveries](deliveries.md).
 - **The hits of the project name the file, not the line,** and a section of the docs longer than the model reads is matched by meaning from its start only. See [Search by meaning](../packages/mcp/README.md#search-by-meaning).
 
 
-- **`check` knows the methods of a service only when they are listed,** in `methods` beside `import` or in the catalog entry of `use`. Without them, for a [remote](afora-json.md#deployed-applications-as-services) or for a `use` inherited through `extends`, the compiler alone checks a `service` step, and the types of its arguments are its work in every case. See [Calling a service from a step](afora-json.md#calling-a-service-from-a-step).
+- **`check` knows the methods of a service only when they are listed,** in `methods` beside `import` or in the catalog entry of `use`. Without them, for a [remote](afora-json.md#deployed-applications-as-services) or for a `use` inherited through `extends`, the compiler alone checks a `service` step, and the types of its arguments are its work in every case. An argument that may be absent, given where the method requires one, passes `check` and fails to type-check in the generated file. See [Calling a service from a step](afora-json.md#calling-a-service-from-a-step).
 
 ## Sitemap and feed
 
