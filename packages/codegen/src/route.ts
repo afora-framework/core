@@ -276,6 +276,14 @@ const ACCESS_KEYS = [
 ];
 
 /**
+ * Whether the entry `key: value` of the `access` of a resource is of one
+ * access for all of it, not the access of an operation: an operation may be
+ * named "flag", and the flag of one access is text.
+ */
+export const isAccessEntry = ([key, value]: [string, unknown]): boolean =>
+	ACCESS_KEYS.includes(key) && (key !== "flag" || typeof value === "string");
+
+/**
  * Checks the `access` of a use case as `useCaseOf` will: its shape, the
  * input key of `owner` and the context keys of `context` and `tenant` when `known` has
  * them.

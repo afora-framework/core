@@ -124,6 +124,8 @@ A repository lists `"patch"` for writes of some keys in one atomic step that doe
 }
 ```
 
+A key that a plugin has and does not open to change, such as the `publishedAt` of `publishable`, is left out of `change` in the generated code, and `check` warns (`change_key_left_out`).
+
 ## Ids
 
 An entity takes `"id"`, how its ids are made: `"uuid7"` (the default, as when it is left out), `"uuid"` (any UUID version, a v4 from an existing database included; new ones are still v7), `"key"` (a natural key of 1 to 256 characters that the input of `create` must hold, never generated) or `"serial"` (a positive integer the database assigns on `create`, from an auto-increment, serial or identity column; the provider must assign ids, as the in-memory and Drizzle ones do, see [Entities](entities.md#ids-the-database-assigns)). They are generated as `entityOf(..., { id: Uuid })`, `{ id: Key }` and `{ id: Serial }` and extracted back from `describe()`; an entity whose id is a custom `idOf` cannot be extracted (`ExtractionError`). A record does not take it (`unknown_key`), and any other value is `invalid_option`.
@@ -1856,7 +1858,7 @@ A use case in `afora.json` takes the same `route` and `access` as in TypeScript 
 - **Hooks are code.** The middlewares and the authenticator of a sink are its second argument, which JSON cannot hold. A stage that needs them is written in a file and named with `{ "import": "./stages.ts#api" }`. `describe()` marks such a stage with `hooks: true`, so extraction throws an `ExtractionError` naming `outputs.<Name>.pipe.<index>` until it is mapped (`--import outputs.Api.pipe.0=./stages.ts#api`), and then writes `{ "import": "./stages.ts#api" }`: the generated code keeps the hooks instead of serving the output without them. `afora_project` of [`@afora/mcp`](../packages/mcp/README.md) reads such a stage from the application when it can import it: the sink, its `basePath` and the hooks show as for a JSON stage, matched by the output name and the stage's position in the `pipe`.
 
 <!-- card: route-path-status | keywords: route, path, path parameter, {id}, status, 201, 204, method, get, post, patch, delete, url, endpoint, rest | names: Posts=repository, CreatePost=useCase, GetPost=useCase, DeletePost=useCase -->
-A `{name}` segment of a route path is a scalar key of the input, read from the path. A route is POST with status 200 unless it says `method` and `status`; with `owner`, give the `access.context`.
+A `{name}` segment of a route path is a scalar key of the input, read from the path. A route is POST with status 200 unless it says `method` and `status`; with `owner`, give the `access.context`. In a command with no `context`, the standard `create`, `get`, `list`, `update`, `delete`, `restore` and `search` have only the context keys of their `owner` and of the scoped repositories: `check` refuses any other in `access.context` when an output serves them.
 
 ```json afora:partial
 {

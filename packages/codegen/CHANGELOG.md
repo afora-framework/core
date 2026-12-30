@@ -8,6 +8,9 @@
 - `check` warns once for each experimental part and package entry a spec uses (`experimental_part`), with the exit code unchanged (#695).
 - A spec takes `experimental`, the parts it accepts: in the schema and validated (`invalid_experimental`); it generates nothing and is not extracted (#695).
 - `events.onRestore` of an entity, experimental: in the schema, validated, generated, extracted back and shown in the preview and the diagrams; a formula of a package may give it (#913).
+- `validate` refuses, in a standard use case an output serves and a command with no `context`, an `access.context` key its operation does not have.
+- `check` warns (`change_key_left_out`) about a key in `change` that its plugin does not open to change.
+- A resource with `access: { "flag" }` alone takes a formula of a package.
 - `check` warns (`unsupported_core_version`) when the installed `@afora/core` is on a line with an end date of fixes, with the exit code unchanged (#697).
 
 ## 27.2.0-beta.7 — 2026-12-28

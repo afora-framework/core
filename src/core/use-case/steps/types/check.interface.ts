@@ -214,6 +214,14 @@ declare const Exact: unique symbol;
 /** `Scope`, for values a function gets as they are: no step parses them. */
 type Exactly<Scope> = Scope & { readonly [Exact]: true };
 
+/** Marks the scope of a `return`: the answer is read, so a `readonly` list is taken where a list is. */
+declare const Answered: unique symbol;
+
+/** `Expected`, each list of it as a `readonly` one. */
+type ReadonlyList<Expected> = Expected extends (infer Item)[]
+	? readonly Item[]
+	: Expected;
+
 /** `Expected`, and the id of another entity (`OwnerId`, a text or a number) where it takes one of the two. */
 type OrOwnerId<Expected> = [string] extends [Expected]
 	? Expected | number
@@ -233,20 +241,25 @@ type CheckReference<Reference, Expected, Scope> = [
 		? Suggested<Expected, Scope>
 		: [Type] extends [Expected]
 			? Reference
-			: [string | number] extends [Type]
-				? // An `OwnerId` is parsed, or looked up, as the id of any strategy.
-					[Scope] extends [{ readonly [Exact]: true }]
-					? CheckMissing<Reference, Type, Expected, Expected, Scope>
-					: [Type] extends [OrOwnerId<Expected>]
-						? Reference
-						: CheckMissing<
-								Reference,
-								Type,
-								OrOwnerId<Expected>,
-								Expected,
-								Scope
-							>
-				: CheckMissing<Reference, Type, Expected, Expected, Scope>
+			: [Scope, Type] extends [
+						{ readonly [Answered]: true },
+						ReadonlyList<Expected>,
+					]
+				? Reference
+				: [string | number] extends [Type]
+					? // An `OwnerId` is parsed, or looked up, as the id of any strategy.
+						[Scope] extends [{ readonly [Exact]: true }]
+						? CheckMissing<Reference, Type, Expected, Expected, Scope>
+						: [Type] extends [OrOwnerId<Expected>]
+							? Reference
+							: CheckMissing<
+									Reference,
+									Type,
+									OrOwnerId<Expected>,
+									Expected,
+									Scope
+								>
+					: CheckMissing<Reference, Type, Expected, Expected, Scope>
 	: never;
 
 /** The error of a `Reference` of `Type`, which would be right when `Taken` takes it without `undefined`. */
@@ -965,7 +978,7 @@ type CheckKind<Step, Dependencies, Scope, Response> = [Step] extends [
 																	"return",
 																	ResponseInput<Response>,
 																	unknown,
-																	Scope
+																	Scope & { readonly [Answered]: true }
 																>
 															: [Step] extends [{ readonly enqueue: unknown }]
 																? ValueStep<

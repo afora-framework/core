@@ -7,9 +7,11 @@ import {
 	entityOf,
 	Id,
 	inMemoryProvider,
+	Key,
 	repositoryOf,
 	Serial,
 	StdUseCases,
+	UseCaseEntityConflict,
 } from "../../index";
 
 // #643: who is in a team, with which role, and how they leave. Each rule that
@@ -25,11 +27,21 @@ const ROLES = {
 } as const;
 
 /** A team over entities of its own, since each entity of members has one team. */
-function setup(id: typeof Id | typeof Serial = Id, prefix = "") {
+function setup(
+	id: typeof Id | typeof Serial = Id,
+	prefix = "",
+	options: {
+		teamKey?: typeof Key;
+		conflict?: typeof UseCaseEntityConflict;
+	} = {},
+) {
 	const provider = inMemoryProvider();
 	class Workspace extends entityOf(
 		blueprintOf((ctx) => ({ title: ctx.string })),
-		{ name: `${prefix}Workspace` as string },
+		{
+			name: `${prefix}Workspace` as string,
+			...(options.teamKey ? { id: options.teamKey } : {}),
+		} as { name: string },
 	) {}
 	class Person extends entityOf(
 		blueprintOf((ctx) => ({ email: ctx.email })),
@@ -86,7 +98,11 @@ function setup(id: typeof Id | typeof Serial = Id, prefix = "") {
 		name: "Crews",
 		transaction: true,
 		useCases: (ctx) => ({
-			create: ctx.teamCreate(Workspaces, { team: Crew, access: caller }),
+			create: ctx.teamCreate(Workspaces, {
+				team: Crew,
+				access: caller,
+				...(options.conflict ? { errors: { conflict: options.conflict } } : {}),
+			}),
 			role: ctx.teamRole(Workspaces, { team: Crew, access: caller }),
 			remove: ctx.teamRemove(Workspaces, { team: Crew, access: caller }),
 		}),
@@ -141,6 +157,20 @@ const refusal = async (work: Promise<unknown>) => {
 };
 
 describe("teamCreate (#643)", () => {
+	test("an id with rows left under it throws errors.conflict", async () => {
+		const { Crews, person, join } = setup(Id, "", {
+			teamKey: Key,
+			conflict: UseCaseEntityConflict,
+		});
+		const boss = await person();
+		await join("acme", boss, "boss");
+		// The types of `setup` are those of a team with generated ids.
+		const input = { id: "acme", title: "One" };
+		expect(
+			await refusal(Crews.run("create", input, { context: { userId: boss } })),
+		).toEqual(["UseCaseEntityConflict"]);
+	});
+
 	test("makes the team and its first owner together (#643)", async () => {
 		const { found, roleOf, Members } = setup();
 		const { boss, workspaceId } = await found();

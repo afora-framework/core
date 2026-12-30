@@ -24,6 +24,7 @@ import { ownInputOf, withSecretKeys } from "../../core/record/mask";
 import { hasPlugin } from "../../core/record/plugin";
 import type { Condition } from "../../core/repository/conditions";
 import { ShowsCurrent } from "../../core/repository/current";
+import { RepositoryUniqueViolation } from "../../core/repository/exceptions";
 import { planQuery } from "../../core/repository/plan";
 import { entityClassesOf } from "../../core/repository/references";
 import { inspectRepository } from "../../core/repository/state";
@@ -216,6 +217,16 @@ export function createCompilation(
 	const steps: Step[] = [];
 	const inputKeys: string[] = [];
 	const used = new Set<AnyExceptionClass>([...errors, ...hooks.throws]);
+	// The exception of a repeated unique key, when the options name one.
+	const conflict =
+		verb === "Create"
+			? errorOf(target, options, "conflict", RepositoryUniqueViolation)
+			: RepositoryUniqueViolation;
+	const caught =
+		conflict === RepositoryUniqueViolation
+			? {}
+			: { catch: { RepositoryUniqueViolation: conflict } };
+	if (conflict !== RepositoryUniqueViolation) used.add(conflict);
 	const take = (key: string, field: BlueprintField): void => {
 		if (Object.hasOwn(input, key)) {
 			target.unavailable(`two keys of the entity take the input "${key}"`);
@@ -398,7 +409,7 @@ export function createCompilation(
 					}
 				: { build: target.entity, values, as: "built" },
 			...checkHeld,
-			{ create: "repository", value: "$built", as: "item" },
+			{ create: "repository", value: "$built", as: "item", ...caught },
 			...made.after,
 			...hooks.after("$item"),
 			{ return: { [asOf(target, options)]: "$item", ...made.returned } },
