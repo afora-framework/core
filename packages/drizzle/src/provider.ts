@@ -1015,7 +1015,7 @@ function assertSortsWhole(
 			: language.length() <= SORTED_WHOLE;
 	if (whole === false)
 		badQuery(
-			`MariaDB sorts only the first 1024 bytes of a value: "${key}" may have more than ${SORTED_WHOLE} characters, so nothing is ordered or grouped by it. Give it a maxLength of ${SORTED_WHOLE} or less.`,
+			`MariaDB sorts only the first 1024 bytes of a value: "${key}" may have more than ${SORTED_WHOLE} characters, so nothing is ordered or grouped by it. In a table of drizzleTableOf, a maxLength of 255 or less makes a column that is sorted.`,
 		);
 }
 

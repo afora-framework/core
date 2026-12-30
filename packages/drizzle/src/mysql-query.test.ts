@@ -387,7 +387,7 @@ for (const { name: server, url } of MYSQL_SERVERS) {
 			];
 			if (mariadb) {
 				for (const ask of asked)
-					expect(await reasonOf(ask())).toContain("255 characters");
+					expect(await reasonOf(ask())).toContain("256 characters");
 				return;
 			}
 			for (const key of ["body", "title.en"]) {

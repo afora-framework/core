@@ -35,6 +35,8 @@ export interface MysqlSession {
 	readonly charset: string;
 	readonly autocommit: unknown;
 	readonly version: string;
+	/** `max_sort_length`: the bytes of a value MariaDB sorts by. */
+	readonly sortLength?: unknown;
 }
 
 /** The server of `session`, refused when what it writes could not be relied on. */
@@ -43,6 +45,7 @@ export function serverOf({
 	charset,
 	autocommit,
 	version,
+	sortLength = 1024,
 }: MysqlSession): MysqlServer {
 	const modes = mode.toUpperCase().split(",");
 	const mariadb = /mariadb/i.test(version);
@@ -69,6 +72,10 @@ export function serverOf({
 		invalid(
 			"The session has autocommit off, under which a write is not committed: turn it on.",
 		);
+	if (mariadb && Number(sortLength) < 1024)
+		invalid(
+			`The max_sort_length of the session is ${sortLength}, under which MariaDB sorts only the start of a text, and a walk by id could give another order: set it to 1024, its default, or more.`,
+		);
 	return { mariadb };
 }
 
@@ -77,7 +84,7 @@ export const readSession = async (exec: {
 	execute(query: SQL): PromiseLike<unknown>;
 }): Promise<MysqlServer> => {
 	const [[row]] = (await exec.execute(
-		sql`select @@sql_mode as mode, @@character_set_client as charset, @@autocommit as autocommit, version() as version`,
+		sql`select @@sql_mode as mode, @@character_set_client as charset, @@autocommit as autocommit, version() as version, @@max_sort_length as sortLength`,
 	)) as [[MysqlSession]];
 	return serverOf(row);
 };
