@@ -140,32 +140,6 @@ describe("delivery: validation", () => {
 			"name_collision@delivery",
 		],
 	];
-	for (const [name, queues, at] of [
-		["that is not an object", ["events"], "delivery.queues"],
-		["with no name", { "": {} }, "delivery.queues."],
-		["that is not settings", { events: 2 }, "delivery.queues.events"],
-		[
-			"with a concurrency of 0",
-			{ events: { concurrency: 0 } },
-			"delivery.queues.events.concurrency",
-		],
-		[
-			"with a fraction",
-			{ events: { concurrency: 1.5 } },
-			"delivery.queues.events.concurrency",
-		],
-	] as const) {
-		table.push([
-			`a queue ${name}`,
-			(c) => (c.delivery.queues = queues),
-			`invalid_delivery@${at}`,
-		]);
-	}
-	table.push([
-		"an unknown key of a queue",
-		(c) => (c.delivery.queues = { events: { limit: 1 } }),
-		"unknown_key@delivery.queues.events.limit",
-	]);
 	const other = (c: Any) => {
 		c.providers.other = "inMemory";
 	};
@@ -358,13 +332,10 @@ describe("delivery: round trip", () => {
 		["with neither", edit((c) => (c.delivery = {}))],
 		[
 			"with queues, one that no policy names",
-			edit(
-				(c) =>
-					(c.delivery.queues = {
-						mail: {},
-						"order-events": { concurrency: 2 },
-					}),
-			),
+			edit((c) => {
+				c.delivery = {};
+				c.queues = { mail: {}, "order-events": { concurrency: 2 } };
+			}),
 		],
 	] as const) {
 		test(`JSON -> generate -> run -> extract is equal, ${name} (#334)`, async () => {
@@ -392,4 +363,56 @@ describe("delivery: round trip", () => {
 			expect(canonical(extracted)).toEqual(canonical(spec));
 		});
 	}
+});
+
+describe("delivery.queues, removed", () => {
+	const REMOVED = "delivery.queues was removed: declare the queue in `queues`.";
+	const withQueues = edit(
+		(c) => (c.delivery.queues = { events: { concurrency: 2 } }),
+	);
+
+	test("delivery.queues is an unknown key with where it goes (#670)", () => {
+		expect(validateSpec(withQueues)).toMatchObject([
+			{ path: ["delivery", "queues"], code: "unknown_key", message: REMOVED },
+		]);
+	});
+
+	test("delivery.queues of an extended spec is refused too (#670)", () => {
+		const base: Spec = {
+			version: 1,
+			name: "base",
+			providers: { main: "inMemory" },
+			delivery: {
+				provider: "main",
+				queues: { events: { concurrency: 2 } },
+			} as Any,
+		};
+		const child = edit((c) => {
+			c.extends = ["../base/afora.json"];
+			delete c.providers;
+			delete c.delivery;
+		});
+		expect(
+			validateSpec(child, { "../base/afora.json": { spec: base } }),
+		).toMatchObject([
+			{ path: ["extends"], code: "unknown_key", message: `"base": ${REMOVED}` },
+		]);
+	});
+
+	test("queues generates and extracts back equal (#670)", async () => {
+		const spec = edit((c) => {
+			c.delivery = {};
+			c.queues = { "order-events": { concurrency: 2 } };
+		});
+		const dir = await makeProject(generate(spec), {
+			"src/broker.ts": BROKER_TS,
+		});
+		projects.push(dir);
+		const { App } = (await import(join(dir, "src/domain/index.ts"))) as Any;
+		const extracted = extractSpec(App, {
+			imports: { "publishers.broker": "../broker#broker" },
+		});
+		expect(extracted.queues).toEqual(spec.queues);
+		expect(extracted.delivery).not.toHaveProperty("queues");
+	});
 });

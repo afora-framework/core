@@ -96,7 +96,7 @@ function shopOf(
 			runs++;
 			const order = new Order({
 				item: this.input.item,
-				pin: "1234",
+				pin: "pin-never-told",
 				shop: (this.context as { shop?: string } | undefined)?.shop ?? "none",
 			});
 			await this.dependencies.Orders.create(order);
@@ -263,7 +263,7 @@ describe("the key of a call", () => {
 		const stored = JSON.stringify(rows);
 		expect(rows).toHaveLength(1);
 		expect(stored).not.toContain(KEY);
-		expect(stored).not.toContain("1234");
+		expect(stored).not.toContain("pin-never-told");
 		expect(stored).toContain("********");
 	});
 
@@ -383,7 +383,7 @@ describe("the stored answer", () => {
 		const second = await call();
 		expect(first?.status).toBe(200);
 		expect(second?.body).toEqual(first?.body as string);
-		expect(String(second?.body)).not.toContain("1234");
+		expect(String(second?.body)).not.toContain("pin-never-told");
 		expect(shop.runs()).toBe(1);
 	});
 });

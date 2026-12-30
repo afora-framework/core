@@ -205,7 +205,7 @@ describe("diagramOf (#308)", () => {
 						handle: { type: "string", with: { examples: ["ana-handle"] } },
 						pin: {
 							type: "string",
-							with: { examples: ["0000-secret-example"], default: "1111" },
+							with: { examples: ["0000-secret-example"], default: "pin-default-value" },
 						},
 					},
 					sensitive: ["pin"],
@@ -218,7 +218,7 @@ describe("diagramOf (#308)", () => {
 			expect(text).toContain("pin");
 			expect(text).toContain("sensitive");
 			expect(text).not.toContain("0000-secret-example");
-			expect(text).not.toContain("1111");
+			expect(text).not.toContain("pin-default-value");
 			expect(text).not.toContain("ana-handle");
 		}
 		expect(diagramOf(spec)).toContain('string pin "sensitive"');

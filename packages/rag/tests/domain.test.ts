@@ -168,6 +168,72 @@ describe("the index of retrievable", () => {
 	});
 });
 
+describe("the stored form of retrievable", () => {
+	const indexed = {
+		entity: "Note",
+		text: ["title"],
+		filters: ["status"],
+		owner: "ownerId",
+		tenant: "shopId",
+	};
+	const embedder = fakeEmbedder();
+	const rowOf = (id: string, shopId: string) => ({
+		id,
+		shopId,
+		ownerId: "u1",
+		title: "Refunds",
+		status: "live",
+	});
+	const rowsOf = (...rows: ReturnType<typeof rowOf>[]) => ({
+		findById: async (id: string) => rows.find((row) => row.id === id),
+	});
+
+	test("keeps the chunk ids and the metadata a store holds (#404)", async () => {
+		const store = inMemoryVectorStore();
+		const rows = rowsOf(rowOf("r1", "shop:1"));
+		await indexRow(rows, "r1", { embedder, store }, indexed, "shop:1");
+		const hits = await store.search(
+			Array.from({ length: embedder.dimensions }, () => 0),
+			{ limit: 10 },
+		);
+		expect(hits.map(({ id, metadata }) => ({ id, metadata }))).toEqual([
+			{
+				id: "Note:shop%3A1:r1:0",
+				metadata: {
+					entity: "Note",
+					row: "r1",
+					status: "live",
+					owner: "u1",
+					tenant: "shop:1",
+				},
+			},
+		]);
+	});
+
+	test("the ids of one tenant do not hold those of another (#404)", async () => {
+		const store = inMemoryVectorStore();
+		const services = { embedder, store };
+		const rows = rowsOf(rowOf("r1", "a"), rowOf("r2", "b"));
+		await indexRow(rows, "r1", services, indexed, "a");
+		await indexRow(rows, "r2", services, indexed, "b");
+		const listed: unknown[] = [];
+		const spy = {
+			...store,
+			ids: async (options: { filter?: object; limit: number }) => {
+				const page = (await store.ids?.(options as never)) ?? [];
+				listed.push([options.filter, page]);
+				return page;
+			},
+		};
+		// both rows are gone: only those of the tenant of the call are removed
+		await pruneRows(rowsOf(), { embedder, store: spy }, indexed, "a");
+		expect(listed).toEqual([
+			[{ entity: "Note", tenant: "a" }, ["Note:a:r1:0"]],
+		]);
+		expect(await store.ids?.({ limit: 10 })).toEqual(["Note:b:r2:0"]);
+	});
+});
+
 describe("rebuild", () => {
 	const seeded = async (count: number) => {
 		const app = articlesOf();
@@ -257,7 +323,7 @@ describe("rebuild", () => {
 			services,
 			indexed,
 		);
-		expect((await store.ids?.({}, { limit: 10 }))?.sort()).toEqual([
+		expect((await store.ids?.({ limit: 10 }))?.sort()).toEqual([
 			"A:a:0",
 			"A:b:0",
 		]);

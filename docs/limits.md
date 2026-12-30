@@ -58,11 +58,20 @@ See [Localized fields](localized.md).
 - **An `increment` whose response was lost can be applied twice** when the SDK sends it again. Where that matters, store a row with an id of its own and count the rows. See [Capabilities](../packages/dynamodb/README.md#capabilities).
 - **Sizes are DynamoDB's:** 400 KB for an item, 99 unique values for an entity, 1024 bytes for a sort key, five indexes by default. See [Limits](../packages/dynamodb/README.md#limits).
 
+## Deliveries and jobs
+
+Experimental. See [Deliveries](deliveries.md).
+
+- **`Delivery` and `IdempotencyKey` are reserved names.** An entity of your own with one of them is refused beside afora's: name it otherwise. See [What is stored](deliveries.md#what-is-stored).
+- **A dead delivery is never removed by afora,** and its payload is stored in clear. `delivery.retention` is for delivered ones: `discard` the dead ones yourself. See [Keys and retention](deliveries.md#keys-and-retention).
+- **A row carries no schema version,** so a change to the input of a job is not upgraded on read. Add keys as optional, and rename or remove none while jobs wait. See [What is stored](deliveries.md#what-is-stored).
+- **`app.migrate` adds the column `trace` only through `@afora/drizzle` with `migrations`.** A table written by hand or by drizzle-kit needs your own migration before the new version runs. See [Across a queue](tracing.md#across-a-queue).
+
 ## Two versions at once
 
 - **One minor beside the next, no further.** See [While two versions of afora run](schema-evolution.md#while-two-versions-of-afora-run). The betas of a minor are not run beside each other.
 - **A new key on DynamoDB is not rolling,** nor is a new enum value, a wider type, a `scope` added there or a renamed column: see [what can roll](schema-evolution.md#while-two-versions-of-afora-run).
-- **Some of what afora stores is not read back from an earlier version by any test:** the rows of `@afora/store`, `content` and `notifications`, `@afora/payments` and the threads of `@afora/ai`, the vector tables and rag index files, the files of exports and imports, the names on disk of `@afora/storage`, preview tokens, the OAuth flow token, webhook requests in transit, the trace of a `TracedDelivery`, sealed push, and SQS, Redis and cache messages. Feature flag buckets and limit keys are held to a snapshot of what they are computed from, with no recorded row. See [Releases](../CONTRIBUTING.md#releases).
+- **Some of what afora stores is not read back from an earlier version by any test:** the rows of `@afora/store`, `content` and `notifications`, `@afora/payments` and the threads of `@afora/ai`, the vector tables and rag index files, the files of exports and imports, the names on disk of `@afora/storage`, preview tokens, the OAuth flow token, webhook requests in transit, the `trace` of a `Delivery`, sealed push, and SQS, Redis and cache messages. Feature flag buckets and limit keys are held to a snapshot of what they are computed from, with no recorded row. See [Releases](../CONTRIBUTING.md#releases).
 
 ## `@afora/drizzle`
 
@@ -84,7 +93,7 @@ See [Localized fields](localized.md).
 - **`createTables` leaves a table that exists as it is,** and does not create on it an index added later. Use drizzle-kit or a migration of your own. See [The first run of a project](../packages/drizzle/README.md#the-first-run-of-a-project).
 - **A cursor far into a long list reads the rows before it** on Postgres and leaves them out, though it sorts nothing. Give the query a range of the key it is ordered by. See [what an index serves](../packages/drizzle/README.md#an-index-with-an-orderby-on-postgres).
 - **No writes over many rows on D1 and `neon-http`,** which cannot undo a statement. See [the package](../packages/drizzle/README.md).
-- **A call that waits for its own SQLite transaction is refused after 5 seconds, not at once,** and on `inMemoryProvider` it still waits. In a use case, use `this.dependencies`, not `app.repositories`. See [Transactions](../packages/drizzle/README.md#transactions).
+- **A call that waits for its own transaction, on SQLite or `inMemoryProvider`, is refused after 5 seconds, not at once,** and on a runtime without `AsyncLocalStorage` it still waits. In a use case, use `this.dependencies`, not `app.repositories`. See [Transactions](../packages/drizzle/README.md#transactions).
 
 ## `@afora/rag`
 
@@ -99,6 +108,7 @@ See [Localized fields](localized.md).
 - **The lexical index is large in memory:** 50,000 chunks of 100 words take about 500 MB and a couple of seconds to index. Queries stay fast. See [Retrieval](rag.md).
 - **The vector ranking has no threshold,** so it gives the nearest chunks even when none answers the query. See [Retrieval](rag.md).
 - **A filter is equality only.** See [Filters](rag.md#filters).
+- **`Reranker` is a port with no implementation and no kit,** and the chunks `retrievable` writes to a vector store carry no version marker. See [Retrieval over entities](rag.md#retrieval-over-entities).
 - **A store is asked for 1,000 hits at most,** so past a `limit` of 200 the vector ranking is shorter than the lexical one. Only the 1,000 nearest rows count: rows with no chunk, old metadata or a filter on a key the store lacks can leave a chunk out. See [The hybrid retriever](rag.md#the-hybrid-retriever).
 - **Words are matched whole,** with no stemming and no typos, and a language written without spaces is not split into words. See [The hybrid retriever](rag.md#the-hybrid-retriever).
 - **Ranking by meaning was not shown to help.** Over 40 questions about the documentation, `afora_search` with the local model found the answering page among the first five for 29, against 33 by words alone, so by words is the default. Vectors alone found 23. A small set, in English, over the docs only, with one small local model, and waiting for the maintainer's review. See [Search from an agent](rag.md#search-from-an-agent).

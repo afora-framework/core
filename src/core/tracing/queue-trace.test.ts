@@ -15,12 +15,7 @@ import {
 	resetApplication,
 	useCaseOf,
 } from "../../index";
-import {
-	Delivery,
-	deliveriesOf,
-	TracedDelivery,
-	tracedDeliveriesOf,
-} from "../../std/delivery";
+import { Delivery, deliveriesOf } from "../../std/delivery";
 import { jobOf } from "../delivery/job";
 import { recentTracer } from "./recent";
 
@@ -79,13 +74,13 @@ class PlaceBySteps extends useCaseOf({
 	steps: [{ enqueue: "sendReceipt", input: {}, as: "receipt" }, { return: {} }],
 }) {}
 
-/** A shop whose deliveries keep their trace, or not. */
-function shop(tracer: ITracer | undefined, kept: boolean) {
-	const Deliveries = kept ? tracedDeliveriesOf() : deliveriesOf();
+/** A shop with a queue and a subscription. */
+function shop(tracer: ITracer | undefined) {
+	const Deliveries = deliveriesOf();
 	return applicationOf({
 		name: "shop",
 		provider: inMemoryProvider(),
-		entities: { Order, Delivery: kept ? TracedDelivery : Delivery },
+		entities: { Order, Delivery },
 		repositories: {
 			Orders,
 			Deliveries,
@@ -132,7 +127,7 @@ const NoteWhispered: EventDefinition = eventOf(
 describe("the trace across a queue", () => {
 	test("a delivery links to the span that stored it, and what it runs nests in it (#490)", async () => {
 		const tracer = memoryTracer();
-		const App = shop(tracer, true);
+		const App = shop(tracer);
 		await App.commands.Shop.run("place", {});
 		expect((await App.deliveries.drain()).done).toBe(2);
 		const { spans } = tracer;
@@ -153,7 +148,7 @@ describe("the trace across a queue", () => {
 
 	test("the job of an enqueue step links to the step (#490)", async () => {
 		const tracer = memoryTracer();
-		const App = shop(tracer, true);
+		const App = shop(tracer);
 		await App.commands.Shop.run("steps", {});
 		await App.deliveries.drain();
 		const { spans } = tracer;
@@ -178,11 +173,11 @@ describe("the trace across a queue", () => {
 			}
 		}
 		const tracer = memoryTracer();
-		const Deliveries = tracedDeliveriesOf();
+		const Deliveries = deliveriesOf();
 		const App = applicationOf({
 			name: "notes",
 			provider: inMemoryProvider(),
-			entities: { Note, Delivery: TracedDelivery },
+			entities: { Note, Delivery },
 			repositories: { Notes, Deliveries },
 			useCases: { SendReceipt },
 			commands: {
@@ -202,14 +197,14 @@ describe("the trace across a queue", () => {
 		).toBe(spanNamed(tracer.spans, "command Desk.write").id);
 	});
 
-	test("a Delivery without the key stores what it did, and has no link (#490)", async () => {
+	test("a job links to the span that enqueued it with the plain Delivery (#670)", async () => {
 		const tracer = memoryTracer();
-		const App = shop(tracer, false);
+		const App = shop(tracer);
 		await App.commands.Shop.run("place", {});
-		expect((await App.deliveries.drain()).done).toBe(2);
-		const job = spanNamed(tracer.spans, "delivery job sendReceipt");
-		expect(job.link).toBeUndefined();
-		expect(spanNamed(tracer.spans, "use-case SendReceipt").parent).toBe(job);
+		await App.deliveries.drain();
+		expect(spanNamed(tracer.spans, "delivery job sendReceipt").link).toBe(
+			spanNamed(tracer.spans, "use-case PlaceOrder").id,
+		);
 	});
 
 	test("without a trace, or with ids that cannot be stored, a delivery has no link (#490)", async () => {
@@ -238,7 +233,7 @@ describe("the trace across a queue", () => {
 
 	test("the text of a delivery names the request that stored it (#490)", async () => {
 		const tracer = recentTracer();
-		const App = shop(tracer, true);
+		const App = shop(tracer);
 		await App.commands.Shop.run("place", {});
 		await App.deliveries.drain();
 		const job = tracer.requests.find(
@@ -251,7 +246,7 @@ describe("the trace across a queue", () => {
 
 /** How many deliveries of an order are run, with `tracer`. */
 async function stored(tracer: ITracer | undefined): Promise<number> {
-	const App = shop(tracer, true);
+	const App = shop(tracer);
 	await App.commands.Shop.run("place", {});
 	return (await App.deliveries.drain()).done;
 }

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
 	type Chunk,
 	type Filter,
+	InvalidRetrieval,
 	lexicalRanker,
 } from "@afora/rag/experimental";
 import { lexicalIndexOf } from "../src/lexical";
@@ -170,4 +171,12 @@ describe("lexicalRanker", () => {
 		// 100 queries of one word each, 50 chunks hold each word
 		expect(index.visited()).toBe(100 * 50);
 	});
+});
+
+test("rank refuses a limit that is not a positive integer (#404)", () => {
+	const ranker = lexicalRanker([]);
+	for (const limit of [-1, 0, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+		expect(() => ranker.rank("query", { limit })).toThrow(InvalidRetrieval);
+	}
+	expect(ranker.rank("query", { limit: 5000 })).toEqual([]);
 });

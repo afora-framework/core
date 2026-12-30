@@ -398,3 +398,47 @@ describe("the served contracts and a held entity", () => {
 		expect(document.entities.Whole?.presentation).toEqual({ label: "whole" });
 	});
 });
+
+describe("a filter a repository refuses (#368)", () => {
+	const Order = () =>
+		entityOf(
+			blueprintOf((ctx) => ({
+				number: ctx.string,
+				status: ctx.string,
+				customer: ctx.string,
+			})),
+			{
+				name: "Order",
+				presentation: { filters: ["id", "status", "customer"] },
+			},
+		);
+	const appOf = (scans: "allow" | "reject", indexed: boolean) => {
+		const Entity = Order();
+		const Orders = repositoryOf({
+			entity: Entity,
+			actions: ["findMany"],
+			scans,
+			indexes: {
+				byStatus: { where: ["status"] },
+				...(indexed ? { byCustomer: { where: ["customer"] } } : {}),
+			},
+		});
+		return () =>
+			applicationOf({
+				name: "shop",
+				entities: { Order: Entity },
+				repositories: { Orders },
+			});
+	};
+
+	test("is refused when the application is made (#368)", () => {
+		expect(appOf("reject", false)).toThrow(
+			'entities.Order.presentation.filters.2: The repository cannot filter by "customer".',
+		);
+	});
+
+	test("is accepted when an index serves it, or a scan is allowed (#368)", () => {
+		expect(appOf("reject", true)).not.toThrow();
+		expect(appOf("allow", false)).not.toThrow();
+	});
+});

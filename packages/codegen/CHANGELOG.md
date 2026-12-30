@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Breaking.** `delivery.queues` is removed: declare the queue in `queues`. A spec that has it is invalid (`unknown_key`), an extended one included (#670).
+- The application a spec with a `trace` generates links its jobs and stored events to their request (#490), and `extract` no longer warns of `TracedDelivery` (#670).
 - `report`, experimental, and `give` on the `include` of a `find` step: in the schema, validated, generated and extracted back; `diff` and subscriptions take `report` for a read (#663).
 - `services.<name>.methods` beside `import`, experimental: in the schema, validated (`invalid_service`, `unknown_method`, `invalid_args`, inherited services too), generated with `serviceWithMethodsOf` and extracted back. Needs the core of this version (#356).
 - `access.secondFactor`, experimental: in the schema, validated (refused with `public`, and on an operation a queue message runs), generated, extracted back, shown in the diagram and told by `diff` when an operation stops asking for it. The packages of this version need the core of this version (#668).

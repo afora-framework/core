@@ -302,11 +302,7 @@ describe("retrieverOf", () => {
 		}
 		expect(embeds()).toBe(before);
 		const principal = { subject: "ana", scopes: ["read"], secondFactor: true };
-		const asked = await call(
-			"search_ask",
-			{ query: "refunds" },
-			{ principal },
-		);
+		const asked = await call("search_ask", { query: "refunds" }, { principal });
 		expect(asked.value.titles).toEqual(["Refunds"]);
 	});
 
@@ -317,11 +313,10 @@ describe("retrieverOf", () => {
 			field: BooleanProperty,
 			default: false,
 		});
-		const app = appOf(
-			{ access: { scopes: ["read"], flag: "search" } },
-			false,
-			{ flags: { search }, flagProvider: inMemoryFlags() },
-		);
+		const app = appOf({ access: { scopes: ["read"], flag: "search" } }, false, {
+			flags: { search },
+			flagProvider: inMemoryFlags(),
+		});
 		await app.add("refunds");
 		const refused = await app.ask("ana");
 		expect(refused.problem.status).toBe(403);
@@ -492,15 +487,18 @@ describe("retrieverOf", () => {
 		const app = appOf({}, true);
 		await app.add("refunds here", "ana", "live", "s1");
 		await app.add("refunds there", "ana", "live", "s2");
-		const before = await app.store.ids?.({ tenant: "s2" }, { limit: 10 });
+		const before = await app.store.ids?.({
+			filter: { tenant: "s2" },
+			limit: 10,
+		});
 		await app.app.commands.Content.run(
 			"rebuild",
 			{},
 			{ context: { shopId: "s1" } },
 		);
-		expect(await app.store.ids?.({ tenant: "s2" }, { limit: 10 })).toEqual(
-			before,
-		);
+		expect(
+			await app.store.ids?.({ filter: { tenant: "s2" }, limit: 10 }),
+		).toEqual(before);
 		expect(before).toHaveLength(1);
 	});
 });

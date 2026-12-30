@@ -33,7 +33,7 @@ class Badge extends entityOf(
 const badge = {
 	label: "First",
 	level: "gold",
-	pin: 1234,
+	pin: 987654321,
 };
 
 class Health extends useCaseOf({
@@ -167,7 +167,7 @@ describe("typed results (#307)", () => {
 		};
 		expect(structured.badge.pin).toBe("********");
 		expect(JSON.parse(result.content[0]?.text ?? "")).toEqual(structured);
-		expect(JSON.stringify(structured)).not.toContain("1234");
+		expect(JSON.stringify(structured)).not.toContain("987654321");
 		const tool = mcp.tools.find((one) => one.name === "badges_award");
 		expect(valid(tool?.outputSchema as object, structured).valid).toBe(true);
 

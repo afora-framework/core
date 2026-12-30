@@ -167,7 +167,7 @@ Each queue runs up to `concurrency` jobs at once **in each process**, 5 unless i
 
 `app.deliveries.start({ queues: ["emails"] })` works only some, to keep slow jobs in a process of their own.
 
-`queues` and `delivery.queues` declare the same thing, and an application may use both. A queue in both with another `concurrency` is refused. [Renaming a queue](deliveries.md#order-and-concurrency) needs the old name for a while.
+`queues` is the one place where a queue is declared. [Renaming a queue](deliveries.md#order-and-concurrency) needs the old name for a while.
 
 ## A queue outside the database
 
@@ -249,8 +249,6 @@ A backend declares what it can do, and the rest is refused, not ignored:
 - A `key` where it has no unique keys, and a `delay` or an `at` beyond its longest delay: when the application is declared for what a step says, and with `InvalidDeliveryRequest` at `enqueue` otherwise, in a transaction or not.
 - An input that makes a message larger than it takes, with `InvalidDeliveryRequest` at `enqueue`: store it, and give the job its id.
 - Events. A [subscription](subscriptions.md) or an [`outboxEvents`](recipes/outbox.md) that names the queue is refused, and `events` takes no backend.
-
-`delivery.queues` cannot name it either.
 
 ### Changing the backend of a queue
 

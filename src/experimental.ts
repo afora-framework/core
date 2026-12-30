@@ -419,7 +419,6 @@ export { DeliveryRejected } from "./core/delivery/exceptions";
 export type {
 	DeliveryDrainOptions,
 	DeliveryEngine,
-	DeliveryQueueSettings,
 	DeliveryReport,
 	DeliveryStartOptions,
 	DeliveryStopOptions,
@@ -606,8 +605,6 @@ export {
 	Delivery,
 	DeliveryIndexes,
 	deliveriesOf,
-	TracedDelivery,
-	tracedDeliveriesOf,
 } from "./std/delivery";
 // promote when: the localized fields of #677 (reading, update, queries,
 // contracts and `afora.json`) have gone one minor release without a change of
