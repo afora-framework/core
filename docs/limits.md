@@ -108,6 +108,7 @@ Experimental. See [Deliveries](deliveries.md).
 - **The lexical index is large in memory:** 50,000 chunks of 100 words take about 500 MB and a couple of seconds to index. Queries stay fast. See [Retrieval](rag.md).
 - **The vector ranking has no threshold,** so it gives the nearest chunks even when none answers the query. See [Retrieval](rag.md).
 - **A filter is equality only.** See [Filters](rag.md#filters).
+- **`Reranker` is a port with no implementation and no kit,** and the chunks `retrievable` writes to a vector store carry no version marker. See [Retrieval over entities](rag.md#retrieval-over-entities).
 - **A store is asked for 1,000 hits at most,** so past a `limit` of 200 the vector ranking is shorter than the lexical one. Only the 1,000 nearest rows count: rows with no chunk, old metadata or a filter on a key the store lacks can leave a chunk out. See [The hybrid retriever](rag.md#the-hybrid-retriever).
 - **Words are matched whole,** with no stemming and no typos, and a language written without spaces is not split into words. See [The hybrid retriever](rag.md#the-hybrid-retriever).
 - **Ranking by meaning was not shown to help.** Over 40 questions about the documentation, `afora_search` with the local model found the answering page among the first five for 29, against 33 by words alone, so by words is the default. Vectors alone found 23. A small set, in English, over the docs only, with one small local model, and waiting for the maintainer's review. See [Search from an agent](rag.md#search-from-an-agent).

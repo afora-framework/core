@@ -57,11 +57,11 @@ export function boundedModels(
 			clear: () => stored(store.clear()),
 			...(store.ids
 				? {
-						ids: (...args) =>
+						ids: (options) =>
 							stored(
-								(store.ids as NonNullable<VectorStore["ids"]>).apply(
+								(store.ids as NonNullable<VectorStore["ids"]>).call(
 									store,
-									args,
+									options,
 								),
 							),
 					}

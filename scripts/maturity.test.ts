@@ -483,3 +483,17 @@ test("every part of #670 says what is missing (#670)", () => {
 	]);
 	for (const [, part] of waiting) expect(part.missing).toContain("Missing:");
 });
+
+test("every rag entry says what is missing (#404)", () => {
+	const entries = readMaturity(root).packages["@afora/rag"]?.entries ?? {};
+	expect(Object.keys(entries)).toEqual([
+		".",
+		"./experimental",
+		"./domain",
+		"./testing",
+	]);
+	for (const [entry, { level, missing }] of Object.entries(entries)) {
+		expect([entry, level]).toEqual([entry, "experimental"]);
+		expect([entry, missing?.length ?? 0]).not.toEqual([entry, 0]);
+	}
+});
