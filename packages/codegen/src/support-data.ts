@@ -984,7 +984,7 @@ export const SUPPORT: Readonly<Record<string, Readonly<Record<string, SupportCel
 			"page": "scripts/smoke.mjs"
 		},
 		"passwords": {
-			"state": "not run",
+			"state": "holds",
 			"page": "scripts/smoke.mjs"
 		},
 		"steps": {

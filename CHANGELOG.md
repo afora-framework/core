@@ -24,6 +24,7 @@
 - `recordedRunner` in `@afora/core/testing`, experimental: it records how each case of a kit ended and how many assertions it made (#692).
 - Cases of `providerContract` that stopped at a capability after asserting are now cases of their own, so a provider may see more of them. What they assert is the same (#692).
 - `afora check --target <targets>` lists what `afora.json` declares that a provider or a runtime does not offer (`unsupported_on_target`), warns of what has no run, and reads the report a package publishes in `"afora": { "support": "./support.json" }` (#692).
+- `providerContract`: a case of `startsWith`, `contains` or `search` that the provider refuses passes as before and asserts nothing, so a report does not count it as holding (#692).
 
 ### Repositories
 

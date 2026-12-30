@@ -1,6 +1,6 @@
 {
 	"memory": {
-		"source": "ec959fe6526e8b1c",
+		"source": "badb33d9d7434af4",
 		"cases": {
 			"delivery contract > a delivery that fails twice and then succeeds has three attempts (#484)": "holds",
 			"delivery contract > a delivery the store refuses to claim does not hold the rest of its queue (#484)": "holds",
@@ -226,7 +226,7 @@
 		}
 	},
 	"sqlite": {
-		"source": "edd3725546944293",
+		"source": "bce99e7c3ff650c7",
 		"cases": {
 			"delivery contract > a delivery that fails twice and then succeeds has three attempts (#484)": "holds",
 			"delivery contract > a delivery the store refuses to claim does not hold the rest of its queue (#484)": "holds",
@@ -452,7 +452,7 @@
 		}
 	},
 	"postgres": {
-		"source": "edd3725546944293",
+		"source": "15904571ddb77642",
 		"cases": {
 			"delivery contract > a delivery that fails twice and then succeeds has three attempts (#484)": "holds",
 			"delivery contract > a delivery the store refuses to claim does not hold the rest of its queue (#484)": "holds",
@@ -678,7 +678,7 @@
 		}
 	},
 	"mysql": {
-		"source": "edd3725546944293",
+		"source": "a73fd301c2a979de",
 		"cases": {
 			"delivery contract > a delivery that fails twice and then succeeds has three attempts (#484)": "holds",
 			"delivery contract > a delivery the store refuses to claim does not hold the rest of its queue (#484)": "holds",
@@ -904,7 +904,7 @@
 		}
 	},
 	"mariadb": {
-		"source": "edd3725546944293",
+		"source": "9c6a17ba6470b23f",
 		"cases": {
 			"delivery contract > a delivery that fails twice and then succeeds has three attempts (#484)": "holds",
 			"delivery contract > a delivery the store refuses to claim does not hold the rest of its queue (#484)": "holds",
@@ -1130,7 +1130,7 @@
 		}
 	},
 	"dynamodb": {
-		"source": "63a59ca93f24b70d",
+		"source": "5cbbb64f55a93ba3",
 		"cases": {
 			"delivery contract > a delivery that fails twice and then succeeds has three attempts (#484)": "holds",
 			"delivery contract > a delivery the store refuses to claim does not hold the rest of its queue (#484)": "holds",
@@ -1348,9 +1348,10 @@
 		}
 	},
 	"node": {
-		"source": "8945b4628cf2578c",
+		"source": "c9c3c6eaebbfc0b7",
 		"cases": {
 			"records": "holds",
+			"passwords": "holds",
 			"steps": "holds",
 			"client": "holds",
 			"application": "holds",
@@ -1362,7 +1363,7 @@
 		}
 	},
 	"bun": {
-		"source": "298ecb6a77672a0d",
+		"source": "2ae7daf6db5cfbd8",
 		"cases": {
 			"records": "holds",
 			"passwords": "holds",
@@ -1379,14 +1380,14 @@
 		}
 	},
 	"workers": {
-		"source": "420c22fa4af60dd8",
+		"source": "4a30f742a59df209",
 		"cases": {
 			"application": "holds",
 			"environment": "holds"
 		}
 	},
 	"lambda": {
-		"source": "6a42dc223546dd33",
+		"source": "58cfe2f2e8b46c27",
 		"cases": {
 			"application": "holds",
 			"queue": "holds",
@@ -1394,7 +1395,7 @@
 		}
 	},
 	"browser": {
-		"source": "e805a50813a74b25",
+		"source": "dfc94292bd3ad1ef",
 		"cases": {
 			"records": "holds",
 			"steps": "holds",

@@ -81,7 +81,7 @@ Why something is not offered:
 | Feature | Bun | Node | Workers (workerd) | Lambda (on events, not on Lambda) | Browser (bundles, not run) |
 | --- | --- | --- | --- | --- | --- |
 | Properties, records and entities | [holds](../src/core/record/record.test.ts) | [holds](../scripts/smoke.mjs) | not run | not run | [holds](../tests/bundle-size/bundle-size.test.ts) |
-| Password hashing with argon2 | [holds](../src/std/runtime.test.ts) | [not run](../scripts/smoke.mjs) | not run | not run | not run |
+| Password hashing with argon2 | [holds](../src/std/runtime.test.ts) | [holds](../scripts/smoke.mjs) | not run | not run | not run |
 | Steps | [holds](../src/core/steps-engine/steps-engine.test.ts) | [holds](../scripts/smoke.mjs) | not run | not run | [holds](../tests/bundle-size/bundle-size.test.ts) |
 | The client entry, `@afora/core/client` | [holds](../src/core/client/client.test.ts) | [holds](../scripts/smoke.mjs) | not run | not run | [holds](../tests/bundle-size/bundle-size.test.ts) |
 | An application that answers requests | [holds](../packages/hono/tests/contract.test.ts) | [holds](../scripts/smoke.mjs) | [holds](../packages/workers/tests/workerd/worker.test.ts) | [holds](../packages/lambda/tests/handler.test.ts) | not run |

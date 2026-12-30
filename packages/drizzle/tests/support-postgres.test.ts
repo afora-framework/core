@@ -18,6 +18,12 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import { recorded } from "../../../tests/support/record";
 import { createStatementsOf } from "../src/create-table";
 import { drizzleProvider, drizzleTableOf } from "../src/index";
+import {
+	onlyCases,
+	SEARCH_CASES,
+	searchedTable,
+	TEXT_CASES,
+} from "./kit-search";
 import { freshTables } from "./postgres-tables";
 
 // The case of the 1,000 deliveries makes thousands of statements.
@@ -80,6 +86,34 @@ describe.skipIf(!url)("on a Postgres server", () => {
 		},
 		{ indexes: true },
 	);
+
+	onlyCases(TEXT_CASES, runner, async () => {
+		const sql = await client();
+		round += 1;
+		const { tables } = await freshTables(round, (statements) =>
+			sql.unsafe(statements),
+		);
+		return drizzleProvider({
+			db: drizzle({ client: sql }),
+			tables,
+			text: { Accounts: ["name"] },
+		});
+	});
+
+	onlyCases(SEARCH_CASES, runner, async () => {
+		const sql = await client();
+		round += 1;
+		const { table, statements } = searchedTable(
+			"postgres",
+			`searched_${round}`,
+			new PgDialect(),
+		);
+		for (const statement of statements) await sql.unsafe(statement);
+		return drizzleProvider({
+			db: drizzle({ client: sql }),
+			tables: { Accounts: table },
+		});
+	});
 
 	/** A provider over tables made for the entities of a kit. */
 	const derived = async (
