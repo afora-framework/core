@@ -80,7 +80,7 @@ test("rebuild removes the chunks of rows that are gone, past one page of ids (#3
 	await run("create", { title: "one" });
 	await run("create", { title: "two" });
 	await app.deliveries.drain();
-	const kept = await store.ids?.({}, { limit: 10 });
+	const kept = await store.ids?.({ limit: 10 });
 	expect(kept).toHaveLength(2);
 	// 25 rows that are gone, of 60 chunks each: they fill more than one page
 	await store.upsert(
@@ -96,7 +96,7 @@ test("rebuild removes the chunks of rows that are gone, past one page of ids (#3
 
 	await run("rebuild", {});
 
-	expect(await store.ids?.({}, { limit: 1000 })).toEqual(kept as string[]);
+	expect(await store.ids?.({ limit: 1000 })).toEqual(kept as string[]);
 	expect(pages[0]).toBe(1000);
 	expect(pages.length).toBeGreaterThan(1);
 	expect(searches).toBe(0);
