@@ -64,6 +64,10 @@ export function serverOf({
 		invalid(
 			"The sql_mode of the session has NO_BACKSLASH_ESCAPES, under which the escaping of mysql2 does not hold: take it out.",
 		);
+	if (modes.includes("PAD_CHAR_TO_FULL_LENGTH"))
+		invalid(
+			"The sql_mode of the session has PAD_CHAR_TO_FULL_LENGTH, under which a char column gives back a value that was not written: take it out.",
+		);
 	if (charset !== "utf8mb4")
 		invalid(
 			`The character_set_client of the session is ${charset}: it must be utf8mb4.`,

@@ -495,6 +495,10 @@ for (const { name: server, url } of MYSQL_SERVERS) {
 					"set sql_mode = 'STRICT_TRANS_TABLES,NO_BACKSLASH_ESCAPES'",
 					"NO_BACKSLASH_ESCAPES",
 				],
+				[
+					"set sql_mode = 'STRICT_TRANS_TABLES,PAD_CHAR_TO_FULL_LENGTH'",
+					"PAD_CHAR_TO_FULL_LENGTH",
+				],
 				["set names latin1", "character_set_client"],
 				["set autocommit = 0", "autocommit"],
 			] as const) {
