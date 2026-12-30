@@ -8,6 +8,8 @@ import { guaranteeEntities } from "@afora/core/testing";
 import { SQL } from "bun";
 import { drizzle as drizzlePostgres } from "drizzle-orm/bun-sql";
 import { drizzle as drizzleSqlite } from "drizzle-orm/bun-sqlite";
+import { drizzle as drizzleMysql } from "drizzle-orm/mysql2";
+import { createPool } from "mysql2/promise";
 import {
 	type DrizzleDialect,
 	type DrizzleProviderOptions,
@@ -84,6 +86,50 @@ export async function postgresStore(url: string): Promise<GuaranteeStore> {
 		close: async () => {
 			await client.unsafe(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
 			await client.close();
+		},
+	};
+}
+
+/**
+ * A database of its own on the MySQL or MariaDB server of `url`, emptied for
+ * each provider. The pool has more connections than the checks hold
+ * transactions at once, so that a read beside them finds one.
+ */
+export async function mysqlStore(url: string): Promise<GuaranteeStore> {
+	const target = new URL(url);
+	const name = `${target.pathname.slice(1) || "afora"}_guarantees_${process.pid}`;
+	target.pathname = "";
+	const server = createPool({ uri: target.href, connectionLimit: 1 });
+	await server.query(`drop database if exists \`${name}\``);
+	await server.query(`create database \`${name}\` character set utf8mb4`);
+	target.pathname = name;
+	const client = createPool({ uri: target.href, connectionLimit: 20 });
+	client.on("connection", (connection) => {
+		connection.query("set innodb_lock_wait_timeout = 10");
+	});
+	return {
+		make: async () => {
+			const connection = await client.getConnection();
+			try {
+				const [tables] = await connection.query(
+					"select table_name as name from information_schema.tables where table_schema = database() and table_name <> 'afora_migrations'",
+				);
+				await connection.query("set foreign_key_checks = 0");
+				try {
+					for (const { name } of tables as { name: string }[])
+						await connection.query(`delete from \`${name}\``);
+				} finally {
+					await connection.query("set foreign_key_checks = 1");
+				}
+			} finally {
+				connection.release();
+			}
+			return providerOf(drizzleMysql(client), "mysql");
+		},
+		close: async () => {
+			await client.end();
+			await server.query(`drop database \`${name}\``);
+			await server.end();
 		},
 	};
 }

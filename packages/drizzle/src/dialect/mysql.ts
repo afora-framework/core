@@ -321,8 +321,12 @@ function writable(column: Column, value: unknown): boolean {
 	return column.dataType === "json" ? isScalar(sent) : bindable(column, sent);
 }
 
-/** The characters MariaDB sorts whole, its `max_sort_length` being 1024 bytes. */
-export const SORTED_WHOLE = 255;
+/**
+ * The characters MariaDB sorts whole: a sort key takes 4 bytes for each the
+ * column may hold, and is cut at `max_sort_length`, 1024 bytes (the session
+ * check refuses less).
+ */
+export const SORTED_WHOLE = 256;
 
 /** Whether no value of `column` is longer than what MariaDB sorts. */
 function sortsWhole(column: Column): boolean {

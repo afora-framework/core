@@ -162,6 +162,13 @@ test("the session checks refuse an old server (#681)", async () => {
 		version: "8.0.21",
 	};
 	expect(serverOf(good)).toEqual({ mariadb: false });
+	// MariaDB alone cuts what it sorts at `max_sort_length`.
+	expect(serverOf({ ...good, sortLength: 64 })).toEqual({ mariadb: false });
+	expect(
+		await reasonOf(() =>
+			serverOf({ ...good, version: "11.8.0-MariaDB", sortLength: 1023 }),
+		),
+	).toContain("max_sort_length");
 	expect(serverOf({ ...good, version: "11.4.5-MariaDB" })).toEqual({
 		mariadb: true,
 	});
@@ -487,6 +494,10 @@ for (const { name: server, url } of MYSQL_SERVERS) {
 				[
 					"set sql_mode = 'STRICT_TRANS_TABLES,NO_BACKSLASH_ESCAPES'",
 					"NO_BACKSLASH_ESCAPES",
+				],
+				[
+					"set sql_mode = 'STRICT_TRANS_TABLES,PAD_CHAR_TO_FULL_LENGTH'",
+					"PAD_CHAR_TO_FULL_LENGTH",
 				],
 				["set names latin1", "character_set_client"],
 				["set autocommit = 0", "autocommit"],

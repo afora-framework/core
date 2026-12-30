@@ -55,6 +55,11 @@
 - **`s3Storage` is stable,** in a new entry of `@afora/storage`, `@afora/storage/s3`, with `s3StorageService` and `S3Credentials`. `@afora/storage/std` exports the same objects, and an `afora.json` generates the same code. `uploadUrl` and `stat` stay experimental. Its kit runs against MinIO in a CI job of its own. See [File storage](docs/storage.md#limits) (#485).
 - **An empty `AWS_SESSION_TOKEN` is no token,** and the default endpoint of a `cn-` region is under `.amazonaws.com.cn` (#485).
 - **`check` tells a step that calls `uploadUrl` or `stat` of an `s3Storage`,** as the experimental part `storage-uploads` (#485).
+### Guarantees
+
+- **Two new guarantees, stock and seats.** A stock with a `min` never goes below it when many take from it with `incrementMany` at once, and calls that join a team at once never take it past its seats. `guaranteeEntities` lists three more entities, so a provider with a table of its own for each adds them from it (#691).
+- **[Guarantees](docs/guarantees.md) has a column for MySQL 8.4,** and `bun run docs:guarantees --all` needs `AFORA_MYSQL_URL` (#691).
+
 ### Retrieval
 
 - **`vectorStoreContract` has one more case:** `search` and `ids` give a whole page of 1,000, and fewer only when no more items pass. A store that caps a page lower passed before and fails now (#404).

@@ -19,6 +19,7 @@ import {
 	date,
 	datetime,
 	decimal,
+	double,
 	int,
 	mysqlTable,
 	timestamp,
@@ -448,6 +449,137 @@ for (const { name: server, url } of MYSQL_SERVERS) {
 			]);
 			expect(counted).toBe(1);
 			await pool.end();
+		});
+	});
+}
+
+/** A tenant, a unique key and an owner held in `char`, and a count in `int`. */
+const fixed = mysqlTable("fixed", {
+	id: binary("id", "varchar(255)").primaryKey(),
+	owner: binary("owner", "varchar(20)"),
+	body: binary("body", "varchar(20)"),
+	count: double("count"),
+});
+const uuids = mysqlTable("uuids", {
+	id: binary("id", "char(36)").primaryKey(),
+	owner: binary("owner", "char(36)"),
+	body: binary("body", "char(36)"),
+	count: int("count"),
+});
+/** Cents in an `int`. */
+const cents = customType<{ data: number; driverData: number }>({
+	dataType: () => "int",
+	toDriver: (value) => Math.round(value * 100),
+	fromDriver: (value) => value / 100,
+});
+const priced = mysqlTable("priced", {
+	id: binary("id", "varchar(255)").primaryKey(),
+	owner: binary("owner", "varchar(20)"),
+	body: binary("body", "varchar(20)"),
+	count: cents("count"),
+});
+const collated = "CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin";
+
+for (const { name: server, url } of MYSQL_SERVERS) {
+	describe.skipIf(url === undefined)(`char and integers on ${server}`, () => {
+		let scratch: ScratchDatabase;
+		beforeAll(async () => {
+			scratch = await scratchDatabase(url as string, "fixed");
+			await scratch.pool.query(
+				`create table fixed (id varchar(255) ${collated} primary key, owner char(20) ${collated}, body char(20) ${collated}, count int)`,
+			);
+			await scratch.pool.query(
+				`create table uuids (id char(36) ${collated} primary key, owner char(36) ${collated}, body char(36) ${collated} unique, count int)`,
+			);
+			await scratch.pool.query(
+				`create table priced (id varchar(255) ${collated} primary key, owner varchar(20) ${collated}, body varchar(20) ${collated}, count int)`,
+			);
+		});
+		afterAll(async () => {
+			await scratch?.drop();
+		});
+		const store = () =>
+			drizzleProvider({
+				db: drizzle(scratch.pool),
+				tables: { Note: fixed },
+			});
+
+		it("a UUID or a code in a char id, tenant or unique key is read and written (#681)", async () => {
+			const uuid = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
+			const provider = drizzleProvider({
+				db: drizzle(scratch.pool),
+				tables: { Note: uuids },
+			});
+			const at = context({
+				unique: ["id", "body"],
+				scope: { key: "owner", value: uuid },
+			});
+			const row = { id: uuid, owner: uuid, body: "gold", count: 1 };
+			await provider.insert(at, row);
+			expect(await provider.findOne(at, { where: { id: uuid } })).toEqual(row);
+			expect(await provider.findOne(at, { where: { body: "gold" } })).toEqual(
+				row,
+			);
+		});
+
+		it("a key in a char column takes no space at its end, from the first write (#681)", async () => {
+			const other = context({
+				unique: ["id", "body"],
+				scope: { key: "owner", value: "acme " },
+			});
+			const fresh = drizzleProvider({
+				db: drizzle(scratch.pool),
+				tables: { Note: uuids },
+			});
+			await expect(
+				fresh.insert(other, { id: "s", owner: "acme ", body: "x", count: 1 }),
+			).rejects.toThrow(InvalidRepositoryQuery);
+			await fresh.insert(context(), {
+				id: "t",
+				owner: "acme",
+				body: "y",
+				count: 1,
+			});
+			// What a tenant wrapper asks for one that differs by a space finds none.
+			const where = { owner: "acme " };
+			expect(await fresh.findMany(other, { where })).toEqual([]);
+			expect(
+				await fresh.findOne(other, { where: { ...where, id: "t" } }),
+			).toBeUndefined();
+		});
+
+		it("a column of your own over int is judged by what it stores (#681)", async () => {
+			const provider = drizzleProvider({
+				db: drizzle(scratch.pool),
+				tables: { Note: priced },
+			});
+			const row = { id: "p", owner: "o", body: "b", count: 12.34 };
+			await provider.insert(context(), row);
+			expect(await provider.findOne(context(), { where: { id: "p" } })).toEqual(
+				row,
+			);
+			await expect(
+				provider.increment?.(context(), "p", { count: 0.5 }),
+			).rejects.toThrow();
+			const [rows] = await scratch.pool.query("select count from priced");
+			expect(rows as unknown).toEqual([{ count: 1234 }]);
+		});
+
+		it("a space a char column would drop, and a fraction an int would round, are refused (#681)", async () => {
+			const provider = store();
+			const row = { id: "1", owner: "bob", body: "b", count: 1 };
+			await provider.insert(context(), row);
+			for (const work of [
+				() => provider.insert(context(), { ...row, id: "2", owner: "bob " }),
+				() => provider.insert(context(), { ...row, id: "2", count: 1.5 }),
+				() => provider.update(context(), { ...row, count: 1.5 }),
+				async () => provider.increment?.(context(), "1", { count: 0.5 }),
+			])
+				await expect(work()).rejects.toThrow();
+			const [rows] = await scratch.pool.query(
+				"select id, owner, count from fixed",
+			);
+			expect(rows as unknown).toEqual([{ id: "1", owner: "bob", count: 1 }]);
 		});
 	});
 }

@@ -215,7 +215,7 @@ for (const [label, open] of Object.entries(stores)) {
 			const store = await open();
 			const table = drizzleTableOf(Sale, {
 				dialect: store.dialect,
-				// MariaDB groups by no longer text than 255 characters.
+				// MariaDB groups by no longer text than 256 characters.
 				...(store.dialect === "mysql"
 					? {
 							indexes: {

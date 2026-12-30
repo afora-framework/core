@@ -1,6 +1,6 @@
 {
 	"memory": {
-		"source": "d4fd7bed56b8ada6",
+		"source": "161e984d7ef5e6f8",
 		"outcomes": {
 			"masked-values": {
 				"race": "holds"
@@ -44,6 +44,11 @@
 			"limits": {
 				"counted": "holds",
 				"locked": "holds",
+				"stopped-halfway": "holds"
+			},
+			"stock": {
+				"last-unit": "holds",
+				"floor": "holds",
 				"stopped-halfway": "holds"
 			},
 			"tenant-conditions": {
@@ -90,6 +95,10 @@
 			},
 			"team-owner": {
 				"race": "holds"
+			},
+			"seats": {
+				"join": "holds",
+				"stopped-halfway": "holds"
 			},
 			"password-reset": {
 				"race": "holds",
@@ -116,7 +125,7 @@
 		}
 	},
 	"sqlite": {
-		"source": "d4fd7bed56b8ada6",
+		"source": "161e984d7ef5e6f8",
 		"outcomes": {
 			"masked-values": {
 				"race": "holds"
@@ -160,6 +169,11 @@
 			"limits": {
 				"counted": "holds",
 				"locked": "holds",
+				"stopped-halfway": "holds"
+			},
+			"stock": {
+				"last-unit": "holds",
+				"floor": "holds",
 				"stopped-halfway": "holds"
 			},
 			"tenant-conditions": {
@@ -206,6 +220,10 @@
 			},
 			"team-owner": {
 				"race": "holds"
+			},
+			"seats": {
+				"join": "holds",
+				"stopped-halfway": "holds"
 			},
 			"password-reset": {
 				"race": "holds",
@@ -232,7 +250,7 @@
 		}
 	},
 	"postgres": {
-		"source": "d4fd7bed56b8ada6",
+		"source": "161e984d7ef5e6f8",
 		"outcomes": {
 			"masked-values": {
 				"race": "holds"
@@ -276,6 +294,11 @@
 			"limits": {
 				"counted": "holds",
 				"locked": "holds",
+				"stopped-halfway": "holds"
+			},
+			"stock": {
+				"last-unit": "holds",
+				"floor": "holds",
 				"stopped-halfway": "holds"
 			},
 			"tenant-conditions": {
@@ -323,6 +346,135 @@
 			"team-owner": {
 				"race": "holds"
 			},
+			"seats": {
+				"join": "holds",
+				"stopped-halfway": "holds"
+			},
+			"password-reset": {
+				"race": "holds",
+				"late-write": "holds",
+				"write-meanwhile": "holds",
+				"stopped-halfway": "holds"
+			},
+			"email-change": {
+				"race": "holds",
+				"late-write": "holds",
+				"write-meanwhile": "holds",
+				"cancelled": "holds"
+			},
+			"ended-sessions": {
+				"revoke-all": "holds",
+				"new-password": "holds"
+			},
+			"second-factor": {
+				"code": "holds",
+				"recovery-code": "holds",
+				"challenge": "holds",
+				"logins": "holds"
+			}
+		}
+	},
+	"mysql": {
+		"source": "161e984d7ef5e6f8",
+		"outcomes": {
+			"masked-values": {
+				"race": "holds"
+			},
+			"undeclared-keys": {
+				"race": "holds"
+			},
+			"error-statuses": {
+				"race": "holds"
+			},
+			"ownership": {
+				"race": "holds"
+			},
+			"unique-keys": {
+				"race": "holds",
+				"changes": "holds",
+				"lost-answer": "holds"
+			},
+			"atomic-counters": {
+				"race": "holds",
+				"first-use": "holds"
+			},
+			"conditional-patch": {
+				"race": "holds"
+			},
+			"versions": {
+				"race": "holds"
+			},
+			"sequences": {
+				"race": "holds",
+				"undone": "holds"
+			},
+			"tenants": {
+				"reads": "holds",
+				"writes": "holds"
+			},
+			"transactions": {
+				"race": "holds",
+				"stopped-halfway": "holds"
+			},
+			"limits": {
+				"counted": "holds",
+				"locked": "holds",
+				"stopped-halfway": "holds"
+			},
+			"stock": {
+				"last-unit": "holds",
+				"floor": "holds",
+				"stopped-halfway": "holds"
+			},
+			"tenant-conditions": {
+				"race": "holds"
+			},
+			"cursors": {
+				"race": "holds"
+			},
+			"idempotent-calls": {
+				"race": "holds",
+				"stopped-after-commit": "holds",
+				"stopped-before-commit": "holds"
+			},
+			"outbox": {
+				"race": "holds",
+				"stopped-after-commit": "holds",
+				"stopped-before-commit": "holds"
+			},
+			"subscriptions": {
+				"stopped-after-commit": "holds"
+			},
+			"deliveries": {
+				"race": "holds",
+				"stopped-before-it-ran": "holds",
+				"stopped-before-the-mark": "holds"
+			},
+			"job-keys": {
+				"race": "holds",
+				"lost-answer": "holds"
+			},
+			"schedules": {
+				"race": "holds"
+			},
+			"webhooks": {
+				"race": "holds",
+				"stopped-before-the-mark": "holds"
+			},
+			"single-use-links": {
+				"race": "holds",
+				"stopped-halfway": "holds"
+			},
+			"single-use-refresh": {
+				"race": "holds"
+			},
+			"team-owner": {
+				"race": "holds"
+			},
+			"seats": {
+				"join": "holds",
+				"stopped-halfway": "holds"
+			},
 			"password-reset": {
 				"race": "holds",
 				"late-write": "holds",
@@ -348,7 +500,7 @@
 		}
 	},
 	"dynamodb": {
-		"source": "d4fd7bed56b8ada6",
+		"source": "161e984d7ef5e6f8",
 		"outcomes": {
 			"masked-values": {
 				"race": "holds"
@@ -392,6 +544,11 @@
 			"limits": {
 				"counted": "holds",
 				"locked": "not-offered",
+				"stopped-halfway": "not-offered"
+			},
+			"stock": {
+				"last-unit": "not-offered",
+				"floor": "not-offered",
 				"stopped-halfway": "not-offered"
 			},
 			"tenant-conditions": {
@@ -438,6 +595,10 @@
 			},
 			"team-owner": {
 				"race": "not-offered"
+			},
+			"seats": {
+				"join": "not-offered",
+				"stopped-halfway": "not-offered"
 			},
 			"password-reset": {
 				"race": "holds",

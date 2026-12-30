@@ -78,10 +78,39 @@ export function assertMysqlDeclaration(
 	}
 }
 
+const CHAR = /^char\b/i;
+const INTEGER = /^(?:(?:tiny|small|medium|big)?int|serial|year)/i;
+
+/* The columns the database has as `char` or as an integer, whatever is declared. */
+const trimmed = new WeakSet<Column>();
+const integral = new WeakSet<Column>();
+
+/**
+ * Whether `column` would store another value than `value`: a `char` drops the
+ * spaces at the end of a text, and an integer rounds a fraction.
+ */
+export const altered = (column: Column, value: unknown): string | undefined => {
+	const type = column.getSQLType();
+	if (
+		typeof value === "string" &&
+		value.endsWith(" ") &&
+		(trimmed.has(column) || CHAR.test(type))
+	)
+		return "ends with a space, which a char column drops";
+	if (
+		typeof value === "number" &&
+		!Number.isInteger(value) &&
+		column.dataType !== "boolean" &&
+		(integral.has(column) || INTEGER.test(type))
+	)
+		return "has a fraction, which an integer column rounds";
+	return undefined;
+};
+
 /** A column that would round or move a date and time, with the one to use. */
 function refuseDate(table: string, column: string, type: string): never {
 	invalid(
-		`The column "${column}" of the table "${table}" is ${type}, which does not keep a date and time as it is written, to the millisecond and in UTC: declare it datetime("${column}", { mode: "date", fsp: 3 }) and change it with "SET time_zone = '+00:00'; ALTER TABLE \`${table}\` MODIFY \`${column}\` datetime(3)" (add NOT NULL where the column has it).`,
+		`The column "${column}" of the table "${table}" is ${type}, which does not keep a date and time as it is written, to the millisecond and in UTC: declare it datetime("${column}", { mode: "date", fsp: 3 }) and change it with "SET time_zone = '+00:00'; ALTER TABLE \`${table}\` MODIFY \`${column}\` datetime(3)" (add NOT NULL where the column has it). MODIFY also drops the DEFAULT and ON UPDATE of the column: write again those it has.`,
 	);
 }
 
@@ -141,8 +170,11 @@ export function mysqlChecksOf(
 			...Object.values(mapping.columns),
 			...mapping.kept.map(({ column }) => column),
 		]) {
-			if (!isBinary(collationOf(columnNameOf(column, settings.dialect))))
-				mapping.dialect.markLoose?.(column);
+			const name = columnNameOf(column, settings.dialect);
+			if (!isBinary(collationOf(name))) mapping.dialect.markLoose?.(column);
+			const type = typeOf(name) ?? "";
+			if (CHAR.test(type)) trimmed.add(column);
+			if (INTEGER.test(type)) integral.add(column);
 		}
 		const refuse = (what: string, collation: unknown) =>
 			invalid(
@@ -249,6 +281,14 @@ export function assertFits(
 		const value = row[property];
 		if (mapping.dialect.writable?.(column, value) === false)
 			refuseValue(context, key, `${what} is not of the kind of its column.`);
+		// What a column of your own stores is what its `toDriver` gives.
+		const other = altered(
+			column,
+			column.dataType === "custom" && value !== null && value !== undefined
+				? column.mapToDriverValue(value)
+				: value,
+		);
+		if (other !== undefined) refuseValue(context, key, `${what} ${other}.`);
 		const length = lengthOf(column.getSQLType());
 		if (typeof value !== "string" || length === undefined) return;
 		if (value.length <= length) return;

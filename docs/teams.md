@@ -170,7 +170,7 @@ The message of a `Forbidden` is always the same. `error.details.reason` says `"t
 
 ## What holds when calls run at once
 
-`teamRole` and `teamRemove` hold the row of the tenant until their transaction ends, and read the caller again once they hold it. Two owners who leave at the same time run one after the other, and the second is refused. A manager who loses the role while their call waits is refused with the role they have by then. `teamInvite` and `teamJoin` do the same, so an invitation is accepted once, and an email invited twice at once has one.
+`teamRole` and `teamRemove` hold the row of the tenant until their transaction ends, and read the caller again once they hold it. Two owners who leave at the same time run one after the other, and the second is refused. A manager who loses the role while their call waits is refused with the role they have by then. `teamInvite` and `teamJoin` do the same, so an invitation is accepted once, and an email invited twice at once has one. With a limit of seats, invitations accepted at once never take the team past it: those left over are refused with `TeamSeatsTaken` and stay.
 
 That needs a command with `transaction: true` and a provider whose reads can hold a row (`capabilities.locks`): without the first, the command throws when it is declared; without the second, the declaration that gets the provider throws (the use case, the command or the application). In memory, `@afora/drizzle` on Postgres and on synchronous SQLite have it; `@afora/dynamodb` does not.
 
