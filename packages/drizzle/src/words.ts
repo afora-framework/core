@@ -1,8 +1,9 @@
 import { InvalidRepositoryQuery } from "@afora/core";
 import type { ProviderSearch } from "@afora/core/adapters";
-import { type Column, getTableName, type SQL, sql } from "drizzle-orm";
-import { columnNameOf, type DdlDialect, quote } from "./create-table";
-import { headOf } from "./names";
+import { type Column, getTableName, type SQL } from "drizzle-orm";
+import { columnNameOf, type DdlDialect } from "./create-table";
+import type { SqlDialect } from "./dialect";
+import { sqliteDialect } from "./dialect/sqlite";
 import type { DrizzleTable, Mapping } from "./provider";
 import { searchOfTable } from "./scope-registry";
 
@@ -27,48 +28,32 @@ function digestOf(value: unknown): string {
 /** The SQL name of the column with the words of the column `name`. */
 export const wordsNameOf = (name: string): string => `${name}_words`;
 
-/** What the names of the search of a table start with; Postgres keeps 63 bytes of one. */
-const prefixOf = (table: string, postgres: boolean): string =>
-	`${postgres ? headOf(table, 47) : table}_search_`;
-
 /**
- * The name of the search of `table` over the `columns` of words. On Postgres
- * the digest is of the table too, since its name may be cut.
+ * The name of the search of `table` over the `columns` of words, which ends in
+ * a digest of what tells it apart from another.
  */
 export const searchNameOf = (
 	table: string,
 	columns: readonly string[],
-	postgres: boolean,
+	engine: SqlDialect,
 	language?: string,
 ): string =>
-	`${prefixOf(table, postgres)}${digestOf(postgres ? [table, columns, language ?? "simple"] : columns)}`;
+	`${engine.searchPrefix(table)}${digestOf(engine.searchDigested(table, columns, language))}`;
 
 /** Whether `name` is of a search of `table`, of these keys or of others. */
 export const isSearchName = (
 	name: string,
 	table: string,
-	postgres: boolean,
+	engine: SqlDialect,
 ): boolean => {
-	const prefix = prefixOf(table, postgres);
+	const prefix = engine.searchPrefix(table);
 	return (
 		name.startsWith(prefix) && /^[0-9a-f]{8}$/.test(name.slice(prefix.length))
 	);
 };
 
-/** The configuration of Postgres for a language, one of the list `repositoryOf` takes. */
-const configurationOf = (language = "simple"): SQL => {
-	if (!/^[a-z]+$/.test(language)) throw new TypeError(`Bad language.`);
-	return sql.raw(`'${language}'::regconfig`);
-};
-
-/** The `tsvector` of the columns of words, as the index and the query write it. */
-export function vectorOf(columns: readonly unknown[], language?: string): SQL {
-	const texts = columns.map((column) => sql`coalesce(${column}, '')`);
-	return sql`to_tsvector(${configurationOf(language)}, ${sql.join(texts, sql` || ' ' || `)})`;
-}
-
 /** The names of what follows a table of SQLite to search it. */
-const triggersOf = (name: string) =>
+export const triggersOf = (name: string) =>
 	(["insert", "update", "delete"] as const).map((event) => ({
 		event,
 		name: `${name}_${event}`,
@@ -80,16 +65,10 @@ const triggersOf = (name: string) =>
  */
 export function searchObjectsOf(
 	table: DrizzleTable,
-	postgres: boolean,
+	engine: SqlDialect,
 ): string[] {
 	const search = searchOfTable.get(table);
-	if (search === undefined) return [];
-	if (postgres) return [search.name];
-	return [
-		search.name,
-		`${search.name}_ids`,
-		...triggersOf(search.name).map(({ name }) => name),
-	];
+	return search === undefined ? [] : [...engine.searchObjects(search.name)];
 }
 
 /**
@@ -105,6 +84,7 @@ export function searchStatementsOf(
 ): string[] {
 	const search = searchOfTable.get(table);
 	if (search === undefined) return [];
+	const { quote } = sqliteDialect;
 	const own = quote(getTableName(table));
 	const id = columns.id as Column;
 	const idName = quote(columnNameOf(id, dialect));
@@ -146,13 +126,16 @@ export function searchStatementsOf(
 }
 
 /** The statements that take away the search `name` of a SQLite table. */
-export const dropSearchOf = (name: string): string[] => [
-	...triggersOf(name).map(
-		(trigger) => `DROP TRIGGER IF EXISTS ${quote(trigger.name)};`,
-	),
-	`DROP TABLE IF EXISTS ${quote(name)};`,
-	`DROP TABLE IF EXISTS ${quote(`${name}_ids`)};`,
-];
+export const dropSearchOf = (name: string): string[] => {
+	const { quote } = sqliteDialect;
+	return [
+		...triggersOf(name).map(
+			(trigger) => `DROP TRIGGER IF EXISTS ${quote(trigger.name)};`,
+		),
+		`DROP TABLE IF EXISTS ${quote(name)};`,
+		`DROP TABLE IF EXISTS ${quote(`${name}_ids`)};`,
+	];
+};
 
 /** How a query finds and orders the rows that hold the words of a search. */
 export interface SearchStatement {
@@ -170,7 +153,7 @@ export interface SearchStatement {
 /** `asked` over the table of `mapping`, refused when the table keeps no words of its keys. */
 export function searchStatementOf(
 	source: string,
-	{ table, postgres, columns, kept }: Mapping,
+	{ table, dialect, columns, kept }: Mapping,
 	asked: ProviderSearch,
 ): SearchStatement {
 	const search = searchOfTable.get(table);
@@ -191,55 +174,13 @@ export function searchStatementOf(
 	const byProperty = new Map(
 		kept.map(({ property, column }) => [property, column]),
 	);
-	if (postgres) {
-		const vector = vectorOf(
-			properties.map((property) => byProperty.get(property)),
-			search.language,
-		);
-		const words = sql`plainto_tsquery(${configurationOf(search.language)}, ${asked.words.join(" ")})`;
-		return {
-			properties,
-			matching: sql`${vector} @@ ${words}`,
-			// 1: a longer text counts less.
-			order: sql`ts_rank(${vector}, ${words}, 1) DESC`,
-		};
-	}
-	const id = columns.id as Column;
-	const [found, ids] = [
-		sql.identifier(search.name),
-		sql.identifier(`${search.name}_ids`),
-	];
-	// Each word is a string of FTS5, which holds letters and digits alone.
-	const words = asked.words.map((word) => `"${word}"`).join(" ");
 	return {
 		properties,
-		matching: sql`${id} IN (SELECT i."id" FROM ${found} f JOIN ${ids} i ON i."n" = f.rowid WHERE f.${found} MATCH ${words})`,
-		order: sql`${rankOf(
+		...dialect.searchQuery(
+			search,
+			columns.id as Column,
 			properties.map((property) => byProperty.get(property) as Column),
 			asked.words,
-		)} DESC`,
+		),
 	};
-}
-
-/**
- * The rank of a row on SQLite, that of `rankOf` in core: more for each time the
- * `columns` hold one of `words`, less for a longer row. Every word has two
- * spaces on each side, so that two of the same side by side count twice.
- */
-function rankOf(columns: readonly Column[], words: readonly string[]): SQL {
-	const text = sql`(' ' || replace(${sql.join(
-		columns.map((column) => sql`coalesce(nullif(${column}, '') || ' ', '')`),
-		sql` || `,
-	)}, ' ', '  '))`;
-	const lost = (part: SQL) =>
-		sql`(length(${text}) - length(replace(${text}, ${part}, '')))`;
-	// Two spaces for each word, and the first.
-	const total = sql`(${lost(sql`' '`)} / 200.0)`;
-	return sql.join(
-		words.map((word) => {
-			const times = sql`(${lost(sql`${` ${word} `}`)} / ${sql.raw(`${Array.from(word).length + 2}.0`)})`;
-			return sql`${times} / (${times} + 0.5 + ${total})`;
-		}),
-		sql` + `,
-	);
 }

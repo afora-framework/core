@@ -23,11 +23,10 @@ import { type DrizzleTable, drizzleProvider, drizzleTableOf } from "./index";
 const { AuditEntry, AuditContractDoc, AuditContractFolder } =
 	auditContractEntities;
 
-const statementsOf = (db: object, tables: object, postgres: boolean) =>
+const statementsOf = (db: object, tables: object) =>
 	createStatementsOf(
 		Object.values(tables) as DrizzleTable[],
 		(db as { readonly dialect: DdlDialect }).dialect,
-		postgres,
 	);
 
 for (const kind of ["SQLiteD1Session", "PrismaSQLiteSession"])
@@ -53,7 +52,7 @@ for (const kind of ["SQLiteD1Session", "PrismaSQLiteSession"])
 			AuditEntry: drizzleTableOf(AuditEntry, { dialect }),
 			Card: drizzleTableOf(Card, { dialect }),
 		};
-		for (const statement of statementsOf(db, tables, false)) {
+		for (const statement of statementsOf(db, tables)) {
 			client.run(statement);
 		}
 		const provider = drizzleProvider({ db, tables });
@@ -93,7 +92,7 @@ describe("on SQLite", () => {
 			AuditContractDoc: drizzleTableOf(AuditContractDoc, { dialect }),
 			AuditContractFolder: drizzleTableOf(AuditContractFolder, { dialect }),
 		};
-		for (const statement of statementsOf(db, tables, false)) {
+		for (const statement of statementsOf(db, tables)) {
 			client.run(statement);
 		}
 		return drizzleProvider({ db, tables });
@@ -128,7 +127,7 @@ if (url !== undefined) {
 					named("audit_folder"),
 				),
 			};
-			for (const statement of statementsOf(db, tables, true)) {
+			for (const statement of statementsOf(db, tables)) {
 				await client.unsafe(statement);
 			}
 			return drizzleProvider({ db, tables });

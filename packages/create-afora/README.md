@@ -22,7 +22,7 @@ In a terminal it asks for the template with a select; `--template` chooses it an
 | Template   | Stores in                                                                                   |
 | ---------- | ------------------------------------------------------------------------------------------- |
 | `memory`   | memory: nothing else runs                                                                   |
-| `drizzle`  | SQLite through [`@afora/drizzle`](../drizzle/README.md), with the migrations of drizzle-kit |
+| `drizzle`  | SQLite through [`@afora/drizzle`](../drizzle/README.md), with the migrations of drizzle-kit; MySQL or MariaDB with `--database mysql` |
 | `dynamodb` | one table through [`@afora/dynamodb`](../dynamodb/README.md), DynamoDB Local in development |
 
 Each holds an `afora.json` (with its `$schema`, for an editor), the code `afora generate` gives for it under `src/domain/`, a server, one test, a `tsconfig.json`, a short README, a `.gitignore` and a `.yarnrc.yml` (Yarn 2 and later with a `node_modules`), and a `package.json` whose scripts are `check` (`afora check && afora generate --check`), `generate`, `typecheck`, `test` and `start`. The `@afora/*` versions are those of the release of this package. The projects run on Bun.
@@ -33,7 +33,8 @@ Each holds an `afora.json` (with its `$schema`, for an editor), the code `afora 
 | ---------------------------------- | --------------------------------------------------------------------------------------------------------- |
 | `<name>`                           | the new directory, in the current one, and the `name` of its `package.json`                               |
 | `-t`, `--template`                 | `memory`, `drizzle` or `dynamodb`                                                                         |
-| `-y`, `--yes`                      | `memory` when `--template` is not given, without asking                                                   |
+| `--database`                       | of `drizzle`: `sqlite` (default) or `mysql` (experimental; MariaDB too); a terminal asks                 |
+| `-y`, `--yes`                      | `memory` when `--template` is not given, and `sqlite` for `drizzle`, without asking                       |
 | `--install`                        | runs `install` of the package manager that ran `create-afora` (`npm_config_user_agent`), and nothing else |
 | `--plain`, `--lang`, `--no-motion` | as for [`afora`](../../docs/cli.md#in-a-terminal)                                                         |
 | `-h`, `--help`, `-v`, `--version`  | the usage, or the version                                                                                 |

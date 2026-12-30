@@ -235,6 +235,11 @@
 					"path": "docs/security.md",
 					"type": "concept"
 				},
+				{
+					"title": "Threat model",
+					"path": "docs/threat-model.md",
+					"type": "concept"
+				},
 				{ "title": "Teams", "path": "docs/teams.md", "type": "concept" },
 				{
 					"title": "Applications",

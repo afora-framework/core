@@ -37,7 +37,6 @@ const databases = {
 		for (const statement of createStatementsOf(
 			[table],
 			(db as never as { dialect: never }).dialect,
-			false,
 		))
 			client.run(statement);
 		return drizzleProvider({
@@ -52,7 +51,6 @@ const databases = {
 		for (const statement of createStatementsOf(
 			[table],
 			(db as never as { dialect: never }).dialect,
-			true,
 		))
 			await client.exec(statement);
 		return drizzleProvider({

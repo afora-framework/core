@@ -265,7 +265,6 @@ cases("SQLite", async () => {
 	for (const statement of createStatementsOf(
 		Object.values(tables),
 		(db as unknown as { dialect: DdlDialect }).dialect,
-		false,
 	))
 		client.run(statement);
 	return drizzleProvider({ db, tables });
@@ -298,7 +297,6 @@ if (url !== undefined) {
 		for (const statement of createStatementsOf(
 			Object.values(tables),
 			(db as unknown as { dialect: DdlDialect }).dialect,
-			true,
 		))
 			await own.unsafe(statement);
 		return drizzleProvider({ db, tables });

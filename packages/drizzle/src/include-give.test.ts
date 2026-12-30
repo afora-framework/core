@@ -99,7 +99,6 @@ describe.each(Object.entries(stores))("on %s", (_, open) => {
 			for (const statement of createStatementsOf(
 				Object.values(tables),
 				(store.db as unknown as { dialect: DdlDialect }).dialect,
-				store.dialect === "postgres",
 			))
 				await store.run(statement);
 			const provider = drizzleProvider({ db: store.db, tables });
