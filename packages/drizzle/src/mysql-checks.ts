@@ -183,13 +183,7 @@ export function mysqlChecksOf(
 		for (const key of keys) {
 			const column = mapping.columns[key];
 			if (column === undefined) continue;
-			const name = columnNameOf(column, settings.dialect);
-			const type = typeOf(name);
-			if (type !== undefined && CHAR.test(type))
-				invalid(
-					`The column of "${key}" of "${context.name}" is ${type}, which drops the spaces at the end of a text, so two that differ are stored as one: change it to a varchar of the same length and collation.`,
-				);
-			const collation = collationOf(name);
+			const collation = collationOf(columnNameOf(column, settings.dialect));
 			if (!isBinary(collation))
 				refuse(`The column of "${key}" of "${context.name}"`, collation);
 		}
@@ -287,7 +281,13 @@ export function assertFits(
 		const value = row[property];
 		if (mapping.dialect.writable?.(column, value) === false)
 			refuseValue(context, key, `${what} is not of the kind of its column.`);
-		const other = altered(column, value);
+		// What a column of your own stores is what its `toDriver` gives.
+		const other = altered(
+			column,
+			column.dataType === "custom" && value !== null && value !== undefined
+				? column.mapToDriverValue(value)
+				: value,
+		);
 		if (other !== undefined) refuseValue(context, key, `${what} ${other}.`);
 		const length = lengthOf(column.getSQLType());
 		if (typeof value !== "string" || length === undefined) return;
